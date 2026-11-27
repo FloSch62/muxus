@@ -227,6 +227,9 @@ export function splitExec(exec: string): string[] | undefined {
   return args.length > 0 ? args : undefined;
 }
 
+/** Characters a shell acts on, which a file name may contain. */
+const SHELL_ACTIVE = /[`$\\"';&|<>()\p{Cc}]/u;
+
 /**
  * The argument vector that opens `target` with `application`, following the
  * Exec field codes. Programs that take no file argument get it appended, as
@@ -269,9 +272,12 @@ export function expandExec(
       index++;
       if (code === '%') value += '%';
       else if (code === 'f' || code === 'F') {
+        // The spec forbids field codes inside an argument; such an argument may be `sh -c "… %f"`.
+        if (SHELL_ACTIVE.test(target)) return undefined;
         value += target;
         targetUsed = true;
       } else if (code === 'u' || code === 'U') {
+        if (SHELL_ACTIVE.test(uri)) return undefined;
         value += uri;
         targetUsed = true;
       } else if (code === 'c') value += application.name;

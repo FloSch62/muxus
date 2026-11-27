@@ -133,6 +133,15 @@ describe('Exec lines', () => {
       expandExec({ exec: 'env FOO=1 /snap/bin/editor', name: 'Editor', file: '/e.desktop' }, '/tmp/a.txt'),
     ).toEqual(['env', 'FOO=1', '/snap/bin/editor', '/tmp/a.txt']);
   });
+
+  it('never puts a name a shell would act on inside a longer argument', () => {
+    const app = { name: 'Vi', file: '/apps/vi.desktop' };
+    const target = '/home/u/Downloads/.muxus-open/open-AbC123/notes$(id).txt';
+    expect(expandExec({ ...app, exec: 'sh -c "xterm -e vi %f"' }, target)).toBeUndefined();
+    expect(expandExec({ ...app, exec: 'viewer --url=%u' }, target)).toBeUndefined();
+    // As an argument of its own the name reaches the program untouched.
+    expect(expandExec({ ...app, exec: 'vi %f' }, target)).toEqual(['vi', target]);
+  });
 });
 
 describe('file types', () => {

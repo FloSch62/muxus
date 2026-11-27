@@ -101,10 +101,16 @@ export async function purgeStaleLocalCopies(
 }
 
 /**
- * Tag a Windows copy as downloaded from the internet, as a browser would, so
- * SmartScreen and Office Protected View treat it like any other download.
+ * Tag a copy as downloaded from the internet, as a browser would, so
+ * Gatekeeper, SmartScreen and Office Protected View treat it like any other download.
  */
 export async function markAsDownloaded(file: string): Promise<void> {
+  if (process.platform === 'darwin') {
+    const flag = `0081;${Math.floor(Date.now() / 1000).toString(16)};Muxus;`;
+    await runOpener('/usr/bin/xattr', ['-w', 'com.apple.quarantine', flag, file]).catch(() => undefined);
+    return;
+  }
+  if (process.platform !== 'win32') return;
   try {
     await writeFile(`${file}:Zone.Identifier`, '[ZoneTransfer]\r\nZoneId=3\r\n');
   } catch {
