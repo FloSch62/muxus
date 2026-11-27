@@ -2,6 +2,7 @@ import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { IPV6_ADDRESS_PATTERN, SSH_HOSTNAME_PATTERN } from '@muxus/shared';
 
 /**
  * Host key verification against the real OpenSSH files: ~/.ssh/known_hosts
@@ -112,6 +113,11 @@ export class KnownHostsStore {
     // without persisting them. Our atomic sibling-file rewrite cannot apply
     // there, and the device already provides the intended discard semantics.
     if (target === os.devNull) return;
+    // Only a plain name or address: commas, spaces, wildcards or a line break
+    // would add host patterns of their own.
+    if (!SSH_HOSTNAME_PATTERN.test(host) && !IPV6_ADDRESS_PATTERN.test(host)) {
+      throw new Error(`not recording a host key for "${host}"`);
+    }
     const names = hostNames(host, port);
     const keyType = hostKeyType(key);
     fs.mkdirSync(path.dirname(target), { recursive: true, mode: 0o700 });

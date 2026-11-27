@@ -168,6 +168,10 @@ entries included, applying the same rules as OpenSSH:
 - a changed key produces a warning, and accepting performs the `ssh-keygen -R`-style
   replacement.
 
+Only a plain host name or address is ever written. A name with a comma, a space, a
+wildcard or a line break, which `known_hosts` would read as further host patterns, is not
+recorded, and the connection is refused.
+
 A fingerprint in an `ssh://` link is an additional check: a key that does not match it is
 refused whatever `known_hosts` says, and a matching key still goes through `known_hosts`
 and the trust prompt. See [Fingerprints in ssh:// links](../guide/connecting.md#fingerprints-in-ssh-links).
