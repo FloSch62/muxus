@@ -35,7 +35,8 @@ fn openssh_cipher(text: &str) -> Option<String> {
         .next()?;
     let compact: String = body.chars().filter(|c| !c.is_whitespace()).collect();
     // The magic and the cipher name sit in the first bytes; decode a whole number of groups.
-    let head = &compact[..compact.len().min(96) / 4 * 4];
+    // The cut counts bytes, so in a body that is not base64 it may fall inside a character.
+    let head = compact.get(..compact.len().min(96) / 4 * 4)?;
     let bytes = Base64::decode_vec(head).ok()?;
     let rest = bytes.strip_prefix(b"openssh-key-v1\0")?;
     let length = u32::from_be_bytes(rest.get(..4)?.try_into().ok()?) as usize;
@@ -292,5 +293,14 @@ ZZwJzrFySgDKxv+FwaSRmIa526afy8Dm4UsERLE9X5k=
         assert!(!looks_encrypted(
             "-----BEGIN RSA PRIVATE KEY-----\nAAAA\n-----END RSA PRIVATE KEY-----\n"
         ));
+    }
+
+    #[test]
+    fn a_key_file_that_is_not_text_reads_as_broken_without_a_panic() {
+        // Each byte that is not UTF-8 decodes to a three-byte replacement character.
+        let mut file = b"-----BEGIN OPENSSH PRIVATE KEY-----\nA".to_vec();
+        file.extend([0x80; 60]);
+        file.extend(b"\n-----END OPENSSH PRIVATE KEY-----\n");
+        assert!(!looks_encrypted(&String::from_utf8_lossy(&file)));
     }
 }

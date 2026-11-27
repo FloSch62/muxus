@@ -104,4 +104,14 @@ describe('private key files', () => {
     expect(isEncryptedKeyError(garbage)).toBe(false);
     expect(isEncryptedKeyError(parseSshKey(PRIVATE_KEY))).toBe(false);
   });
+
+  it('reads a key file that is not text as invalid instead of taking the app down', () => {
+    // Each byte that is not UTF-8 decodes to a three-byte replacement character.
+    const file = Buffer.concat([
+      Buffer.from('-----BEGIN OPENSSH PRIVATE KEY-----\nA'),
+      Buffer.alloc(60, 0x80),
+      Buffer.from('\n-----END OPENSSH PRIVATE KEY-----\n'),
+    ]);
+    expect(parseSshKey(file)).toMatchObject({ code: 'KEY_INVALID' });
+  });
 });
