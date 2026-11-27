@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
 import { distributionConfig } from '../../../electron/scripts/build-config.js';
 import { parseDistributionArgs } from '../../../electron/scripts/dist-args.js';
@@ -53,5 +54,22 @@ describe('distribution target selection', () => {
   it('rejects mixed Store/NSIS packages and unknown flags', () => {
     expect(() => parseDistributionArgs(['--win', 'appx', 'nsis'])).toThrow('separately');
     expect(() => parseDistributionArgs(['--publish', 'always'])).toThrow('Unsupported');
+  });
+});
+
+describe('packaged app fuses', () => {
+  it('ignores NODE_OPTIONS and --inspect and loads app code only from its checked archive', async () => {
+    const config = await readFile(new URL('../../../electron/electron-builder.yml', import.meta.url), 'utf8');
+    const fuses = config.split(/^electronFuses:$/m)[1]?.split(/^\S/m)[0] ?? '';
+    for (const fuse of [
+      'enableNodeOptionsEnvironmentVariable: false',
+      'enableNodeCliInspectArguments: false',
+      'enableEmbeddedAsarIntegrityValidation: true',
+      'onlyLoadAppFromAsar: true',
+    ]) {
+      expect(fuses).toMatch(new RegExp(`^ {2}${fuse}$`, 'm'));
+    }
+    // The security-key askpass relay runs the app's binary as Node.
+    expect(fuses).not.toMatch(/runAsNode: false/);
   });
 });

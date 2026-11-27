@@ -298,6 +298,9 @@ The Electron build embeds the server in-process, uses context isolation with a n
 preload bridge, and blocks unexpected navigation. There is no remote content: everything
 the window loads is served from the local server.
 
+Packaged builds ignore `NODE_OPTIONS` and the `--inspect` switches, and load the app's code
+only from its archive, whose integrity macOS and Windows builds check at startup.
+
 Muxus becomes the handler for `ssh://` and `telnet://` links only when asked in Settings.
 A link is parsed into a host, user and port that are validated like `--connect` targets,
 so it cannot add options or reach a shell, and it never carries a password.
