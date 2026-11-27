@@ -11,14 +11,18 @@ and sends nothing elsewhere. This page states what that means in detail.
 
 - The server binds **`127.0.0.1` only**. No configuration makes it listen elsewhere.
 - **Every `/api` request requires the per-run bearer token**, a random value minted at
-  startup. The one exception is a native file-drag download, which uses a short-lived,
-  path-bound ticket issued inside an already-authenticated SFTP listing.
+  startup and compared in constant time. The check follows the route a request reaches,
+  however its path is spelled or percent-encoded. The one exception is a native file-drag
+  download, which uses a short-lived, path-bound ticket issued inside an
+  already-authenticated SFTP listing.
+- **Requests must be addressed to `127.0.0.1` or `localhost`.** Any other `Host` is refused,
+  so a web page on a name that resolves to `127.0.0.1` cannot use the server.
 - **WebSocket upgrades check both the token and the `Origin`** header. Only pages served
   from `127.0.0.1`/`localhost`, or non-browser clients with no `Origin`, may open a
-  terminal socket. This is the DNS-rebinding defence. The one socket without the token is
-  the RDP stream, which the built-in RDP client opens itself; it is still Origin-checked
-  and must present a single-use ticket before it can reach anything (see
-  [Remote desktops](#remote-desktops)).
+  terminal socket. With the `Host` check, this is the DNS-rebinding defence. The one
+  socket without the token is the RDP stream, which the built-in RDP client opens itself;
+  it is still Origin-checked and must present a single-use ticket before it can reach
+  anything (see [Remote desktops](#remote-desktops)).
 - Responses carry a strict **Content-Security-Policy** (`default-src 'self'`,
   `frame-ancestors 'none'`, no `object-src`, no `form-action`), plus `X-Frame-Options`,
   `nosniff`, `no-referrer` and a `Permissions-Policy` that leaves only same-origin
