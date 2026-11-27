@@ -11,6 +11,8 @@ export interface LoginSequenceSource {
     host: LoginSequenceHost,
   ): { loginSequence?: LoginSequence; group?: string } | undefined;
   folderSettingsForPath(path: string): { loginSequence?: LoginSequence } | undefined;
+  /** The shared sessions link a Muxus-owned host came from, if any. */
+  sharedSourceForSavedHost?(id: string): string | undefined;
 }
 
 /**
@@ -26,7 +28,10 @@ export function resolveLoginSequence(
   const entry = source.hostLoginSequence(host);
   if (!entry) return undefined;
   let sequence = entry.loginSequence;
-  if (!sequence) {
+  // A folder's sequence may type vault secrets; a shared list changes without
+  // the user looking, so its hosts do not inherit one.
+  const listed = 'profileId' in host && !!source.sharedSourceForSavedHost?.(host.profileId);
+  if (!sequence && !listed) {
     for (const path of folderChain(entry.group)) {
       sequence = source.folderSettingsForPath(path)?.loginSequence;
       if (sequence) break;

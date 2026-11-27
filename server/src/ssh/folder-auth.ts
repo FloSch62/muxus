@@ -31,6 +31,7 @@ export interface FolderAuthSource {
 
 export interface SavedProfileFolderAuthSource extends FolderAuthSource {
   groupForSavedHost(id: string): string | undefined;
+  sharedSourceForSavedHost?(id: string): string | undefined;
 }
 
 /**
@@ -61,7 +62,13 @@ export function batchFolderAuthResolver(source: FolderAuthSource): FolderAuthLoo
 export function savedProfileFolderAuthResolver(
   source: SavedProfileFolderAuthSource,
 ): FolderAuthLookup {
-  return (id) => folderAuthForGroup(source, source.groupForSavedHost(id));
+  return (id) => {
+    const defaults = folderAuthForGroup(source, source.groupForSavedHost(id));
+    // A shared list changes without the user looking: its hosts get the
+    // folder's names and keys, not its passwords or agent forwarding.
+    if (!defaults || !source.sharedSourceForSavedHost?.(id)) return defaults;
+    return { optionLines: defaults.optionLines.filter((line) => line.key !== 'forwardagent'), passwords: [] };
+  };
 }
 
 function folderAuthForGroup(

@@ -5,9 +5,11 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { AddressInfo } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { SavedHostProfile, SharedSessionSource } from '@muxus/shared';
+import type { LoginSequence, SavedHostProfile, SharedSessionSource } from '@muxus/shared';
 import { buildApp } from '../../../server/src/app.js';
 import { resolveConfig } from '../../../server/src/config.js';
+import { resolveLoginSequence } from '../../../server/src/login-sequence/resolve.js';
+import { savedProfileFolderAuthResolver } from '../../../server/src/ssh/folder-auth.js';
 
 const TOKEN = 'shared-sessions-test-token';
 let app: Awaited<ReturnType<typeof buildApp>>['app'];
@@ -445,6 +447,39 @@ describe('applying a shared sessions list', () => {
       remoteCommand: 'sudo -i',
       requestTty: 'yes',
     });
+  });
+
+  it('keeps the folder’s passwords, agent forwarding and login sequence from its hosts', async () => {
+    const source = await addSource();
+    await apply(source.id, { hosts: [node('node0')] });
+    // A host of the user's own beside it still gets all of them.
+    ctx.database.saveSavedHostProfile({
+      id: 'mine',
+      name: 'mine',
+      profile: { kind: 'ssh', target: 'mine.lab.example.net', useConfig: false },
+    });
+    ctx.database.updateSavedHostMetadata('mine', { group: 'Lab/clab' });
+    const lab = ctx.database.upsertFolderSettings('Lab', {
+      user: 'labuser',
+      identityFiles: ['~/.ssh/lab'],
+      forwardAgent: true,
+    });
+    const enable: LoginSequence = {
+      steps: [
+        { id: 'a', kind: 'wait', pattern: '>', timeoutSeconds: 10 },
+        { id: 'b', kind: 'secret', secretId: 'enable-secret', enter: true },
+      ],
+    };
+    ctx.database.setFolderLoginSequence(lab.id, enable);
+    const folderAuth = savedProfileFolderAuthResolver(ctx.database);
+    const keys = (id: string) => folderAuth(id)?.optionLines.map((line) => line.key);
+
+    expect(keys('mine')).toEqual(['user', 'identityfile', 'forwardagent']);
+    expect(folderAuth('mine')?.passwords).toHaveLength(1);
+    expect(resolveLoginSequence(ctx.database, { profileId: 'mine' })).toEqual(enable);
+    expect(keys('node0')).toEqual(['user', 'identityfile']);
+    expect(folderAuth('node0')?.passwords).toEqual([]);
+    expect(resolveLoginSequence(ctx.database, { profileId: 'node0' })).toBeUndefined();
   });
 
   it('refuses a list with an invalid host and keeps the hosts it had', async () => {
