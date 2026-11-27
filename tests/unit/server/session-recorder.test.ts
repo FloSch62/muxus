@@ -264,4 +264,13 @@ describe('TerminalTextNormalizer', () => {
 
     expect(normalizer.finish()).toBe('Downloading 100%\n');
   });
+
+  it.each(['\x1b[1000000@', '\x1b[1000000C', '\x1b[1000000B', '\x1b[1000000;1000000H'])(
+    'keeps the cursor of %j within reach of a screen, whatever count the host sends',
+    (sequence) => {
+      const normalizer = new TerminalTextNormalizer();
+      const transcript = normalizer.write(Buffer.from(`a${sequence}b\r\n`)) + normalizer.finish();
+      expect(transcript.length).toBeLessThan(10_000);
+    },
+  );
 });
