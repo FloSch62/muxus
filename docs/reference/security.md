@@ -166,7 +166,9 @@ entries included, applying the same rules as OpenSSH:
 - an unknown host prompts with its fingerprint, and accepting **appends** to
   `known_hosts`;
 - a changed key produces a warning, and accepting performs the `ssh-keygen -R`-style
-  replacement.
+  replacement;
+- a key with a matching `@revoked` entry is refused, wherever that entry stands in
+  either file.
 
 Only a plain host name or address is ever written. A name with a comma, a space, a
 wildcard or a line break, which `known_hosts` would read as further host patterns, is not

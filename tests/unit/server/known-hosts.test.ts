@@ -110,6 +110,21 @@ describe('KnownHostsStore', () => {
     expect(store.verify('example.com', 22, newKey)).toEqual({ state: 'ok' });
   });
 
+  it('lets a @revoked line win after a trusting one, and from the global file', () => {
+    const key = makeKey();
+    const trusting = `prod.example ${hostKeyType(key)} ${key.toString('base64')}\n`;
+    const revoked = `@revoked * ${hostKeyType(key)} ${key.toString('base64')}\n`;
+    const file = freshFile();
+    writeFileSync(file, `${trusting}${revoked}`);
+    expect(new KnownHostsStore(file, missing).verify('prod.example', 22, key)).toEqual({ state: 'revoked' });
+
+    const user = freshFile();
+    const globalFile = freshFile();
+    writeFileSync(user, trusting);
+    writeFileSync(globalFile, revoked);
+    expect(new KnownHostsStore(user, globalFile).verify('prod.example', 22, key)).toEqual({ state: 'revoked' });
+  });
+
   it('honors @revoked markers', () => {
     const file = freshFile();
     const key = makeKey();

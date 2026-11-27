@@ -86,6 +86,7 @@ export class KnownHostsStore {
     const names = hostNames(host, port);
     const keyType = hostKeyType(key);
     const keyB64 = key.toString('base64');
+    let trusted = false;
     let previous: string | undefined;
 
     for (const file of [...this.userFiles, ...this.globalFiles]) {
@@ -94,11 +95,14 @@ export class KnownHostsStore {
         if (entry.keyType !== keyType || !entryMatches(entry.hosts, names)) continue;
         if (entry.keyB64 === keyB64) {
           if (entry.marker === 'revoked') return { state: 'revoked' };
-          return { state: 'ok' };
+          // Read on: as in OpenSSH, a @revoked line wins in whatever file or order it stands.
+          trusted = true;
+        } else {
+          previous ??= fingerprintSha256(Buffer.from(entry.keyB64, 'base64'));
         }
-        previous ??= fingerprintSha256(Buffer.from(entry.keyB64, 'base64'));
       }
     }
+    if (trusted) return { state: 'ok' };
     return previous ? { state: 'changed', previous } : { state: 'unknown' };
   }
 
