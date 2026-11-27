@@ -221,6 +221,29 @@ function openHistory(database: MuxusDatabase): Promise<SessionHistoryStore> {
   });
 }
 
+/** The transcript of output read in these chunks, and where its timed lines start. */
+function normalized(chunks: readonly Buffer[]): { transcript: string; lineOffsets: number[] } {
+  const normalizer = new TerminalTextNormalizer();
+  let transcript = '';
+  const lineOffsets: number[] = [];
+  const take = (text: string) => {
+    for (const stamp of normalizer.takeLineTimestamps()) lineOffsets.push(transcript.length + stamp.offset);
+    transcript += text;
+  };
+  for (const chunk of chunks) take(normalizer.write(chunk, '2026-09-24T10:00:00.000Z'));
+  take(normalizer.finish());
+  return { transcript, lineOffsets };
+}
+
+function expectSameHoweverSplit(output: string): void {
+  const bytes = Buffer.from(output);
+  const whole = normalized([bytes]);
+  for (let cut = 1; cut < bytes.length; cut += 1) {
+    expect(normalized([bytes.subarray(0, cut), bytes.subarray(cut)])).toEqual(whole);
+  }
+  expect(normalized([...bytes].map((byte) => Buffer.from([byte])))).toEqual(whole);
+}
+
 describe('TerminalTextNormalizer', () => {
   it('strips split ANSI/OSC payloads while preserving readable line breaks', () => {
     const normalizer = new TerminalTextNormalizer();
@@ -256,6 +279,46 @@ describe('TerminalTextNormalizer', () => {
     expect(transcript).not.toContain('lll');
     expect(transcript).not.toContain('ppwd');
     expect(transcript).not.toContain('%');
+  });
+
+  it('copies runs of text over, past and between other characters as a screen would', () => {
+    for (const [output, transcript] of [
+      ['\x1b]0;title\x07\x1b[1;31;40;4mred\x1b[0m plain\r\n', 'red plain\n'],
+      ['abcdef\rXY\r\n', 'XYcdef\n'],
+      ['ab\x7fcd\ta\x1b[5Cb\r\n', 'abcd    a     b\n'],
+      ['naïve café — 日本語 🎉!\x1b[2D?\r\n', 'naïve café — 日本語 ?!\n'],
+      ['\x1bP1$r0m\x1b\\after dcs\x1b[2 q\r\n', 'after dcs\n'],
+      ['12345\x1b[3D\x1b[P\x1b[@-\x1b[X\r\n', '12- 5\n'],
+      ['abc\x1b[2Gx\x1b[5`y\x1b[sz\x1b[u!\r\n', 'axc y!\n'],
+      ['top\r\nbottom\x1b[A\rT\x1b[B\rB\r\n', 'Top\nBottom\n'],
+      ['one\r\ntwo\x1b[F1\x1b[E2\r\n', '1ne\n2wo\n'],
+      ['ab\r\ncd\x1b[1;2HX\x1b[2dY\x1b[fZ', 'ZX\ncdY'],
+      ['ab\r\ncd\x1b[A\x1b[Jx\r\n', 'abx\n'],
+      ['prompt$   \r\n', 'prompt$\n'],
+    ] as const) {
+      expect(normalized([Buffer.from(output)]).transcript).toBe(transcript);
+      expectSameHoweverSplit(output);
+    }
+  });
+
+  it('dates a line by the last text written to it', () => {
+    const normalizer = new TerminalTextNormalizer();
+    normalizer.write(Buffer.from('ab'), '2026-09-24T10:00:01.000Z');
+    normalizer.write(Buffer.from('c'), '2026-09-24T10:00:02.000Z');
+    normalizer.write(Buffer.from('\r\n'), '2026-09-24T10:00:03.000Z');
+    expect(normalizer.finish()).toBe('abc\n');
+    expect(normalizer.takeLineTimestamps()).toEqual([{ offset: 0, recordedAt: '2026-09-24T10:00:02.000Z' }]);
+  });
+
+  it('reads output the same however it is split into chunks', () => {
+    for (const output of [
+      'one\r\n\x1b[31mred\x1b[0m \x1b]0;secret title\x07two\r\nthree',
+      '~          14:10:57\r\n❯ lll\r\x1b[K❯ ll\r\ntotal 271M\r\n%                 \r~          14:10:59\r\n❯ ppwd\r\x1b[K❯ pwd\r\n/home/flschwar\r\n',
+      'prompt> status\r\nloading 1%\r\x1b[2Kready\r\n✓',
+      'Downloading 10%\rDownloading 100%\r\n',
+    ]) {
+      expectSameHoweverSplit(output);
+    }
   });
 
   it('reconciles carriage-return progress updates instead of duplicating them', () => {

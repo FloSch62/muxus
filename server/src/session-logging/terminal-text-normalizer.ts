@@ -56,8 +56,28 @@ export class TerminalTextNormalizer {
   }
 
   private process(decoded: string): void {
-    for (const char of decoded) {
-      const code = char.codePointAt(0)!;
+    for (let index = 0; index < decoded.length; index += 1) {
+      let code = decoded.charCodeAt(index);
+      if (this.state === 'text' && code >= 0x20 && code < 0x7f) {
+        let end = index + 1;
+        while (end < decoded.length) {
+          const next = decoded.charCodeAt(end);
+          if (next < 0x20 || next >= 0x7f) break;
+          end += 1;
+        }
+        this.putRun(decoded, index, end);
+        index = end - 1;
+        continue;
+      }
+      let char = decoded[index]!;
+      if (code >= 0xd800 && code <= 0xdbff && index + 1 < decoded.length) {
+        const low = decoded.charCodeAt(index + 1);
+        if (low >= 0xdc00 && low <= 0xdfff) {
+          char = decoded.slice(index, index + 2);
+          code = decoded.codePointAt(index)!;
+          index += 1;
+        }
+      }
       if (this.state === 'text') {
         if (code === 0x1b) {
           this.state = 'escape';
@@ -134,6 +154,14 @@ export class TerminalTextNormalizer {
     this.cursorCol += 1;
   }
 
+  /** `put` for each character of `text` from `start` to `end`. */
+  private putRun(text: string, start: number, end: number): void {
+    const row = this.ensureRow(this.cursorRow);
+    while (row.length < this.cursorCol) row.push(' ');
+    for (let index = start; index < end; index += 1) row[this.cursorCol++] = text[index]!;
+    this.rowTimes[this.cursorRow] = this.currentTime;
+  }
+
   private handleEscape(final: string): void {
     if (final === '7') {
       this.savedCursor = [this.cursorRow, this.cursorCol];
@@ -164,6 +192,8 @@ export class TerminalTextNormalizer {
   }
 
   private handleCsi(final: string): void {
+    // SGR and the other sequences that move nothing skip parameter parsing.
+    if (!CURSOR_CSI_FINALS.has(final)) return;
     const privateMode = /^[?>]/.test(this.csi);
     const raw = this.csi.replace(/^[?>]/, '');
     const params = raw
@@ -338,6 +368,8 @@ export class TerminalTextNormalizer {
   }
 }
 
+const CURSOR_CSI_FINALS = new Set('ABCDEFG`HfdJKP@Xsu');
+
 /**
  * Cursor positions and counts are clamped well beyond any real screen, so a
  * corrupt or hostile sequence cannot make the reconciler allocate gigabytes.
@@ -347,5 +379,5 @@ const MAX_CURSOR = 4096;
 function lineText(row: readonly string[]): string {
   let end = row.length;
   while (end > 0 && row[end - 1] === ' ') end -= 1;
-  return row.slice(0, end).join('');
+  return (end === row.length ? row : row.slice(0, end)).join('');
 }
