@@ -103,6 +103,20 @@ describe('TelnetCodec', () => {
     test.codec.feed(Buffer.from([0, 66, 13, 10, 67]));
     expect(Buffer.concat(test.received)).toEqual(Buffer.from([65, 13, 66, 13, 10, 67]));
   });
+
+  it('keeps only the start of a sub-negotiation the server never ends', () => {
+    const test = codec();
+    test.codec.feed(Buffer.from([IAC, DO, TTYPE, IAC, SB, TTYPE, 1]));
+    const data = Buffer.alloc(1024 * 1024, 0x41);
+    // Doubled IACs are one data byte each.
+    const escapedIacs = Buffer.alloc(64 * 1024, IAC);
+    for (let i = 0; i < 16; i++) test.codec.feed(i % 2 ? escapedIacs : data);
+    expect((test.codec as unknown as { subData: number[] }).subData.length).toBe(4096);
+
+    // IAC SE still ends it, and the terminal gets what follows.
+    test.codec.feed(Buffer.from([IAC, SE, ...Buffer.from('login:')]));
+    expect(Buffer.concat(test.received).toString()).toBe('login:');
+  });
 });
 
 describe('TelnetTransport', () => {
