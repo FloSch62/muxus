@@ -176,7 +176,13 @@ rejected.
 
 `ProxyCommand` is supported as a transport. Muxus runs the command and speaks SSH over its
 stdin/stdout, which supports tools such as `cloudflared access ssh` and corporate
-`ProxyCommand` wrappers.
+`ProxyCommand` wrappers. Names from your own `ssh_config` and your own saved hosts reach
+the command through `%h`, `%n` and `%r` as written. Other names, such as those of a shared
+sessions list or one typed to connect, are checked the way OpenSSH checks names on its
+command line: they must not start with `-` or contain characters a shell acts on, such as
+quotes, `;`, `|` or parentheses. A host name must not contain spaces, `$` or `\` either; a
+user name may, as in `DOMAIN\user`. A name that does not pass is refused, and so is the
+connection.
 
 Forwards declared on the block (`LocalForward`, `RemoteForward`, `DynamicForward`) start
 with the session, and `ForwardAgent` applies when an agent is present.
