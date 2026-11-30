@@ -112,6 +112,10 @@ A log file is a plain-text record of a session, written while it runs and kept a
 history. There is nothing to export afterwards: the file is complete when the session ends,
 and readable at any point before that.
 
+A log file only holds what arrives after it is started. To keep what a terminal already
+shows, without logging the session, use
+[**Save output as text…**](terminal.md#copy-paste-and-export) instead.
+
 **Log session to file…** in the terminal-actions menu or a tab's context menu asks where to
 write, offering a free name in the log folder; the desktop app shows the system save dialog.
 An existing file is added to, never replaced. **Stop logging to file** closes the file, as

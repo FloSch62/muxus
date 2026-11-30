@@ -61,7 +61,6 @@ import {
 import { openCompare, terminalCompareText } from '../compare-sources.js';
 import { loadCompareDialog, loadMonacoTextEditor, loadRemoteEditorWorkspace } from '../lazy-features.js';
 import { IS_MAC } from '../platform.js';
-import { exportFilename, saveTextFile } from '../save-file.js';
 import { requestCloseTabs } from '../session-actions.js';
 import { showToast } from '../state/toast.js';
 import {
@@ -102,6 +101,7 @@ import {
   resolveKeywordHighlights,
   type KeywordHighlighter,
 } from '../terminal/keyword-highlighting.js';
+import { saveTerminalOutput } from '../terminal/save-output.js';
 import { registerTerminal } from '../terminal/terminal-registry.js';
 import { typedInput } from '../terminal/typed-input.js';
 import { formatSshSessionSummary } from '../terminal/ssh-session-summary.js';
@@ -330,7 +330,6 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
   const wsRef = useRef<WebSocket | null>(null);
   const searchRef = useRef<SearchAddon | null>(null);
   const terminalInputReadyRef = useRef(false);
-  const serializeRef = useRef<SerializeAddon | null>(null);
   const imageRef = useRef<ImageAddon | null>(null);
   const webglAddonRef = useRef<WebglAddon | null>(null);
   const keywordHighlighterRef = useRef<KeywordHighlighter | null>(null);
@@ -767,7 +766,6 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
     searchRef.current = search;
     term.loadAddon(search);
     const serialize = new SerializeAddon();
-    serializeRef.current = serialize;
     term.loadAddon(serialize);
     const onSearchResults = search.onDidChangeResults(setSearchResult);
     term.open(el);
@@ -1848,7 +1846,6 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
       setPasteProgress(tab.id, undefined);
       term.dispose();
       searchRef.current = null;
-      serializeRef.current = null;
       imageRef.current = null;
       webglAddonRef.current = null;
       keywordHighlighterRef.current = null;
@@ -2256,27 +2253,25 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
         <Divider />
         <MenuItem
           onClick={() => {
-            const term = termRef.current;
-            if (term) saveTextFile(exportFilename(tab.title, 'txt'), bufferText(term.buffer.active));
+            saveTerminalOutput(tab.id, 'text');
             closeCtxMenu();
           }}
         >
           <ListItemIcon>
             <DescriptionOutlinedIcon fontSize="small" />
           </ListItemIcon>
-          <ListItemText>Export as text</ListItemText>
+          <ListItemText>Save output as text…</ListItemText>
         </MenuItem>
         <MenuItem
           onClick={() => {
-            const serialize = serializeRef.current;
-            if (serialize) saveTextFile(exportFilename(tab.title, 'html'), serialize.serializeAsHTML({ includeGlobalBackground: true }), 'text/html');
+            saveTerminalOutput(tab.id, 'html');
             closeCtxMenu();
           }}
         >
           <ListItemIcon>
             <CodeOutlinedIcon fontSize="small" />
           </ListItemIcon>
-          <ListItemText>Export as HTML</ListItemText>
+          <ListItemText>Save output as HTML…</ListItemText>
         </MenuItem>
         <MenuItem
           onMouseEnter={() => void loadCompareDialog()}

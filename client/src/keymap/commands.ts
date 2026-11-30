@@ -15,6 +15,7 @@ import { broadcastTerminalInput } from '../state/multi-exec.js';
 import { usePrefsStore } from '../state/prefs.js';
 import { PANE_RESIZE_STEP, isRemoteSessionTab, useTabsStore } from '../state/tabs.js';
 import { useUiStore } from '../state/ui.js';
+import { saveTerminalOutput } from '../terminal/save-output.js';
 import { sendBreak } from '../terminal/send-break.js';
 import { requestSendTextFile } from '../terminal/send-text-file.js';
 import { terminalHandle } from '../terminal/terminal-registry.js';
@@ -439,6 +440,22 @@ export const KEY_COMMANDS: readonly KeyCommand[] = [
       handle.clear();
       return true;
     },
+  },
+  {
+    id: 'terminal.save-output',
+    title: 'Save terminal output as text…',
+    category: 'terminal',
+    defaultChords: [],
+    keywords: ['export', 'file', 'scrollback', 'buffer', 'download', 'txt', 'log'],
+    run: () => saveTerminalOutput(tabs().activeId, 'text'),
+  },
+  {
+    id: 'terminal.save-output-html',
+    title: 'Save terminal output as HTML…',
+    category: 'terminal',
+    defaultChords: [],
+    keywords: ['export', 'file', 'scrollback', 'buffer', 'download', 'colors', 'colours'],
+    run: () => saveTerminalOutput(tabs().activeId, 'html'),
   },
   {
     id: 'terminal.multi-exec',

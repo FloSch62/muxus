@@ -64,6 +64,7 @@ resetting them.
 | Find in terminal | ++ctrl+shift+f++ |
 | Select all output | ++ctrl+shift+a++ |
 | Clear scrollback | ++ctrl+shift+k++ |
+| [Save terminal output](../guide/terminal.md#copy-paste-and-export) as text / as HTML | *(unbound by default)* |
 | Toggle [multi-execution](../guide/commands.md#multi-execution) | ++ctrl+shift+m++ |
 | [Send BREAK](../guide/telnet-serial.md#send-break) to a serial or Telnet session | *(unbound by default)* |
 | [Send text file…](../guide/terminal.md#sending-a-text-file) to a serial, Telnet or SSH session | *(unbound by default)* |

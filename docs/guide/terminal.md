@@ -139,7 +139,12 @@ expression options. Every match is marked in the scrollbar.
   convention), always paste, or a context menu.
 - **Select all** ++ctrl+shift+a++, **copy all output** and **clear scrollback**
   ++ctrl+shift+k++ are in the terminal-actions menu.
-- **Export** writes the buffer as plain text, or as **HTML that preserves the colours**.
+- **Save output as text…** and **Save output as HTML…** write what the terminal holds, the
+  scrollback and the screen, to a file: plain text, or **HTML that preserves the colours**.
+  Session logging does not have to be on, and the session may already have ended. Both are in
+  the terminal-actions menu and the [quick launcher](quick-launcher.md); a tab's right-click
+  menu has the text one. They are also in the terminal's context menu, if right-click is set
+  to open one. Neither has a key until you [record one](../reference/keyboard-shortcuts.md).
 - **Compare with…** in the context menu compares the selection, or the whole buffer when
   nothing is selected, with another terminal, a history record or a file. See
   [Comparing](session-history.md#comparing).
