@@ -26,13 +26,13 @@ stdenv.mkDerivation (finalAttrs: let
   hasEngine = lib.versionAtLeast finalAttrs.version "0.16";
 in {
   pname = "muxus";
-  version = "0.16.2";
+  version = "0.16.3";
 
   src = fetchFromGitHub {
     owner = "FloSch62";
     repo = "muxus";
     tag = "v${finalAttrs.version}";
-    hash = "sha256-vN6GgDaW8hXB8rpDpIyFaeC46gkmRrzdcjV/dOi/1sY=";
+    hash = "sha256-+8Zr7UAVv8sGPxQV2da4OcH16raw26Ls90XhxaeepoA=";
   };
 
   # Everything the desktop app needs; leaves out the test workspace.
