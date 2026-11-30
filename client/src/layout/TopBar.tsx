@@ -39,7 +39,6 @@ import { copyToClipboard } from '../clipboard.js';
 import { layout } from '../theme.js';
 import { setTitleBarHeight } from '../titlebar-overlay.js';
 import { useChordLabel } from '../keymap/hints.js';
-import { exportFilename, saveTextFile } from '../save-file.js';
 import { requestLogSessionToFile } from '../session-actions.js';
 import { showToast } from '../state/toast.js';
 import { usePrefsStore } from '../state/prefs.js';
@@ -47,6 +46,7 @@ import { useTabsStore } from '../state/tabs.js';
 import { useUiStore } from '../state/ui.js';
 import { useWorkspacesStore } from '../state/workspaces.js';
 import { canSendBreak, isLineSession, sendBreak, supportsBreak } from '../terminal/send-break.js';
+import { saveTerminalOutput } from '../terminal/save-output.js';
 import { canSendTextFile, requestSendTextFile } from '../terminal/send-text-file.js';
 import { terminalHandle } from '../terminal/terminal-registry.js';
 import { ChordHint, withChord } from '../components/ChordHint.js';
@@ -70,6 +70,8 @@ export const TopBar = memo(function TopBar() {
   const sidebarChord = useChordLabel('app.sidebar');
   const findChord = useChordLabel('terminal.find');
   const selectAllChord = useChordLabel('terminal.select-all');
+  const saveOutputChord = useChordLabel('terminal.save-output');
+  const saveOutputHtmlChord = useChordLabel('terminal.save-output-html');
   const clearChord = useChordLabel('terminal.clear');
   const zoomInChord = useChordLabel('terminal.zoom-in');
   const zoomOutChord = useChordLabel('terminal.zoom-out');
@@ -226,26 +228,26 @@ export const TopBar = memo(function TopBar() {
         <MenuItem
           onClick={() => {
             closeMenu();
-            const text = handle()?.bufferText();
-            if (text !== undefined && activeTab) saveTextFile(exportFilename(activeTab.title, 'txt'), text);
+            saveTerminalOutput(activeTab?.id, 'text');
           }}
         >
           <ListItemIcon>
             <DescriptionOutlinedIcon fontSize="small" />
           </ListItemIcon>
-          <ListItemText>Export as text</ListItemText>
+          <ListItemText>Save output as text…</ListItemText>
+          <ChordHint chord={saveOutputChord} />
         </MenuItem>
         <MenuItem
           onClick={() => {
             closeMenu();
-            const html = handle()?.bufferHtml();
-            if (html !== undefined && activeTab) saveTextFile(exportFilename(activeTab.title, 'html'), html, 'text/html');
+            saveTerminalOutput(activeTab?.id, 'html');
           }}
         >
           <ListItemIcon>
             <CodeOutlinedIcon fontSize="small" />
           </ListItemIcon>
-          <ListItemText>Export as HTML (colors)</ListItemText>
+          <ListItemText>Save output as HTML…</ListItemText>
+          <ChordHint chord={saveOutputHtmlChord} />
         </MenuItem>
         {activeTab?.loggingEnabled !== undefined ? <Divider /> : null}
         {activeTab?.loggingEnabled !== undefined ? (

@@ -30,6 +30,7 @@ import CheckIcon from '@mui/icons-material/Check';
 import CloseFullscreenOutlinedIcon from '@mui/icons-material/CloseFullscreenOutlined';
 import CloseIcon from '@mui/icons-material/Close';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
+import DescriptionOutlinedIcon from '@mui/icons-material/DescriptionOutlined';
 import DriveFileMoveOutlinedIcon from '@mui/icons-material/DriveFileMoveOutlined';
 import DriveFileRenameOutlineIcon from '@mui/icons-material/DriveFileRenameOutline';
 import EditNoteOutlinedIcon from '@mui/icons-material/EditNoteOutlined';
@@ -90,6 +91,7 @@ import {
 import { findPane } from '../state/workspace-layout.js';
 import { layout, statusTextColor } from '../theme.js';
 import { useMultiExecStore } from '../state/multi-exec.js';
+import { saveTerminalOutput } from '../terminal/save-output.js';
 import { canSendBreak, isLineSession, sendBreak, supportsBreak } from '../terminal/send-break.js';
 import { canSendTextFile, requestSendTextFile } from '../terminal/send-text-file.js';
 import { terminalHandle } from '../terminal/terminal-registry.js';
@@ -255,6 +257,7 @@ export function TabStrip({
   const splitUpChord = useChordLabel('pane.split.up');
   const zoomChord = useChordLabel('pane.zoom');
   const closePaneChord = useChordLabel('pane.close');
+  const saveOutputChord = useChordLabel('terminal.save-output');
   const sendBreakChord = useChordLabel('terminal.send-break');
   const sendTextFileChord = useChordLabel('terminal.send-text-file');
 
@@ -1552,6 +1555,20 @@ export function TabStrip({
             <ListItemText>
               {menuTab?.logFilePath ? 'Stop logging to file' : 'Log session to file…'}
             </ListItemText>
+          </MenuItem>
+        )}
+        {menuTabWithoutTerminal ? null : (
+          <MenuItem
+            onClick={() => {
+              saveTerminalOutput(menuTab?.id, 'text');
+              setMenu(null);
+            }}
+          >
+            <ListItemIcon>
+              <DescriptionOutlinedIcon fontSize="small" />
+            </ListItemIcon>
+            <ListItemText>Save output as text…</ListItemText>
+            <ChordHint chord={saveOutputChord} />
           </MenuItem>
         )}
         {supportsBreak(menuTab) ? (
