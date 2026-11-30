@@ -937,14 +937,15 @@ async function handleSession(
   const sshLoginSequence = profile.environment ? undefined : prepareLoginSequence(sshHost);
 
   // Flow control: a runaway `cat hugefile` must neither balloon the ws buffer
-  // nor outrun session history.
+  // nor outrun session history. The drain poll only runs while paused, so an idle session sets no timer.
   let paused = false;
-  const resumeTimer = setInterval(() => {
-    if (paused && socket.bufferedAmount < BACKPRESSURE_HIGH / 2 && !recorder?.historyBehind()) {
-      paused = false;
-      stream.resume();
-    }
-  }, BACKPRESSURE_POLL_MS);
+  let resumeTimer: NodeJS.Timeout | undefined;
+  const resumeWhenDrained = () => {
+    if (socket.bufferedAmount >= BACKPRESSURE_HIGH / 2 || recorder?.historyBehind()) return;
+    clearInterval(resumeTimer);
+    paused = false;
+    stream.resume();
+  };
 
   stream.on('data', (chunk: Buffer) => {
     recorder?.output(chunk);
@@ -955,6 +956,7 @@ async function handleSession(
     if (!paused && (socket.bufferedAmount > BACKPRESSURE_HIGH || recorder?.historyBehind())) {
       paused = true;
       stream.pause();
+      resumeTimer = setInterval(resumeWhenDrained, BACKPRESSURE_POLL_MS);
     }
   });
   let exitCode: number | undefined;
@@ -1046,12 +1048,13 @@ function attachTerminalTransport(
 
   let paused = false;
   let closed = false;
-  const resumeTimer = setInterval(() => {
-    if (paused && socket.bufferedAmount < BACKPRESSURE_HIGH / 2 && !recorder.historyBehind()) {
-      paused = false;
-      transport.resume();
-    }
-  }, BACKPRESSURE_POLL_MS);
+  let resumeTimer: NodeJS.Timeout | undefined;
+  const resumeWhenDrained = () => {
+    if (socket.bufferedAmount >= BACKPRESSURE_HIGH / 2 || recorder.historyBehind()) return;
+    clearInterval(resumeTimer);
+    paused = false;
+    transport.resume();
+  };
 
   const unsubscribeData = transport.onData((data) => {
     recorder.output(data);
@@ -1061,6 +1064,7 @@ function attachTerminalTransport(
     if (!paused && (socket.bufferedAmount > BACKPRESSURE_HIGH || recorder.historyBehind())) {
       paused = true;
       transport.pause();
+      resumeTimer = setInterval(resumeWhenDrained, BACKPRESSURE_POLL_MS);
     }
   });
   let finished = false;
