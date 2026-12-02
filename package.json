@@ -30,8 +30,8 @@
     "record-docs": "node hack/record.mjs && THEME=dark node hack/record.mjs"
   },
   "devDependencies": {
-    "oxlint": "^1.94.0",
-    "oxlint-tsgolint": "^7.0.2007",
+    "oxlint": "^1.96.0",
+    "oxlint-tsgolint": "^7.0.2009",
     "playwright-core": "^1.65.1",
     "typescript": "^7.0.2"
   }
