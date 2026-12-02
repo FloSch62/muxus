@@ -1,6 +1,6 @@
 {
   "name": "@muxus/ssh-engine",
-  "version": "0.16.3",
+  "version": "0.16.4",
   "private": true,
   "description": "SSH engine for Muxus: transport, channels, SFTP and port forwards on russh, as a Node addon",
   "license": "MIT",
@@ -22,6 +22,6 @@
     "lint": "cargo fmt --check && cargo clippy -- -D warnings && cargo clippy --tests -- -D warnings"
   },
   "devDependencies": {
-    "@napi-rs/cli": "^3.10.12"
+    "@napi-rs/cli": "^3.11.1"
   }
 }

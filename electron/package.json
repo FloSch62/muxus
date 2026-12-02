@@ -1,6 +1,6 @@
 {
   "name": "@muxus/electron",
-  "version": "0.16.3",
+  "version": "0.16.4",
   "private": true,
   "description": "Muxus desktop app",
   "license": "MIT",
@@ -46,11 +46,11 @@
     "@electron/rebuild": "^4.2.1",
     "@muxus/server": "workspace:*",
     "@types/node": "^24.19.2",
-    "electron": "45.4.1",
+    "electron": "45.5.0",
     "electron-builder": "^26.18.0",
     "electron-updater": "^6.8.11",
     "esbuild": "^0.28.2",
-    "sharp": "^0.35.5",
+    "sharp": "^0.35.6",
     "shell-env": "^4.0.3",
     "typescript": "^7.0.2"
   }

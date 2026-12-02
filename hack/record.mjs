@@ -135,7 +135,7 @@ function overlay() {
       () => {
         ring.style.setProperty('--at', at);
         ring.classList.remove('pulse');
-        void ring.offsetWidth;
+        ring.getBoundingClientRect();
         ring.classList.add('pulse');
       },
       true,

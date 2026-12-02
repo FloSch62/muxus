@@ -254,7 +254,7 @@ function treeFromNotifications(notifications: readonly GnmiNotification[], regis
 }
 
 /** Open the path down to the data and, for small results, everything. */
-function initialExpansion(root: DataNode, requested: readonly string[]): Set<string> {
+function initialExpansion(root: DataNode): Set<string> {
   const expanded = new Set<string>();
   const total = countLeaves(root);
   const walk = (node: DataNode, depth: number) => {
@@ -265,16 +265,14 @@ function initialExpansion(root: DataNode, requested: readonly string[]): Set<str
     }
   };
   for (const child of root.children) walk(child, 0);
-  void requested;
   return expanded;
 }
 
-function useTreeState(root: DataNode, requested: readonly string[]) {
-  const [expanded, setExpanded] = useState(() => initialExpansion(root, requested));
+function useTreeState(root: DataNode) {
+  const [expanded, setExpanded] = useState(() => initialExpansion(root));
   const [version, setVersion] = useState(0);
   useEffect(() => {
-    setExpanded(initialExpansion(root, requested));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    setExpanded(initialExpansion(root));
   }, [root]);
   const toggle = (node: DataNode, expand: boolean) => {
     setExpanded((current) => {
@@ -375,7 +373,7 @@ function GnmiGetView({ run, notifications }: { run: RunRecord; notifications: Gn
   const registry = store.getState().explorer.registry;
   const root = useMemo(() => treeFromNotifications(notifications, registry), [notifications, registry]);
   const requested = (run.draft as GnmiDraft).paths;
-  const tree = useTreeState(root, requested);
+  const tree = useTreeState(root);
   const [filter, setFilter] = useState('');
   const [menu, setMenu] = useState<{ node: DataNode; x: number; y: number } | null>(null);
   const [compare, setCompare] = useState(false);
@@ -645,7 +643,7 @@ function NetconfReplyView({ run, xml }: { run: RunRecord; xml: string }) {
     if (reply?.data && draft.operation !== 'get-schema') mergeXml(tree, reply.data);
     return tree;
   }, [reply, draft.operation]);
-  const tree = useTreeState(root, []);
+  const tree = useTreeState(root);
   const [filter, setFilter] = useState('');
   const [menu, setMenu] = useState<{ node: DataNode; x: number; y: number } | null>(null);
   const [compare, setCompare] = useState(false);
