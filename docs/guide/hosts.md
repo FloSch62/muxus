@@ -130,10 +130,16 @@ goes on following the same lists.
 !!! info "What a list cannot set"
 
     A list changes without you looking at it again, so Muxus ignores the settings in it that
-    run something on your computer or weaken a check: `ProxyCommand`, agent forwarding,
-    remote port forwards, host key checking and the algorithm lists (`KexAlgorithms`,
-    `HostKeyAlgorithms`, `Ciphers`, `MACs`). Passwords are never part of a list; Muxus
-    asks when you connect. A web address with a user name or password in it is refused.
+    run something on your computer or weaken a check: `ProxyCommand`, agent and X11
+    forwarding, remote port forwards, host key checking and the algorithm lists
+    (`KexAlgorithms`, `HostKeyAlgorithms`, `Ciphers`, `MACs`). Passwords are never part of a
+    list; Muxus asks when you connect. A web address with a user name or password in it is
+    refused.
+
+    For the same reason, the list's hosts take only the user name, port and keys of their
+    folder's [shared credentials](#shared-credentials): the folder's password, its
+    password-manager entry, its agent forwarding and its
+    [login sequence](#shared-login-sequence) stay with your own hosts.
 
 ### Share a folder
 
@@ -364,6 +370,9 @@ Instead of a password typed here, the folder can point at a
 from a password manager…**. The entry is then used as the shared password, ahead of one
 saved in the vault.
 
+Hosts that come from a [shared sessions list](#shared-sessions) use the folder's user name,
+port and keys, but never its password or agent forwarding.
+
 ### Shared login sequence
 
 The same dialog's **Login sequence** section sets a
@@ -371,7 +380,8 @@ The same dialog's **Login sequence** section sets a
 the folder, nested folders included. A host that sets its own sequence, or **No login
 sequence**, keeps it; otherwise the nearest folder with a sequence wins, and a subfolder can
 choose **No login sequence** to switch its parent's off. The sequence moves with the folder
-like its credentials.
+like its credentials. Hosts that come from a [shared sessions list](#shared-sessions) never
+run a folder's sequence.
 
 ### Launching a folder
 

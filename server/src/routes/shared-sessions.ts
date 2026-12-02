@@ -46,7 +46,7 @@ const applySchema = z.union([
 /**
  * A list read from a link changes without the user looking at it again, so
  * it does not get to set what runs on this computer or weakens a check:
- * ProxyCommand, agent forwarding, remote forwards, host key checking and the
+ * ProxyCommand, agent and X11 forwarding, remote forwards, host key checking and the
  * algorithm lists stay the user's to set.
  */
 function withoutLocalEffects(host: SharedSessionHost): SharedSessionHost {
@@ -54,6 +54,7 @@ function withoutLocalEffects(host: SharedSessionHost): SharedSessionHost {
   const {
     proxyCommand: _proxyCommand,
     forwardAgent: _forwardAgent,
+    forwardX11: _forwardX11,
     strictHostKeyChecking: _strictHostKeyChecking,
     kexAlgorithms: _kexAlgorithms,
     hostKeyAlgorithms: _hostKeyAlgorithms,

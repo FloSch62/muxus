@@ -11,14 +11,18 @@ and sends nothing elsewhere. This page states what that means in detail.
 
 - The server binds **`127.0.0.1` only**. No configuration makes it listen elsewhere.
 - **Every `/api` request requires the per-run bearer token**, a random value minted at
-  startup. The one exception is a native file-drag download, which uses a short-lived,
-  path-bound ticket issued inside an already-authenticated SFTP listing.
+  startup and compared in constant time. The check follows the route a request reaches,
+  however its path is spelled or percent-encoded. The one exception is a native file-drag
+  download, which uses a short-lived, path-bound ticket issued inside an
+  already-authenticated SFTP listing.
+- **Requests must be addressed to `127.0.0.1` or `localhost`.** Any other `Host` is refused,
+  so a web page on a name that resolves to `127.0.0.1` cannot use the server.
 - **WebSocket upgrades check both the token and the `Origin`** header. Only pages served
   from `127.0.0.1`/`localhost`, or non-browser clients with no `Origin`, may open a
-  terminal socket. This is the DNS-rebinding defence. The one socket without the token is
-  the RDP stream, which the built-in RDP client opens itself; it is still Origin-checked
-  and must present a single-use ticket before it can reach anything (see
-  [Remote desktops](#remote-desktops)).
+  terminal socket. With the `Host` check, this is the DNS-rebinding defence. The one
+  socket without the token is the RDP stream, which the built-in RDP client opens itself;
+  it is still Origin-checked and must present a single-use ticket before it can reach
+  anything (see [Remote desktops](#remote-desktops)).
 - Responses carry a strict **Content-Security-Policy** (`default-src 'self'`,
   `frame-ancestors 'none'`, no `object-src`, no `form-action`), plus `X-Frame-Options`,
   `nosniff`, `no-referrer` and a `Permissions-Policy` that leaves only same-origin
@@ -162,7 +166,13 @@ entries included, applying the same rules as OpenSSH:
 - an unknown host prompts with its fingerprint, and accepting **appends** to
   `known_hosts`;
 - a changed key produces a warning, and accepting performs the `ssh-keygen -R`-style
-  replacement.
+  replacement;
+- a key with a matching `@revoked` entry is refused, wherever that entry stands in
+  either file.
+
+Only a plain host name or address is ever written. A name with a comma, a space, a
+wildcard or a line break, which `known_hosts` would read as further host patterns, is not
+recorded, and the connection is refused.
 
 A fingerprint in an `ssh://` link is an additional check: a key that does not match it is
 refused whatever `known_hosts` says, and a matching key still goes through `known_hosts`
@@ -205,8 +215,9 @@ drive another host's windows. No display is bridged to the Windows clipboard unl
 **Share the clipboard with X11 apps** is turned on, since any forwarding server could
 then read and replace the clipboard. With that isolation, forwarding is on by default
 there. On macOS and Linux, forwarding reaches your desktop's display and is trusted (like
-`ssh -Y`), so it is off unless a host enables it; on macOS the whole feature also stays
-switched off until enabled in Settings. See [Graphical apps (X11)](../guide/x11.md).
+`ssh -Y`), so it is off unless a host enables it, which a shared sessions list cannot do;
+on macOS the whole feature also stays switched off until enabled in Settings. See
+[Graphical apps (X11)](../guide/x11.md).
 
 ## Telnet and serial
 
@@ -288,6 +299,9 @@ from OpenSSH's askpass request to the Muxus prompt and are never stored.
 The Electron build embeds the server in-process, uses context isolation with a narrow
 preload bridge, and blocks unexpected navigation. There is no remote content: everything
 the window loads is served from the local server.
+
+Packaged builds ignore `NODE_OPTIONS` and the `--inspect` switches, and load the app's code
+only from its archive, whose integrity macOS and Windows builds check at startup.
 
 Muxus becomes the handler for `ssh://` and `telnet://` links only when asked in Settings.
 A link is parsed into a host, user and port that are validated like `--connect` targets,

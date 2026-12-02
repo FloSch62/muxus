@@ -1,6 +1,8 @@
+import { execFile } from 'node:child_process';
 import { chmod, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { promisify } from 'node:util';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   createLocalCopy,
@@ -9,6 +11,7 @@ import {
   LocalCopyWatcher,
   LOCAL_COPY_MAX_AGE_MS,
   localCopyFileName,
+  markAsDownloaded,
   purgeStaleLocalCopies,
   runOpener,
   startDetached,
@@ -81,6 +84,14 @@ describe('local copies', () => {
     await chmod(shared, 0o777);
     await expect(createLocalCopy(shared, 'index.html')).rejects.toThrow(/not a private folder/);
     expect(await readdir(shared)).toEqual([]);
+  });
+
+  it.skipIf(process.platform !== 'darwin')('marks a copy as downloaded, so Gatekeeper checks it', async () => {
+    const file = path.join(await scratch(), 'settings.terminal');
+    await writeFile(file, '');
+    await markAsDownloaded(file);
+    const { stdout } = await promisify(execFile)('/usr/bin/xattr', ['-p', 'com.apple.quarantine', file]);
+    expect(stdout.trim()).toMatch(/^0081;[0-9a-f]+;Muxus;$/);
   });
 
   it('removes only copies left alone for longer than the limit', async () => {

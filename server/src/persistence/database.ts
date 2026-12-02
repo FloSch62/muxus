@@ -1133,6 +1133,12 @@ export class MuxusDatabase {
     return optionalString(row?.group_name);
   }
 
+  /** The shared sessions link a Muxus-owned host came from, if any. */
+  sharedSourceForSavedHost(id: string): string | undefined {
+    const row = this.db.prepare('SELECT shared_source_id FROM connection_profiles WHERE id = ?').get(id);
+    return optionalString(row?.shared_source_id);
+  }
+
   /** Whether this OpenSSH alias must avoid SFTP and Unix shell probing. */
   sftpDisabledForAlias(alias: string): boolean {
     const row = this.metadataByAlias.get(alias);

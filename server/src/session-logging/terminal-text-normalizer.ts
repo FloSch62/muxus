@@ -170,7 +170,7 @@ export class TerminalTextNormalizer {
       .split(';')
       .map((value) => (value === '' ? 0 : Number.parseInt(value, 10)))
       .map((value) => (Number.isFinite(value) ? value : 0));
-    const first = params[0] ?? 0;
+    const first = Math.min(params[0] ?? 0, MAX_CURSOR);
     const amount = Math.max(1, first);
 
     if (privateMode && (final === 'h' || final === 'l')) return;
@@ -179,16 +179,16 @@ export class TerminalTextNormalizer {
         this.cursorRow = Math.max(0, this.cursorRow - amount);
         break;
       case 'B':
-        this.cursorRow += amount;
+        this.cursorRow = Math.max(this.cursorRow, Math.min(this.cursorRow + amount, MAX_CURSOR));
         break;
       case 'C':
-        this.cursorCol += amount;
+        this.cursorCol = Math.max(this.cursorCol, Math.min(this.cursorCol + amount, MAX_CURSOR));
         break;
       case 'D':
         this.cursorCol = Math.max(0, this.cursorCol - amount);
         break;
       case 'E':
-        this.cursorRow += amount;
+        this.cursorRow = Math.max(this.cursorRow, Math.min(this.cursorRow + amount, MAX_CURSOR));
         this.cursorCol = 0;
         break;
       case 'F':
@@ -201,8 +201,8 @@ export class TerminalTextNormalizer {
         break;
       case 'H':
       case 'f':
-        this.cursorRow = Math.max(0, (params[0] || 1) - 1);
-        this.cursorCol = Math.max(0, (params[1] || 1) - 1);
+        this.cursorRow = Math.max(0, Math.min(params[0] || 1, MAX_CURSOR) - 1);
+        this.cursorCol = Math.max(0, Math.min(params[1] || 1, MAX_CURSOR) - 1);
         break;
       case 'd':
         this.cursorRow = Math.max(0, amount - 1);
@@ -217,14 +217,15 @@ export class TerminalTextNormalizer {
         this.rowTimes[this.cursorRow] = this.currentTime;
         this.ensureRow(this.cursorRow).splice(this.cursorCol, amount);
         break;
-      case '@':
+      case '@': {
         this.rowTimes[this.cursorRow] = this.currentTime;
-        this.ensureRow(this.cursorRow).splice(
-          this.cursorCol,
-          0,
-          ...Array.from({ length: amount }, () => ' '),
-        );
+        const row = this.ensureRow(this.cursorRow);
+        const length = row.length;
+        row.splice(this.cursorCol, 0, ...Array.from({ length: amount }, () => ' '));
+        // Cells pushed past the right margin fall off, as on a screen.
+        if (row.length > MAX_CURSOR) row.length = Math.max(MAX_CURSOR, length);
         break;
+      }
       case 'X': {
         this.rowTimes[this.cursorRow] = this.currentTime;
         const row = this.ensureRow(this.cursorRow);
@@ -336,6 +337,12 @@ export class TerminalTextNormalizer {
     return output;
   }
 }
+
+/**
+ * Cursor positions and counts are clamped well beyond any real screen, so a
+ * corrupt or hostile sequence cannot make the reconciler allocate gigabytes.
+ */
+const MAX_CURSOR = 4096;
 
 function lineText(row: readonly string[]): string {
   let end = row.length;

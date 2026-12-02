@@ -22,6 +22,8 @@ const TERMINAL_TYPE_IS = 0;
 const TERMINAL_TYPE_SEND = 1;
 const DEFAULT_TERMINAL_TYPE = 'xterm-256color';
 const CONNECT_TIMEOUT_MS = 20_000;
+/** Only TERMINAL-TYPE SEND is read, a few bytes; a server never ending one must not grow memory. */
+const MAX_SUBNEGOTIATION_BYTES = 4096;
 
 type ParserState = 'data' | 'iac' | 'option' | 'sb-option' | 'sb-data' | 'sb-iac';
 
@@ -80,11 +82,11 @@ export class TelnetCodec {
           break;
         case 'sb-data':
           if (byte === IAC) this.state = 'sb-iac';
-          else this.subData.push(byte);
+          else this.pushSubnegotiationByte(byte);
           break;
         case 'sb-iac':
           if (byte === IAC) {
-            this.subData.push(IAC);
+            this.pushSubnegotiationByte(IAC);
             this.state = 'sb-data';
           } else if (byte === SE) {
             this.subnegotiate(this.subOption, this.subData);
@@ -195,6 +197,10 @@ export class TelnetCodec {
     const escaped: number[] = [];
     for (const byte of data) this.pushEscaped(byte, escaped);
     this.send(Buffer.from([IAC, SB, option, ...escaped, IAC, SE]));
+  }
+
+  private pushSubnegotiationByte(byte: number): void {
+    if (this.subData.length < MAX_SUBNEGOTIATION_BYTES) this.subData.push(byte);
   }
 
   private pushEscaped(byte: number, output: number[]): void {

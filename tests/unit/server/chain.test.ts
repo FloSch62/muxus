@@ -5,6 +5,7 @@ import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { savedHostHop, type SshProfile } from '@muxus/shared';
 import {
   buildChain,
+  expandedProxyCommand,
   expandProxyCommand,
   findMetadataAlias,
   listedMetadataAlias,
@@ -445,6 +446,56 @@ describe('ProxyCommand expansion', () => {
         user: 'deploy',
       }),
     ).toBe('proxy % real.internal alias 2222 deploy %x');
+  });
+
+  it('refuses names from outside the user’s configuration that a shell would act on, as OpenSSH does', () => {
+    const tokens = { hostname: 'real.internal', originalHost: 'alias', port: 22, user: 'deploy' };
+    const outside = { host: true, user: true };
+    for (const unsafe of [
+      { hostname: 'jump$(id>/tmp/pwned).corp.example' },
+      { originalHost: 'alias;id' },
+      { user: '`id`' },
+      { user: 'deploy\\' },
+      { hostname: '-oProxyCommand=id' },
+      { hostname: 'a b' },
+    ]) {
+      expect(() => expandProxyCommand('nc %h %p %n %r', { ...tokens, ...unsafe }, outside)).toThrow(
+        /cannot be passed to a ProxyCommand/,
+      );
+    }
+    // Only the names the command uses matter, and a user name may hold `$` and `\`.
+    expect(expandProxyCommand('nc %h %p', { ...tokens, user: '`id`' }, outside)).toBe('nc real.internal 22');
+    expect(expandProxyCommand('nc %h %p %r', { ...tokens, user: 'CORP\\$tester' }, outside)).toBe(
+      'nc real.internal 22 CORP\\$tester',
+    );
+  });
+
+  it('passes the names of the user’s own ssh_config as written, like OpenSSH', () => {
+    const doc = docOf([
+      'Host lab-pc-domain',
+      '  HostName 127.0.0.1',
+      '  Port 2201',
+      '  User CORP\\tester',
+      `  ProxyCommand /bin/sh -c 'exec /usr/bin/nc "$1" "$2"' proxy %h %p %r`,
+    ].join('\n'));
+    expect(expandedProxyCommand(buildChain(doc, { target: 'lab-pc-domain' })[0]!)).toBe(
+      `/bin/sh -c 'exec /usr/bin/nc "$1" "$2"' proxy 127.0.0.1 2201 CORP\\tester`,
+    );
+  });
+
+  it('checks every name a shared list brought, and none of the user’s own saved hosts', () => {
+    const doc = docOf('Host *.corp.example\n  ProxyCommand nc -X 5 -x 127.0.0.1:9 %h %p');
+    const listed = (id: string) => (id === 'from-list' ? 'source-1' : undefined);
+    const chain = (profile: Parameters<typeof buildChain>[1]) =>
+      buildChain(doc, profile, undefined, undefined, undefined, undefined, listed);
+
+    const jump = chain({ target: 'node.lab', useConfig: false, profileId: 'from-list', proxyJump: ['jump$(id).corp.example'] });
+    expect(() => expandedProxyCommand(jump[0]!)).toThrow(/cannot be passed to a ProxyCommand/);
+    const own = { target: 'odd$name', useConfig: false, proxyCommand: 'nc %h %p' };
+    expect(expandedProxyCommand(chain({ ...own, profileId: 'mine' })[0]!)).toBe('nc odd$name 22');
+    expect(() => expandedProxyCommand(chain({ ...own, profileId: 'from-list' })[0]!)).toThrow(
+      /cannot be passed to a ProxyCommand/,
+    );
   });
 });
 

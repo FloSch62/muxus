@@ -1,3 +1,4 @@
+import { timingSafeEqual } from 'node:crypto';
 import path from 'node:path';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -144,6 +145,7 @@ export async function buildApp(config: ServerConfig): Promise<{ app: FastifyInst
       const profile = database.savedHostProfile(id)?.profile;
       return profile?.kind === 'ssh' ? profile : undefined;
     },
+    sharedSourceForProfile: (id) => database.sharedSourceForSavedHost(id),
     folderAuth: folderAuthResolver(database),
     profileFolderAuth: savedProfileFolderAuthResolver(database),
     disableSftpForHost: (alias) => database.sftpDisabledForAlias(alias),
@@ -244,14 +246,23 @@ export async function buildApp(config: ServerConfig): Promise<{ app: FastifyInst
   });
 
   // Bearer-token auth for all /api routes.
+  const expectedAuthorization = Buffer.from(`Bearer ${config.token}`);
   app.addHook('onRequest', async (req, reply) => {
-    if (!req.url.startsWith('/api/')) return;
+    // A page on another name that resolves to 127.0.0.1 is DNS rebinding.
+    if (req.hostname !== '127.0.0.1' && req.hostname !== 'localhost') {
+      await reply.code(421).send({ message: 'misdirected request' });
+      return;
+    }
+    // The route the router matched, not req.url: the router percent-decodes
+    // paths, so /%61pi/... reaches the /api handlers too.
+    const route = req.routeOptions.url;
+    if (!route?.startsWith('/api/')) return;
     // Native HTML file drags cannot attach an Authorization header. This
     // one endpoint uses a short-lived, path-bound ticket issued only in an
     // authenticated SFTP listing response.
-    if (req.method === 'GET' && /^\/api\/sftp\/[^/]+\/drag-download(?:\?|$)/.test(req.url)) return;
-    const header = req.headers.authorization;
-    const ok = header === `Bearer ${config.token}`;
+    if (req.method === 'GET' && route === '/api/sftp/:connId/drag-download') return;
+    const header = Buffer.from(req.headers.authorization ?? '');
+    const ok = header.length === expectedAuthorization.length && timingSafeEqual(header, expectedAuthorization);
     if (!ok) {
       await reply.code(401).send({ message: 'unauthorized' });
     }

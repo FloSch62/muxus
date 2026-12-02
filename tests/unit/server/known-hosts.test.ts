@@ -110,12 +110,43 @@ describe('KnownHostsStore', () => {
     expect(store.verify('example.com', 22, newKey)).toEqual({ state: 'ok' });
   });
 
+  it('lets a @revoked line win after a trusting one, and from the global file', () => {
+    const key = makeKey();
+    const trusting = `prod.example ${hostKeyType(key)} ${key.toString('base64')}\n`;
+    const revoked = `@revoked * ${hostKeyType(key)} ${key.toString('base64')}\n`;
+    const file = freshFile();
+    writeFileSync(file, `${trusting}${revoked}`);
+    expect(new KnownHostsStore(file, missing).verify('prod.example', 22, key)).toEqual({ state: 'revoked' });
+
+    const user = freshFile();
+    const globalFile = freshFile();
+    writeFileSync(user, trusting);
+    writeFileSync(globalFile, revoked);
+    expect(new KnownHostsStore(user, globalFile).verify('prod.example', 22, key)).toEqual({ state: 'revoked' });
+  });
+
   it('honors @revoked markers', () => {
     const file = freshFile();
     const key = makeKey();
     writeFileSync(file, `@revoked example.com ${hostKeyType(key)} ${key.toString('base64')}\n`);
     const store = new KnownHostsStore(file, missing);
     expect(store.verify('example.com', 22, key)).toEqual({ state: 'revoked' });
+  });
+
+  it('records only a literal name, never one that adds patterns of its own', () => {
+    const file = freshFile();
+    const legit = makeKey();
+    writeFileSync(file, `github.com ${hostKeyType(legit)} ${legit.toString('base64')}\n`);
+    const store = new KnownHostsStore(file, missing);
+    const attacker = makeKey();
+    for (const host of ['lab-node,*', 'lab-node *', 'lab-node\n* ssh-ed25519 AAAA']) {
+      expect(() => store.record(host, 22, attacker)).toThrow();
+    }
+    expect(readFileSync(file, 'utf8')).not.toContain('lab-node');
+    expect(store.verify('prod.example', 2222, attacker)).toEqual({ state: 'unknown' });
+
+    for (const host of ['core1.lab.example', '192.0.2.10', 'fe80::1%en0']) store.record(host, 22, attacker);
+    expect(store.verify('fe80::1%en0', 22, attacker)).toEqual({ state: 'ok' });
   });
 
   it('consults the global file read-only', () => {

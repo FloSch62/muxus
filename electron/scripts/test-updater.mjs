@@ -61,6 +61,9 @@ async function packageVersion(version) {
       extends: path.join(projectDir, 'electron-builder.yml'),
       directories: { output },
       extraMetadata: { version },
+      // Playwright attaches to the main process through --inspect, which the
+      // shipped app's fuses turn off. Only this test build keeps it.
+      electronFuses: { enableNodeCliInspectArguments: true },
       publish: [{ provider: 'generic', url: `http://127.0.0.1:${feed.address().port}`, useMultipleRangeRequest: false }],
     },
   });

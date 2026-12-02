@@ -334,6 +334,12 @@ export interface ChainHop {
   folderPasswords?: readonly FolderPasswordRef[];
   /** Target only: the host key an ssh:// link pinned, in canonical form. */
   hostKeyFingerprint?: string;
+  /**
+   * Which of its names came from outside ssh_config and the user's own saved
+   * hosts, such as a shared list's or one given to connect: like the names on
+   * OpenSSH's command line, they reach a ProxyCommand only if no shell would act on them.
+   */
+  outsideNames?: { host: boolean; user: boolean };
 }
 
 /**
@@ -365,6 +371,7 @@ export class SshConnectionManager {
   private readonly loadConfig: () => ConfigDocument;
   private readonly vault: PasswordVault | undefined;
   private readonly savedSshProfile: ((id: string) => SshProfile | undefined) | undefined;
+  private readonly sharedSourceForProfile: ((id: string) => string | undefined) | undefined;
   private readonly passwordManagers: PasswordManagers | undefined;
   private readonly passwordRefs: PasswordRefLookups | undefined;
   private readonly folderAuth: FolderAuthLookup | undefined;
@@ -395,6 +402,8 @@ export class SshConnectionManager {
       passwordRefs?: PasswordRefLookups;
       /** Current database-owned SSH profile, keyed by stable profile ID. */
       savedSshProfile?: (id: string) => SshProfile | undefined;
+      /** The shared sessions link a database-owned host came from, if any. */
+      sharedSourceForProfile?: (id: string) => string | undefined;
       /** Folder-inherited connection defaults per alias (Muxus sidebar folders). */
       folderAuth?: FolderAuthLookup;
       /** Folder defaults for Muxus-owned profiles, keyed by stable profile ID. */
@@ -427,6 +436,7 @@ export class SshConnectionManager {
     this.passwordManagers = options.passwordManagers;
     this.passwordRefs = options.passwordRefs;
     this.savedSshProfile = options.savedSshProfile;
+    this.sharedSourceForProfile = options.sharedSourceForProfile;
     this.folderAuth = options.folderAuth;
     this.profileFolderAuth = options.profileFolderAuth;
     this.disableSftpForHost = options.disableSftpForHost;
@@ -644,6 +654,7 @@ export class SshConnectionManager {
       this.profileFolderAuth,
       this.savedSshProfile,
       this.passwordRefs,
+      this.sharedSourceForProfile,
     );
     const target = chain[chain.length - 1]!;
     const metadataAlias =
@@ -771,6 +782,7 @@ export class SshConnectionManager {
       this.profileFolderAuth,
       this.savedSshProfile,
       this.passwordRefs,
+      this.sharedSourceForProfile,
     );
   }
 
@@ -1659,6 +1671,7 @@ export function buildChain(
   profileFolderAuthFor?: FolderAuthLookup,
   savedProfileFor?: (id: string) => SshProfile | undefined,
   passwordRefs?: PasswordRefLookups,
+  sharedSourceFor?: (id: string) => string | undefined,
 ): ChainHop[] {
   const chain: ChainHop[] = [];
   const visited = new Set<string>();
@@ -1708,6 +1721,13 @@ export function buildChain(
         configuredBase.serverAliveInterval ?? profile.keepaliveIntervalSeconds,
     };
     const user = owner?.user ?? spec.user ?? base.user ?? os.userInfo().username;
+    // OpenSSH checks only the names on its command line (CVE-2023-51385), not
+    // those of the user's own configuration.
+    const ownSavedHost = !!owner?.profileId && !sharedSourceFor?.(owner.profileId);
+    const outsideNames = {
+      host: !ownSavedHost && !(fromConfig && findMetadataAlias(doc, spec.host) !== undefined),
+      user: !ownSavedHost && (owner?.user ?? spec.user) !== undefined,
+    };
     const resolved = owner ? overlayProfile(base, owner, user) : base;
     for (const hopSpec of resolved.proxyJump) {
       const savedId = savedHostHopId(hopSpec);
@@ -1733,6 +1753,7 @@ export function buildChain(
       ...(final && profile.hostKeyFingerprint
         ? { hostKeyFingerprint: profile.hostKeyFingerprint }
         : {}),
+      ...(outsideNames.host || outsideNames.user ? { outsideNames } : {}),
     });
   };
 
@@ -1818,23 +1839,36 @@ function directSettings(hostname: string): ResolvedTarget {
   };
 }
 
-/** Expand the tokens accepted by OpenSSH's ProxyCommand directive. */
+/** What OpenSSH refuses in a host name from its command line (ssh.c valid_hostname). */
+const UNSAFE_HOST_NAME = /^-|[\s\p{Cc}'`"$\\;&<>|(){}]/u;
+/** And in a user name (valid_ruser), which keeps `$` and an inner `\`, as in DOMAIN\user. */
+const UNSAFE_USER_NAME = /^-|[\p{Cc}'`";&<>|(){}]|\s-|\\$/u;
+
+/**
+ * Expand the tokens accepted by OpenSSH's ProxyCommand directive. Names from
+ * outside the user's own configuration pass OpenSSH's command-line checks first.
+ */
 export function expandProxyCommand(
   command: string,
   tokens: { hostname: string; originalHost: string; port: number; user: string },
+  outside: { host: boolean; user: boolean } = { host: false, user: false },
 ): string {
+  const checked = (value: string, unsafe: RegExp | false) => {
+    if (unsafe && unsafe.test(value)) throw new Error(`"${value}" cannot be passed to a ProxyCommand`);
+    return value;
+  };
   return command.replace(/%%|%[hnpr]/g, (token) => {
     switch (token) {
       case '%%':
         return '%';
       case '%h':
-        return tokens.hostname;
+        return checked(tokens.hostname, outside.host && UNSAFE_HOST_NAME);
       case '%n':
-        return tokens.originalHost;
+        return checked(tokens.originalHost, outside.host && UNSAFE_HOST_NAME);
       case '%p':
         return String(tokens.port);
       default:
-        return tokens.user;
+        return checked(tokens.user, outside.user && UNSAFE_USER_NAME);
     }
   });
 }
@@ -1842,12 +1876,16 @@ export function expandProxyCommand(
 /** A hop's ProxyCommand with its tokens filled in, if it has one. */
 export function expandedProxyCommand(hop: ChainHop): string | undefined {
   if (!hop.resolved.proxyCommand) return undefined;
-  return expandProxyCommand(hop.resolved.proxyCommand, {
-    hostname: hop.resolved.hostname,
-    originalHost: hop.spec.host,
-    port: hop.port,
-    user: hop.user,
-  });
+  return expandProxyCommand(
+    hop.resolved.proxyCommand,
+    {
+      hostname: hop.resolved.hostname,
+      originalHost: hop.spec.host,
+      port: hop.port,
+      user: hop.user,
+    },
+    hop.outsideNames,
+  );
 }
 
 /**

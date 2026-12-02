@@ -2,6 +2,7 @@ import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { IPV6_ADDRESS_PATTERN, SSH_HOSTNAME_PATTERN } from '@muxus/shared';
 
 /**
  * Host key verification against the real OpenSSH files: ~/.ssh/known_hosts
@@ -85,6 +86,7 @@ export class KnownHostsStore {
     const names = hostNames(host, port);
     const keyType = hostKeyType(key);
     const keyB64 = key.toString('base64');
+    let trusted = false;
     let previous: string | undefined;
 
     for (const file of [...this.userFiles, ...this.globalFiles]) {
@@ -93,11 +95,14 @@ export class KnownHostsStore {
         if (entry.keyType !== keyType || !entryMatches(entry.hosts, names)) continue;
         if (entry.keyB64 === keyB64) {
           if (entry.marker === 'revoked') return { state: 'revoked' };
-          return { state: 'ok' };
+          // Read on: as in OpenSSH, a @revoked line wins in whatever file or order it stands.
+          trusted = true;
+        } else {
+          previous ??= fingerprintSha256(Buffer.from(entry.keyB64, 'base64'));
         }
-        previous ??= fingerprintSha256(Buffer.from(entry.keyB64, 'base64'));
       }
     }
+    if (trusted) return { state: 'ok' };
     return previous ? { state: 'changed', previous } : { state: 'unknown' };
   }
 
@@ -112,6 +117,11 @@ export class KnownHostsStore {
     // without persisting them. Our atomic sibling-file rewrite cannot apply
     // there, and the device already provides the intended discard semantics.
     if (target === os.devNull) return;
+    // Only a plain name or address: commas, spaces, wildcards or a line break
+    // would add host patterns of their own.
+    if (!SSH_HOSTNAME_PATTERN.test(host) && !IPV6_ADDRESS_PATTERN.test(host)) {
+      throw new Error(`not recording a host key for "${host}"`);
+    }
     const names = hostNames(host, port);
     const keyType = hostKeyType(key);
     fs.mkdirSync(path.dirname(target), { recursive: true, mode: 0o700 });

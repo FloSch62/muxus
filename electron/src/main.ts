@@ -1496,7 +1496,7 @@ ipcMain.handle(
     localCopies.delete(id as string);
     try {
       await copy.handle.close();
-      if (process.platform === 'win32') await markAsDownloaded(copy.file);
+      await markAsDownloaded(copy.file);
       // Taken before the program starts, so whatever it saves counts as a change.
       const info = await stat(copy.file);
       const signature = { size: info.size, mtimeMs: info.mtimeMs, hash: copy.hash.digest('hex') };

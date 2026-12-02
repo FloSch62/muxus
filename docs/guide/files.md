@@ -182,9 +182,9 @@ downloading it by hand first: an HTML page in the browser, an image in a viewer,
 The file is downloaded with the usual progress bar into a private folder of its own, then
 handed to the program. On Linux these copies are kept under `.muxus-open` in your Downloads
 folder, where sandboxed snap applications can read them; on Windows and macOS they are kept
-in the temporary folder. On Windows, the copy carries the same downloaded-from-the-internet
-mark as a browser download. Copies untouched for a day are removed the next time Muxus
-starts or opens a file.
+in the temporary folder. On Windows and macOS, the copy carries the same
+downloaded-from-the-internet mark as a browser download. Copies untouched for a day are
+removed the next time Muxus starts or opens a file.
 
 ### Uploading your changes
 

@@ -10,6 +10,15 @@ files:
 asar: true
 asarUnpack:
   - "**/*.node"
+# Other code of the same user must not run as Muxus and inherit its Keychain
+# and privacy grants. RunAsNode stays on for the security-key askpass relay.
+electronFuses:
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+  # A flipped fuse voids the ad-hoc signature that unsigned Apple silicon builds need.
+  resetAdHocDarwinSignature: true
 extraResources:
   - from: ../client/dist
     to: client
