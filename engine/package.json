@@ -1,6 +1,6 @@
 {
   "name": "@muxus/ssh-engine",
-  "version": "0.16.4",
+  "version": "0.16.5",
   "private": true,
   "description": "SSH engine for Muxus: transport, channels, SFTP and port forwards on russh, as a Node addon",
   "license": "MIT",
