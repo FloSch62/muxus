@@ -147,14 +147,21 @@ export async function resolveProgram(program: string): Promise<string | undefine
 // oxlint-disable-next-line no-control-regex
 const ANSI_COLORS = /\u001b\[[0-9;]*m/g;
 
-/** The last thing a program said on stderr, without log prefixes or colors. */
+/** A line the program itself marked as the error: "error: …", "[ERROR] …". */
+const MARKED_ERROR = /^(?:\[ERROR\]|error:)/i;
+
+/**
+ * What a program said went wrong on stderr, without log prefixes or colors:
+ * the last line it marked as an error, otherwise the last line. An argument
+ * parser follows its error with usage hints, which say nothing on their own.
+ */
 export function cliMessage(result: CliResult, fallback: string): string {
-  const text = (result.stderr.trim() || result.stdout.trim())
+  const lines = (result.stderr.trim() || result.stdout.trim())
     .replace(ANSI_COLORS, '')
     .split(/\r?\n/)
     .map((line) => line.trim())
-    .filter(Boolean)
-    .at(-1);
+    .filter(Boolean);
+  const text = lines.findLast((line) => MARKED_ERROR.test(line)) ?? lines.at(-1);
   if (!text) return fallback;
   // "[ERROR] 2024/01/01 12:00:00 message", as op prints it.
   return text.replace(/^\[ERROR\]\s+\d{4}\/\d{2}\/\d{2}\s+\d{2}:\d{2}:\d{2}\s+/, '').slice(0, 400);

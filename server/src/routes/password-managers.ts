@@ -108,8 +108,14 @@ export function registerPasswordManagerRoutes(app: FastifyInstance, ctx: AppCont
     const { id } = req.params as { id: string };
     const { sync } = req.query as { sync?: string };
     try {
-      const entries = await ctx.passwordManagers.entries(id, { sync: sync === '1' });
-      return await reply.header('cache-control', 'no-store').send({ entries });
+      const warnings: string[] = [];
+      const entries = await ctx.passwordManagers.entries(id, {
+        sync: sync === '1',
+        warn: (message) => warnings.push(message),
+      });
+      return await reply
+        .header('cache-control', 'no-store')
+        .send({ entries, ...(warnings.length > 0 ? { warnings } : {}) });
     } catch (err) {
       return sendPasswordManagerError(reply, err);
     }

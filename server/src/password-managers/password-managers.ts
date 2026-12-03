@@ -140,10 +140,14 @@ export class PasswordManagers {
     return this.describe(row);
   }
 
-  async entries(id: string, options: { sync?: boolean } = {}): Promise<PasswordManagerEntry[]> {
+  /** The source's entries. `warn` hears of each part of the manager that had to be left out. */
+  async entries(
+    id: string,
+    options: { sync?: boolean; warn?: (message: string) => void } = {},
+  ): Promise<PasswordManagerEntry[]> {
     const { provider } = this.require(id);
     if (options.sync) await provider.sync?.();
-    return provider.entries();
+    return provider.entries(options.warn);
   }
 
   /** The entry's password. Throws a PasswordManagerError saying why when it cannot be read. */

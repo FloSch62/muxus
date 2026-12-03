@@ -255,6 +255,8 @@ export interface PasswordManagerEntry {
 
 export interface PasswordManagerEntriesResponse {
   entries: PasswordManagerEntry[];
+  /** Parts of the manager that could not be read, such as one vault of several. */
+  warnings?: string[];
 }
 
 /**
