@@ -1,3 +1,5 @@
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -59,6 +61,7 @@ describe('password manager routes', () => {
     const listed = await request('GET', `/api/password-managers/${source.id}/entries`);
     expect(listed.headers['cache-control']).toBe('no-store');
     expect(listed.json().entries.map((entry: { title: string }) => entry.title)).toEqual(['Core router', 'web1']);
+    expect(listed.json()).not.toHaveProperty('warnings');
     expect(listed.body).not.toContain('hunter2');
     expect(listed.body).not.toContain('router-pw');
 
@@ -67,6 +70,39 @@ describe('password manager routes', () => {
     });
     expect((await request('DELETE', `/api/password-managers/${source.id}`)).json()).toEqual({ deleted: true });
     expect((await request('GET', `/api/password-managers/${source.id}/entries`)).statusCode).toBe(404);
+  });
+
+  it.runIf(process.platform !== 'win32')('lists what could be read and names what could not', async () => {
+    const directory = mkdtempSync(path.join(os.tmpdir(), 'muxus-password-routes-'));
+    try {
+      // A Proton Pass CLI with two vaults, one of which it cannot list.
+      const program = path.join(directory, 'pass-cli');
+      writeFileSync(
+        program,
+        `#!/usr/bin/env node
+const args = process.argv.slice(2);
+const out = (value) => { process.stdout.write(JSON.stringify(value)); process.exit(0); };
+if (args[0] === 'info') out({});
+if (args[0] === 'vault') out({ vaults: [{ name: 'Personal', share_id: 'ok' }, { name: 'Shared', share_id: 'broken' }] });
+if (args.includes('--share-id=ok')) out({ items: [{ id: 'item1', content: { title: 'jump host', content: { Login: { username: 'ops' } } } }] });
+process.stderr.write('error: the vault key could not be opened\\n');
+process.exit(1);
+`,
+      );
+      chmodSync(program, 0o755);
+      const source = (
+        await request('POST', '/api/password-managers', { kind: 'protonpass', config: { program } })
+      ).json() as PasswordManagerSource;
+      expect(source).toMatchObject({ kind: 'protonpass', state: 'ready' });
+
+      const listed = await request('GET', `/api/password-managers/${source.id}/entries`);
+      expect(listed.json()).toEqual({
+        entries: [{ id: 'share:ok/item1', title: 'jump host', username: 'ops', group: 'Personal' }],
+        warnings: ['The vault “Shared” could not be read: error: the vault key could not be opened'],
+      });
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
   });
 
   it('brings a manager back under the ID a restore gives, and refuses one that is taken', async () => {

@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { BitwardenProvider } from '../../../server/src/password-managers/bitwarden.js';
-import { runCli } from '../../../server/src/password-managers/cli.js';
+import { cliMessage, runCli } from '../../../server/src/password-managers/cli.js';
 import { DashlaneProvider } from '../../../server/src/password-managers/dashlane.js';
 import { LastPassProvider } from '../../../server/src/password-managers/lastpass.js';
 import { OnePasswordProvider } from '../../../server/src/password-managers/onepassword.js';
@@ -62,6 +62,39 @@ describe.runIf(posix)('running a password manager program', () => {
     expect(await problemOf(runCli(path.join(tmp, 'not-installed'), ['x']))).toBe('unavailable');
     const { program } = fakeProgram('hangs', 'setTimeout(() => {}, 60_000); return;');
     expect(await problemOf(runCli(program, [], { timeoutMs: 300 }))).toBe('timeout');
+  });
+});
+
+describe('what a failed program said', () => {
+  const message = (stderr: string, stdout = '') => cliMessage({ code: 1, stdout, stderr }, 'fallback');
+
+  it('is the line marked as the error, not the usage hints after it', () => {
+    expect(
+      message(
+        [
+          "error: unexpected argument '-k' found",
+          '',
+          "  tip: to pass '-k' as a value, use '-- -k'",
+          '',
+          'Usage: pass-cli item list [OPTIONS] [VAULT_NAME]',
+          '',
+          "For more information, try '--help'.",
+          '',
+        ].join('\n'),
+      ),
+    ).toBe("error: unexpected argument '-k' found");
+    expect(message('\u001b[1;31mError\u001b[0m: Could not find specified account(s).\n')).toBe(
+      'Error: Could not find specified account(s).',
+    );
+    expect(message('[ERROR] 2026/01/02 03:04:05 first\n[ERROR] 2026/01/02 03:04:06 second\nhint\n')).toBe('second');
+  });
+
+  it('is the last line when none is marked, from stdout when stderr is empty', () => {
+    expect(message('gpg: public key decryption failed\ngpg: decryption failed: No secret key\n')).toBe(
+      'gpg: decryption failed: No secret key',
+    );
+    expect(message('', 'Vault is locked.\n')).toBe('Vault is locked.');
+    expect(message(' \n')).toBe('fallback');
   });
 });
 
@@ -241,25 +274,77 @@ if (args[0] === 'read') fail('No matching secret found');
 });
 
 describe.runIf(posix)('Proton Pass', () => {
-  const { program, calls } = fakeProgram(
-    'pass-cli',
-    `
-if (args[0] === 'info') out('Email: me@proton.me\\n');
-if (has('vault', 'list')) out(JSON.stringify({ vaults: [{ name: 'Personal', share_id: 'share1' }, { name: 'Work Stuff' }] }));
-if (has('item', 'list', '--share-id', 'share1')) out(JSON.stringify({ folders: [], items: [
-  { id: 'item1', content: { title: 'jump host', content: { Login: { username: '', email: 'ops@example.com', urls: ['ssh://jump'] } } } },
-] }));
-if (has('item', 'list', '--vault-name', 'Work Stuff')) out(JSON.stringify({ items: [
-  { id: 'item2', share_id: 'share2', content: { title: 'db', content: { Login: { username: 'dba' } } } },
-  { id: 'item3', content: { title: 'by name', content: { Login: { username: 'u' } } } },
-] }));
-if (has('item', 'view', '--share-id', 'share1', '--item-id', 'item1', '--field', 'password')) out('pp-password\\n');
-if (has('item', 'view', '--vault-name', 'Work Stuff', '--item-id', 'item3')) out('by-name-password\\n');
-if (has('item', 'view')) fail('Item not found');
+  /**
+   * A pass-cli holding `vaults`. `items` gives, under a vault's share ID or
+   * name, the items it lists or the error it fails with; `passwords` are
+   * keyed "<share ID or name>/<item ID>".
+   */
+  const passCli = (
+    name: string,
+    vaults: object[],
+    items: Record<string, object[] | string>,
+    passwords: Record<string, string> = {},
+  ) =>
+    fakeProgram(
+      name,
+      `
+// Arguments as clap reads them: "--option=value", or the value in an argument
+// of its own, which is taken for more options when it starts with a hyphen.
+const options = {};
+const words = [];
+for (let i = 0; i < args.length; i++) {
+  const arg = args[i];
+  const at = arg.indexOf('=');
+  if (!arg.startsWith('--')) words.push(arg);
+  else if (at > 0) options[arg.slice(2, at)] = arg.slice(at + 1);
+  else {
+    const value = args[++i] ?? '';
+    const flag = value.slice(0, 2);
+    if (value.startsWith('-')) fail([
+      "error: unexpected argument '" + flag + "' found",
+      '',
+      "  tip: to pass '" + flag + "' as a value, use '-- " + flag + "'",
+      '',
+      'Usage: pass-cli ' + words.join(' ') + ' [OPTIONS]',
+      '',
+      "For more information, try '--help'.",
+    ].join('\\n'), 2);
+    options[arg.slice(2)] = value;
+  }
+}
+const command = words.join(' ');
+const vault = options['share-id'] ?? options['vault-name'];
+if (command === 'info') out('Email: me@proton.me\\n');
+if (command === 'vault list' && options.output === 'json') out(JSON.stringify({ vaults: ${JSON.stringify(vaults)} }));
+if (command === 'item list') {
+  if (options['filter-type'] !== 'login' || options['filter-state'] !== 'active' || options.output !== 'json') fail('bad list arguments', 64);
+  const listed = ${JSON.stringify(items)}[vault];
+  if (typeof listed === 'string') fail(listed);
+  if (listed) out(JSON.stringify({ folders: [], items: listed }));
+  fail('Vault not found');
+}
+if (command === 'item view' && options.field === 'password') {
+  const password = ${JSON.stringify(passwords)}[vault + '/' + options['item-id']];
+  if (password !== undefined) out(password + '\\n');
+  fail('Item not found');
+}
 `,
-  );
+    );
+  const login = (id: string, title: string, username: string, more: object = {}) => ({
+    id,
+    content: { title, content: { Login: { username, ...more } } },
+  });
 
   it('lists logins vault by vault and reads by share and item ID', async () => {
+    const { program, calls } = passCli(
+      'pass-cli',
+      [{ name: 'Personal', share_id: 'share1' }, { name: 'Work Stuff' }],
+      {
+        share1: [login('item1', 'jump host', '', { email: 'ops@example.com', urls: ['ssh://jump'] })],
+        'Work Stuff': [{ ...login('item2', 'db', 'dba'), share_id: 'share2' }, login('item3', 'by name', 'u')],
+      },
+      { 'share1/item1': 'pp-password', 'Work Stuff/item3': 'by-name-password' },
+    );
     const provider = new ProtonPassProvider({ program });
     expect(await provider.status()).toEqual({ state: 'ready' });
     expect(await provider.entries()).toEqual([
@@ -272,6 +357,73 @@ if (has('item', 'view')) fail('Item not found');
     expect(await problemOf(provider.password('share:share1/gone'))).toBe('entry-missing');
     expect(await problemOf(provider.password('item1'))).toBe('entry-missing');
     expect(calls().some((call) => call.includes('--filter-type') && call.includes('login'))).toBe(true);
+  });
+
+  it('reads vaults and items whose ID or name starts with a hyphen', async () => {
+    const { program, calls } = passCli(
+      'pass-cli-hyphens',
+      [{ name: 'Team', share_id: '-kFJjshare==' }, { name: '-archive' }],
+      {
+        '-kFJjshare==': [login('-item9==', 'edge', 'net')],
+        '-archive': [login('-old1', 'old', 'root')],
+      },
+      { '-kFJjshare==/-item9==': 'hyphen-password', '-archive/-old1': 'archive-password' },
+    );
+    const provider = new ProtonPassProvider({ program });
+    expect(await provider.entries()).toEqual([
+      { id: 'vault:-archive/-old1', title: 'old', username: 'root', group: '-archive' },
+      { id: 'share:-kFJjshare==/-item9==', title: 'edge', username: 'net', group: 'Team' },
+    ]);
+    expect(await provider.password('share:-kFJjshare==/-item9==')).toBe('hyphen-password');
+    expect(await provider.password('vault:-archive/-old1')).toBe('archive-password');
+    expect(calls()).toContainEqual([
+      'item',
+      'view',
+      '--share-id=-kFJjshare==',
+      '--item-id=-item9==',
+      '--field',
+      'password',
+    ]);
+  });
+
+  it('leaves out a vault it cannot list and says which one', async () => {
+    const { program } = passCli(
+      'pass-cli-one-broken',
+      [{ name: 'Personal', share_id: 'share1' }, { name: 'Shared', share_id: 'share2' }, { share_id: 'share3' }],
+      {
+        share1: [login('item1', 'jump host', 'ops')],
+        share2: "error: the vault key could not be opened\n\nFor more information, try '--help'.",
+        share3: 'not JSON at all',
+      },
+    );
+    const provider = new ProtonPassProvider({ program });
+    const warnings: string[] = [];
+    expect(await provider.entries((warning) => warnings.push(warning))).toEqual([
+      { id: 'share:share1/item1', title: 'jump host', username: 'ops', group: 'Personal' },
+    ]);
+    expect(warnings).toEqual([
+      'The vault “Shared” could not be read: error: the vault key could not be opened',
+      'A vault could not be read: not JSON at all',
+    ]);
+  });
+
+  it('fails when no vault can be listed, or when the CLI turns out to be signed out', async () => {
+    const vaults = [{ name: 'A', share_id: 'a' }, { name: 'B', share_id: 'b' }];
+    const none = passCli('pass-cli-all-broken', vaults, { a: 'error: first', b: 'error: second' });
+    await expect(new ProtonPassProvider({ program: none.program }).entries()).rejects.toMatchObject({
+      problem: 'failed',
+      message: 'error: first',
+    });
+    const gone = passCli('pass-cli-vault-gone', [vaults[0]!], {});
+    await expect(new ProtonPassProvider({ program: gone.program }).entries()).rejects.toMatchObject({
+      problem: 'entry-missing',
+      message: 'The vault is no longer in Proton Pass.',
+    });
+    const signedOut = passCli('pass-cli-signed-out', vaults, {
+      a: [login('item1', 'jump host', 'ops')],
+      b: 'Error: not logged in',
+    });
+    expect(await problemOf(new ProtonPassProvider({ program: signedOut.program }).entries())).toBe('signed-out');
   });
 });
 

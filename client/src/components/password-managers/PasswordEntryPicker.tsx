@@ -78,6 +78,8 @@ export function PasswordEntryPicker({
     () => filterEntries(entries.data?.entries ?? [], query),
     [entries.data, query],
   );
+  // What had to be left out of the list, such as one vault of several.
+  const warnings = entries.data?.warnings ?? [];
   const suggested = suggestion?.trim();
   const offerSuggestion =
     !!suggested && !query && filterEntries(entries.data?.entries ?? [], suggested).length > 0;
@@ -198,6 +200,17 @@ export function PasswordEntryPicker({
                       Show entries matching “{suggested}”
                     </Button>
                   </Box>
+                ) : null}
+
+                {warnings.length > 0 && !entries.isError && !sync.isError ? (
+                  <Alert severity="warning" variant="outlined" sx={{ mt: 1.5 }}>
+                    {warnings.map((warning, index) => (
+                      // Two vaults can fail with the same words.
+                      <Box key={index} sx={{ overflowWrap: 'anywhere' }}>
+                        {warning}
+                      </Box>
+                    ))}
+                  </Alert>
                 ) : null}
 
                 {entries.isError || sync.isError ? (

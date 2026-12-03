@@ -49,8 +49,12 @@ export interface PasswordManagerProvider {
   lock?(): Promise<void>;
   /** Pull changes from the manager's server before the next listing. */
   sync?(): Promise<void>;
-  /** Every entry that can hold a login password. */
-  entries(): Promise<PasswordManagerEntry[]>;
+  /**
+   * Every entry that can hold a login password. A part of the manager that
+   * cannot be read, such as one vault of several, is left out and named
+   * through `warn`.
+   */
+  entries(warn?: (message: string) => void): Promise<PasswordManagerEntry[]>;
   password(entryId: string): Promise<string>;
   dispose?(): void;
 }
