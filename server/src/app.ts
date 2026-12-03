@@ -132,7 +132,11 @@ export async function buildApp(config: ServerConfig): Promise<{ app: FastifyInst
   const vault = new PasswordVault(database);
   await vault.initialize();
   const passwordManagers = new PasswordManagers(database);
-  const x11 = new LocalX11({ log: app.log, bundledServerDirectory: config.x11ServerDirectory });
+  const x11 = new LocalX11({
+    log: app.log,
+    bundledServerDirectory: config.x11ServerDirectory,
+    bundledServerRunDirectory: config.x11ServerRunDirectory,
+  });
   const connections = new SshConnectionManager(app.log, {
     vault,
     passwordManagers,
