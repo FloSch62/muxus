@@ -3,21 +3,40 @@
 // setup with the generated cookie and confirm a wrong cookie is refused.
 //
 //   node hack/smoke-x11-server.mjs   (after `pnpm build` and `pack:dir`)
+//
+// Options:
+//   --directory DIR       the packaged X server, instead of the unpacked app's
+//   --run-directory DIR   run it from a copy in DIR, as the Microsoft Store build does
 import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
+import { parseArgs } from 'node:util';
 import { LocalX11 } from '../server/dist/x11/local-x11.js';
 import { rewriteX11Setup } from '../server/dist/x11/x11-proxy.js';
 
-const release = path.resolve('electron/release');
-const unpacked = readdirSync(release).filter((name) => /^win-.*unpacked$/.test(name));
-assert.equal(unpacked.length, 1, `Expected one unpacked Windows app in ${release}`);
-const directory = path.join(release, unpacked[0], 'resources', 'vcxsrv');
+const { values: options } = parseArgs({
+  options: { directory: { type: 'string' }, 'run-directory': { type: 'string' } },
+});
+
+function unpackedServerDirectory() {
+  const release = path.resolve('electron/release');
+  const unpacked = readdirSync(release).filter((name) => /^win-.*unpacked$/.test(name));
+  assert.equal(unpacked.length, 1, `Expected one unpacked Windows app in ${release}`);
+  return path.join(release, unpacked[0], 'resources', 'vcxsrv');
+}
+const directory = options.directory ? path.resolve(options.directory) : unpackedServerDirectory();
+const runDirectory = options['run-directory'] ? path.resolve(options['run-directory']) : undefined;
 
 const print = (level) => (obj, msg) => console.log(`[${level}]`, msg ?? '', typeof obj === 'string' ? obj : JSON.stringify(obj));
 const log = { info: print('info'), warn: print('warn'), error: print('error'), debug: () => undefined };
-const x11 = new LocalX11({ log, bundledServerDirectory: directory, env: {}, platform: 'win32' });
+const x11 = new LocalX11({
+  log,
+  bundledServerDirectory: directory,
+  bundledServerRunDirectory: runDirectory,
+  env: {},
+  platform: 'win32',
+});
 
 /**
  * Send a little-endian protocol 11.0 setup request and read the whole reply,

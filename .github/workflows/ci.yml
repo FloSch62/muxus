@@ -157,6 +157,11 @@ jobs:
         if: runner.os == 'Windows'
         run: node hack/smoke-x11-server.mjs
 
+      # The Microsoft Store build runs it from a copy outside its package.
+      - name: Smoke-test bundled X server from a copy
+        if: runner.os == 'Windows'
+        run: node hack/smoke-x11-server.mjs --run-directory "${{ runner.temp }}/muxus-vcxsrv"
+
       # CI exercises AppX without credentials or a reserved product. These
       # placeholder packages are never uploaded or submitted to the Store.
       - name: Smoke-test Microsoft Store packaging

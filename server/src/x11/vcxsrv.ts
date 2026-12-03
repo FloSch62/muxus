@@ -31,9 +31,81 @@ export interface BundledXServerOptions {
   spawnServer?: (executable: string, args: string[], cwd: string) => ChildProcess;
   portInUse?: (port: number) => Promise<boolean>;
   probeServer?: (port: number, auth: X11Auth) => Promise<XServerProbe>;
+  /** Where the Xauthority file and VcXsrv's log go; the temp directory by default. */
   authDirectory?: string;
   /** Display numbers held by sibling servers in this process, shared between them. */
   claimedDisplays?: Set<number>;
+  /** Directory to run the server from when it cannot run where it ships (see stageBundledServer). */
+  resolveDirectory?: () => Promise<string>;
+}
+
+/** Marks a finished copy and names the directory it was made from. */
+const STAGED_MARKER = '.staged';
+
+/**
+ * Make `target` a runnable copy of the server in `source` and return the
+ * directory to run it from. A copy made earlier from the same `source` is
+ * reused.
+ *
+ * The Microsoft Store package needs this. At every start VcXsrv compiles its
+ * keymap by running the xkbcomp.exe next to it through cmd.exe. Windows starts
+ * that cmd.exe outside the package, and a file under WindowsApps can only be
+ * executed with the package identity: xkbcomp is denied, and VcXsrv exits
+ * with "Failed to compile keymap". A copy outside the package runs like any
+ * installed program.
+ *
+ * `target` keeps its path across app updates, so a Windows Firewall answer
+ * for vcxsrv.exe stays valid. The package directory is named after its
+ * version, which is how an update is told from the copy already there.
+ */
+export async function stageBundledServer(source: string, target: string): Promise<string> {
+  const marker = path.join(target, STAGED_MARKER);
+  let staged = false;
+  try {
+    const from = await fs.promises.readFile(marker, 'utf8');
+    staged = from === source && fs.existsSync(path.join(target, VCXSRV_EXECUTABLE));
+  } catch {
+    // No copy yet, or one that was interrupted.
+  }
+  try {
+    if (!staged) {
+      await fs.promises.rm(target, { recursive: true, force: true });
+      await fs.promises.cp(source, target, { recursive: true });
+      await fs.promises.writeFile(marker, source);
+    }
+    // What a Store package creates under AppData is kept in a folder of the
+    // package, and only the package's own processes see it at `target`. The
+    // real path is the same for the helpers VcXsrv starts outside of it.
+    return await fs.promises.realpath(target);
+  } catch (err) {
+    throw new Error(`could not copy the bundled X server to ${target}`, { cause: err });
+  }
+}
+
+/** Remove a file that a server may still hold open, which Windows refuses. */
+function removeQuietly(file: string): void {
+  try {
+    fs.rmSync(file, { force: true });
+  } catch {
+    // Left for the next server on this display to overwrite.
+  }
+}
+
+/** How much of VcXsrv's log is kept when it stops by itself. */
+const LOG_TAIL_LINES = 8;
+
+/** The last lines of VcXsrv's log, which name the reason it stopped. */
+function readLogTail(file: string): string[] | undefined {
+  try {
+    const lines = fs
+      .readFileSync(file, 'utf8')
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean);
+    return lines.length > 0 ? lines.slice(-LOG_TAIL_LINES) : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -73,6 +145,7 @@ export class BundledXServer {
   private running?: RunningXServer;
   private child?: ChildProcess;
   private authFile?: string;
+  private logFile?: string;
   /** Display number this server holds in the shared claim set. */
   private claimed?: number;
   private closed = false;
@@ -83,9 +156,6 @@ export class BundledXServer {
     private readonly options: BundledXServerOptions = {},
   ) {}
 
-  get executable(): string {
-    return path.join(this.directory, VCXSRV_EXECUTABLE);
-  }
 
   /**
    * Start the server if it is not running; concurrent callers share one
@@ -115,6 +185,8 @@ export class BundledXServer {
     this.closed = true;
     this.stop();
     if (this.authFile) fs.rmSync(this.authFile, { force: true });
+    // Usually still open in the server just killed; its exit removes it then.
+    if (this.logFile) removeQuietly(this.logFile);
   }
 
   private stop(): void {
@@ -134,6 +206,8 @@ export class BundledXServer {
   private async start(clipboard: boolean): Promise<RunningXServer> {
     const portInUse = this.options.portInUse ?? loopbackPortInUse;
     const claimed = this.options.claimedDisplays ?? new Set<number>();
+    const directory = (await this.options.resolveDirectory?.()) ?? this.directory;
+    if (this.closed) throw new Error('the X server is shutting down');
     let first = FIRST_DISPLAY;
     for (let attempt = 0; attempt < MAX_START_ATTEMPTS; attempt++) {
       let display: number | undefined;
@@ -149,7 +223,7 @@ export class BundledXServer {
       if (display === undefined) throw new Error('no free X display number for the bundled X server');
       let running: RunningXServer | undefined;
       try {
-        running = await this.launch(display, clipboard);
+        running = await this.launch(directory, display, clipboard);
       } catch (err) {
         this.unclaim();
         throw err;
@@ -162,12 +236,16 @@ export class BundledXServer {
     throw new Error('other programs kept taking the display numbers the bundled X server tried');
   }
 
-  /** Start VcXsrv on `display`; undefined when a different server answers there. */
-  private async launch(display: number, clipboard: boolean): Promise<RunningXServer | undefined> {
+  /** Start VcXsrv from `directory` on `display`; undefined when a different server answers there. */
+  private async launch(directory: string, display: number, clipboard: boolean): Promise<RunningXServer | undefined> {
     const auth: X11Auth = { name: MIT_MAGIC_COOKIE, data: textSafeCookie() };
     const authDirectory = this.options.authDirectory ?? os.tmpdir();
     const authFile = path.join(authDirectory, `muxus-x11-${process.pid}-${display}.Xauthority`);
+    // One name per display: a log that outlives Muxus is overwritten by the
+    // next server on that display instead of piling up.
+    const logFile = path.join(authDirectory, `muxus-x11-${display}.log`);
     if (this.authFile && this.authFile !== authFile) fs.rmSync(this.authFile, { force: true });
+    this.logFile = logFile;
     fs.writeFileSync(
       authFile,
       serializeXauthority([
@@ -193,11 +271,14 @@ export class BundledXServer {
       // A race for the display number must not pop up a modal error box.
       '-silent-dup-error',
       '-notrayicon',
+      // VcXsrv has no console; its log is the only place it says why it stopped.
+      '-logfile',
+      logFile,
     ];
     const spawnServer =
       this.options.spawnServer ??
       ((executable, argv, cwd) => spawn(executable, argv, { cwd, stdio: 'ignore', windowsHide: true }));
-    const child = spawnServer(this.executable, args, this.directory);
+    const child = spawnServer(path.join(directory, VCXSRV_EXECUTABLE), args, directory);
     this.child = child;
     let exited: string | undefined;
     let ready = false;
@@ -206,6 +287,8 @@ export class BundledXServer {
     });
     child.once('exit', (code, signal) => {
       exited ??= `exited with ${signal ?? `code ${code}`}`;
+      const serverLog = readLogTail(logFile);
+      removeQuietly(logFile);
       if (this.child === child) {
         this.child = undefined;
         // A later X11 channel starts a fresh server; a start in progress
@@ -215,7 +298,9 @@ export class BundledXServer {
           this.running = undefined;
           this.unclaim();
         }
-        if (!this.closed) this.log.warn({ display, reason: exited }, 'bundled X server stopped');
+        if (!this.closed) {
+          this.log.warn({ display, reason: exited, serverLog }, 'bundled X server stopped');
+        }
       }
     });
 

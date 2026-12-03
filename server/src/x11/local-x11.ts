@@ -15,6 +15,7 @@ import { connectX11Endpoint, parseDisplay, xauthTarget, type ParsedDisplay } fro
 import {
   BundledXServer,
   VCXSRV_EXECUTABLE,
+  stageBundledServer,
   type BundledXServerOptions,
   type RunningXServer,
 } from './vcxsrv.js';
@@ -25,6 +26,11 @@ export interface LocalX11Options {
   log: FastifyBaseLogger;
   /** Directory of the X server bundled with the Windows app (vcxsrv.exe). */
   bundledServerDirectory?: string;
+  /**
+   * Where to keep a copy of the bundled X server to run it from, for builds
+   * that cannot run it in place (the Microsoft Store package).
+   */
+  bundledServerRunDirectory?: string;
   env?: NodeJS.ProcessEnv;
   platform?: NodeJS.Platform;
   /** Test seam for the bundled server. */
@@ -67,6 +73,8 @@ export class LocalX11 {
   private readonly bundledDisplays = new Map<object, BundledDisplay>();
   /** Display numbers held by this process's bundled servers. */
   private readonly claimedDisplays = new Set<number>();
+  /** The copy of the bundled server all displays run from, made on first use. */
+  private stagedDirectory?: Promise<string>;
   private launchdDisplay?: { value: string | undefined; checkedAt: number };
   /** User choices; unset switches follow the platform default. */
   private settings: X11SettingsUpdate = { clipboard: false };
@@ -77,6 +85,18 @@ export class LocalX11 {
     this.platform = options.platform ?? process.platform;
     this.bundledDirectory = options.bundledServerDirectory;
     this.bundledOptions = { ...options.bundled, claimedDisplays: this.claimedDisplays };
+    const source = options.bundledServerDirectory;
+    const target = options.bundledServerRunDirectory;
+    if (source && target) {
+      this.bundledOptions.resolveDirectory = () => {
+        this.stagedDirectory ??= stageBundledServer(source, target).catch((err: unknown) => {
+          // The next X11 connection tries again.
+          this.stagedDirectory = undefined;
+          throw err;
+        });
+        return this.stagedDirectory;
+      };
+    }
   }
 
   /**

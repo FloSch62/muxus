@@ -1832,6 +1832,16 @@ if (!app.requestSingleInstanceLock(initialCommandLineLaunch ?? {})) {
             : app.isPackaged
               ? path.join(process.resourcesPath, 'vcxsrv')
               : path.resolve(moduleDir, '../vendor/vcxsrv'),
+        // Inside the Store package VcXsrv cannot run its keymap compiler, so
+        // it runs from a copy outside of it.
+        x11ServerRunDirectory:
+          process.platform === 'win32' && isStoreDistribution(distributionMetadata, process.windowsStore === true)
+            ? path.join(
+                process.env.LOCALAPPDATA || path.join(app.getPath('home'), 'AppData', 'Local'),
+                'Muxus',
+                'vcxsrv',
+              )
+            : undefined,
       });
     } catch (err) {
       mainLog('error', 'the embedded server failed to start', err);

@@ -1,12 +1,12 @@
 import { EventEmitter } from 'node:events';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { parseDisplay } from '../../../server/src/x11/display.js';
 import { LocalX11 } from '../../../server/src/x11/local-x11.js';
-import { BundledXServer, probeX11Server, textSafeCookie } from '../../../server/src/x11/vcxsrv.js';
+import { BundledXServer, probeX11Server, stageBundledServer, textSafeCookie } from '../../../server/src/x11/vcxsrv.js';
 import { parseX11Setup, rewriteX11Setup, spliceX11Connection } from '../../../server/src/x11/x11-proxy.js';
 import {
   FAMILY_INTERNET,
@@ -418,6 +418,75 @@ describe('BundledXServer', () => {
     await expect(server.ensureRunning()).rejects.toThrow(/failed to start \(exited with code 1\)/);
     server.close();
   });
+
+  it('logs what VcXsrv wrote before it stopped', async () => {
+    const directory = mkdtempSync(path.join(tmp, 'vcxsrv-'));
+    const warn = vi.fn();
+    const server = new BundledXServer(directory, { ...(log as object), warn } as never, {
+      authDirectory: directory,
+      portInUse: async () => false,
+      probeServer: async () => 'down',
+      spawnServer: (_executable, args) => {
+        const child = new FakeChild();
+        writeFileSync(args[args.indexOf('-logfile') + 1]!, 'Welcome\r\n\r\nXKB: Failed to compile keymap\r\n');
+        setTimeout(() => child.emit('exit', 1, null), 5);
+        return child as never;
+      },
+    });
+    await expect(server.ensureRunning()).rejects.toThrow(/failed to start/);
+    expect(warn).toHaveBeenCalledWith(
+      { display: 10, reason: 'exited with code 1', serverLog: ['Welcome', 'XKB: Failed to compile keymap'] },
+      'bundled X server stopped',
+    );
+    server.close();
+    expect(existsSync(path.join(directory, 'muxus-x11-10.log'))).toBe(false);
+  });
+});
+
+describe('stageBundledServer', () => {
+  function shipped(version: string): string {
+    const directory = mkdtempSync(path.join(tmp, 'shipped-'));
+    writeFileSync(path.join(directory, 'vcxsrv.exe'), version);
+    mkdirSync(path.join(directory, 'xkbdata'));
+    writeFileSync(path.join(directory, 'xkbdata', 'rules'), version);
+    return directory;
+  }
+
+  it('copies the server once and again after an update', async () => {
+    const target = path.join(mkdtempSync(path.join(tmp, 'staged-')), 'Muxus', 'vcxsrv');
+    const first = shipped('one');
+    expect(await stageBundledServer(first, target)).toBe(realpathSync.native(target));
+    expect(readFileSync(path.join(target, 'xkbdata', 'rules'), 'utf8')).toBe('one');
+
+    // Reused as it is: nothing is copied over a file changed since.
+    writeFileSync(path.join(target, 'xkbdata', 'rules'), 'kept');
+    await stageBundledServer(first, target);
+    expect(readFileSync(path.join(target, 'xkbdata', 'rules'), 'utf8')).toBe('kept');
+
+    // An update ships in another directory and replaces the whole copy.
+    writeFileSync(path.join(target, 'stale'), '');
+    await stageBundledServer(shipped('two'), target);
+    expect(readFileSync(path.join(target, 'vcxsrv.exe'), 'utf8')).toBe('two');
+    expect(readFileSync(path.join(target, 'xkbdata', 'rules'), 'utf8')).toBe('two');
+    expect(existsSync(path.join(target, 'stale'))).toBe(false);
+  });
+
+  it('finishes a copy that was interrupted', async () => {
+    const target = path.join(mkdtempSync(path.join(tmp, 'staged-')), 'vcxsrv');
+    const source = shipped('one');
+    mkdirSync(target);
+    writeFileSync(path.join(target, 'vcxsrv.exe'), 'half');
+    await stageBundledServer(source, target);
+    expect(readFileSync(path.join(target, 'vcxsrv.exe'), 'utf8')).toBe('one');
+  });
+
+  it('says where the copy could not be made', async () => {
+    const blocked = path.join(mkdtempSync(path.join(tmp, 'staged-')), 'file');
+    writeFileSync(blocked, '');
+    await expect(stageBundledServer(shipped('one'), path.join(blocked, 'vcxsrv'))).rejects.toThrow(
+      /could not copy the bundled X server to /,
+    );
+  });
 });
 
 describe('LocalX11', () => {
@@ -508,6 +577,40 @@ describe('LocalX11', () => {
     expect(await x11.bundledServer(hostB)).toBe(b);
     x11.close();
     expect(children[1]!.killed).toBe(true);
+  });
+
+  it('runs every bundled display from one copy when the server cannot run in place', async () => {
+    const directory = mkdtempSync(path.join(tmp, 'bundled-'));
+    writeFileSync(path.join(directory, 'vcxsrv.exe'), '');
+    const runDirectory = path.join(mkdtempSync(path.join(tmp, 'run-')), 'vcxsrv');
+    const listening = new Set<number>();
+    const spawns: Array<{ executable: string; cwd: string }> = [];
+    const x11 = new LocalX11({
+      log,
+      bundledServerDirectory: directory,
+      bundledServerRunDirectory: runDirectory,
+      env: {},
+      platform: 'win32',
+      bundled: {
+        authDirectory: directory,
+        portInUse: async (port) => listening.has(port),
+        probeServer: async (port) => (listening.has(port) ? 'ours' : 'down'),
+        spawnServer: (executable, args, cwd) => {
+          // The copy is complete before anything runs from it.
+          expect(existsSync(path.join(runDirectory, 'vcxsrv.exe'))).toBe(true);
+          spawns.push({ executable, cwd });
+          listening.add(6000 + Number(args[0]!.slice(1)));
+          return new FakeChild() as never;
+        },
+      },
+    });
+    await Promise.all([x11.bundledServer({}), x11.bundledServer({})]);
+    const copy = realpathSync.native(runDirectory);
+    expect(spawns).toEqual([
+      { executable: path.join(copy, 'vcxsrv.exe'), cwd: copy },
+      { executable: path.join(copy, 'vcxsrv.exe'), cwd: copy },
+    ]);
+    x11.close();
   });
 
   it('connects to $DISPLAY with the cookie from XAUTHORITY', async () => {

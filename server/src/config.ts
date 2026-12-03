@@ -20,6 +20,8 @@ export interface ServerConfig {
   prettyLogs: boolean;
   /** Directory of the X server bundled with the Windows app (vcxsrv.exe), for X11 forwarding. */
   x11ServerDirectory?: string;
+  /** Where to copy that X server to run it, for builds that cannot run it in place (Microsoft Store). */
+  x11ServerRunDirectory?: string;
 }
 
 export function defaultDatabasePath(): string {
