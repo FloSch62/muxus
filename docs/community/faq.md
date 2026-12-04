@@ -74,8 +74,8 @@ iTerm2. Tools usually detect support from `TERM` and terminal queries; Muxus adv
 ### Why is ++ctrl+w++ not "close tab"?
 
 ++ctrl+w++ deletes a word in the shell, and Muxus does not take keys the shell needs.
-Closing is ++ctrl+shift+w++ (++cmd+w++ on macOS), and tabs use ++alt+1++ … ++alt+9++. Any
-binding can be changed in the
+Closing is ++ctrl+shift+w++ (++cmd+w++ on macOS), and tabs use ++alt+1++ … ++alt+9++
+(++cmd+1++ … ++cmd+9++ on macOS). Any binding can be changed in the
 [shortcut sheet](../reference/keyboard-shortcuts.md).
 
 ### Does splitting a pane log in twice?

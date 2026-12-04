@@ -3,6 +3,7 @@ import { commandsForEvent } from './keymap/bindings.js';
 import { isModifierCode } from './keymap/chords.js';
 import { commandButtonCommands } from './keymap/command-buttons.js';
 import { runKeyCommand, type KeyCommand } from './keymap/commands.js';
+import { IS_MAC } from './platform.js';
 import { requestClosePane } from './session-actions.js';
 import { usePrefsStore, type CommandButton } from './state/prefs.js';
 import { useTabsStore } from './state/tabs.js';
@@ -89,11 +90,12 @@ export function installShortcuts(queryClient?: QueryClient): () => void {
   // A click never repeats, so a held button chord runs once; its auto-repeats
   // are swallowed rather than typed into the shell.
   let heldButtonId: string | undefined;
+  // The numbers show under the modifier that selects a numbered tab by default.
   const updateTabNumberReveal = (event: KeyboardEvent) => {
     if (!isModifierCode(event.code)) return;
     document.documentElement.classList.toggle(
-      'muxus-tab-number-alt',
-      event.altKey,
+      'muxus-tab-number-held',
+      IS_MAC ? event.metaKey : event.altKey,
     );
   };
   const onKeyDown = (event: KeyboardEvent) => {
@@ -121,7 +123,7 @@ export function installShortcuts(queryClient?: QueryClient): () => void {
       return;
     }
   };
-  const hideTabNumbers = () => document.documentElement.classList.remove('muxus-tab-number-alt');
+  const hideTabNumbers = () => document.documentElement.classList.remove('muxus-tab-number-held');
   window.addEventListener('keydown', onKeyDown, true);
   window.addEventListener('keyup', updateTabNumberReveal, true);
   window.addEventListener('blur', hideTabNumbers);

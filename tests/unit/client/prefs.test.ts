@@ -422,7 +422,7 @@ describe('new-host and password prompt defaults', () => {
 });
 
 describe('tab number visibility preference', () => {
-  it('defaults to revealing numbers while Alt is held', () => {
+  it('defaults to revealing numbers while the tab modifier is held', () => {
     expect(usePrefsStore.getInitialState().tabNumberVisibility).toBe('shortcut');
   });
 

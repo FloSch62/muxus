@@ -1471,7 +1471,7 @@ function KeyboardSection() {
               value={tabNumberVisibility}
               onChange={(value) => set({ tabNumberVisibility: value })}
               options={[
-                ['shortcut', 'While Alt is held'],
+                ['shortcut', IS_MAC ? 'While ⌘ is held' : 'While Alt is held'],
                 ['always', 'Always'],
               ]}
             />

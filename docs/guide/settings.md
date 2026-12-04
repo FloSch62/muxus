@@ -229,7 +229,7 @@ apps** connects the built-in X server to the Windows clipboard. See
 
 Controls whether **new splits continue the current session** (on by default; SSH reuses the
 live connection, and serial always asks), whether window-wide tab numbers appear **while
-Alt is held** or **always**, a summary of the layout keys, and
+Alt is held** (Command on macOS) or **always**, a summary of the layout keys, and
 access to the full shortcut editor.
 
 <figure markdown="span">

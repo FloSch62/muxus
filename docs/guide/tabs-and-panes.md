@@ -22,7 +22,7 @@ configurable in [Settings → Keyboard](settings.md#keyboard); with it off, the 
 what to start. Serial consoles always ask, because a serial port supports one reader.
 
 ++alt+shift+equal++ and ++alt+shift+minus++ are alternative chords for the two most common
-splits, and the tab strip has split buttons for the mouse.
+splits on Windows and Linux, and the tab strip has split buttons for the mouse.
 
 ## Moving around
 
@@ -93,9 +93,10 @@ serial, a remote desktop, or a remote editor.
   the shell. With **Close the tab when its shell exits** under
   [Settings → Behavior](settings.md#behavior), `exit` or ++ctrl+d++ closes the tab too.
 - **Switch**: hold ++alt++ to reveal each tab's window-wide number, then use ++alt+1++ …
-  ++alt+9++ to activate that exact tab wherever it lives. **Settings → Keyboard** can keep
-  the numbers visible all the time. ++ctrl+pgup++ / ++ctrl+pgdn++ still cycle within the
-  focused pane.
+  ++alt+9++ to activate that exact tab wherever it lives. On macOS the key is ++cmd++:
+  hold it for the numbers and use ++cmd+1++ … ++cmd+9++, because ++option++ with a number
+  types a character on many keyboards. **Settings → Keyboard** can keep the numbers visible
+  all the time. ++ctrl+pgup++ / ++ctrl+pgdn++ still cycle within the focused pane.
 - **Reorder or move**: ++ctrl+shift+pgup++ / ++ctrl+shift+pgdn++ reorders in the current
   strip. Drag a tab to an exact position in this strip, another split, or another Muxus
   window. A cross-window drop hands off the live terminal and restores its scrollback.
@@ -149,6 +150,9 @@ Muxus takes as few keys from the shell as possible:
 - ++ctrl+w++ deletes a word, and ++ctrl+2++ … ++ctrl+8++ send their control characters.
   Closing is therefore ++ctrl+shift+w++, and window-wide tab selection uses
   ++alt+1++ … ++alt+9++.
+- On macOS, ++option++ with a character key types: `#` is ++option+3++ on a British
+  keyboard, and `{` is ++option+8++ on a German one. Tab selection is therefore
+  ++cmd+1++ … ++cmd+9++ there, and no default uses ++option++ with a character key.
 - Chords follow the **character printed on the key cap**, so ++ctrl+shift+z++ is the key
   labelled `Z` on QWERTZ and AZERTY. Arrows and keys whose character a modifier mangles use
   their physical position.
