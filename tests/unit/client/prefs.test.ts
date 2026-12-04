@@ -435,6 +435,20 @@ describe('tab number visibility preference', () => {
   });
 });
 
+describe('Option as Meta preference', () => {
+  it('defaults to Option typing characters', () => {
+    expect(usePrefsStore.getInitialState().macOptionAsMeta).toBe('off');
+  });
+
+  it('keeps valid persisted values and drops invalid ones', () => {
+    for (const value of ['off', 'left', 'right', 'both']) {
+      expect(migratePrefsState({ macOptionAsMeta: value }, 9)).toEqual({ macOptionAsMeta: value });
+    }
+    expect(migratePrefsState({ macOptionAsMeta: true }, 9)).toEqual({});
+    expect(migratePrefsState({ macOptionAsMeta: 'meta' }, 9)).toEqual({});
+  });
+});
+
 describe('terminal color scheme preferences', () => {
   it('defaults new installations to matching light and dark schemes', () => {
     const initial = usePrefsStore.getInitialState();

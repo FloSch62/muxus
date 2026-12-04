@@ -19,8 +19,8 @@ export interface SettingsSearchEntry {
   row?: string;
   /** Other words people look for it by. */
   keywords?: readonly string[];
-  /** Settings that only exist in the desktop app or on Windows. */
-  only?: 'desktop' | 'windows';
+  /** Settings that only exist in the desktop app, on Windows, or on a Mac keyboard. */
+  only?: 'desktop' | 'windows' | 'mac';
 }
 
 export const SETTINGS_SEARCH_INDEX: readonly SettingsSearchEntry[] = [
@@ -100,6 +100,7 @@ export const SETTINGS_SEARCH_INDEX: readonly SettingsSearchEntry[] = [
   // Keyboard
   { section: 'keyboard', group: 'Panes & tabs', label: 'New splits continue the current session', keywords: ['split', 'pane', 'same host'] },
   { section: 'keyboard', group: 'Panes & tabs', label: 'Show tab numbers', keywords: ['numbered tabs', 'alt'] },
+  { section: 'keyboard', group: 'Terminal input', label: 'Option key', keywords: ['meta', 'alt', 'option as meta', 'escape', 'readline', 'word', 'special characters', 'keyboard layout'], only: 'mac' },
   { section: 'keyboard', kind: 'group', label: 'Layout keys', keywords: ['keyboard shortcuts', 'keybindings', 'hotkeys', 'rebind', 'chords'] },
 
   // Passwords
@@ -136,6 +137,8 @@ export const SETTINGS_SEARCH_INDEX: readonly SettingsSearchEntry[] = [
 export interface SettingsSearchContext {
   sectionLabel: (section: SettingsSection) => string;
   desktop: boolean;
+  /** The keyboard is a Mac's, wherever the backend runs. */
+  mac: boolean;
   /** The backend's platform, e.g. "win32"; unknown until the app info arrives. */
   platform?: string;
 }
@@ -191,7 +194,9 @@ export function searchSettings(
         ? context.desktop
         : entry.only === 'windows'
           ? context.platform === 'win32'
-          : true,
+          : entry.only === 'mac'
+            ? context.mac
+            : true,
     )
     .map((entry) => ({ entry, rank: rank(entry, normalized, words, context.sectionLabel(entry.section)) }))
     .filter((match): match is { entry: SettingsSearchEntry; rank: number } => match.rank !== undefined)

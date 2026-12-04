@@ -7,6 +7,7 @@ import Typography from '@mui/material/Typography';
 import type { SvgIconComponent } from '@mui/icons-material';
 import SearchIcon from '@mui/icons-material/Search';
 import { useAppInfo } from '../api/queries.js';
+import { IS_MAC } from '../platform.js';
 import { searchSettings, type SettingsSearchEntry } from '../settings-search.js';
 import type { SettingsSection } from '../state/ui.js';
 
@@ -40,6 +41,7 @@ export function SettingsSearch({
       searchSettings(query, {
         sectionLabel: (id) => byId.get(id)?.label ?? id,
         desktop: !!window.muxusDesktop,
+        mac: IS_MAC,
         platform,
       }),
     [byId, platform, query],

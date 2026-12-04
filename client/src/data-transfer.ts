@@ -79,6 +79,7 @@ import {
   MIN_INACTIVE_PANE_DIM_STRENGTH,
   isCommandBarPosition,
   isLocalShellProfileArray,
+  isMacOptionAsMeta,
   isNewSshHostStorage,
   isHostsTabView,
   isSidebarHostGrouping,
@@ -154,6 +155,7 @@ const PREFERENCE_PLACEMENT = {
   restoreScrollback: 'backup',
   splitInheritsSession: 'backup',
   tabNumberVisibility: 'backup',
+  macOptionAsMeta: 'backup',
   keybindings: 'backup',
   commandButtons: 'backup',
   commandButtonGroups: 'backup',
@@ -1416,6 +1418,7 @@ export function sanitizePreferences(
   if (isTabNumberVisibility(input.tabNumberVisibility)) {
     output.tabNumberVisibility = input.tabNumberVisibility;
   }
+  if (isMacOptionAsMeta(input.macOptionAsMeta)) output.macOptionAsMeta = input.macOptionAsMeta;
   if (validKeybindings(input.keybindings)) output.keybindings = input.keybindings;
   // Buttons are checked against the groups in the same backup; one from an
   // older release has none, so its buttons all land in the default group.

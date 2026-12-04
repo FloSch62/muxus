@@ -232,6 +232,18 @@ live connection, and serial always asks), whether window-wide tab numbers appear
 Alt is held** (Command on macOS) or **always**, a summary of the layout keys, and
 access to the full shortcut editor.
 
+On macOS, **Option key** chooses what ++option++ does in the terminal:
+
+| Choice | Effect |
+| --- | --- |
+| **Types characters** | The default. ++option++ types what the keyboard layout has on the key, such as `#` or `{` |
+| **Left Option is Meta** | The left key sends Meta, the shell's ++alt++; the right one keeps typing |
+| **Right Option is Meta** | The right key sends Meta; the left one keeps typing |
+| **Both are Meta** | Neither key types characters |
+
+Meta is what ++alt+b++, ++alt+f++ and ++alt+period++ are on other platforms. While both keys
+are held, the one that types wins.
+
 <figure markdown="span">
   ![The keyboard shortcut sheet](../assets/screenshots/shortcuts.png#only-light){ .shadow }
   ![The keyboard shortcut sheet](../assets/screenshots/shortcuts-dark.png#only-dark){ .shadow }

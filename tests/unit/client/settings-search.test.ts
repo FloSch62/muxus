@@ -28,6 +28,7 @@ const SECTION_LABELS: Record<SettingsSection, string> = {
 const linux: SettingsSearchContext = {
   sectionLabel: (section) => SECTION_LABELS[section],
   desktop: true,
+  mac: false,
   platform: 'linux',
 };
 
@@ -72,6 +73,9 @@ describe('searchSettings', () => {
     ]);
     expect(labels('ssh links', { ...linux, desktop: false })).toEqual([]);
     expect(labels('ssh links')).toEqual(['SSH links']);
+    // The Option key is a Mac keyboard's, whatever the backend runs on.
+    expect(labels('option as meta')).toEqual([]);
+    expect(labels('option as meta', { ...linux, mac: true })).toEqual(['Option key']);
   });
 
   it('drops the count from a group title', () => {

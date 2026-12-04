@@ -130,6 +130,7 @@ import { shouldFitTerminal } from '../terminal/terminal-fit.js';
 import { terminalSelectionText } from '../terminal/selection-text.js';
 import { bufferText } from '../terminal/buffer-text.js';
 import { normalizeTerminalKeyboardInput } from '../terminal/keyboard-input.js';
+import { heldOptionIsMeta, watchOptionKeys } from '../terminal/mac-option-key.js';
 import {
   terminalRightClickIntent,
   xtermRightClickSelectsWord,
@@ -734,6 +735,15 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
       vtExtensions: { kittyKeyboard: true },
     });
     rightClickSelectsWordDefaultRef.current = term.options.rightClickSelectsWord ?? false;
+    if (IS_MAC) {
+      // Option is Meta or a typing key for each keystroke, so one Option key
+      // can send Meta while the other keeps typing the layout's characters.
+      watchOptionKeys();
+      term.attachCustomKeyEventHandler(() => {
+        term.options.macOptionIsMeta = heldOptionIsMeta(usePrefsStore.getState().macOptionAsMeta);
+        return true;
+      });
+    }
     const fit = new FitAddon();
     fitRef.current = fit;
     termRef.current = term;

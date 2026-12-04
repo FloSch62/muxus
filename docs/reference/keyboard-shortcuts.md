@@ -125,7 +125,8 @@ Monaco's own bindings apply inside the [file editor](../guide/editor.md):
   ++cmd++, for the numbers and for the chords.
 - **Option keeps typing on macOS.** Keyboard layouts put characters on ++option++, so no
   default takes ++option++ with a character key. A chord you record there yourself replaces
-  the character it types.
+  the character it types. To send the shell's ++alt++ chords, make an Option key Meta with
+  **Option key** under [Settings → Keyboard](../guide/settings.md#keyboard).
 - **Keys fall through when they do not apply.** ++alt+left++ moves focus only when a pane
   is to the left; otherwise the shell receives it. On macOS, ++option+left++ and
   ++option+right++ always go to the shell as word jumps.
