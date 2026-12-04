@@ -389,6 +389,73 @@ describe('pane focus keys', () => {
   });
 });
 
+describe('Option on macOS', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+
+  it('types the character of the keyboard layout instead of selecting a tab', async () => {
+    const mac = await keymapOn('MacIntel');
+    const commandIds = (
+      key: string,
+      code: string,
+      modifiers: Parameters<typeof keyEvent>[2] = { altKey: true },
+    ) => mac.commandsForEvent(keyEvent(key, code, modifiers), {}).map((command) => command.id);
+
+    // British: # is Option+3, € is Option+2.
+    expect(commandIds('#', 'Digit3')).toEqual([]);
+    expect(commandIds('€', 'Digit2')).toEqual([]);
+    // German: | { } are Option+7, 8 and 9.
+    expect(commandIds('|', 'Digit7')).toEqual([]);
+    expect(commandIds('{', 'Digit8')).toEqual([]);
+    expect(commandIds('}', 'Digit9')).toEqual([]);
+    // French: { is Option+( on the 5 key.
+    expect(commandIds('{', 'Digit5')).toEqual([]);
+    // US: ± and — are Option+Shift on = and -.
+    expect(commandIds('±', 'Equal', { altKey: true, shiftKey: true })).toEqual([]);
+    expect(commandIds('—', 'Minus', { altKey: true, shiftKey: true })).toEqual([]);
+  });
+
+  it('selects numbered tabs with Command', async () => {
+    const mac = await keymapOn('MacIntel');
+    const commandIds = (digit: number) =>
+      mac
+        .commandsForEvent(keyEvent(String(digit), `Digit${digit}`, { metaKey: true }), {})
+        .map((command) => command.id);
+
+    expect(commandIds(3)).toEqual(['tab.select.3']);
+    expect(commandIds(9)).toEqual(['tab.select.last']);
+    expect(mac.keyCommand('tab.select.3')?.defaultChords).toEqual(['Mod+Digit3']);
+  });
+
+  it('is in no default chord that would shadow a typed character', async () => {
+    await keymapOn('MacIntel');
+    const { KEY_COMMANDS: macCommands } = await import('../../../client/src/keymap/commands.js');
+    const { parseChord: parse } = await import('../../../client/src/keymap/chords.js');
+    // Keys Option cannot turn into a character.
+    const characterless = /^(Arrow|Page|Home$|End$|Enter$|Tab$|Escape$|Backspace$|Delete$|Insert$|F\d)/;
+
+    const shadowing = macCommands.flatMap((command) =>
+      command.defaultChords.filter((text) => {
+        const chord = parse(text)!;
+        return chord.alt && !chord.ctrl && !chord.meta && !characterless.test(chord.code);
+      }),
+    );
+    expect(shadowing).toEqual([]);
+  });
+
+  it('keeps the Alt row and the Alt+Shift splits on Windows and Linux', async () => {
+    for (const platform of ['Win32', 'Linux x86_64']) {
+      const keymap = await keymapOn(platform);
+      const commandIds = (chord: string) => keymap.commandsForChord(chord).map((command) => command.id);
+      expect(commandIds('Alt+Digit3'), platform).toEqual(['tab.select.3']);
+      expect(commandIds('Alt+Shift+Equal'), platform).toEqual(['pane.split.right']);
+      expect(commandIds('Alt+Shift+Minus'), platform).toEqual(['pane.split.down']);
+    }
+  });
+});
+
 describe('tab arrangement', () => {
   const arrangements = ['pane.tile.vertical', 'pane.tile.horizontal', 'pane.tabs'];
 
@@ -520,9 +587,8 @@ describe('keyboard layouts', () => {
   });
 
   it('falls back to the physical key when the character is mangled', () => {
-    // AZERTY types "&" where QWERTY has 1; macOS turns Option+1 into "¡".
+    // AZERTY types "&" where QWERTY has 1.
     expect(commandIds(keyEvent('&', 'Digit1', { altKey: true }))).toEqual(['tab.select.1']);
-    expect(commandIds(keyEvent('¡', 'Digit1', { altKey: true }))).toEqual(['tab.select.1']);
     // Digits typed as digits resolve the same way.
     expect(commandIds(keyEvent('1', 'Digit1', { altKey: true }))).toEqual(['tab.select.1']);
   });

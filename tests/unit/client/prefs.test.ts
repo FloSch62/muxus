@@ -422,7 +422,7 @@ describe('new-host and password prompt defaults', () => {
 });
 
 describe('tab number visibility preference', () => {
-  it('defaults to revealing numbers while Alt is held', () => {
+  it('defaults to revealing numbers while the tab modifier is held', () => {
     expect(usePrefsStore.getInitialState().tabNumberVisibility).toBe('shortcut');
   });
 
@@ -432,6 +432,20 @@ describe('tab number visibility preference', () => {
     });
     expect(migratePrefsState({ tabNumberVisibility: 'sometimes' }, 9)).toEqual({});
     expect(migratePrefsState({ tabNumberVisibility: 'never' }, 9)).toEqual({});
+  });
+});
+
+describe('Option as Meta preference', () => {
+  it('defaults to Option typing characters', () => {
+    expect(usePrefsStore.getInitialState().macOptionAsMeta).toBe('off');
+  });
+
+  it('keeps valid persisted values and drops invalid ones', () => {
+    for (const value of ['off', 'left', 'right', 'both']) {
+      expect(migratePrefsState({ macOptionAsMeta: value }, 9)).toEqual({ macOptionAsMeta: value });
+    }
+    expect(migratePrefsState({ macOptionAsMeta: true }, 9)).toEqual({});
+    expect(migratePrefsState({ macOptionAsMeta: 'meta' }, 9)).toEqual({});
   });
 });
 

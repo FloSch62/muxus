@@ -57,6 +57,13 @@ export const COMMAND_CATEGORY_LABELS: Record<CommandCategory, string> = {
 /** Chords only offered where Command is the modifier — Ctrl belongs to the shell. */
 const macOnly = (chord: string): string[] => (IS_MAC ? [chord] : []);
 
+/**
+ * Chords on Alt alone over a character key. On macOS that is Option, which
+ * types with it: # is Option+3 on a British keyboard, { } | are Option+8, 9
+ * and 7 on a German one. A default there would take the character away.
+ */
+const exceptMac = (chord: string): string[] => (IS_MAC ? [] : [chord]);
+
 const tabs = () => useTabsStore.getState();
 const activeTerminal = () => terminalHandle(useTabsStore.getState().activeId);
 
@@ -126,7 +133,8 @@ function selectTabCommand(position: number, id = String(position)): KeyCommand {
     category: 'tabs',
     // Ctrl+2…Ctrl+8 are control characters (Ctrl+3 is Escape); leave them
     // to the terminal and take the Alt row that every terminal app uses.
-    defaultChords: [`Alt+Digit${position}`, ...macOnly(`Mod+Digit${position}`)],
+    // macOS has Command free for the row, and Option types characters there.
+    defaultChords: [...exceptMac(`Alt+Digit${position}`), ...macOnly(`Mod+Digit${position}`)],
     keywords: ['switch', 'jump', 'numbered tab', `tab ${position}`],
     palette: false,
     run: () => tabs().activateTabIndex(position - 1),
@@ -135,8 +143,8 @@ function selectTabCommand(position: number, id = String(position)): KeyCommand {
 
 export const KEY_COMMANDS: readonly KeyCommand[] = [
   // Panes
-  splitCommand('right', ['Alt+Shift+Equal']),
-  splitCommand('down', ['Alt+Shift+Minus']),
+  splitCommand('right', exceptMac('Alt+Shift+Equal')),
+  splitCommand('down', exceptMac('Alt+Shift+Minus')),
   splitCommand('left'),
   splitCommand('up'),
   focusCommand('left'),

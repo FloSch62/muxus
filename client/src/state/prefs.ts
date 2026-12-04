@@ -61,6 +61,11 @@ export type EffectiveThemeMode = Exclude<ThemeMode, 'os'>;
 export type RightClickAction = 'copy-paste' | 'paste' | 'menu';
 export type TerminalFileLinkActivation = 'direct' | 'alt' | 'ctrl' | 'meta';
 export type TabNumberVisibility = 'shortcut' | 'always';
+/**
+ * Which Option keys of a Mac send Meta (the shell's Alt) in the terminal.
+ * The others keep typing the characters of the keyboard layout.
+ */
+export type MacOptionAsMeta = 'off' | 'left' | 'right' | 'both';
 /** Window edge the hosts sidebar docks against. */
 export type SidebarPosition = 'left' | 'right';
 /** Where the saved-command bar sits relative to the pane canvas. */
@@ -259,6 +264,8 @@ export interface PrefsState {
   splitInheritsSession: boolean;
   /** When window-wide shortcut numbers are shown on terminal tabs. */
   tabNumberVisibility: TabNumberVisibility;
+  /** Option keys that send Meta in the terminal; only read on macOS. */
+  macOptionAsMeta: MacOptionAsMeta;
   /** Draw a theme-accented border around focused and multi-exec panes in a split layout. */
   activePaneBorder: boolean;
   /** Reduce the presentation opacity of panes that do not receive keyboard input. */
@@ -347,6 +354,10 @@ export function isTabNumberVisibility(value: unknown): value is TabNumberVisibil
   return value === 'shortcut' || value === 'always';
 }
 
+export function isMacOptionAsMeta(value: unknown): value is MacOptionAsMeta {
+  return value === 'off' || value === 'left' || value === 'right' || value === 'both';
+}
+
 export function isSidebarPosition(value: unknown): value is SidebarPosition {
   return value === 'left' || value === 'right';
 }
@@ -427,6 +438,7 @@ export function migratePrefsState(persisted: unknown, version: number): unknown 
   // A missing or invalid value falls through to the store's System default.
   if (!isThemeMode(state.themeMode)) delete state.themeMode;
   if (!isTabNumberVisibility(state.tabNumberVisibility)) delete state.tabNumberVisibility;
+  if (!isMacOptionAsMeta(state.macOptionAsMeta)) delete state.macOptionAsMeta;
   if (!isSidebarPosition(state.sidebarPosition)) delete state.sidebarPosition;
   if (!isCommandBarPosition(state.commandBarPosition)) delete state.commandBarPosition;
   // The file browser once had a place beside its terminal and a width for it.
@@ -717,6 +729,7 @@ export const usePrefsStore = create<PrefsState>()(
       interfaceZoom: 1,
       splitInheritsSession: true,
       tabNumberVisibility: 'shortcut',
+      macOptionAsMeta: 'off',
       activePaneBorder: false,
       dimInactivePanes: false,
       inactivePaneDimStrength: DEFAULT_INACTIVE_PANE_DIM_STRENGTH,

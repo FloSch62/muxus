@@ -22,12 +22,16 @@ resetting them.
     panes takes ++cmd+option++ and an arrow on macOS, because ++option+left++ and
     ++option+right++ jump by word there.
 
+    ++option++ with a character key types on macOS: `#` is ++option+3++ on a British
+    keyboard, and `{` is ++option+8++ on a German one. No default sits on such a key, so
+    the ++alt++ number row and the ++alt+shift++ split chords below do not apply there.
+
 ## Panes
 
 | Command | Chord |
 | --- | --- |
-| Split pane right | ++ctrl+shift+right++, ++alt+shift+equal++ |
-| Split pane down | ++ctrl+shift+down++, ++alt+shift+minus++ |
+| Split pane right | ++ctrl+shift+right++, ++alt+shift+equal++ (not on macOS) |
+| Split pane down | ++ctrl+shift+down++, ++alt+shift+minus++ (not on macOS) |
 | Split pane left / up | ++ctrl+shift+left++, ++ctrl+shift+up++ |
 | Focus pane left / right / up / down | ++alt+left++, ++alt+right++, ++alt+up++, ++alt+down++ (++cmd+option+left++ … on macOS) |
 | Focus next pane | ++ctrl+shift+o++ |
@@ -48,7 +52,7 @@ resetting them.
 | Next / previous tab | ++ctrl+pgdn++, ++ctrl+pgup++ (also ++ctrl+shift+bracket-right++ / ++ctrl+shift+bracket-left++) |
 | Move tab left / right in the strip | ++ctrl+shift+pgup++, ++ctrl+shift+pgdn++ |
 | Move tab to pane left / right / up / down | ++alt+shift+left++, ++alt+shift+right++, ++alt+shift+up++, ++alt+shift+down++ |
-| Go to window-wide tab 1 … 9 | ++alt+1++ … ++alt+9++ |
+| Go to window-wide tab 1 … 9 | ++alt+1++ … ++alt+9++ (++cmd+1++ … ++cmd+9++ on macOS) |
 
 ## Terminal
 
@@ -117,7 +121,12 @@ Monaco's own bindings apply inside the [file editor](../guide/editor.md):
 - **The shell keeps its keys.** ++ctrl+w++ deletes a word and ++ctrl+2++ … ++ctrl+8++ send
   their control characters, so Muxus uses ++ctrl+shift+w++ and the ++alt++ number row.
 - **Numbered tabs are window-wide.** Hold ++alt++ to reveal the number on every tab;
-  ++alt+1++ … ++alt+9++ activate those exact tabs across all panes.
+  ++alt+1++ … ++alt+9++ activate those exact tabs across all panes. On macOS the key is
+  ++cmd++, for the numbers and for the chords.
+- **Option keeps typing on macOS.** Keyboard layouts put characters on ++option++, so no
+  default takes ++option++ with a character key. A chord you record there yourself replaces
+  the character it types. To send the shell's ++alt++ chords, make an Option key Meta with
+  **Option key** under [Settings → Keyboard](../guide/settings.md#keyboard).
 - **Keys fall through when they do not apply.** ++alt+left++ moves focus only when a pane
   is to the left; otherwise the shell receives it. On macOS, ++option+left++ and
   ++option+right++ always go to the shell as word jumps.

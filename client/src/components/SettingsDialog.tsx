@@ -88,6 +88,7 @@ import {
   useCustomTerminalSchemes,
   usePrefsStore,
   type CommandBarPosition,
+  type MacOptionAsMeta,
   type NewSshHostStorage,
   type RightClickAction,
   type SidebarOpenGesture,
@@ -1431,6 +1432,7 @@ function BehaviorSection() {
 function KeyboardSection() {
   const splitInheritsSession = usePrefsStore((s) => s.splitInheritsSession);
   const tabNumberVisibility = usePrefsStore((s) => s.tabNumberVisibility);
+  const macOptionAsMeta = usePrefsStore((s) => s.macOptionAsMeta);
   const set = usePrefsStore((s) => s.set);
   const setShortcutsOpen = useUiStore((s) => s.setShortcutsOpen);
   const keybindings = usePrefsStore((s) => s.keybindings);
@@ -1471,13 +1473,36 @@ function KeyboardSection() {
               value={tabNumberVisibility}
               onChange={(value) => set({ tabNumberVisibility: value })}
               options={[
-                ['shortcut', 'While Alt is held'],
+                ['shortcut', IS_MAC ? 'While ⌘ is held' : 'While Alt is held'],
                 ['always', 'Always'],
               ]}
             />
           }
         />
       </SettingsGroup>
+      {IS_MAC && (
+        <SettingsGroup title="Terminal input">
+          <SettingRow
+            label="Option key"
+            description="Meta is the shell's Alt key: Meta+B and Meta+F move by word, Meta+. inserts the last argument. An Option key that sends Meta no longer types the characters your keyboard layout puts on it, such as # or {."
+            control={
+              <RowSelect<MacOptionAsMeta>
+                id="settings-option-key"
+                label="Option key"
+                width={220}
+                value={macOptionAsMeta}
+                onChange={(value) => set({ macOptionAsMeta: value })}
+                options={[
+                  ['off', 'Types characters'],
+                  ['left', 'Left Option is Meta'],
+                  ['right', 'Right Option is Meta'],
+                  ['both', 'Both are Meta'],
+                ]}
+              />
+            }
+          />
+        </SettingsGroup>
+      )}
       <SettingsGroup
         title="Layout keys"
         action={

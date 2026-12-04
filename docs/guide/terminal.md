@@ -20,6 +20,13 @@ Terminal.app and iTerm2. They send ++esc++ ++b++ and ++esc++ ++f++, which bash, 
 and the CLIs of most network devices understand without extra key bindings. They do so in
 split panes too: focus moves between panes with ++cmd+option+left++ … on macOS.
 
+**Option as Meta on macOS.** ++option++ types the characters of your keyboard layout: `#`
+is ++option+3++ on a British keyboard, `{` is ++option+8++ on a German one. The shell's
+++alt++ chords, such as ++alt+b++, ++alt+f++ and ++alt+period++, need Meta instead.
+**Option key** under [Settings → Keyboard](settings.md#keyboard) makes the left Option key,
+the right one or both send Meta. With one side as Meta the other keeps typing, so a keyboard
+that needs ++option++ for `#` or `{` can have both.
+
 **Line jumps on macOS.** ++cmd+left++ and ++cmd+right++ jump to the start and end of the
 line, as in VS Code and Ghostty. They send ++ctrl+a++ and ++ctrl+e++, which bash, zsh, fish
 and the CLIs of most network devices understand. Full-screen programs get the same keys, so
