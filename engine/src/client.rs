@@ -85,6 +85,7 @@ pub struct Handshake {
     /// The software part of the server's identification string.
     pub server_software: Option<String>,
     pub kex: Option<String>,
+    /// Client-to-server cipher.
     pub cipher: Option<String>,
     /// Client-to-server compression.
     pub compression: Option<String>,
@@ -280,7 +281,7 @@ impl russh::client::Handler for ClientHandler {
         *lock(&self.shared.handshake) = Some(Handshake {
             server_software,
             kex: Some(names.kex.as_ref().to_string()),
-            cipher: Some(names.cipher.as_ref().to_string()),
+            cipher: Some(names.client_cipher.as_ref().to_string()),
             compression: Some(
                 match names.client_compression {
                     russh::compression::Compression::None => "none",

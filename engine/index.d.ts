@@ -302,6 +302,7 @@ export interface Handshake {
   /** The software part of the server's identification string. */
   serverSoftware?: string
   kex?: string
+  /** Client-to-server cipher. */
   cipher?: string
   /** Client-to-server compression. */
   compression?: string
