@@ -21,7 +21,7 @@ des = "0.9"
 md5 = "0.8"
 napi = { version = "3", default-features = false, features = ["napi9", "tokio_rt"] }
 napi-derive = "3"
-russh = { version = "0.66.1", features = ["cipher-3des", "key-dsa"] }
+russh = { version = "0.66.1", features = ["cipher-3des", "kex-sntrup", "key-dsa"] }
 tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "sync", "time"] }
 
 [target.'cfg(windows)'.dependencies]

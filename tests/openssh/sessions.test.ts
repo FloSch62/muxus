@@ -172,6 +172,25 @@ describe('sessions on OpenSSH', () => {
     shell.lease.release();
   });
 
+  it('agrees on a post-quantum key exchange without being asked, and on sntrup761 by name', async () => {
+    const unasked = await home.manager({ box: ALICE }).connectShell(ssh('box'), recordingIo().io, 80, 24, 'xterm-256color');
+    // Which one depends on the server: OpenSSH has ML-KEM from 9.9 and sntrup761 before that.
+    expect(unasked.summary.kex).toMatch(/^(mlkem768x25519-sha256|sntrup761x25519-sha512(@openssh\.com)?)$/);
+    unasked.stream.close();
+    unasked.lease.release();
+
+    const kex = 'sntrup761x25519-sha512@openssh.com';
+    const shell = await home
+      .manager({ box: [...ALICE, `KexAlgorithms ${kex}`] })
+      .connectShell(ssh('box'), recordingIo().io, 80, 24, 'xterm-256color');
+    expect(shell.summary.kex).toBe(kex);
+    const output = terminalOutput(shell.stream);
+    shell.stream.write('echo sntrup-$((6*7))\r');
+    await output.waitFor('sntrup-42');
+    shell.stream.close();
+    shell.lease.release();
+  });
+
   it('explains a handshake that finds no common algorithm, and notes entries it cannot offer', async () => {
     const io = recordingIo();
     await expect(
@@ -180,10 +199,10 @@ describe('sessions on OpenSSH', () => {
 
     const noted = recordingIo();
     const lease = await home
-      .manager({ box: [...ALICE, 'KexAlgorithms +sntrup761x25519-sha512@openssh.com'] })
+      .manager({ box: [...ALICE, 'MACs +umac-128-etm@openssh.com'] })
       .connect(ssh('box'), noted.io);
     expect(noted.statuses).toContain(
-      'KexAlgorithms: skipping sntrup761x25519-sha512@openssh.com — not supported by the SSH engine.',
+      'MACs: skipping umac-128-etm@openssh.com — not supported by the SSH engine.',
     );
     lease.release();
   });

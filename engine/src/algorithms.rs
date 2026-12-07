@@ -1,10 +1,11 @@
 //! The algorithm tables of the engine: what it offers when the ssh config says nothing, and what
 //! a host may ask for on top.
 //!
-//! The defaults keep what old network gear needs (ECDH-NIST, SHA-1 MACs, ssh-rsa), and the legacy
-//! key exchanges, CBC and 3DES ciphers and ssh-dss stay available on request. The TypeScript side
-//! applies the ssh_config list syntax (`+`, `^`, `-`, patterns) against these tables and hands the
-//! final lists to a connection.
+//! The defaults lead with the post-quantum hybrid key exchanges and keep what old network gear
+//! needs (ECDH-NIST, SHA-1 MACs, ssh-rsa). The legacy key exchanges, CBC and 3DES ciphers and
+//! ssh-dss stay available on request, as do the ML-KEM hybrids on the NIST curves. The
+//! TypeScript side applies the ssh_config list syntax (`+`, `^`, `-`, patterns) against these
+//! tables and hands the final lists to a connection.
 
 use std::borrow::Cow;
 
@@ -14,6 +15,9 @@ use russh::{Preferred, cipher, compression, kex, mac};
 
 const DEFAULT_KEX: &[&str] = &[
     "mlkem768x25519-sha256",
+    // The post-quantum exchange of OpenSSH servers older than 9.9, which have no ML-KEM.
+    "sntrup761x25519-sha512",
+    "sntrup761x25519-sha512@openssh.com",
     "curve25519-sha256",
     "curve25519-sha256@libssh.org",
     "ecdh-sha2-nistp256",
@@ -26,6 +30,9 @@ const DEFAULT_KEX: &[&str] = &[
     "diffie-hellman-group17-sha512",
     "diffie-hellman-group18-sha512",
 ];
+
+/// Post-quantum hybrids few servers have yet: not offered unless a host asks for them.
+const EXTRA_KEX: &[&str] = &["mlkem768nistp256-sha256", "mlkem1024nistp384-sha384"];
 
 const LEGACY_KEX: &[&str] = &[
     "diffie-hellman-group-exchange-sha1",
@@ -98,7 +105,7 @@ fn list(defaults: &[&str], legacy: &[&str]) -> AlgorithmList {
 #[napi]
 pub fn algorithm_support() -> AlgorithmSupport {
     AlgorithmSupport {
-        kex: list(DEFAULT_KEX, LEGACY_KEX),
+        kex: list(DEFAULT_KEX, &[EXTRA_KEX, LEGACY_KEX].concat()),
         host_key: list(DEFAULT_HOST_KEY, LEGACY_HOST_KEY),
         cipher: list(DEFAULT_CIPHER, LEGACY_CIPHER),
         mac: list(DEFAULT_MAC, &[]),
@@ -214,6 +221,23 @@ mod tests {
         }
         for name in &support.host_key.supported {
             assert!(host_key_algorithm(name).is_some(), "host key {name}");
+        }
+    }
+
+    #[test]
+    fn the_post_quantum_exchanges_lead_the_defaults_and_the_nist_hybrids_wait_for_a_request() {
+        let kex = algorithm_support().kex;
+        assert_eq!(
+            kex.defaults[..3],
+            [
+                "mlkem768x25519-sha256",
+                "sntrup761x25519-sha512",
+                "sntrup761x25519-sha512@openssh.com"
+            ]
+        );
+        for name in EXTRA_KEX {
+            assert!(kex.supported.iter().any(|n| n == name), "{name}");
+            assert!(!kex.defaults.iter().any(|n| n == name), "{name}");
         }
     }
 
