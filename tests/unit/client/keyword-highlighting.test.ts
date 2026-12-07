@@ -1,7 +1,18 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { IDecorationOptions, Terminal } from '@xterm/xterm';
 import type { KeywordHighlightRule } from '@muxus/shared';
-import { resolveKeywordHighlights } from '../../../client/src/terminal/keyword-highlighting.js';
 import {
+  attachKeywordHighlighter,
+  resolveKeywordHighlights,
+} from '../../../client/src/terminal/keyword-highlighting.js';
+import {
+  KeywordMatchClient,
+  type KeywordMatchWorker,
+} from '../../../client/src/terminal/keyword-match-client.js';
+import type { KeywordMatchRequest } from '../../../client/src/terminal/keyword-match-worker.js';
+import {
+  MAX_KEYWORD_DECORATIONS,
+  completeKeywordLines,
   findKeywordMatches,
   groupKeywordMatches,
   isSlowKeywordPattern,
@@ -160,6 +171,14 @@ describe('matchKeywordLines', () => {
     const flat = matchKeywordLines([rule('a', 'a')], ['a a a', 'a a'], undefined, 4);
     expect(flat.length / 4).toBe(4);
   });
+
+  it('reports the leading lines a capped rule left complete', () => {
+    const a = [rule('a', 'a')];
+    expect(completeKeywordLines(matchKeywordLines(a, ['a a', 'a a a', 'a'], undefined, 4), 3, 4)).toBe(1);
+    expect(completeKeywordLines(matchKeywordLines(a, ['a', 'a', 'a'], undefined, 4), 3, 4)).toBe(3);
+    // A line can never show more than the limit, so the first line is always complete.
+    expect(completeKeywordLines(matchKeywordLines(a, ['a a a a a', 'a'], undefined, 4), 2, 4)).toBe(1);
+  });
 });
 
 describe('slow keyword patterns', () => {
@@ -198,5 +217,408 @@ describe('keyword rule validation', () => {
       /^Highlighting: Invalid regular expression/,
     );
     expect(keywordHighlightRulesProblem([rule('ok', '[a-z]+', { regex: true })])).toBeNull();
+  });
+});
+
+/** An xterm stand-in: a viewport of `rows` over printed lines, with markers and decorations. */
+function fakeTerminal(rows = 4, cols = 40) {
+  const lines: string[] = [];
+  const listeners = { write: new Set<() => void>(), scroll: new Set<() => void>(), buffer: new Set<() => void>() };
+  const on = (set: Set<() => void>) => (listener: () => void) => {
+    set.add(listener);
+    return { dispose: () => set.delete(listener) };
+  };
+  const decorations: { options: IDecorationOptions; disposed: boolean }[] = [];
+  const buffer = {
+    type: 'normal' as 'normal' | 'alternate',
+    viewportY: 0,
+    baseY: 0,
+    cursorY: 0,
+    get length() {
+      return lines.length;
+    },
+    getLine(index: number) {
+      const text = lines[index];
+      if (text === undefined) return undefined;
+      return {
+        length: cols,
+        getCell: (x: number) => ({ getWidth: () => 1, getChars: () => text[x] ?? '' }),
+        translateToString: (_trimRight?: boolean, start = 0, end = cols) => text.slice(start, end),
+      };
+    },
+  };
+  const terminal = {
+    rows,
+    cols,
+    buffer: { active: buffer, onBufferChange: on(listeners.buffer) },
+    onWriteParsed: on(listeners.write),
+    onScroll: on(listeners.scroll),
+    registerMarker(offset: number) {
+      const marker = {
+        line: buffer.baseY + buffer.cursorY + offset,
+        isDisposed: false,
+        dispose: () => {
+          marker.isDisposed = true;
+        },
+      };
+      return marker;
+    },
+    registerDecoration(options: IDecorationOptions) {
+      const decoration = {
+        options,
+        disposed: false,
+        dispose: () => {
+          decoration.disposed = true;
+        },
+      };
+      decorations.push(decoration);
+      return decoration;
+    },
+  };
+  const parsed = () => listeners.write.forEach((listener) => listener());
+  return {
+    terminal: terminal as unknown as Terminal,
+    decorations,
+    /** Print lines at the bottom, scrolling the viewport like xterm. */
+    print(...text: string[]) {
+      lines.push(...text);
+      buffer.baseY = buffer.viewportY = Math.max(0, lines.length - rows);
+      buffer.cursorY = lines.length - 1 - buffer.baseY;
+      parsed();
+    },
+    rewrite(index: number, text: string) {
+      lines[index] = text;
+      parsed();
+    },
+    switchBuffer(type: 'normal' | 'alternate') {
+      buffer.type = type;
+      listeners.buffer.forEach((listener) => listener());
+    },
+    /** Live decorations as "line text-under-them". */
+    shown() {
+      return decorations
+        .filter(({ disposed, options }) => !disposed && !options.marker.isDisposed)
+        .map(({ options: { marker, x = 0, width = 1 } }) => `${marker.line} ${lines[marker.line]!.slice(x, x + width)}`);
+    },
+  };
+}
+
+class FakeWorker implements KeywordMatchWorker {
+  onmessage: KeywordMatchWorker['onmessage'] = null;
+  onerror: KeywordMatchWorker['onerror'] = null;
+  readonly requests: KeywordMatchRequest[] = [];
+
+  postMessage(request: KeywordMatchRequest): void {
+    this.requests.push(request);
+  }
+
+  terminate(): void {}
+
+  /** Answer the oldest request as the real worker would. */
+  answer(): void {
+    const request = this.requests.shift()!;
+    this.onmessage?.({ data: { type: 'ready' } });
+    this.onmessage?.({
+      data: { type: 'result', id: request.id, matches: matchKeywordLines(request.rules, request.lines) },
+    });
+  }
+}
+
+function workerClient() {
+  const workers: FakeWorker[] = [];
+  const client = new KeywordMatchClient(() => {
+    const worker = new FakeWorker();
+    workers.push(worker);
+    return worker;
+  }, markSlowKeywordPattern);
+  return { client, workers, matcher: () => client };
+}
+
+/** Literal rules never reach the worker. */
+const noWorker = () =>
+  ({
+    available: true,
+    match: () => Promise.reject(new Error('literal rules are matched in the frame')),
+  }) as unknown as KeywordMatchClient;
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+describe('attachKeywordHighlighter', () => {
+  const down = rule('down', 'down');
+  const port = rule('port', String.raw`\d+/\d+`, { regex: true });
+  let frames: FrameRequestCallback[] = [];
+
+  /** Let pending work settle, then run the animation frame that follows. */
+  const nextFrame = async () => {
+    await settle();
+    frames.splice(0).forEach((frame) => frame(0));
+    await settle();
+  };
+
+  beforeEach(() => {
+    frames = [];
+    vi.stubGlobal('requestAnimationFrame', (frame: FrameRequestCallback) => frames.push(frame));
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it('decorates parsed output before the next frame can paint it', async () => {
+    const fake = fakeTerminal();
+    const highlighter = attachKeywordHighlighter(fake.terminal, [down], noWorker);
+
+    fake.print('Gi0/1 is down');
+    await Promise.resolve();
+
+    expect(fake.shown()).toEqual(['0 down']);
+    highlighter.dispose();
+    expect(fake.shown()).toEqual([]);
+  });
+
+  it('keeps the decorations of lines that did not change', async () => {
+    const fake = fakeTerminal();
+    const highlighter = attachKeywordHighlighter(fake.terminal, [down], noWorker);
+    fake.print('Gi0/1 is down');
+    await nextFrame();
+    fake.print('Gi0/2 is down', 'Gi0/3 is up');
+    await Promise.resolve();
+
+    expect(fake.shown()).toEqual(['0 down', '1 down']);
+    expect(fake.decorations).toHaveLength(2);
+    highlighter.dispose();
+  });
+
+  it('matches up to a viewport of new lines a frame and holds back the rest', async () => {
+    const fake = fakeTerminal();
+    const highlighter = attachKeywordHighlighter(fake.terminal, [down], noWorker);
+    fake.print('Gi0/1 is down', 'Gi0/2 is down');
+    await Promise.resolve();
+    fake.print('Gi0/3 is down', 'Gi0/4 is down');
+    await Promise.resolve();
+    expect(fake.shown()).toEqual(['0 down', '1 down', '2 down', '3 down']);
+
+    fake.print('Gi0/5 is down');
+    await Promise.resolve();
+    expect(fake.shown()).toEqual(['1 down', '2 down', '3 down']);
+    await nextFrame();
+    expect(fake.shown()).toEqual(['1 down', '2 down', '3 down', '4 down']);
+    highlighter.dispose();
+  });
+
+  it('matches regex rules only in the worker, and only text it has not matched yet', async () => {
+    const { client, workers, matcher } = workerClient();
+    const fake = fakeTerminal();
+    const highlighter = attachKeywordHighlighter(fake.terminal, [port], matcher);
+    fake.print('1/1 up', '1/2 down');
+    await settle();
+    expect(fake.shown()).toEqual([]);
+    expect(workers[0]!.requests.map((request) => request.lines)).toEqual([['1/1 up', '1/2 down']]);
+
+    workers[0]!.answer();
+    await settle();
+    expect(fake.shown()).toEqual(['0 1/1', '1 1/2']);
+
+    await nextFrame();
+    fake.print('1/3 up');
+    await settle();
+    expect(workers[0]!.requests.map((request) => request.lines)).toEqual([['1/3 up']]);
+    workers[0]!.answer();
+    await settle();
+    expect(fake.shown()).toEqual(['0 1/1', '1 1/2', '2 1/3']);
+    highlighter.dispose();
+    client.dispose();
+  });
+
+  it('decorates text it has matched before without asking the worker', async () => {
+    const { client, workers, matcher } = workerClient();
+    const fake = fakeTerminal();
+    const highlighter = attachKeywordHighlighter(fake.terminal, [port], matcher);
+    fake.print('1/1 up');
+    await settle();
+    workers[0]!.answer();
+    await settle();
+
+    fake.print('1/1 up');
+    await Promise.resolve();
+    expect(fake.shown()).toEqual(['0 1/1', '1 1/1']);
+    expect(workers[0]!.requests).toEqual([]);
+    highlighter.dispose();
+    client.dispose();
+  });
+
+  it('keeps one frame requested until the worker answers', async () => {
+    const { client, workers, matcher } = workerClient();
+    const fake = fakeTerminal();
+    const highlighter = attachKeywordHighlighter(fake.terminal, [port], matcher);
+    fake.print('1/1 up');
+    await nextFrame();
+    expect(frames).toHaveLength(1);
+    fake.print('1/2 up');
+    workers[0]!.answer();
+    await settle();
+    expect(workers[0]!.requests).toHaveLength(1);
+    expect(frames).toHaveLength(1);
+
+    workers[0]!.answer();
+    await nextFrame();
+    expect(frames).toHaveLength(0);
+    expect(fake.shown()).toEqual(['0 1/1', '1 1/2']);
+    highlighter.dispose();
+    client.dispose();
+  });
+
+  it('asks once more for everything printed while a request was out', async () => {
+    const { client, workers, matcher } = workerClient();
+    const fake = fakeTerminal();
+    const highlighter = attachKeywordHighlighter(fake.terminal, [port], matcher);
+    fake.print('1/1 up');
+    await settle();
+    fake.print('1/2 up');
+    await settle();
+    fake.print('1/3 up');
+    await settle();
+    expect(workers[0]!.requests).toHaveLength(1);
+
+    workers[0]!.answer();
+    await settle();
+    expect(workers[0]!.requests.map((request) => request.lines)).toEqual([['1/2 up', '1/3 up']]);
+    highlighter.dispose();
+    client.dispose();
+  });
+
+  it('asks the worker for at most a viewport of new lines a frame, as in a flood', async () => {
+    const { client, workers, matcher } = workerClient();
+    const fake = fakeTerminal();
+    const highlighter = attachKeywordHighlighter(fake.terminal, [port], matcher);
+    fake.print('1/1 up', '1/2 up', '1/3 up', '1/4 up');
+    await settle();
+    fake.print('2/1 up', '2/2 up', '2/3 up', '2/4 up');
+    workers[0]!.answer();
+    await settle();
+    expect(workers[0]!.requests).toEqual([]);
+
+    await nextFrame();
+    expect(workers[0]!.requests.map((request) => request.lines)).toEqual([
+      ['2/1 up', '2/2 up', '2/3 up', '2/4 up'],
+    ]);
+    highlighter.dispose();
+    client.dispose();
+  });
+
+  it('keeps a rewritten line decorated until the worker has matched its new text', async () => {
+    const { client, workers, matcher } = workerClient();
+    const fake = fakeTerminal();
+    const highlighter = attachKeywordHighlighter(fake.terminal, [port], matcher);
+    fake.print('port 1/1 down');
+    await settle();
+    workers[0]!.answer();
+    await nextFrame();
+    const before = fake.decorations[0]!;
+
+    fake.rewrite(0, 'port 1/12 up');
+    await settle();
+    expect(before.disposed).toBe(false);
+
+    workers[0]!.answer();
+    await settle();
+    expect(before.disposed).toBe(true);
+    expect(fake.shown()).toEqual(['0 1/12']);
+    highlighter.dispose();
+    client.dispose();
+  });
+
+  it('drops an answer for rules that changed while the worker was matching', async () => {
+    const { client, workers, matcher } = workerClient();
+    const fake = fakeTerminal();
+    const highlighter = attachKeywordHighlighter(fake.terminal, [port], matcher);
+    fake.print('1/1 down');
+    await settle();
+    const word = rule('word', 'd\\w+', { regex: true, foreground: '#ff0000' });
+    highlighter.setRules([word]);
+    await settle();
+
+    workers[0]!.answer();
+    await nextFrame();
+    expect(fake.shown()).toEqual([]);
+    expect(workers[0]!.requests[0]!.rules.map((matcher) => matcher.keyword)).toEqual([word.keyword]);
+    workers[0]!.answer();
+    await settle();
+    expect(fake.shown()).toEqual(['0 down']);
+    expect(fake.decorations[0]!.options.foregroundColor).toBe('#ff0000');
+    highlighter.dispose();
+    client.dispose();
+  });
+
+  it('pauses a pattern the worker hangs on and highlights with the remaining rules', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const { client, workers, matcher } = workerClient();
+    const hang = rule('hang', '(h+h+)+$ highlighter test', { regex: true });
+    const fake = fakeTerminal();
+    const highlighter = attachKeywordHighlighter(fake.terminal, [hang, port], matcher);
+    fake.print('hhhhhhhh 1/1');
+    await vi.advanceTimersByTimeAsync(0);
+    const stuck = workers[0]!;
+    stuck.onmessage?.({ data: { type: 'ready' } });
+    stuck.onmessage?.({ data: { type: 'rule', id: stuck.requests[0]!.id, rule: 0 } });
+    await vi.advanceTimersByTimeAsync(250);
+    frames.splice(0).forEach((frame) => frame(0));
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(isSlowKeywordPattern(hang)).toBe(true);
+    expect(workers[1]!.requests[0]!.rules.map((matcher) => matcher.keyword)).toEqual([port.keyword]);
+    workers[1]!.answer();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fake.shown()).toEqual(['0 1/1']);
+    highlighter.dispose();
+    client.dispose();
+  });
+
+  it('clears decorations while a full-screen app uses the alternate buffer', async () => {
+    const fake = fakeTerminal();
+    const highlighter = attachKeywordHighlighter(fake.terminal, [down], noWorker);
+    fake.print('link down');
+    await Promise.resolve();
+    fake.switchBuffer('alternate');
+    await Promise.resolve();
+    expect(fake.shown()).toEqual([]);
+
+    fake.switchBuffer('normal');
+    await Promise.resolve();
+    expect(fake.shown()).toEqual(['0 down']);
+    highlighter.dispose();
+  });
+
+  it('decorates the first matches in line order up to the limit as lines scroll', async () => {
+    const fake = fakeTerminal(3, 300);
+    const highlighter = attachKeywordHighlighter(fake.terminal, [rule('a', 'a')], noWorker);
+    const perLine = () => [0, 1, 2, 3].map((line) => fake.shown().filter((entry) => entry.startsWith(`${line} `)).length);
+    fake.print('a'.repeat(300), 'a'.repeat(300), 'a'.repeat(300));
+    await nextFrame();
+    expect(perLine()).toEqual([300, MAX_KEYWORD_DECORATIONS - 300, 0, 0]);
+
+    fake.print('b');
+    await nextFrame();
+    expect(perLine()).toEqual([0, 300, MAX_KEYWORD_DECORATIONS - 300, 0]);
+    highlighter.dispose();
+  });
+
+  it('asks again for lines a capped regex rule may have cut short', async () => {
+    const { client, workers, matcher } = workerClient();
+    const fake = fakeTerminal(3, 300);
+    const highlighter = attachKeywordHighlighter(fake.terminal, [rule('a', 'a', { regex: true })], matcher);
+    const texts = ['a'.repeat(300), `${'a'.repeat(299)}b`, `${'a'.repeat(298)}bb`];
+    fake.print(...texts);
+    for (let round = 0; round < 3; round++) {
+      await nextFrame();
+      expect(workers[0]!.requests[0]!.lines).toEqual(texts.slice(round));
+      workers[0]!.answer();
+    }
+    await nextFrame();
+    expect(workers[0]!.requests).toEqual([]);
+    expect(fake.shown()).toHaveLength(MAX_KEYWORD_DECORATIONS);
+    highlighter.dispose();
+    client.dispose();
   });
 });

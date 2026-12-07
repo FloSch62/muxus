@@ -189,6 +189,28 @@ export function matchKeywordLines(
 }
 
 /**
+ * How many leading lines of `matchKeywordLines` output hold every match they
+ * can show. A rule that reached the limit may have dropped matches from the
+ * line it reached it on and from every later line; the first line is complete
+ * either way, since no line shows more than `limit` matches.
+ */
+export function completeKeywordLines(
+  flat: readonly number[],
+  lineCount: number,
+  limit = MAX_KEYWORD_DECORATIONS,
+): number {
+  const counts = new Map<number, number>();
+  let complete = lineCount;
+  for (let index = 0; index + 3 < flat.length; index += 4) {
+    const rule = flat[index + 1]!;
+    const count = (counts.get(rule) ?? 0) + 1;
+    counts.set(rule, count);
+    if (count === limit) complete = Math.min(complete, Math.max(1, flat[index]!));
+  }
+  return complete;
+}
+
+/**
  * Turn `matchKeywordLines` output back into per-line matches in rule order, as
  * `findKeywordMatches` orders them, keeping the first `limit` in line order.
  */
