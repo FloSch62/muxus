@@ -17,8 +17,8 @@ const TABLES = {
 describe('unsupportedEntries', () => {
   it('flags entries the SSH engine cannot offer, keeping prefix and case out of it', () => {
     expect(unsupportedEntries('ciphers', '+AES128-CBC,serpent-cbc', TABLES)).toEqual(['serpent-cbc']);
-    expect(unsupportedEntries('KexAlgorithms', 'sntrup761x25519-sha512@openssh.com', TABLES)).toEqual([
-      'sntrup761x25519-sha512@openssh.com',
+    expect(unsupportedEntries('KexAlgorithms', 'curve448-sha512', TABLES)).toEqual([
+      'curve448-sha512',
     ]);
   });
 

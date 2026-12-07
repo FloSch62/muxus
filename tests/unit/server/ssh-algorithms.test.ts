@@ -46,17 +46,17 @@ describe('connectionAlgorithms', () => {
 
   it('drops entries the engine does not implement and reports them', () => {
     const { algorithms, notes } = connectionAlgorithms({
-      kexAlgorithms: '+sntrup761x25519-sha512@openssh.com,diffie-hellman-group14-sha1',
+      kexAlgorithms: '+curve448-sha512,diffie-hellman-group14-sha1',
     });
     expect(algorithms).toEqual({ kex: [...DEFAULTS.kex.defaults, 'diffie-hellman-group14-sha1'] });
     expect(notes).toHaveLength(1);
     expect(notes[0]).toContain('KexAlgorithms');
-    expect(notes[0]).toContain('sntrup761x25519-sha512@openssh.com');
+    expect(notes[0]).toContain('curve448-sha512');
   });
 
   it('omits the category when nothing supported remains to append', () => {
     const { algorithms, notes } = connectionAlgorithms({
-      kexAlgorithms: '+sntrup761x25519-sha512@openssh.com',
+      kexAlgorithms: '+curve448-sha512',
     });
     expect(algorithms).toBeUndefined();
     expect(notes).toHaveLength(1);

@@ -10,7 +10,7 @@ import { algorithmSupport } from './engine.js';
  * Entries may be `*`/`?` patterns; they expand against the supported table.
  *
  * The config file is usually shared with OpenSSH, which implements algorithms
- * the SSH engine lacks (sntrup761x25519, umac, …). Such entries are dropped
+ * the SSH engine lacks (umac, …). Such entries are dropped
  * and reported instead of failing the dial: an extra algorithm OpenSSH would
  * offer must not break a host Muxus could otherwise reach.
  */
