@@ -23,7 +23,7 @@
     "@novnc/novnc": "^1.7.0",
     "@tanstack/react-query": "^5.108.4",
     "@xterm/addon-clipboard": "^0.3.0-beta.336",
-    "@xterm/addon-fit": "^0.12.0-beta.334",
+    "@xterm/addon-fit": "^0.12.0-beta.336",
     "@xterm/addon-image": "^0.10.0-beta.333",
     "@xterm/addon-search": "^0.17.0-beta.332",
     "@xterm/addon-serialize": "^0.15.0-beta.332",
