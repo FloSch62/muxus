@@ -22,6 +22,7 @@
     "test:coverage": "pnpm --filter @muxus/tests test:coverage",
     "test:engine": "pnpm --filter @muxus/ssh-engine test",
     "test:openssh": "pnpm --filter @muxus/tests test:openssh",
+    "test:rex": "pnpm --filter @muxus/tests test:rex",
     "lint": "oxlint . --deny-warnings",
     "lint:engine": "pnpm --filter @muxus/ssh-engine lint",
     "serve-docs": "uvx --native-tls zensical serve --open",
