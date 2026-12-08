@@ -157,6 +157,8 @@ export declare class SshClient {
   openSession(request: SessionRequest): Promise<SshChannel>
   /** A channel to `host:port`, resolved and dialed on the server's side. */
   openDirectTcpip(host: string, port: number, originHost: string, originPort: number): Promise<SshChannel>
+  /** A channel to a Unix socket on the server, as `ssh -L local:/remote/socket` opens one. */
+  openDirectStreamlocal(socketPath: string): Promise<SshChannel>
   /** A channel to `host:port` for another connection to run over (`ssh -W`). */
   openTunnel(host: string, port: number): Promise<SshTunnel>
   /** Start the SFTP subsystem on a channel of its own. */

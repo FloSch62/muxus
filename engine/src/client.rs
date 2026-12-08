@@ -493,6 +493,16 @@ impl ClientInner {
             .map_err(from_russh)
     }
 
+    /// A channel to a Unix socket on the server (`direct-streamlocal@openssh.com`).
+    pub(crate) async fn open_direct_streamlocal(&self, socket_path: &str) -> Result<Channel<Msg>> {
+        let guard = self.handle.read().await;
+        let handle = guard.as_ref().ok_or_else(disconnected)?;
+        handle
+            .channel_open_direct_streamlocal(socket_path)
+            .await
+            .map_err(from_russh)
+    }
+
     async fn open_session_channel(&self) -> Result<Channel<Msg>> {
         let guard = self.handle.read().await;
         let handle = guard.as_ref().ok_or_else(disconnected)?;
@@ -1095,6 +1105,13 @@ impl SshClient {
             .inner
             .open_direct_tcpip(&host, port, &origin_host, origin_port)
             .await?;
+        Ok(SshChannel::new(ChannelCore::start(channel)))
+    }
+
+    /// A channel to a Unix socket on the server, as `ssh -L local:/remote/socket` opens one.
+    #[napi]
+    pub async fn open_direct_streamlocal(&self, socket_path: String) -> Result<SshChannel> {
+        let channel = self.inner.open_direct_streamlocal(&socket_path).await?;
         Ok(SshChannel::new(ChannelCore::start(channel)))
     }
 
