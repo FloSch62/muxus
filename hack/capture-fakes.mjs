@@ -66,6 +66,69 @@ const WEB_CONTAINERS = (host) => ({
 
 const NO_ENVIRONMENTS = () => ({ status: 'ok', sampledAt: Date.now(), problems: [], environments: [] });
 
+/** The Rex sessions the build host keeps running, with what their programs report. */
+const REX_SESSIONS = () => {
+  const terminal = (id, label, details) => ({ id: `block:${id}`, label, ...details });
+  const build = terminal('b1', 'shell', {
+    title: 'cargo build --release',
+    process: 'cargo',
+    cwd: '~/src/edge',
+    status: { state: 'working', app: 'cargo', progress: 64 },
+  });
+  const shell = terminal('b2', 'shell', { title: 'ci@build-01: ~/src/edge', process: 'zsh', cwd: '~/src/edge' });
+  const rollout = terminal('b3', 'shell', {
+    title: 'deploy.sh staging',
+    process: 'deploy.sh',
+    cwd: '~/src/edge',
+    status: { state: 'blocked', app: 'deploy.sh', message: 'Roll out 2.15.0 to staging?' },
+  });
+  const single = (id, label, details) => ({
+    id: `session:${id}`,
+    label,
+    activeWindow: `window:${id}`,
+    windows: [
+      { id: `window:${id}`, label: 'Window 1', terminals: [terminal(id, 'shell', details)], layout: { terminal: `block:${id}` } },
+    ],
+  });
+  return {
+    kind: 'rex',
+    version: '1.0.2',
+    running: true,
+    sessions: [
+      {
+        id: 'session:release',
+        label: 'release-2.15',
+        activeWindow: 'window:release',
+        windows: [
+          {
+            id: 'window:release',
+            label: 'Window 1',
+            focused: build.id,
+            terminals: [build, shell, rollout],
+            layout: {
+              direction: 'horizontal',
+              ratio: 0.5,
+              first: { terminal: build.id },
+              second: { direction: 'vertical', ratio: 0.5, first: { terminal: shell.id }, second: { terminal: rollout.id } },
+            },
+          },
+        ],
+      },
+      single('nightly', 'nightly-tests', {
+        title: 'pytest -x tests/integration',
+        process: 'pytest',
+        cwd: '~/src/edge',
+        status: { state: 'working', app: 'pytest', progress: 31 },
+      }),
+      single('notes', 'notes', { title: 'runbook.md', process: 'nvim', cwd: '~/notes' }),
+      single('logs', 'logs', { title: 'journalctl -fu edge', process: 'journalctl', cwd: '/var/log' }),
+    ],
+  };
+};
+
+/** Which hosts have Rex. Every other host says it has none, whatever the capture machine runs. */
+const rexOn = (name) => (name === 'build-01' ? REX_SESSIONS() : undefined);
+
 const PORTS = {
   'web-01': [
     { port: 22, addresses: ['0.0.0.0', '::'], process: 'sshd' },
@@ -96,15 +159,18 @@ export async function installCaptureFakes(page, api) {
     await route.fulfill({ json: { status: 'ok', sampledAt: Date.now(), sample: sampleFor(name) } });
   });
 
-  await page.route(/\/api\/environments\/(local|ssh\/[^/?]+)(\/ports)?(\?|$)/, async (route) => {
+  await page.route(/\/api\/environments\/(local|ssh\/[^/?]+)(\/ports|\/rex)?(\?|$)/, async (route) => {
     if (route.request().method() !== 'GET') return route.continue();
-    const match = /\/api\/environments\/(?:local|ssh\/([^/?]+))(\/ports)?/.exec(route.request().url());
+    const match = /\/api\/environments\/(?:local|ssh\/([^/?]+))(\/ports|\/rex)?/.exec(route.request().url());
     const name = match[1] ? await targetOf(decodeURIComponent(match[1])) : 'local';
-    if (match[2]) {
+    if (match[2] === '/ports') {
       const ports = PORTS[name] ?? [{ port: 22, addresses: ['0.0.0.0', '::'], process: 'sshd' }];
       return route.fulfill({ json: { status: 'ok', tool: 'ss', ports } });
     }
-    return route.fulfill({ json: name.startsWith('web-') ? WEB_CONTAINERS(name) : NO_ENVIRONMENTS() });
+    const rex = rexOn(name);
+    if (match[2] === '/rex') return route.fulfill({ json: rex ? { environment: rex } : {} });
+    const reading = name.startsWith('web-') ? WEB_CONTAINERS(name) : NO_ENVIRONMENTS();
+    return route.fulfill({ json: rex ? { ...reading, environments: [...reading.environments, rex] } : reading });
   });
 
 }

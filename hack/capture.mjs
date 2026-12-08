@@ -403,7 +403,7 @@ add('host-monitor', async () => {
   }
   await page.locator('nav[aria-label="Sidebar"] [aria-label="Host monitor"]').click();
   // The table is wide; give it the window by folding the hosts panel away.
-  await page.locator('nav[aria-label="Sidebar"] [role="tab"][aria-label="Hosts"]').click();
+  await page.locator('nav[aria-label="Sidebar"] [role="tab"][aria-label="Sessions"]').click();
   // Rates need two readings, five seconds apart by default.
   await wait(7000);
   await shot(page, 'host-monitor');
@@ -414,11 +414,24 @@ add('environments', async () => {
   const page = await open({ environmentsPanelWidth: 560 });
   await connect(page, 'web-01');
   await run(page, 'status', 600);
-  await page.locator('nav[aria-label="Sidebar"] [aria-label="Containers & VMs"]').click();
+  await page.locator('nav[aria-label="Sidebar"] [aria-label="Workloads"]').click();
   await wait(2500);
   await page.getByText('Listening ports', { exact: true }).last().click();
   await wait(2000);
   await shot(page, 'environments');
+  await page.close_();
+});
+
+add('rex', async () => {
+  const page = await open({ sidebarWidth: 330 });
+  await connect(page, 'build-01');
+  // The sidebar lists a host's sessions once Muxus has looked at the host.
+  await page
+    .locator('ul[aria-label="Rex sessions"] li[aria-label$=" on build-01"]')
+    .nth(1)
+    .waitFor({ timeout: 20_000 });
+  await wait(1500);
+  await shot(page, 'rex');
   await page.close_();
 });
 

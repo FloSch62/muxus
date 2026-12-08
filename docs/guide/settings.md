@@ -183,7 +183,13 @@ an SSH host when a session to it connects, and marks it beside the host in the s
 Hosts that cannot run commands are never asked, and a host's own editor can switch it on
 or off for that host. **Refresh containers, clusters and VMs** asks again while sessions
 stay connected: every 30 seconds by default, from every 15 seconds to every 5 minutes, or
-**Only when connecting**. See [Containers & VMs](environments.md).
+**Only when connecting**. See [Workloads](environments.md).
+
+**Keep Rex sessions up to date** is on by default. Muxus connects in the background to the
+hosts whose [Rex sessions](rex.md) are in the sidebar, so the list shows what runs there
+now and a session opens at once. It never asks for a password or a host key that way: a
+host that would ask is connected when you open one of its sessions or choose **Sign in…**.
+See [Staying up to date](rex.md#staying-up-to-date).
 
 **Save new SSH hosts in** chooses where the host editor starts a new SSH host: **OpenSSH
 config** (the default) or **Muxus app data only**. The editor's **Save host in** field can
