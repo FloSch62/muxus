@@ -405,6 +405,87 @@ describe('SSH connection multiplexing', () => {
     (await hung).release();
   }, 15_000);
 
+  it('lets nobody who can be asked wait on a background dial', async () => {
+    const started = await startServer();
+    server = started.server;
+    manager = makeManager();
+
+    // A background dial gives up at the first question; here it is parked at
+    // one, as it is for the moment before it does.
+    const quiet = hangingIo();
+    const background = manager.connect(profile(started.port), quiet.io, 'dial', { unattended: true });
+    background.catch(() => undefined);
+    await quiet.prompted;
+
+    // Another background request waits on it rather than dialing a second time.
+    const waiting = makeIo();
+    const second = manager.connect(profile(started.port), waiting.io, 'dial', { unattended: true });
+    second.catch(() => undefined);
+
+    // A person's session dials for itself and is asked.
+    const asked = makeIo();
+    const own = await manager.connect(profile(started.port), asked.io);
+    expect(own.reused).toBe(false);
+    expect(asked.prompts.length).toBeGreaterThan(0);
+    expect(waiting.prompts).toEqual([]);
+    expect(started.stats.connections).toBe(2);
+
+    quiet.release();
+    const [first, joined] = await Promise.all([background, second]);
+    expect(joined.connection.id).toBe(first.connection.id);
+    expect(joined.reused).toBe(true);
+    expect(started.stats.connections).toBe(2);
+  }, 15_000);
+
+  it('lets a background request wait on a dial a person is answering', async () => {
+    const started = await startServer();
+    server = started.server;
+    manager = makeManager();
+
+    const person = hangingIo();
+    const theirs = manager.connect(profile(started.port), person.io);
+    theirs.catch(() => undefined);
+    await person.prompted;
+
+    const quiet = makeIo();
+    const background = manager.connect(profile(started.port), quiet.io, 'dial', { unattended: true });
+    person.release();
+    const [first, joined] = await Promise.all([theirs, background]);
+
+    expect(joined.connection.id).toBe(first.connection.id);
+    expect(quiet.prompts).toEqual([]);
+    expect(started.stats.connections).toBe(1);
+  }, 15_000);
+
+  it('keeps a background dial that fails out of the warnings', async () => {
+    const started = await startServer();
+    server = started.server;
+    const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
+    manager = new SshConnectionManager(log as never, {
+      knownHosts: new KnownHostsStore(
+        path.join(tmp, `known_hosts-${knownHostsCounter++}`),
+        path.join(tmp, 'no-global-known-hosts'),
+      ),
+      loadConfig: () => loadConfigDocument(emptyConfig),
+    });
+    const failed = (level: 'warn' | 'debug') => log[level].mock.calls.filter((call) => call[1] === 'ssh dial failed').length;
+    const refuse = (unattended: boolean): ConnectIo => ({
+      status: () => undefined,
+      prompt: () => Promise.reject(new Error('authentication cancelled')),
+      hostKey: () => Promise.resolve(true),
+      ...(unattended ? { unattended: () => true } : {}),
+    });
+
+    // It is tried again and again while a host is out of reach.
+    await expect(manager.connect(profile(started.port), refuse(true), 'dial', { unattended: true })).rejects.toThrow();
+    expect(failed('warn')).toBe(0);
+    expect(failed('debug')).toBe(1);
+
+    // What a person asked for is worth a warning when it fails.
+    await expect(manager.connect(profile(started.port), refuse(false))).rejects.toThrow();
+    expect(failed('warn')).toBe(1);
+  }, 15_000);
+
   it('keeps overlapping force-reconnect gestures joinable side by side', async () => {
     const started = await startServer();
     server = started.server;

@@ -10,6 +10,9 @@ import {
   LIBVIRT_URIS,
   PROXMOX_MAX_VMID,
   PROXMOX_MIN_VMID,
+  REX_ID_PATTERN,
+  REX_LABEL_PATTERN,
+  type EnvironmentActionResponse,
   type EnvironmentPortResponse,
   type EnvironmentsResponse,
   type ListeningPortsResponse,
@@ -33,6 +36,9 @@ import {
   type ProbeRunner,
 } from '../environments/probe-runner.js';
 import { HttpProblem, sendError } from '../util/errors.js';
+import type { RexHost, RexReading } from '../rex/hosts.js';
+import { isRexError } from '../rex/protocol.js';
+import { localRexDial, sshRexDial } from '../rex/server.js';
 
 const contextSchema = z.string().regex(KUBE_CONTEXT_PATTERN).optional();
 const vmidSchema = z.coerce.number().int().min(PROXMOX_MIN_VMID).max(PROXMOX_MAX_VMID);
@@ -78,6 +84,25 @@ const actionSchema = z.discriminatedUnion('kind', [
     domain: domainSchema,
     action: z.enum(['start', 'shutdown', 'reboot', 'destroy']),
   }),
+]);
+
+const rexId = z.string().regex(REX_ID_PATTERN);
+const rexName = z.string().regex(REX_LABEL_PATTERN);
+const rexActionSchema = z.discriminatedUnion('action', [
+  z.object({ kind: z.literal('rex'), action: z.literal('start-server') }),
+  z.object({ kind: z.literal('rex'), action: z.literal('new-session'), name: rexName.optional() }),
+  z.object({ kind: z.literal('rex'), action: z.literal('new-window'), session: rexId }),
+  z.object({
+    kind: z.literal('rex'),
+    action: z.literal('split'),
+    session: rexId,
+    block: rexId,
+    direction: z.enum(['left', 'right', 'up', 'down']),
+  }),
+  z.object({ kind: z.literal('rex'), action: z.literal('rename-session'), session: rexId, name: rexName }),
+  z.object({ kind: z.literal('rex'), action: z.literal('close-terminal'), session: rexId, block: rexId }),
+  z.object({ kind: z.literal('rex'), action: z.literal('close-window'), session: rexId, window: rexId }),
+  z.object({ kind: z.literal('rex'), action: z.literal('end-session'), session: rexId }),
 ]);
 
 const portSchema = z.object({
@@ -138,20 +163,28 @@ function freeLocalPort(): Promise<number> {
 export function registerEnvironmentRoutes(app: FastifyInstance, ctx: AppContext): void {
   const inFlight = new Map<string, Promise<EnvironmentsResponse>>();
 
+  /** Connections whose end is being watched, to forget their Rex server with them. */
+  const watched = new Set<string>();
+
   const withRunner = async <T>(
     req: FastifyRequest,
-    work: (run: ProbeRunner) => Promise<T>,
+    work: (run: ProbeRunner, rex: RexHost) => Promise<T>,
     options: { auto?: boolean } = {},
   ): Promise<T | EnvironmentsResponse> => {
     const { connId } = (req.params ?? {}) as { connId?: string };
-    if (!connId) return work(localProbeRunner());
+    if (!connId) {
+      const run = localProbeRunner();
+      return work(run, { key: 'local', run, dial: localRexDial });
+    }
     const system = ctx.systemOpenSsh.acquire(connId);
     if (system) {
       try {
         if (options.auto && !(await system.connection.runsCommands())) {
           return { status: 'unsupported', message: 'The host does not run commands.' };
         }
-        return await work(scriptProbeRunner(system.connection.runScript));
+        // Commands run over the user's ssh; a Rex socket needs a channel of Muxus's own.
+        const run = scriptProbeRunner(system.connection.runScript);
+        return await work(run, { key: connId, run });
       } finally {
         system.release();
       }
@@ -162,7 +195,16 @@ export function registerEnvironmentRoutes(app: FastifyInstance, ctx: AppContext)
       if (options.auto && !lease.connection.ranCommand()) {
         return { status: 'unsupported', message: 'The host does not run commands.' };
       }
-      return await work(remoteProbeRunner(lease.connection.transport));
+      const { transport } = lease.connection;
+      if (!watched.has(connId)) {
+        watched.add(connId);
+        lease.connection.onClose(() => {
+          watched.delete(connId);
+          ctx.rex.forget(connId);
+        });
+      }
+      const run = remoteProbeRunner(transport);
+      return await work(run, { key: connId, run, dial: (socket) => sshRexDial(transport, socket) });
     } finally {
       lease.release();
     }
@@ -189,10 +231,10 @@ export function registerEnvironmentRoutes(app: FastifyInstance, ctx: AppContext)
         if (!pending) {
           pending = withRunner(
             req,
-            async (run): Promise<EnvironmentsResponse> => ({
+            async (run, rex): Promise<EnvironmentsResponse> => ({
               status: 'ok',
               sampledAt: Date.now(),
-              ...(await discoverEnvironments(run)),
+              ...(await discoverEnvironments(run, (status) => ctx.rex.read(rex, status))),
             }),
             { auto: auto === '1' },
           ).finally(() => inFlight.delete(key));
@@ -261,9 +303,30 @@ export function registerEnvironmentRoutes(app: FastifyInstance, ctx: AppContext)
       ),
     );
 
+    /**
+     * Only the host's Rex server, for a panel that keeps its sessions
+     * current: read over a connection that stays open between requests,
+     * without running a command once the server's address is known.
+     */
+    app.get(
+      `${prefix}/rex`,
+      handle((req) => withRunner(req, (_run, rex): Promise<RexReading> => ctx.rex.read(rex))),
+    );
+
     app.post(
       `${prefix}/actions`,
       handle(async (req) => {
+        if ((req.body as { kind?: unknown } | null)?.kind === 'rex') {
+          const action = parse(rexActionSchema, req.body);
+          return withRunner(req, async (_run, rex): Promise<EnvironmentActionResponse> => {
+            try {
+              return await ctx.rex.act(rex, action);
+            } catch (error) {
+              if (!isRexError(error)) throw error;
+              return { ok: false, output: error.message };
+            }
+          });
+        }
         const action = parse(actionSchema, req.body);
         return withRunner(req, (run) => runEnvironmentAction(run, action));
       }),

@@ -15,9 +15,11 @@ import LanguageOutlinedIcon from '@mui/icons-material/LanguageOutlined';
 import PublicOutlinedIcon from '@mui/icons-material/PublicOutlined';
 import ScreenShareOutlinedIcon from '@mui/icons-material/ScreenShareOutlined';
 import SensorsOutlinedIcon from '@mui/icons-material/SensorsOutlined';
+import TerminalOutlinedIcon from '@mui/icons-material/TerminalOutlined';
 import UsbOutlinedIcon from '@mui/icons-material/UsbOutlined';
 
-export type ConnectionKind = 'ssh' | 'telnet' | 'serial' | 'rdp' | 'vnc' | 'gnmi' | 'netconf' | 'web';
+/** What the editor adds: a kind of saved host, or the Rex sessions of a host, which are listed rather than saved. */
+export type ConnectionKind = 'ssh' | 'telnet' | 'serial' | 'rex' | 'rdp' | 'vnc' | 'gnmi' | 'netconf' | 'web';
 
 export interface EditorSectionDef<S extends string> {
   value: S;
@@ -204,12 +206,15 @@ export function ConnectionTypeTabs({
       sx={{
         borderBottom: 1,
         borderColor: 'divider',
-        '& .MuiTab-root': { minWidth: 0, px: 1, gap: 0.5 },
+        // Each type gets the room its own label needs and a share of what is left:
+        // equal widths would cut the longest label short.
+        '& .MuiTab-root': { minWidth: 0, px: 1, gap: 0.5, flexBasis: 'auto' },
       }}
     >
       <Tab value="ssh" icon={<DnsOutlinedIcon fontSize="small" />} iconPosition="start" label="SSH" />
       <Tab value="telnet" icon={<LanguageOutlinedIcon fontSize="small" />} iconPosition="start" label="Telnet" />
       <Tab value="serial" icon={<UsbOutlinedIcon fontSize="small" />} iconPosition="start" label="Serial" />
+      <Tab value="rex" icon={<TerminalOutlinedIcon fontSize="small" />} iconPosition="start" label="Rex" />
       <Tab value="rdp" icon={<DesktopWindowsOutlinedIcon fontSize="small" />} iconPosition="start" label="RDP" />
       <Tab value="vnc" icon={<ScreenShareOutlinedIcon fontSize="small" />} iconPosition="start" label="VNC" />
       <Tab value="gnmi" icon={<SensorsOutlinedIcon fontSize="small" />} iconPosition="start" label="gNMI" />

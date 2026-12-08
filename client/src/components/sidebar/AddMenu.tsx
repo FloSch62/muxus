@@ -9,7 +9,7 @@ import { loadFolderDialog, loadHostEditorDialog } from '../../lazy-features.js';
 /**
  * What the header's + adds: a host, a folder, or a shared sessions link
  * whose hosts Muxus then keeps up to date. The host stays first, so + and
- * Enter is all it takes.
+ * Enter is all it takes. The Rex sessions of a host are a kind of host there.
  */
 export function AddMenu({
   anchor,

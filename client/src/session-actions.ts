@@ -7,6 +7,7 @@ import type {
 import { isTerminalProfile } from '@muxus/shared';
 import type { ManagedHost } from './managed-hosts.js';
 import { localShellLaunchArguments } from './local-shell-profile.js';
+import { isRexTab, rexSiblingProfile, showsRexTerminal } from './rex-sessions.js';
 import { savedHostDisplayName } from './saved-hosts.js';
 import {
   usePrefsStore,
@@ -337,6 +338,15 @@ function isAbsolutePath(value: string): boolean {
 export function duplicateTab(tabId: string): boolean {
   const tab = useTabsStore.getState().tabs.find((t) => t.id === tabId);
   if (!tab?.profile) return false;
+  if (showsRexTerminal(tab)) {
+    // The same terminal twice would only mirror itself: a new one in its session.
+    void rexSiblingProfile(tab).then((profile) => {
+      if (!profile) return;
+      const id = useTabsStore.getState().open(profile, tab.title);
+      if (tab.color) useTabsStore.getState().update(id, { color: tab.color });
+    });
+    return true;
+  }
   const id = useTabsStore.getState().open(tab.profile, tab.title);
   if (tab.color) useTabsStore.getState().update(id, { color: tab.color });
   return true;
@@ -365,6 +375,18 @@ export function splitActivePane(direction: PaneDirection): boolean {
     source?.profile &&
     canReopen(source.profile)
   ) {
+    if (showsRexTerminal(source)) {
+      // The server splits the terminal the way the pane was split, and the new half opens here.
+      const pane = useTabsStore.getState().activePaneId;
+      void rexSiblingProfile(source, direction).then((profile) => {
+        const store = useTabsStore.getState();
+        if (!profile || !findPane(store.root, pane)) return;
+        store.focusPane(pane);
+        const id = store.open(profile, source.title);
+        if (source.color) store.update(id, { color: source.color });
+      });
+      return true;
+    }
     const id = useTabsStore.getState().open(source.profile, source.title);
     if (source.color) useTabsStore.getState().update(id, { color: source.color });
   }
@@ -474,9 +496,10 @@ async function confirmEndingLiveSessions(
   targets: string[],
   title: string,
 ): Promise<boolean> {
+  // A Rex tab only detaches: its terminal keeps running on the server.
   const live = useTabsStore
     .getState()
-    .tabs.filter((tab) => targets.includes(tab.id) && tab.status === 'connected');
+    .tabs.filter((tab) => targets.includes(tab.id) && tab.status === 'connected' && !isRexTab(tab));
   if (live.length === 0 || !usePrefsStore.getState().confirmCloseConnected) return true;
   return confirmAction({
     title,

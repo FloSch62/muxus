@@ -40,6 +40,8 @@ import {
   type ProbeRunner,
 } from './probe-runner.js';
 import { HttpProblem } from '../util/errors.js';
+import type { RexReading } from '../rex/hosts.js';
+import { REX_STATUS_PROBE } from '../rex/server.js';
 
 /** How many lab containers one inspect call asks about. */
 const MAX_INSPECTED = 256;
@@ -48,6 +50,12 @@ export interface DiscoveryResult {
   environments: HostEnvironment[];
   problems: EnvironmentProblem[];
 }
+
+/**
+ * Reads a host's Rex server from what its `rex` said about itself. Rex is
+ * read over its own protocol, which only the caller knows how to reach.
+ */
+export type RexReader = (status: ProbeResult | undefined) => Promise<RexReading>;
 
 const DISCOVERY_PROBES: Probe[] = [
   { id: 'docker-cli', argv: ['docker', '--version'] },
@@ -65,6 +73,7 @@ const DISCOVERY_PROBES: Probe[] = [
   { id: 'virsh-version', argv: ['virsh', '--version'] },
   { id: 'virsh-system', argv: ['virsh', '-c', 'qemu:///system', 'list', '--all'] },
   { id: 'virsh-session', argv: ['virsh', '-c', 'qemu:///session', 'list', '--all'] },
+  REX_STATUS_PROBE,
 ];
 
 /**
@@ -85,7 +94,7 @@ function problem(
 }
 
 /** Everything a host runs that Muxus can enter: one batch, plus one for lab addresses. */
-export async function discoverEnvironments(run: ProbeRunner): Promise<DiscoveryResult> {
+export async function discoverEnvironments(run: ProbeRunner, readRex?: RexReader): Promise<DiscoveryResult> {
   const results = await run(DISCOVERY_PROBES);
   const environments: HostEnvironment[] = [];
   const problems: EnvironmentProblem[] = [];
@@ -179,6 +188,15 @@ export async function discoverEnvironments(run: ProbeRunner): Promise<DiscoveryR
   } else add(problem('proxmox', results.get('pve-resources')));
 
   environments.push(...libvirtEnvironments(results, add));
+
+  const rexStatus = results.get(REX_STATUS_PROBE.id);
+  if (readRex && rexStatus && rexStatus.status !== 'missing') {
+    const rex = await readRex(rexStatus).catch(
+      (error: unknown): RexReading => ({ problem: error instanceof Error ? error.message : String(error) }),
+    );
+    if (rex.environment) environments.push(rex.environment);
+    if (rex.problem) problems.push({ provider: 'rex', message: rex.problem });
+  }
   return { environments, problems };
 }
 
@@ -378,6 +396,9 @@ export function actionArgv(action: EnvironmentAction): string[] {
       return [action.type === 'qemu' ? 'qm' : 'pct', action.action, String(action.vmid)];
     case 'libvirt':
       return [...virshArgs(action.uri), action.action, action.domain];
+    case 'rex':
+      // Asked of the Rex server over its own protocol; see rex/hosts.ts.
+      throw new HttpProblem(400, 'a Rex action is not a command');
   }
 }
 

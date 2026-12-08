@@ -238,6 +238,11 @@ export interface PrefsState {
   discoverEnvironments: boolean;
   /** Read connected hosts' containers, clusters and VMs again this often; 0 only on connect. */
   environmentRefreshSeconds: number;
+  /**
+   * Connect in the background to the hosts whose Rex sessions the sidebar
+   * lists, where the login asks nothing, so the list shows them as they are.
+   */
+  rexStayConnected: boolean;
   /** Dial remote sessions on workspace restore and retry dropped connections. */
   autoReconnectRemote: boolean;
   /** SSH keepalive fallback in seconds; zero relies entirely on ssh_config. */
@@ -469,6 +474,7 @@ export function migratePrefsState(persisted: unknown, version: number): unknown 
   if (typeof state.closeTabOnCleanExit !== 'boolean') delete state.closeTabOnCleanExit;
   if (typeof state.showProgramStatus !== 'boolean') delete state.showProgramStatus;
   if (typeof state.discoverEnvironments !== 'boolean') delete state.discoverEnvironments;
+  if (typeof state.rexStayConnected !== 'boolean') delete state.rexStayConnected;
   if (
     typeof state.environmentsPanelWidth !== 'number' ||
     !Number.isFinite(state.environmentsPanelWidth) ||
@@ -716,6 +722,7 @@ export const usePrefsStore = create<PrefsState>()(
       showProgramStatus: true,
       discoverEnvironments: true,
       environmentRefreshSeconds: 30,
+      rexStayConnected: true,
       autoReconnectRemote: true,
       sshKeepaliveIntervalSeconds: DEFAULT_SSH_KEEPALIVE_INTERVAL_SECONDS,
       sshSessionSummary: false,

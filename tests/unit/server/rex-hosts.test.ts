@@ -1,0 +1,735 @@
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import type { AddressInfo } from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { WebSocket } from 'ws';
+import type { EnvironmentsResponse, RexEnvironment, RexReadingResponse } from '@muxus/shared';
+import {
+  TERMINAL_SESSION_CLOSE_REASON,
+  terminalWebSocketProtocols,
+  type TerminalServerMessage,
+} from '@muxus/shared/ws-protocol';
+import { buildApp } from '../../../server/src/app.js';
+import { resolveConfig } from '../../../server/src/config.js';
+import { discoverEnvironments } from '../../../server/src/environments/discovery.js';
+import type { ProbeResult, ProbeRunner } from '../../../server/src/environments/probe-runner.js';
+import { RexControl } from '../../../server/src/rex/control.js';
+import { RexHosts, type RexHost } from '../../../server/src/rex/hosts.js';
+import type { RexView } from '../../../server/src/rex/protocol.js';
+import {
+  REX_STATUS_PROBE,
+  RexObservers,
+  mostUrgentStatus,
+  parseRexStatus,
+  readRexSessions,
+  runRexAction,
+  sessionFromView,
+  sshRexDial,
+} from '../../../server/src/rex/server.js';
+import { FakeRex } from './rex-fake.js';
+
+const CLIENT = { name: 'Muxus', version: '0.0.0-test' };
+const TERMINAL = 'com.superlogical.terminal';
+
+const ran = (stdout: string, exitCode = 0, stderr = ''): ProbeResult => ({ status: 'ran', exitCode, stdout, stderr });
+const statusOf = (socket: string) =>
+  ran(JSON.stringify({ endpoint: `unix://${socket}`, rex_version: '1.0.2-preview.2', session_count: 1 }));
+const NOT_RUNNING = ran('', 1, 'Error: rex server is not running\nconnecting to Rex server unix:///run/rex.sock: no such file');
+
+describe('parseRexStatus', () => {
+  it('knows a host without rex', () => {
+    expect(parseRexStatus(undefined)).toEqual({ installed: false, running: false });
+    expect(parseRexStatus({ status: 'missing' })).toEqual({ installed: false, running: false });
+  });
+
+  it('reads where a running server listens', () => {
+    expect(parseRexStatus(statusOf('/home/alice/.local/state/rex/run/server.sock'))).toEqual({
+      installed: true,
+      running: true,
+      socket: '/home/alice/.local/state/rex/run/server.sock',
+      version: '1.0.2-preview.2',
+    });
+  });
+
+  it('tells a server that is not running from rex failing', () => {
+    expect(parseRexStatus(NOT_RUNNING)).toEqual({ installed: true, running: false });
+    expect(parseRexStatus(ran('', 2, 'rex: permission denied'))).toMatchObject({
+      installed: true,
+      running: false,
+      problem: 'rex: permission denied',
+    });
+  });
+
+  it('says so when the server listens where Muxus cannot reach it', () => {
+    const status = parseRexStatus(ran(JSON.stringify({ endpoint: 'https://box.tailnet.ts.net', rex_version: '1.0.2' })));
+    expect(status).toMatchObject({ installed: true, running: true, version: '1.0.2' });
+    expect(status.socket).toBeUndefined();
+    expect(status.problem).toContain('https://box.tailnet.ts.net');
+  });
+
+  it('does not trust an answer that is not JSON', () => {
+    expect(parseRexStatus(ran('Rex server running'))).toMatchObject({ installed: true, running: false });
+    expect(parseRexStatus(ran('Rex server running')).problem).toBeTruthy();
+  });
+
+  it('asks without starting a server', () => {
+    expect(REX_STATUS_PROBE.argv).toEqual(['rex', '--autostart=false', '--color', 'never', 'server', 'status', '--json']);
+  });
+});
+
+describe('mostUrgentStatus', () => {
+  it('picks the report that needs the user most', () => {
+    expect(
+      mostUrgentStatus([
+        { state: 'working', app: 'make', progress: 40 },
+        { state: 'blocked', app: 'terraform', effective_app: 'tofu', msg: ' Apply 3 to add? ', title: 'plan' },
+        { state: 'done', app: 'tests' },
+      ]),
+    ).toEqual({ state: 'blocked', app: 'tofu', title: 'plan', message: 'Apply 3 to add?' });
+    expect(mostUrgentStatus([{ state: 'idle' }, { state: 'error', app: 'cargo' }])).toEqual({ state: 'error', app: 'cargo' });
+    expect(mostUrgentStatus([{ state: 'working', progress: 12.5 }])).toEqual({ state: 'working', progress: 12.5 });
+  });
+
+  it('keeps a state it does not know behind those it does', () => {
+    expect(mostUrgentStatus([{ state: 'napping' }, { state: 'idle' }])).toEqual({ state: 'idle' });
+    expect(mostUrgentStatus([{ state: 'napping' }])).toEqual({ state: 'napping' });
+  });
+
+  it('has nothing to say without a report', () => {
+    expect(mostUrgentStatus(undefined)).toBeUndefined();
+    expect(mostUrgentStatus(null)).toBeUndefined();
+    expect(mostUrgentStatus([{ app: 'x' }, { state: 7 }, { state: '  ' }])).toBeUndefined();
+  });
+});
+
+describe('sessionFromView', () => {
+  const view: RexView = {
+    session_id: 'session:1',
+    label: 'work',
+    active_window_id: 'window:1',
+    windows: [
+      {
+        window_id: 'window:1',
+        label: 'main',
+        focused_block_id: 'block:b',
+        layers: [
+          {
+            kind: 'tiled',
+            layout: {
+              split: {
+                direction: 'horizontal',
+                ratio: 0.3,
+                before: { block_id: 'block:a' },
+                after: {
+                  split: {
+                    direction: 'vertical',
+                    ratio: 7,
+                    before: { block_id: 'block:b' },
+                    after: { block_id: 'block:web' },
+                  },
+                },
+              },
+            },
+            blocks: [
+              { block_id: 'block:a', label: 'shell', creator_name: TERMINAL },
+              { block_id: 'block:b', label: 'logs', creator_name: TERMINAL },
+              { block_id: 'block:web', label: 'browser', creator_name: 'com.example.browser' },
+            ],
+          },
+          { kind: 'floating', blocks: [{ block_id: 'block:f', label: 'scratch', creator_name: TERMINAL }] },
+        ],
+      },
+      { window_id: 'window:2', layers: [] },
+    ],
+  };
+
+  it('lists terminals only, with the layout the window gives them', () => {
+    const session = sessionFromView(view, new Map([['block:a', { title: 'vim', process: 'vim', cwd: '/src' }]]));
+    expect(session).toEqual({
+      id: 'session:1',
+      label: 'work',
+      activeWindow: 'window:1',
+      windows: [
+        {
+          id: 'window:1',
+          label: 'main',
+          focused: 'block:b',
+          terminals: [
+            { id: 'block:a', label: 'shell', title: 'vim', process: 'vim', cwd: '/src' },
+            { id: 'block:b', label: 'logs' },
+            { id: 'block:f', label: 'scratch' },
+          ],
+          // The pane that is no terminal leaves its half to the one beside it.
+          layout: { direction: 'horizontal', ratio: 0.3, first: { terminal: 'block:a' }, second: { terminal: 'block:b' } },
+        },
+        { id: 'window:2', label: 'window', terminals: [] },
+      ],
+    });
+  });
+
+  it('falls back to an even split for a ratio that is none', () => {
+    const odd: RexView = {
+      session_id: 'session:2',
+      windows: [
+        {
+          window_id: 'window:1',
+          layers: [
+            {
+              layout: { split: { direction: 'vertical', ratio: 7, before: { block_id: 'block:a' }, after: { block_id: 'block:b' } } },
+              blocks: [{ block_id: 'block:a' }, { block_id: 'block:b' }],
+            },
+          ],
+        },
+      ],
+    };
+    expect(sessionFromView(odd).windows[0]!.layout).toEqual({
+      direction: 'vertical',
+      ratio: 0.5,
+      first: { terminal: 'block:a' },
+      second: { terminal: 'block:b' },
+    });
+    expect(sessionFromView(odd).label).toBe('session:2');
+  });
+});
+
+describe('a running server', () => {
+  let rex: FakeRex;
+  beforeEach(async () => {
+    rex = await FakeRex.start();
+  });
+  afterEach(async () => {
+    await rex.stop();
+  });
+
+  it('is read without attaching to its sessions', async () => {
+    const shell = rex.addBlock('shell');
+    shell.title = 'alice@box: ~/src';
+    shell.process = { name: 'vim', cwd: '/home/alice/src' };
+    shell.status = [{ state: 'blocked', app: 'deployer', msg: 'Continue?' }];
+    const logs = rex.addBlock('logs');
+    rex.addSession('work', [{ blocks: [shell, logs] }]);
+    rex.addSession('empty');
+    const observers = new RexObservers(CLIENT);
+    const sessions = await observers.use('box', rex.dial, readRexSessions);
+    expect(sessions.map((session) => session.label)).toEqual(['work', 'empty']);
+    expect(sessions[0]!.windows[0]!.terminals).toEqual([
+      {
+        id: shell.id,
+        label: 'shell',
+        title: 'alice@box: ~/src',
+        process: 'vim',
+        cwd: '/home/alice/src',
+        status: { state: 'blocked', app: 'deployer', message: 'Continue?' },
+      },
+      { id: logs.id, label: 'logs', process: 'bash', cwd: '/home/alice' },
+    ]);
+    expect(sessions[0]!.windows[0]!.layout).toEqual({
+      direction: 'horizontal',
+      ratio: 0.5,
+      first: { terminal: shell.id },
+      second: { terminal: logs.id },
+    });
+    expect(rex.callsOf('session.attach')).toEqual([]);
+    expect(rex.callsOf('session.attach_all')).toEqual([{ event_scope: 'session' }]);
+    observers.close();
+  });
+
+  it('keeps one connection for reading again and again', async () => {
+    rex.addSession('work', [{ blocks: [rex.addBlock()] }]);
+    const observers = new RexObservers(CLIENT);
+    await observers.use('box', rex.dial, readRexSessions);
+    await observers.use('box', rex.dial, readRexSessions);
+    await Promise.all([observers.use('box', rex.dial, readRexSessions), observers.use('box', rex.dial, readRexSessions)]);
+    expect(rex.hellos).toHaveLength(1);
+    observers.close();
+    await expect.poll(() => rex.controlCount).toBe(0);
+  });
+
+  it('opens a new connection when the kept one died', async () => {
+    rex.addSession('work', [{ blocks: [rex.addBlock()] }]);
+    const observers = new RexObservers(CLIENT);
+    await observers.use('box', rex.dial, readRexSessions);
+    rex.dropControls();
+    const sessions = await observers.use('box', rex.dial, readRexSessions);
+    expect(sessions).toHaveLength(1);
+    expect(rex.hellos).toHaveLength(2);
+    observers.close();
+  });
+
+  it('carries out what the panel asks for', async () => {
+    const control = await RexControl.open(rex.dial, CLIENT);
+    await control.request('session.attach_all', { event_scope: 'session' });
+
+    const made = await runRexAction(control, { kind: 'rex', action: 'new-session', name: 'deploys' });
+    const session = rex.sessions[0]!;
+    const first = session.windows[0]!.blocks[0]!;
+    expect(made).toEqual({ ok: true, output: '', rex: { session: session.id, block: first.id, name: 'deploys' } });
+
+    const unnamed = await runRexAction(control, { kind: 'rex', action: 'new-session' });
+    expect(unnamed.rex?.name).toBe(rex.sessions[1]!.label);
+
+    const split = await runRexAction(control, {
+      kind: 'rex',
+      action: 'split',
+      session: session.id,
+      block: first.id,
+      direction: 'down',
+    });
+    expect(rex.callsOf('session.new_split')[0]).toMatchObject({
+      anchor_id: first.id,
+      direction: 'vertical',
+      side: 'after',
+      layout: { block: { flavor: 'com.superlogical.terminal.shell' } },
+    });
+    expect(split.rex).toEqual({ session: session.id, block: session.windows[0]!.blocks[1]!.id });
+    expect(rex.callsOf('session.new_split')[0]).toMatchObject({ side: 'after' });
+
+    // Rex calls a split horizontal when its halves sit side by side; left and up put the new one first.
+    for (const [direction, expected] of [
+      ['right', { direction: 'horizontal', side: 'after' }],
+      ['left', { direction: 'horizontal', side: 'before' }],
+      ['up', { direction: 'vertical', side: 'before' }],
+    ] as const) {
+      await runRexAction(control, { kind: 'rex', action: 'split', session: session.id, block: first.id, direction });
+      expect(rex.callsOf('session.new_split').at(-1), direction).toMatchObject(expected);
+    }
+
+    const window = await runRexAction(control, { kind: 'rex', action: 'new-window', session: session.id });
+    expect(session.windows).toHaveLength(2);
+    expect(window.rex).toEqual({ session: session.id, block: session.windows[1]!.blocks[0]!.id });
+
+    await runRexAction(control, { kind: 'rex', action: 'rename-session', session: session.id, name: 'releases' });
+    expect(session.label).toBe('releases');
+
+    await runRexAction(control, { kind: 'rex', action: 'close-terminal', session: session.id, block: first.id });
+    expect(session.windows[0]!.blocks.map((block) => block.id)).not.toContain(first.id);
+
+    await runRexAction(control, { kind: 'rex', action: 'close-window', session: session.id, window: session.windows[1]!.id });
+    expect(session.windows).toHaveLength(1);
+
+    expect(await runRexAction(control, { kind: 'rex', action: 'end-session', session: session.id })).toEqual({ ok: true, output: '' });
+    expect(rex.sessions.map((candidate) => candidate.label)).toEqual([rex.sessions[0]!.label]);
+    expect(rex.sessions).toHaveLength(1);
+    control.close();
+  });
+
+  it('reports a refusal as the action’s outcome and a dead link as an error', async () => {
+    const control = await RexControl.open(rex.dial, CLIENT);
+    await control.request('session.attach_all', { event_scope: 'session' });
+    const refused = await runRexAction(control, { kind: 'rex', action: 'end-session', session: 'session:nope' });
+    expect(refused.ok).toBe(false);
+    expect(refused.output).toContain('session:nope');
+    rex.dropControls();
+    await expect.poll(() => control.closed).toBe(true);
+    await expect(runRexAction(control, { kind: 'rex', action: 'end-session', session: 'session:nope' })).rejects.toMatchObject({
+      code: 'connection',
+    });
+  });
+});
+
+describe('RexHosts', () => {
+  let rex: FakeRex;
+  let hosts: RexHosts;
+  let commands: string[][];
+  /** What the host's `rex` answers, by its sub-command. */
+  let answers: { status: ProbeResult | undefined; start: ProbeResult | undefined };
+
+  const run: ProbeRunner = async (probes) => {
+    const results = new Map<string, ProbeResult>();
+    for (const probe of probes) {
+      commands.push(probe.argv);
+      const starting = probe.argv.includes('start');
+      if (starting && answers.start?.status === 'ran' && answers.start.exitCode === 0) answers.status = statusOf(rex.socketPath);
+      results.set(probe.id, (starting ? answers.start : answers.status) ?? { status: 'missing' });
+    }
+    return results;
+  };
+  const host = (overrides: Partial<RexHost> = {}): RexHost => ({ key: 'conn-1', run, dial: () => rex.dial, ...overrides });
+
+  beforeEach(async () => {
+    rex = await FakeRex.start();
+    hosts = new RexHosts(CLIENT);
+    commands = [];
+    answers = { status: statusOf(rex.socketPath), start: ran('Rex server running at unix://… (pid 1)') };
+  });
+  afterEach(async () => {
+    hosts.close();
+    await rex.stop();
+  });
+
+  it('reads a host’s sessions and remembers where its server is', async () => {
+    rex.addSession('work', [{ blocks: [rex.addBlock()] }]);
+    const first = await hosts.read(host());
+    expect(first.problem).toBeUndefined();
+    expect(first.environment).toMatchObject({ kind: 'rex', version: '1.0.2-preview.2', running: true });
+    expect(first.environment?.sessions.map((session) => session.label)).toEqual(['work']);
+    await hosts.read(host());
+    await hosts.read(host());
+    expect(commands).toHaveLength(1);
+    expect(rex.hellos).toHaveLength(1);
+  });
+
+  it('takes the status a discovery already ran', async () => {
+    const reading = await hosts.read(host(), statusOf(rex.socketPath));
+    expect(reading.environment?.running).toBe(true);
+    expect(commands).toEqual([]);
+  });
+
+  it('has nothing to show for a host without rex', async () => {
+    answers.status = undefined;
+    expect(await hosts.read(host())).toEqual({});
+  });
+
+  it('shows a server that is not running, and starts it when asked', async () => {
+    answers.status = NOT_RUNNING;
+    expect(await hosts.read(host())).toEqual({ environment: { kind: 'rex', running: false, sessions: [] } });
+    expect(await hosts.act(host(), { kind: 'rex', action: 'start-server' })).toEqual({ ok: true, output: '' });
+    expect(commands.at(-2)).toEqual(['rex', '--color', 'never', 'server', 'start']);
+    const reading = await hosts.read(host());
+    expect(reading.environment).toMatchObject({ running: true, sessions: [] });
+  });
+
+  it('says why a server would not start', async () => {
+    answers.status = NOT_RUNNING;
+    answers.start = ran('', 1, 'Error: address already in use');
+    expect(await hosts.act(host(), { kind: 'rex', action: 'start-server' })).toEqual({
+      ok: false,
+      output: 'address already in use',
+    });
+  });
+
+  it('asks the host again when the server it remembered is gone', async () => {
+    const reading = await hosts.read(host());
+    expect(reading.environment?.running).toBe(true);
+    // The server stopped: its socket is gone, and rex says so.
+    const stopped = rex;
+    await stopped.stop();
+    answers.status = NOT_RUNNING;
+    expect(await hosts.read(host())).toEqual({ environment: { kind: 'rex', running: false, sessions: [] } });
+    rex = await FakeRex.start();
+  });
+
+  it('reports a server it cannot reach instead of hiding it', async () => {
+    const reading = await hosts.read(
+      host({
+        dial: () => async () => {
+          throw new Error('nope');
+        },
+      }),
+    );
+    expect(reading.environment).toMatchObject({ kind: 'rex', running: true, sessions: [] });
+    expect(reading.problem).toBeTruthy();
+  });
+
+  it('explains a host whose connection cannot carry it', async () => {
+    const reading = await hosts.read(host({ dial: undefined }));
+    expect(reading.problem).toMatch(/system OpenSSH/i);
+    await expect(hosts.dial(host({ dial: undefined }))).rejects.toMatchObject({ code: 'not_supported' });
+  });
+
+  it('acts on the server over the connection it reads with', async () => {
+    await hosts.read(host());
+    const made = await hosts.act(host(), { kind: 'rex', action: 'new-session', name: 'ops' });
+    expect(made.ok).toBe(true);
+    expect(rex.sessions.map((session) => session.label)).toEqual(['ops']);
+    expect(rex.hellos).toHaveLength(1);
+  });
+
+  it('dials for a terminal, starting the server only when told to', async () => {
+    answers.status = NOT_RUNNING;
+    await expect(hosts.dial(host())).rejects.toThrow(/No Rex server is running/);
+    const dial = await hosts.dial(host(), { start: true });
+    const stream = await dial();
+    stream.destroy();
+    expect(commands.some((argv) => argv.includes('start'))).toBe(true);
+  });
+
+  it('says when rex is not there to dial', async () => {
+    answers.status = undefined;
+    await expect(hosts.dial(host(), { start: true })).rejects.toThrow(/not installed/);
+  });
+
+  it('runs a host’s work one piece after another, whatever fails', async () => {
+    const order: string[] = [];
+    const slow = hosts.exclusive(host(), async () => {
+      order.push('first starts');
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      order.push('first ends');
+      throw new Error('first failed');
+    });
+    const next = hosts.exclusive(host(), async () => {
+      order.push('second');
+      return 2;
+    });
+    const elsewhere = hosts.exclusive(host({ key: 'conn-2' }), async () => {
+      order.push('other host');
+      return 3;
+    });
+    await expect(slow).rejects.toThrow('first failed');
+    expect(await next).toBe(2);
+    expect(await elsewhere).toBe(3);
+    expect(order).toEqual(['first starts', 'other host', 'first ends', 'second']);
+  });
+
+  it('forgets a host whose connection closed', async () => {
+    await hosts.read(host());
+    hosts.forget('conn-1');
+    await expect.poll(() => rex.controlCount).toBe(0);
+    await hosts.read(host());
+    expect(commands).toHaveLength(2);
+  });
+
+  it('is part of what discovery finds on a host', async () => {
+    rex.addSession('work', [{ blocks: [rex.addBlock()] }]);
+    const found = await discoverEnvironments(
+      async (probes) => new Map(probes.map((probe) => [probe.id, probe.id === REX_STATUS_PROBE.id ? statusOf(rex.socketPath) : { status: 'missing' }])),
+      (status) => hosts.read(host(), status),
+    );
+    expect(found.environments.map((environment) => environment.kind)).toEqual(['rex']);
+    expect(found.problems).toEqual([]);
+
+    const unreachable = await discoverEnvironments(
+      async (probes) => new Map(probes.map((probe) => [probe.id, probe.id === REX_STATUS_PROBE.id ? statusOf(rex.socketPath) : { status: 'missing' }])),
+      (status) => hosts.read(host({ key: 'conn-3', dial: undefined }), status),
+    );
+    expect(unreachable.problems).toEqual([{ provider: 'rex', message: expect.stringMatching(/system OpenSSH/i) }]);
+  });
+
+  it('finds nothing where discovery is not given a way to read Rex', async () => {
+    const found = await discoverEnvironments(async (probes) => new Map(probes.map((probe) => [probe.id, { status: 'missing' }])));
+    expect(found.environments).toEqual([]);
+  });
+});
+
+describe('sshRexDial', () => {
+  it('opens a stream to the socket and explains a refusal', async () => {
+    const opened: string[] = [];
+    const stream = { destroy: () => undefined };
+    const transport = {
+      openUnix: async (socket: string) => {
+        opened.push(socket);
+        return stream;
+      },
+    };
+    expect(await sshRexDial(transport as never, '/run/rex.sock')()).toBe(stream);
+    expect(opened).toEqual(['/run/rex.sock']);
+
+    const refusing = (message: string) => ({
+      openUnix: async () => {
+        throw new Error(message);
+      },
+    });
+    await expect(sshRexDial(refusing('Channel open failure: administratively prohibited') as never, '/s')()).rejects.toThrow(
+      /AllowStreamLocalForwarding/,
+    );
+    await expect(sshRexDial(refusing('Channel open failure: connect failed') as never, '/s')()).rejects.toMatchObject({
+      code: 'connection',
+      message: expect.stringContaining('/s'),
+    });
+  });
+});
+
+// A `rex` that answers like the real one, for the server reading this computer.
+const FAKE_REX_CLI = `#!/bin/sh
+case "$*" in
+  *"server status"*)
+    if [ -f "$HOME/rex-running" ]; then
+      printf '{"endpoint":"unix://%s","rex_version":"1.0.2-test","session_count":0}\\n' "$(cat "$HOME/rex-socket")"
+    else
+      echo "Error: rex server is not running" >&2
+      exit 1
+    fi
+    ;;
+  *"server start"*)
+    : > "$HOME/rex-running"
+    echo "Rex server running"
+    ;;
+  *) exit 2 ;;
+esac
+`;
+
+describe.skipIf(process.platform === 'win32')('Rex on this computer, through the routes and the terminal socket', () => {
+  const TOKEN = 'rex-route-test-token';
+  const headers = { authorization: `Bearer ${TOKEN}` };
+  let rex: FakeRex;
+  let scratch: string;
+  let built: Awaited<ReturnType<typeof buildApp>>;
+  let base: string;
+  const sockets: WebSocket[] = [];
+
+  beforeEach(async () => {
+    rex = await FakeRex.start();
+    scratch = mkdtempSync(path.join(os.tmpdir(), 'muxus-rex-home-'));
+    mkdirSync(path.join(scratch, '.local', 'bin'), { recursive: true });
+    writeFileSync(path.join(scratch, '.local', 'bin', 'rex'), FAKE_REX_CLI);
+    chmodSync(path.join(scratch, '.local', 'bin', 'rex'), 0o755);
+    writeFileSync(path.join(scratch, 'rex-socket'), rex.socketPath);
+    writeFileSync(path.join(scratch, 'rex-running'), '');
+    vi.stubEnv('HOME', scratch);
+    built = await buildApp(
+      resolveConfig({
+        token: TOKEN,
+        databasePath: ':memory:',
+        openBrowser: false,
+        prettyLogs: false,
+        staticRoot: '/path/that/does/not/exist',
+      }),
+    );
+    await built.app.listen({ host: '127.0.0.1', port: 0 });
+    base = `127.0.0.1:${(built.app.server.address() as AddressInfo).port}`;
+  });
+
+  afterEach(async () => {
+    for (const socket of sockets.splice(0)) socket.close(1000, TERMINAL_SESSION_CLOSE_REASON);
+    await built.app.close();
+    await rex.stop();
+    vi.unstubAllEnvs();
+    rmSync(scratch, { recursive: true, force: true });
+  });
+
+  const act = async (payload: object) => {
+    const response = await built.app.inject({ method: 'POST', url: '/api/environments/local/actions', headers, payload });
+    return { status: response.statusCode, body: response.json() };
+  };
+  const read = async () =>
+    (await built.app.inject({ method: 'GET', url: '/api/environments/local/rex', headers })).json() as RexReadingResponse;
+
+  async function terminal(environment: object, size = { cols: 90, rows: 25 }) {
+    const socket = new WebSocket(`ws://${base}/ws/terminal`, terminalWebSocketProtocols(TOKEN));
+    sockets.push(socket);
+    const messages: TerminalServerMessage[] = [];
+    let output = '';
+    socket.on('message', (data: Buffer, isBinary: boolean) => {
+      if (isBinary) output += data.toString('utf8');
+      else messages.push(JSON.parse(data.toString('utf8')) as TerminalServerMessage);
+    });
+    await new Promise<void>((resolve, reject) => {
+      socket.once('open', () => resolve());
+      socket.once('error', reject);
+    });
+    socket.send(JSON.stringify({ op: 'connect', profile: { kind: 'local', environment }, title: 'rex', ...size }));
+    const find = <Op extends TerminalServerMessage['op']>(op: Op) =>
+      messages.find((message): message is Extract<TerminalServerMessage, { op: Op }> => message.op === op);
+    return { socket, messages, output: () => output, find };
+  }
+
+  it('lists Rex with the other tools and reads it alone', async () => {
+    const block = rex.addBlock('shell');
+    block.status = [{ state: 'working', app: 'make', progress: 60 }];
+    rex.addSession('work', [{ blocks: [block] }]);
+    const all = (await built.app.inject({ method: 'GET', url: '/api/environments/local', headers })).json() as Extract<
+      EnvironmentsResponse,
+      { status: 'ok' }
+    >;
+    const found = all.environments.find((environment): environment is RexEnvironment => environment.kind === 'rex');
+    expect(found).toMatchObject({ kind: 'rex', version: '1.0.2-test', running: true });
+    const alone = await read();
+    expect(alone.environment?.sessions[0]).toMatchObject({
+      label: 'work',
+      windows: [{ terminals: [{ id: block.id, status: { state: 'working', app: 'make', progress: 60 } }] }],
+    });
+  });
+
+  it('starts a stopped server and makes a session in it', async () => {
+    rmSync(path.join(scratch, 'rex-running'));
+    expect(await read()).toEqual({ environment: { kind: 'rex', running: false, sessions: [] } });
+    expect(await act({ kind: 'rex', action: 'start-server' })).toEqual({ status: 200, body: { ok: true, output: '' } });
+    const made = await act({ kind: 'rex', action: 'new-session', name: 'deploys' });
+    expect(made.body).toMatchObject({ ok: true, rex: { session: rex.sessions[0]!.id, name: 'deploys' } });
+    expect((await read()).environment?.sessions.map((session) => session.label)).toEqual(['deploys']);
+  });
+
+  it('answers a refusal with its reason and rejects what is no request', async () => {
+    const refused = await act({ kind: 'rex', action: 'end-session', session: 'session:nope' });
+    expect(refused.status).toBe(200);
+    expect(refused.body.ok).toBe(false);
+    for (const payload of [
+      { kind: 'rex', action: 'end-session', session: 'no id; rm -rf /' },
+      { kind: 'rex', action: 'rename-session', session: 'session:a', name: 'two\nlines' },
+      { kind: 'rex', action: 'split', session: 'session:a', block: 'block:b', direction: 'sideways' },
+      { kind: 'rex', action: 'self-destruct' },
+    ]) {
+      expect((await act(payload)).status, JSON.stringify(payload)).toBe(400);
+    }
+    expect(rex.calls.filter((call) => call.method !== 'session.attach_all')).toHaveLength(1);
+  });
+
+  it('attaches a tab to a terminal and carries it both ways', async () => {
+    const block = rex.addBlock('shell', 'alice@box:~$ ');
+    const session = rex.addSession('work', [{ blocks: [block] }]);
+    const tab = await terminal({ kind: 'rex', session: session.id, block: block.id, name: 'work' });
+    await vi.waitFor(() => expect(tab.find('ready')).toBeTruthy());
+    expect(tab.find('ready')).toMatchObject({ rex: { session: session.id, block: block.id } });
+    await vi.waitFor(() => expect(tab.output()).toContain('\x1bcalice@box:~$ '));
+    expect({ cols: block.cols, rows: block.rows }).toEqual({ cols: 90, rows: 25 });
+
+    tab.socket.send(Buffer.from('ls\r'));
+    await vi.waitFor(() => expect(block.written.join('')).toBe('ls\r'));
+    rex.output(block, 'ls\r\nfile.txt\r\n');
+    await vi.waitFor(() => expect(tab.output()).toContain('file.txt'));
+
+    tab.socket.send(JSON.stringify({ op: 'resize', cols: 120, rows: 40 }));
+    await vi.waitFor(() => expect({ cols: block.cols, rows: block.rows }).toEqual({ cols: 120, rows: 40 }));
+
+    tab.socket.send(
+      JSON.stringify({ op: 'colors', foreground: '#1f2328', background: '#ffffff', palette: [{ index: 4, color: '#0969da' }] }),
+    );
+    await vi.waitFor(() =>
+      expect(block.theme).toEqual({ foreground: '#1f2328', background: '#ffffff', cursor: '', palette: ['4=#0969da'] }),
+    );
+
+    // Closing the tab detaches: the terminal stays.
+    tab.socket.close(1000, TERMINAL_SESSION_CLOSE_REASON);
+    await vi.waitFor(() => expect(block.streams.size).toBe(0));
+    expect(session.windows[0]!.blocks).toContain(block);
+    expect(rex.callsOf('block.close')).toEqual([]);
+  });
+
+  it('connects straight into Rex, starting the server and a session', async () => {
+    rmSync(path.join(scratch, 'rex-running'));
+    const tab = await terminal({ kind: 'rex' });
+    await vi.waitFor(() => expect(tab.find('ready')).toBeTruthy());
+    expect(rex.sessions).toHaveLength(1);
+    expect(tab.find('ready')?.rex).toEqual({
+      session: rex.sessions[0]!.id,
+      block: rex.sessions[0]!.windows[0]!.blocks[0]!.id,
+    });
+  });
+
+  it('ends the tab with the program’s exit status', async () => {
+    const block = rex.addBlock();
+    const session = rex.addSession('work', [{ blocks: [block] }]);
+    const tab = await terminal({ kind: 'rex', session: session.id, block: block.id });
+    await vi.waitFor(() => expect(tab.find('ready')).toBeTruthy());
+    rex.message(block, { type: 'child_exited', exit_code: 3 });
+    await vi.waitFor(() => expect(tab.find('exit')).toBeTruthy());
+    expect(tab.find('exit')).toMatchObject({ reason: 'completed', code: 3 });
+  });
+
+  it('tells a tab whose terminal was closed on the server', async () => {
+    const block = rex.addBlock();
+    const session = rex.addSession('work', [{ blocks: [block, rex.addBlock()] }]);
+    const tab = await terminal({ kind: 'rex', session: session.id, block: block.id });
+    await vi.waitFor(() => expect(tab.find('ready')).toBeTruthy());
+    expect((await act({ kind: 'rex', action: 'close-terminal', session: session.id, block: block.id })).body.ok).toBe(true);
+    await vi.waitFor(() => expect(tab.find('exit')).toBeTruthy());
+    expect(tab.find('exit')).toMatchObject({ reason: 'completed', message: 'The terminal was closed on the Rex server.' });
+  });
+
+  it('says so when this computer has no rex', async () => {
+    rmSync(path.join(scratch, '.local', 'bin', 'rex'));
+    const tab = await terminal({ kind: 'rex', name: 'work' });
+    await vi.waitFor(() => expect(tab.find('exit')).toBeTruthy());
+    expect(JSON.stringify(tab.messages)).toMatch(/Rex is not installed/);
+    expect(tab.find('ready')).toBeUndefined();
+  });
+
+  it('refuses a target that names a terminal without its session', async () => {
+    const tab = await terminal({ kind: 'rex', block: 'block:a' });
+    const closed = await new Promise<number>((resolve) => tab.socket.once('close', (code: number) => resolve(code)));
+    expect(closed).toBe(1008);
+    expect(tab.find('ready')).toBeUndefined();
+    expect(rex.hellos).toEqual([]);
+  });
+});

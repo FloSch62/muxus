@@ -102,7 +102,12 @@ import { useTabsStore, type TabStatus } from '../state/tabs.js';
 import { showErrorToast, showToast } from '../state/toast.js';
 import { useUiStore } from '../state/ui.js';
 import { useEnvironmentsStore } from '../state/environments.js';
-import { environmentLaunchItems, type EnvironmentLaunchItem } from '../environment-launcher.js';
+import { useRexHostsStore } from '../state/rex-hosts.js';
+import {
+  environmentLaunchItems,
+  rememberedRexLaunchItems,
+  type EnvironmentLaunchItem,
+} from '../environment-launcher.js';
 import { ENVIRONMENT_KINDS, EnvironmentLogo } from './environments/environment-icons.js';
 import { useWorkspacesStore } from '../state/workspaces.js';
 import { isLineSession, sessionAttached, supportsBreak } from '../terminal/send-break.js';
@@ -270,9 +275,13 @@ export function QuickLauncherDialog() {
     ],
   );
   const environmentEntries = useEnvironmentsStore((state) => state.entries);
+  const rexRecords = useRexHostsStore((state) => state.hosts);
   const environmentResults = useMemo(
     (): LauncherResult[] =>
-      environmentLaunchItems(Object.values(environmentEntries)).map((environment) => ({
+      [
+        ...environmentLaunchItems(Object.values(environmentEntries)),
+        ...rememberedRexLaunchItems(Object.values(rexRecords), Object.values(environmentEntries)),
+      ].map((environment) => ({
         id: environment.id,
         kind: 'environment',
         environment,
@@ -282,7 +291,7 @@ export function QuickLauncherDialog() {
         priority: 140,
         showWhenEmpty: false,
       })),
-    [environmentEntries],
+    [environmentEntries, rexRecords],
   );
   const environmentNames = useMemo(
     () => new Set(environmentResults.map((result) => result.label.toLocaleLowerCase())),

@@ -16,7 +16,8 @@ import {
   savedProfileFolderAuthResolver,
 } from './ssh/folder-auth.js';
 import { ForwardManager } from './forwards/forward-manager.js';
-import { registerAppRoutes } from './routes/app.js';
+import { registerAppRoutes, serverVersion } from './routes/app.js';
+import { RexHosts } from './rex/hosts.js';
 import { registerSshRoutes } from './routes/ssh.js';
 import { registerSftpRoutes } from './routes/sftp.js';
 import { registerForwardRoutes } from './routes/forwards.js';
@@ -74,6 +75,8 @@ export interface AppContext {
   x11: LocalX11;
   /** Live terminal sessions the backend can type into (vault secrets). */
   terminalInputs: TerminalInputs;
+  /** The Rex servers of connected hosts: their sessions, and streams to them. */
+  rex: RexHosts;
 }
 
 // Not named __dirname: the Electron esbuild bundle defines that identifier
@@ -192,6 +195,7 @@ export async function buildApp(config: ServerConfig): Promise<{ app: FastifyInst
     passwordManagers,
     x11,
     terminalInputs: new TerminalInputs(),
+    rex: new RexHosts({ name: 'Muxus', version: serverVersion() }),
   };
   database.pruneTerminalSnapshots();
 
@@ -316,6 +320,7 @@ export async function buildApp(config: ServerConfig): Promise<{ app: FastifyInst
 
   app.addHook('onClose', async () => {
     ctx.scriptRuns.stopAll();
+    ctx.rex.close();
     forwards.stopAll();
     connections.closeAll();
     systemOpenSsh.closeAll();

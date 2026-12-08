@@ -1,0 +1,649 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { RexEnvironment, RexSession, RexTerminal, SshProfile } from '@muxus/shared';
+import { apiFetch } from '../../../client/src/api/http.js';
+import { environmentLaunchItems, rememberedRexLaunchItems } from '../../../client/src/environment-launcher.js';
+import { environmentBadges } from '../../../client/src/environments.js';
+import {
+  closeRexSessionTabs,
+  closeRexTabs,
+  connectInRex,
+  newRexSession,
+  openRexSession,
+  openRexTerminal,
+  openRexWindow,
+  refreshRex,
+  rexAct,
+  rexSiblingProfile,
+  showsRexTerminal,
+  rexLayoutTerminals,
+  rexMostUrgent,
+  rexProfile,
+  rexSessionTabs,
+  rexStatusLabel,
+  rexTabs,
+  rexTabTitle,
+  rexTerminalName,
+  rexWaiting,
+  splitRexTerminal,
+} from '../../../client/src/rex-sessions.js';
+import {
+  useEnvironmentsStore,
+  type EnvironmentHost,
+  type HostEnvironmentsEntry,
+} from '../../../client/src/state/environments.js';
+import { duplicateTab, splitActivePane } from '../../../client/src/session-actions.js';
+import { usePrefsStore } from '../../../client/src/state/prefs.js';
+import { useRexHostsStore } from '../../../client/src/state/rex-hosts.js';
+import { useTabsStore } from '../../../client/src/state/tabs.js';
+import { useToastStore } from '../../../client/src/state/toast.js';
+import type { PaneNode } from '../../../client/src/state/workspace-layout.js';
+
+vi.mock('../../../client/src/api/http.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../client/src/api/http.js')>()),
+  apiFetch: vi.fn(),
+}));
+const apiFetchMock = vi.mocked(apiFetch);
+
+const LOCAL: EnvironmentHost = { key: 'local', label: 'This computer' };
+const BUILD: EnvironmentHost = {
+  key: 'config:build-01',
+  label: 'build-01',
+  profile: { kind: 'ssh', target: 'build-01', useConfig: true } as SshProfile,
+  color: '#22c55e',
+};
+
+const terminal = (id: string, extra: Partial<RexTerminal> = {}): RexTerminal => ({ id: `block:${id}`, label: 'shell', ...extra });
+
+/** A session with two windows: three terminals tiled in the first, one in the second. */
+function work(): RexSession {
+  return {
+    id: 'session:work',
+    label: 'work',
+    activeWindow: 'window:1',
+    windows: [
+      {
+        id: 'window:1',
+        label: 'main',
+        focused: 'block:b',
+        terminals: [
+          terminal('a', { process: 'vim', title: 'notes.md' }),
+          terminal('b', { process: 'bash' }),
+          terminal('c', { label: 'logs' }),
+        ],
+        layout: {
+          direction: 'horizontal',
+          ratio: 0.3,
+          first: { terminal: 'block:a' },
+          second: { direction: 'vertical', ratio: 0.6, first: { terminal: 'block:b' }, second: { terminal: 'block:c' } },
+        },
+      },
+      { id: 'window:2', label: 'side', terminals: [terminal('d')], layout: { terminal: 'block:d' } },
+    ],
+  };
+}
+
+const single = (): RexSession => ({
+  id: 'session:one',
+  label: 'deploys',
+  windows: [{ id: 'window:9', label: 'w', terminals: [terminal('x', { process: 'bash' })], layout: { terminal: 'block:x' } }],
+});
+
+const tabs = () => useTabsStore.getState().tabs;
+const targetOf = (id: string) => {
+  const profile = tabs().find((tab) => tab.id === id)?.profile;
+  return profile && (profile.kind === 'ssh' || profile.kind === 'local') ? profile.environment : undefined;
+};
+
+/** The canvas as nested arrays of tab titles, with each split's direction and share. */
+function shape(node: PaneNode): unknown {
+  if (node.type === 'pane') return tabs().filter((tab) => tab.paneId === node.id).map((tab) => tab.title);
+  return { [node.direction]: Math.round(node.ratio * 100) / 100, panes: node.children.map(shape) };
+}
+
+beforeEach(() => {
+  apiFetchMock.mockReset();
+  useTabsStore.setState({
+    tabs: [],
+    unreadOutputIds: new Set(),
+    root: { id: 'pane-test', type: 'pane', activeTabId: null },
+    activePaneId: 'pane-test',
+    activeId: null,
+    zoomedPaneId: null,
+    tiling: null,
+  });
+  useEnvironmentsStore.setState({ entries: {}, order: [] });
+  useRexHostsStore.setState({ hosts: {}, order: [], collapsed: [], links: {} });
+  useToastStore.setState({ toast: null });
+});
+
+describe('what the panel says about a terminal', () => {
+  it('names it after its program’s title, then the program, then Rex’s own name', () => {
+    expect(rexTerminalName(terminal('a', { title: 'notes.md', process: 'vim' }))).toBe('notes.md');
+    expect(rexTerminalName(terminal('a', { process: 'vim' }))).toBe('vim');
+    expect(rexTerminalName(terminal('a'))).toBe('shell');
+  });
+
+  it('titles a tab after the session, and the terminal too when there are several', () => {
+    expect(rexTabTitle(single(), single().windows[0]!.terminals[0]!)).toBe('deploys');
+    expect(rexTabTitle(work(), work().windows[0]!.terminals[0]!)).toBe('work · vim');
+    expect(rexTabTitle(work(), work().windows[0]!.terminals[2]!)).toBe('work · logs');
+  });
+
+  it('puts a program’s report in a few words', () => {
+    expect(rexStatusLabel({ state: 'blocked' })).toBe('waiting for you');
+    expect(rexStatusLabel({ state: 'working' })).toBe('working');
+    expect(rexStatusLabel({ state: 'working', progress: 41.6 })).toBe('working 42%');
+    expect(rexStatusLabel({ state: 'error' })).toBe('failed');
+    expect(rexStatusLabel({ state: 'done', progress: 100 })).toBe('done');
+    expect(rexStatusLabel({ state: 'idle' })).toBeUndefined();
+    expect(rexStatusLabel({ state: 'napping' })).toBe('napping');
+    expect(rexStatusLabel(undefined)).toBeUndefined();
+  });
+
+  it('shows for a session the report that needs the user most', () => {
+    const terminals = [
+      terminal('a', { status: { state: 'working' } }),
+      terminal('b', { status: { state: 'blocked', message: 'Continue?' } }),
+      terminal('c', { status: { state: 'idle' } }),
+      terminal('d'),
+    ];
+    expect(rexMostUrgent(terminals)).toEqual({ state: 'blocked', message: 'Continue?' });
+    expect(rexMostUrgent([terminals[2]!, terminals[3]!])).toBeUndefined();
+    const environment: RexEnvironment = {
+      kind: 'rex',
+      running: true,
+      sessions: [{ id: 'session:s', label: 's', windows: [{ id: 'window:w', label: 'w', terminals }] }],
+    };
+    expect(rexWaiting(environment)).toBe(1);
+  });
+
+  it('reads a layout in reading order', () => {
+    expect(rexLayoutTerminals(work().windows[0]!.layout)).toEqual(['block:a', 'block:b', 'block:c']);
+    expect(rexLayoutTerminals(undefined)).toEqual([]);
+  });
+
+  it('counts terminals in the host’s badge and says how many wait', () => {
+    const session = work();
+    session.windows[0]!.terminals[1]!.status = { state: 'blocked' };
+    expect(environmentBadges([{ kind: 'rex', running: true, sessions: [session, single()] }])).toEqual([
+      { kind: 'rex', count: 5, label: 'Rex: 5 terminals in 2 sessions, 1 waiting for you' },
+    ]);
+    expect(environmentBadges([{ kind: 'rex', running: true, sessions: [single()] }])).toEqual([
+      { kind: 'rex', count: 1, label: 'Rex: 1 terminal in 1 session' },
+    ]);
+    // Nothing to point at: no sessions, or no server.
+    expect(environmentBadges([{ kind: 'rex', running: true, sessions: [] }])).toEqual([]);
+    expect(environmentBadges([{ kind: 'rex', running: false, sessions: [] }])).toEqual([]);
+  });
+
+  it('offers every terminal in the launcher', () => {
+    const session = work();
+    session.windows[0]!.terminals[0]!.status = { state: 'working', progress: 10 };
+    session.windows[0]!.terminals[0]!.cwd = '/src';
+    const entry = {
+      ...BUILD,
+      status: 'ready',
+      automatic: true,
+      problems: [],
+      environments: [{ kind: 'rex', running: true, sessions: [session, single()] }],
+    } as HostEnvironmentsEntry;
+    const items = environmentLaunchItems([entry]);
+    expect(items.map(({ label, detail }) => [label, detail])).toEqual([
+      ['work · notes.md', 'build-01 › Rex session · vim · /src · working 10%'],
+      ['work · bash', 'build-01 › Rex session · bash'],
+      ['work · logs', 'build-01 › Rex session'],
+      ['work · shell', 'build-01 › Rex session'],
+      ['deploys', 'build-01 › Rex session · bash'],
+    ]);
+    items[4]!.open();
+    expect(tabs().map((tab) => tab.title)).toEqual(['deploys · build-01']);
+  });
+});
+
+describe('opening', () => {
+  it('attaches a tab to a terminal through the host’s own profile', () => {
+    const session = work();
+    const id = openRexTerminal(BUILD, session, session.windows[0]!.terminals[0]!);
+    const tab = tabs().find((candidate) => candidate.id === id)!;
+    expect(tab.title).toBe('work · vim · build-01');
+    expect(tab.color).toBe('#22c55e');
+    expect(tab.profile).toEqual({
+      kind: 'ssh',
+      target: 'build-01',
+      useConfig: true,
+      environment: { kind: 'rex', session: 'session:work', block: 'block:a', name: 'work' },
+    });
+    expect(rexProfile(LOCAL, { name: 'x' })).toEqual({ kind: 'local', environment: { kind: 'rex', name: 'x' } });
+  });
+
+  it('brings the tab that already shows a terminal forward instead of a second one', () => {
+    const session = work();
+    const first = openRexTerminal(BUILD, session, session.windows[0]!.terminals[0]!);
+    const other = openRexTerminal(BUILD, session, session.windows[0]!.terminals[1]!);
+    expect(useTabsStore.getState().activeId).toBe(other);
+    expect(openRexTerminal(BUILD, session, session.windows[0]!.terminals[0]!)).toBe(first);
+    expect(tabs()).toHaveLength(2);
+    expect(useTabsStore.getState().activeId).toBe(first);
+    // The same ids on another host are another terminal.
+    openRexTerminal(LOCAL, session, session.windows[0]!.terminals[0]!);
+    expect(tabs()).toHaveLength(3);
+  });
+
+  it('lays a window out as the server has it', () => {
+    const session = work();
+    const opened = openRexWindow(LOCAL, session, session.windows[0]!);
+    expect(opened).toHaveLength(3);
+    expect(shape(useTabsStore.getState().root)).toEqual({
+      horizontal: 0.3,
+      panes: [['work · vim'], { vertical: 0.6, panes: [['work · bash'], ['work · logs']] }],
+    });
+    expect(opened.map(targetOf)).toEqual([
+      { kind: 'rex', session: 'session:work', block: 'block:a', name: 'work' },
+      { kind: 'rex', session: 'session:work', block: 'block:b', name: 'work' },
+      { kind: 'rex', session: 'session:work', block: 'block:c', name: 'work' },
+    ]);
+    expect(useTabsStore.getState().activeId).toBe(opened[0]);
+  });
+
+  it('keeps the tabs that were open beside a window it lays out', () => {
+    const before = useTabsStore.getState().open({ kind: 'local' }, 'zsh');
+    const session = work();
+    openRexWindow(LOCAL, session, session.windows[0]!);
+    expect(tabs()).toHaveLength(4);
+    expect(tabs().some((tab) => tab.id === before)).toBe(true);
+    expect(shape(useTabsStore.getState().root)).toEqual({
+      horizontal: 0.3,
+      panes: [['zsh', 'work · vim'], { vertical: 0.6, panes: [['work · bash'], ['work · logs']] }],
+    });
+  });
+
+  it('opens terminals outside the tiled layout as tabs beside it', () => {
+    const session = work();
+    const window = { ...session.windows[0]!, layout: { terminal: 'block:a' } };
+    const opened = openRexWindow(LOCAL, session, window);
+    expect(opened).toHaveLength(3);
+    expect(shape(useTabsStore.getState().root)).toEqual(['work · vim', 'work · bash', 'work · logs']);
+  });
+
+  it('opens a session as its one terminal, its active window, or a first shell', () => {
+    openRexSession(LOCAL, single());
+    expect(tabs().map((tab) => tab.title)).toEqual(['deploys']);
+
+    useTabsStore.setState({ tabs: [], root: { id: 'pane-test', type: 'pane', activeTabId: null }, activePaneId: 'pane-test' });
+    const session = work();
+    openRexSession(LOCAL, { ...session, activeWindow: 'window:2' });
+    expect(tabs().map((tab) => tab.title)).toEqual(['work · shell']);
+
+    useTabsStore.setState({ tabs: [], root: { id: 'pane-test', type: 'pane', activeTabId: null }, activePaneId: 'pane-test' });
+    openRexSession(LOCAL, session);
+    expect(tabs()).toHaveLength(3);
+
+    useTabsStore.setState({ tabs: [], root: { id: 'pane-test', type: 'pane', activeTabId: null }, activePaneId: 'pane-test' });
+    openRexSession(BUILD, { id: 'session:empty', label: 'empty', windows: [] });
+    expect(tabs().map((tab) => tab.title)).toEqual(['empty · build-01']);
+    expect(targetOf(tabs()[0]!.id)).toEqual({ kind: 'rex', session: 'session:empty', name: 'empty' });
+  });
+
+  it('connects straight into Rex without naming a session', () => {
+    const id = connectInRex(BUILD);
+    expect(tabs()[0]!.title).toBe('Rex · build-01');
+    expect(targetOf(id)).toEqual({ kind: 'rex' });
+  });
+});
+
+describe('the tabs of a session', () => {
+  const OTHER: EnvironmentHost = {
+    key: 'config:build-02',
+    label: 'build-02',
+    profile: { kind: 'ssh', target: 'build-02', useConfig: true } as SshProfile,
+  };
+  const SAVED: EnvironmentHost = {
+    key: 'profile:p1',
+    label: 'saved',
+    profile: { kind: 'ssh', target: 'build-01', profileId: 'p1' } as SshProfile,
+  };
+  const titles = (list: readonly { title: string }[]) => list.map((tab) => tab.title);
+
+  it('comes to the front when the session is opened again, instead of a second set', () => {
+    openRexSession(BUILD, work());
+    const first = tabs().map((tab) => tab.id);
+    const shell = useTabsStore.getState().open({ kind: 'local' }, 'shell');
+    expect(useTabsStore.getState().activeId).toBe(shell);
+
+    openRexSession(BUILD, work());
+    expect(tabs().map((tab) => tab.id)).toEqual([...first, shell]);
+    expect(useTabsStore.getState().activeId).toBe(first[0]);
+
+    // One of its tabs is in front already: that one stays there.
+    useTabsStore.getState().activate(first[2]!);
+    openRexSession(BUILD, work());
+    expect(useTabsStore.getState().activeId).toBe(first[2]);
+  });
+
+  it('are the session’s on that host only', () => {
+    openRexSession(BUILD, work());
+    openRexSession(BUILD, single());
+    openRexSession(OTHER, work());
+    openRexSession(LOCAL, work());
+    openRexSession(SAVED, work());
+    useTabsStore.getState().open(BUILD.profile!, 'build-01');
+
+    expect(titles(rexTabs(tabs(), BUILD))).toEqual([
+      'work · vim · build-01',
+      'work · bash · build-01',
+      'work · logs · build-01',
+      'deploys · build-01',
+    ]);
+    expect(titles(rexTabs(tabs(), BUILD, single()))).toEqual(['deploys · build-01']);
+    expect(rexTabs(tabs(), LOCAL)).toHaveLength(3);
+    expect(rexTabs(tabs(), SAVED)).toHaveLength(3);
+
+    // From one of its tabs: the others of the same session on the same host.
+    const logs = tabs().find((tab) => tab.title === 'work · logs · build-01')!;
+    expect(titles(rexSessionTabs(tabs(), logs))).toEqual([
+      'work · vim · build-01',
+      'work · bash · build-01',
+      'work · logs · build-01',
+    ]);
+    const local = rexTabs(tabs(), LOCAL)[0]!;
+    expect(rexSessionTabs(tabs(), local)).toHaveLength(3);
+    expect(rexSessionTabs(tabs(), rexTabs(tabs(), SAVED)[0]!).every((tab) => tab.title.endsWith('saved'))).toBe(true);
+    // A tab that shows no Rex session has none.
+    expect(rexSessionTabs(tabs(), tabs().at(-1)!)).toEqual([]);
+    expect(rexSessionTabs(tabs(), { profile: rexProfile(BUILD, {}) })).toEqual([]);
+    expect(rexSessionTabs(tabs(), { profile: null })).toEqual([]);
+  });
+
+  it('close together and leave the session running', async () => {
+    openRexSession(BUILD, work());
+    openRexSession(BUILD, single());
+    openRexSession(OTHER, work());
+
+    expect(await closeRexTabs(BUILD, work())).toBe(3);
+    expect(titles(tabs())).toEqual(['deploys · build-01', 'work · vim · build-02', 'work · bash · build-02', 'work · logs · build-02']);
+    // Nothing was asked of the server: the tabs only detach.
+    expect(apiFetchMock).not.toHaveBeenCalled();
+    expect(await closeRexTabs(BUILD, work())).toBe(0);
+
+    expect(await closeRexTabs(OTHER)).toBe(3);
+    expect(titles(tabs())).toEqual(['deploys · build-01']);
+  });
+
+  it('close from one of them', async () => {
+    openRexSession(BUILD, work());
+    openRexSession(BUILD, single());
+    const shell = useTabsStore.getState().open({ kind: 'local' }, 'shell');
+
+    await closeRexSessionTabs(tabs()[1]!.id);
+    expect(titles(tabs())).toEqual(['deploys · build-01', 'shell']);
+    // A tab without a session closes nothing, and neither does one that is gone.
+    await closeRexSessionTabs(shell);
+    await closeRexSessionTabs('no-such-tab');
+    expect(tabs()).toHaveLength(2);
+  });
+});
+
+describe('sessions the launcher knows from an earlier run', () => {
+  it('offers the sessions of hosts not read in this run, and reads the host before opening one', async () => {
+    const rex = useRexHostsStore.getState();
+    rex.remember(BUILD, { kind: 'rex', running: true, sessions: [work(), single()] });
+    rex.remember(LOCAL, { kind: 'rex', running: true, sessions: [single()] });
+    const hidden: EnvironmentHost = { ...BUILD, key: 'config:hidden', label: 'hidden' };
+    rex.remember(hidden, { kind: 'rex', running: true, sessions: [single()] });
+    rex.setHidden(hidden.key, true);
+    const records = () => Object.values(useRexHostsStore.getState().hosts);
+
+    // This computer was read in this run: its terminals are offered as they are now, elsewhere.
+    const read = {
+      ...LOCAL,
+      status: 'ready',
+      automatic: true,
+      problems: [],
+      environments: [{ kind: 'rex', running: true, sessions: [single()] }],
+    } as HostEnvironmentsEntry;
+    const items = rememberedRexLaunchItems(records(), [read]);
+    expect(items.map(({ id, kind, label, detail }) => [id, kind, label, detail])).toEqual([
+      ['environment:config:build-01:rex:session:work', 'rex', 'work', 'build-01 › Rex session · 4 terminals'],
+      ['environment:config:build-01:rex:session:one', 'rex', 'deploys', 'build-01 › Rex session · bash'],
+    ]);
+    expect(items[0]!.keywords).toEqual(expect.arrayContaining(['rex', 'work', 'build-01', 'vim', 'notes.md']));
+    // A host read without Rex in its reading is still offered from memory.
+    expect(rememberedRexLaunchItems(records(), [{ ...read, environments: [] }])).toHaveLength(3);
+
+    // Nothing is connected to build-01, so opening does not start a tab blindly.
+    items[1]!.open();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(tabs()).toHaveLength(0);
+    expect(useToastStore.getState().toast).toMatchObject({ severity: 'error', message: 'Could not connect to build-01.' });
+  });
+});
+
+describe('the terminal a tab ended up with', () => {
+  it('is kept in the tab’s profile, so reconnecting returns to it', () => {
+    const id = connectInRex(BUILD);
+    useTabsStore.getState().setRexTerminal(id, { session: 'session:s', block: 'block:b' });
+    expect(targetOf(id)).toEqual({ kind: 'rex', session: 'session:s', block: 'block:b' });
+    const before = tabs();
+    useTabsStore.getState().setRexTerminal(id, { session: 'session:s', block: 'block:b' });
+    expect(tabs()).toBe(before);
+    // A name the tab was opened with stays.
+    const named = useTabsStore.getState().open(rexProfile(LOCAL, { name: 'ops' }), 'ops');
+    useTabsStore.getState().setRexTerminal(named, { session: 'session:o', block: 'block:p' });
+    expect(targetOf(named)).toEqual({ kind: 'rex', name: 'ops', session: 'session:o', block: 'block:p' });
+  });
+
+  it('leaves other tabs alone', () => {
+    const shell = useTabsStore.getState().open({ kind: 'local' }, 'zsh');
+    const container = useTabsStore
+      .getState()
+      .open({ kind: 'local', environment: { kind: 'container', runtime: 'docker', container: 'web' } }, 'web');
+    const before = tabs();
+    useTabsStore.getState().setRexTerminal(shell, { session: 'session:s', block: 'block:b' });
+    useTabsStore.getState().setRexTerminal(container, { session: 'session:s', block: 'block:b' });
+    useTabsStore.getState().setRexTerminal('no-such-tab', { session: 'session:s', block: 'block:b' });
+    expect(tabs()).toBe(before);
+  });
+});
+
+describe('one more terminal from a tab', () => {
+  const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+  const attached = (host: EnvironmentHost, connId?: string) => {
+    const id = useTabsStore
+      .getState()
+      .open(rexProfile(host, { session: 'session:s', block: 'block:a', name: 'work' }), 'work');
+    if (connId) useTabsStore.getState().update(id, { connId });
+    return tabs().find((tab) => tab.id === id)!;
+  };
+
+  it('knows a tab that shows a terminal the server has named', () => {
+    expect(showsRexTerminal(attached(LOCAL))).toBe(true);
+    expect(showsRexTerminal({ profile: rexProfile(LOCAL, { name: 'work' }) })).toBe(false);
+    expect(showsRexTerminal({ profile: { kind: 'local' } })).toBe(false);
+    expect(showsRexTerminal({ profile: null })).toBe(false);
+  });
+
+  it('splits the terminal on the server the way the pane is split', async () => {
+    apiFetchMock.mockResolvedValueOnce({ ok: true, output: '', rex: { session: 'session:s', block: 'block:b' } });
+    const tab = attached(BUILD, 'conn-7');
+    const profile = await rexSiblingProfile(tab, 'left');
+    expect(apiFetchMock.mock.calls[0]![0]).toBe('/api/environments/ssh/conn-7/actions');
+    expect(JSON.parse((apiFetchMock.mock.calls[0]![1] as RequestInit).body as string)).toEqual({
+      kind: 'rex',
+      action: 'split',
+      session: 'session:s',
+      block: 'block:a',
+      direction: 'left',
+    });
+    expect(profile).toEqual({
+      ...BUILD.profile,
+      environment: { kind: 'rex', session: 'session:s', block: 'block:b', name: 'work' },
+    });
+  });
+
+  it('asks for a window of its own without a direction', async () => {
+    apiFetchMock.mockResolvedValueOnce({ ok: true, output: '', rex: { session: 'session:s', block: 'block:c' } });
+    await rexSiblingProfile(attached(LOCAL));
+    expect(apiFetchMock.mock.calls[0]![0]).toBe('/api/environments/local/actions');
+    expect(JSON.parse((apiFetchMock.mock.calls[0]![1] as RequestInit).body as string)).toEqual({
+      kind: 'rex',
+      action: 'new-window',
+      session: 'session:s',
+    });
+  });
+
+  it('shows why there is none', async () => {
+    apiFetchMock.mockResolvedValueOnce({ ok: false, output: 'too many terminals' });
+    expect(await rexSiblingProfile(attached(LOCAL), 'down')).toBeUndefined();
+    expect(useToastStore.getState().toast?.message).toBe('too many terminals');
+    // An SSH tab that is not connected has nothing to ask through.
+    expect(await rexSiblingProfile(attached(BUILD), 'down')).toBeUndefined();
+    expect(apiFetchMock).toHaveBeenCalledTimes(1);
+    expect(await rexSiblingProfile({ profile: { kind: 'local' } })).toBeUndefined();
+  });
+
+  it('is what splitting a Rex tab opens in the new pane', async () => {
+    usePrefsStore.setState({ splitInheritsSession: true });
+    attached(LOCAL);
+    apiFetchMock.mockResolvedValueOnce({ ok: true, output: '', rex: { session: 'session:s', block: 'block:b' } });
+    expect(splitActivePane('right')).toBe(true);
+    await flush();
+    expect(shape(useTabsStore.getState().root)).toEqual({ horizontal: 0.5, panes: [['work'], ['work']] });
+    expect(tabs().map((tab) => targetOf(tab.id))).toEqual([
+      { kind: 'rex', session: 'session:s', block: 'block:a', name: 'work' },
+      { kind: 'rex', session: 'session:s', block: 'block:b', name: 'work' },
+    ]);
+  });
+
+  it('leaves the new pane empty when the server refuses, and when the pane is gone by then', async () => {
+    usePrefsStore.setState({ splitInheritsSession: true });
+    attached(LOCAL);
+    apiFetchMock.mockResolvedValueOnce({ ok: false, output: 'no' });
+    splitActivePane('down');
+    await flush();
+    expect(tabs()).toHaveLength(1);
+
+    let answer!: (value: unknown) => void;
+    apiFetchMock.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    useTabsStore.getState().activate(tabs()[0]!.id);
+    splitActivePane('right');
+    const pane = useTabsStore.getState().activePaneId;
+    useTabsStore.getState().closePane(pane);
+    answer({ ok: true, output: '', rex: { session: 'session:s', block: 'block:z' } });
+    await flush();
+    expect(tabs()).toHaveLength(1);
+  });
+
+  it('is what duplicating a Rex tab opens', async () => {
+    const tab = attached(LOCAL);
+    apiFetchMock.mockResolvedValueOnce({ ok: true, output: '', rex: { session: 'session:s', block: 'block:d' } });
+    expect(duplicateTab(tab.id)).toBe(true);
+    await flush();
+    expect(tabs().map((candidate) => targetOf(candidate.id))).toEqual([
+      { kind: 'rex', session: 'session:s', block: 'block:a', name: 'work' },
+      { kind: 'rex', session: 'session:s', block: 'block:d', name: 'work' },
+    ]);
+  });
+});
+
+describe('reading and acting', () => {
+  const rexOf = (sessions: RexSession[]): RexEnvironment => ({ kind: 'rex', running: true, sessions });
+
+  it('reads Rex alone and puts it in place of the last reading', async () => {
+    useEnvironmentsStore.getState().update(LOCAL, {
+      status: 'ready',
+      environments: [
+        { kind: 'proxmox', guests: [] },
+        { kind: 'rex', running: true, sessions: [] },
+      ],
+      problems: [
+        { provider: 'docker', message: 'permission denied' },
+        { provider: 'rex', message: 'old trouble' },
+      ],
+    });
+    apiFetchMock.mockResolvedValueOnce({ environment: rexOf([single()]) });
+    await refreshRex(LOCAL);
+    expect(apiFetchMock).toHaveBeenCalledWith('/api/environments/local/rex');
+    const entry = useEnvironmentsStore.getState().entries.local!;
+    expect(entry.environments.map((environment) => environment.kind)).toEqual(['proxmox', 'rex']);
+    expect(entry.environments[1]).toEqual(rexOf([single()]));
+    expect(entry.problems).toEqual([{ provider: 'docker', message: 'permission denied' }]);
+    expect(useRexHostsStore.getState().order).toEqual(['local']);
+
+    apiFetchMock.mockResolvedValueOnce({ environment: { kind: 'rex', running: true, sessions: [] }, problem: 'cannot reach it' });
+    await refreshRex(LOCAL);
+    expect(useEnvironmentsStore.getState().entries.local!.problems).toEqual([
+      { provider: 'docker', message: 'permission denied' },
+      { provider: 'rex', message: 'cannot reach it' },
+    ]);
+
+    // Rex was removed from the host.
+    apiFetchMock.mockResolvedValueOnce({});
+    await refreshRex(LOCAL);
+    expect(useEnvironmentsStore.getState().entries.local!.environments.map((environment) => environment.kind)).toEqual(['proxmox']);
+  });
+
+  it('keeps the last reading when a refresh fails, and reads nothing for a host it does not show', async () => {
+    useEnvironmentsStore.getState().update(LOCAL, { status: 'ready', environments: [rexOf([single()])] });
+    apiFetchMock.mockRejectedValueOnce(new Error('offline'));
+    await refreshRex(LOCAL);
+    expect(useEnvironmentsStore.getState().entries.local!.environments).toEqual([rexOf([single()])]);
+    // Not connected: nothing to ask, and nothing dialed for a background refresh.
+    await refreshRex(BUILD);
+    expect(apiFetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not ask twice at once', async () => {
+    useEnvironmentsStore.getState().update(LOCAL, { status: 'ready' });
+    let answer!: (value: unknown) => void;
+    apiFetchMock.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    const first = refreshRex(LOCAL);
+    await refreshRex(LOCAL);
+    answer({});
+    await first;
+    expect(apiFetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows a refusal and hands back nothing', async () => {
+    apiFetchMock.mockResolvedValueOnce({ ok: false, output: 'session not found' });
+    apiFetchMock.mockResolvedValue({});
+    expect(await rexAct(LOCAL, { kind: 'rex', action: 'end-session', session: 'session:x' })).toBeUndefined();
+    expect(useToastStore.getState().toast).toMatchObject({ severity: 'error', message: 'session not found' });
+    expect(apiFetchMock.mock.calls[0]![0]).toBe('/api/environments/local/actions');
+    expect(apiFetchMock.mock.calls[0]![1]).toMatchObject({
+      method: 'POST',
+      body: JSON.stringify({ kind: 'rex', action: 'end-session', session: 'session:x' }),
+    });
+  });
+
+  it('opens the session it started', async () => {
+    apiFetchMock.mockResolvedValueOnce({ ok: true, output: '', rex: { session: 'session:new', block: 'block:new', name: 'ops' } });
+    apiFetchMock.mockResolvedValue({});
+    await newRexSession(LOCAL, 'ops');
+    expect(tabs().map((tab) => tab.title)).toEqual(['ops']);
+    expect(targetOf(tabs()[0]!.id)).toEqual({ kind: 'rex', session: 'session:new', block: 'block:new', name: 'ops' });
+    expect(JSON.parse((apiFetchMock.mock.calls[0]![1] as RequestInit).body as string)).toEqual({
+      kind: 'rex',
+      action: 'new-session',
+      name: 'ops',
+    });
+  });
+
+  it('puts a terminal it split off beside the tab it was split from', async () => {
+    const session = single();
+    const source = session.windows[0]!.terminals[0]!;
+    openRexTerminal(LOCAL, session, source);
+    apiFetchMock.mockResolvedValueOnce({ ok: true, output: '', rex: { session: session.id, block: 'block:y' } });
+    apiFetchMock.mockResolvedValue({});
+    await splitRexTerminal(LOCAL, session, source, 'down');
+    expect(shape(useTabsStore.getState().root)).toEqual({ vertical: 0.5, panes: [['deploys'], ['deploys']] });
+    expect(targetOf(tabs()[1]!.id)).toEqual({ kind: 'rex', session: session.id, block: 'block:y', name: 'deploys' });
+  });
+
+  it('opens a split-off terminal as a tab when its neighbour is not on screen', async () => {
+    const session = single();
+    apiFetchMock.mockResolvedValueOnce({ ok: true, output: '', rex: { session: session.id, block: 'block:y' } });
+    apiFetchMock.mockResolvedValue({});
+    await splitRexTerminal(LOCAL, session, session.windows[0]!.terminals[0]!, 'right');
+    expect(shape(useTabsStore.getState().root)).toEqual(['deploys']);
+  });
+});

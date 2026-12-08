@@ -90,6 +90,7 @@ import type { ConnectionKind } from './host-editor/EditorShell.js';
 import { NativeHostEditorContent } from './NativeHostEditorContent.js';
 import { RemoteDesktopHostEditorContent } from './RemoteDesktopHostEditorContent.js';
 import { ManagementHostEditorContent } from './ManagementHostEditorContent.js';
+import { RexHostEditorContent } from './RexHostEditorContent.js';
 import { WebHostEditorContent } from './WebHostEditorContent.js';
 import { blankWebDraft, webDraftFromProfile, type WebHostDraft } from './host-editor/web-draft.js';
 import {
@@ -156,6 +157,7 @@ function HostEditorBody({ state }: { state: OpenState }) {
     initialManagementDraft(state),
   );
   const [webDraft, setWebDraft] = useState<WebHostDraft>(() => initialWebDraft(state));
+  const [rexHost, setRexHost] = useState(() => initialRexHost(state));
   const lastIdentity = useRef(stateIdentity(state));
 
   // Re-seed only when the edited entry itself changes — a connection-type
@@ -169,6 +171,7 @@ function HostEditorBody({ state }: { state: OpenState }) {
     setDesktopDraft(initialDesktopDraft(state));
     setManagementDraft(initialManagementDraft(state));
     setWebDraft(initialWebDraft(state));
+    setRexHost(initialRexHost(state));
   }, [state]);
 
   const kind = editorKind(state);
@@ -183,6 +186,9 @@ function HostEditorBody({ state }: { state: OpenState }) {
   }
   if (kind === 'web') {
     return <WebHostEditorContent state={state} draft={webDraft} setDraft={setWebDraft} />;
+  }
+  if (kind === 'rex') {
+    return <RexHostEditorContent state={state} typed={rexHost} setTyped={setRexHost} />;
   }
   if (kind === 'gnmi' || kind === 'netconf') {
     return (
@@ -254,6 +260,11 @@ function initialSshDraft(state: OpenState): HostDraft {
     );
   }
   return blankDraft();
+}
+
+/** The host a new Rex entry starts with: what was typed into the search box, if anything. */
+function initialRexHost(state: OpenState): string {
+  return state.mode === 'new' ? (state.prefillTarget ?? '') : '';
 }
 
 function initialNativeDraft(state: OpenState): NativeHostDraft {

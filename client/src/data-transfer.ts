@@ -143,6 +143,7 @@ const PREFERENCE_PLACEMENT = {
   showProgramStatus: 'backup',
   discoverEnvironments: 'backup',
   environmentRefreshSeconds: 'backup',
+  rexStayConnected: 'backup',
   autoReconnectRemote: 'backup',
   sshKeepaliveIntervalSeconds: 'backup',
   sshSessionSummary: 'backup',
@@ -1411,6 +1412,9 @@ export function sanitizePreferences(
   }
   if (typeof input.restoreScrollback === 'boolean') {
     output.restoreScrollback = input.restoreScrollback;
+  }
+  if (typeof input.rexStayConnected === 'boolean') {
+    output.rexStayConnected = input.rexStayConnected;
   }
   if (typeof input.splitInheritsSession === 'boolean') {
     output.splitInheritsSession = input.splitInheritsSession;

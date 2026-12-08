@@ -12,6 +12,9 @@ import {
   LIBVIRT_URIS,
   PROXMOX_MAX_VMID,
   PROXMOX_MIN_VMID,
+  REX_ID_PATTERN,
+  REX_LABEL_PATTERN,
+  isValidEnvironmentTarget,
 } from './environments.js';
 import {
   GNMI_DEFAULT_PORT,
@@ -91,6 +94,14 @@ export const environmentTargetSchema = z.discriminatedUnion('kind', [
     domain: z.string().regex(LIBVIRT_DOMAIN_PATTERN),
     uri: z.enum(LIBVIRT_URIS).optional(),
   }),
+  z
+    .object({
+      kind: z.literal('rex'),
+      session: z.string().regex(REX_ID_PATTERN).optional(),
+      block: z.string().regex(REX_ID_PATTERN).optional(),
+      name: z.string().regex(REX_LABEL_PATTERN).optional(),
+    })
+    .refine((target) => isValidEnvironmentTarget(target), 'a terminal of a Rex session is named together with its session'),
 ]);
 
 export const localProfileSchema = z.object({
@@ -398,6 +409,17 @@ export interface AuthPromptResponse {
 }
 
 /** Text frames the client sends on /ws/terminal. */
+/** A color as `#rrggbb`. */
+const terminalHexColorSchema = z.string().regex(/^#[0-9a-fA-F]{6}$/);
+
+/** The colors a window draws a terminal in, as far as a host can be told them. */
+export interface TerminalColors {
+  foreground?: string;
+  background?: string;
+  cursor?: string;
+  palette?: Array<{ index: number; color: string }>;
+}
+
 export const terminalClientMessageSchema = z.discriminatedUnion('op', [
   z.object({
     op: z.literal('connect'),
@@ -425,8 +447,14 @@ export const terminalClientMessageSchema = z.discriminatedUnion('op', [
    * runs the same status/auth-prompt/host-key round-trips, then answers
    * `ready`; the transport lives until every lease on it (this socket's dial
    * lease, forwards started on the connId) is gone.
+   *
+   * `quiet` is a connection nobody asked for, made to keep something on
+   * screen current: it joins a live transport or logs in where the login
+   * asks nothing, and ends with `exit` and `unanswered` where a person would
+   * be asked for a password, a code, a passphrase, a host key or a security
+   * key to touch. Nothing is put to the person and no key is made to blink.
    */
-  z.object({ op: z.literal('dial'), profile: sshProfileSchema }),
+  z.object({ op: z.literal('dial'), profile: sshProfileSchema, quiet: z.boolean().optional() }),
   /** Attach to a live terminal after a renderer interruption or window handoff. */
   z.object({
     op: z.literal('attach'),
@@ -508,6 +536,22 @@ export const terminalClientMessageSchema = z.discriminatedUnion('op', [
   z.object({ op: z.literal('send-break') }),
   /** Stop the host's login sequence; the session itself stays open. */
   z.object({ op: z.literal('cancel-login-sequence') }),
+  /**
+   * The colors this window draws the terminal in. Only a terminal kept by a
+   * server that answers programs' questions itself (Rex) has a use for them:
+   * a program asking for the background color is told this window's.
+   */
+  z.object({
+    op: z.literal('colors'),
+    foreground: terminalHexColorSchema.optional(),
+    background: terminalHexColorSchema.optional(),
+    cursor: terminalHexColorSchema.optional(),
+    /** Palette entries that differ from a terminal's built-in ones; the ANSI colors are 0 to 15. */
+    palette: z
+      .array(z.object({ index: z.number().int().min(0).max(255), color: terminalHexColorSchema }))
+      .max(256)
+      .optional(),
+  }),
 ]);
 export type TerminalClientMessage = z.infer<typeof terminalClientMessageSchema>;
 
@@ -586,6 +630,8 @@ export type TerminalServerMessage =
       systemOpenSsh?: boolean;
       /** SSH terminal sessions only. */
       summary?: SshSessionSummary;
+      /** The terminal on a Rex server the session attached to, which a reconnect returns to. */
+      rex?: { session: string; block: string };
     }
   /** Current durable-log state, emitted at start and after every live change. */
   | {
@@ -607,6 +653,8 @@ export type TerminalServerMessage =
       message?: string;
       /** Whether the shell ended normally, setup failed, or a live transport was lost. */
       reason: 'completed' | 'failed' | 'disconnected';
+      /** A quiet dial stopped where the login would have asked the person something. */
+      unanswered?: boolean;
     }
   /** Paced paste progress over every queued paste, throttled while it runs. */
   | {

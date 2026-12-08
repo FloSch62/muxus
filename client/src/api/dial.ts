@@ -49,19 +49,38 @@ export function dialConnection(
   );
 }
 
+/** Why a dial did not get through. */
+export class DialError extends Error {
+  constructor(
+    message: string,
+    /** A quiet dial stopped where the login would have asked the person something. */
+    readonly unanswered = false,
+    /** Given up on from this side: the signal was aborted. */
+    readonly cancelled = false,
+  ) {
+    super(message);
+    this.name = 'DialError';
+  }
+}
+
 /**
  * {@link dialConnection} for a whole profile, such as a saved host's
  * `{ target, profileId }`. Aborting `signal` gives up on a dial still in
  * progress, prompts included.
+ *
+ * `quiet` makes it a connection nobody asked for: it gets through only where
+ * the login asks nothing, and is rejected with a {@link DialError} that is
+ * `unanswered` where a person would be asked. The handlers are not called.
  */
 export function dialProfile(
   profile: SshProfile,
   handlers: DialHandlers,
   signal?: AbortSignal,
+  { quiet = false }: { quiet?: boolean } = {},
 ): Promise<DialedConnection> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {
-      reject(new Error('cancelled'));
+      reject(new DialError('cancelled', false, true));
       return;
     }
     const ws = new WebSocket(wsUrl('/ws/terminal'), wsProtocols());
@@ -71,14 +90,14 @@ export function dialProfile(
     let lastStatus = '';
     let exitMessage: string | undefined;
 
-    const fail = (message: string) => {
+    const fail = (message: string, unanswered = false, cancelled = false) => {
       if (settled) return;
       settled = true;
       signal?.removeEventListener('abort', onAbort);
-      reject(new Error(message));
+      reject(new DialError(message, unanswered, cancelled));
       closeTerminalWebSocket(ws);
     };
-    const onAbort = () => fail('cancelled');
+    const onAbort = () => fail('cancelled', false, true);
     signal?.addEventListener('abort', onAbort, { once: true });
 
     ws.onopen = () => {
@@ -86,6 +105,7 @@ export function dialProfile(
         JSON.stringify({
           op: 'dial',
           profile: { ...profile, ...sshKeepalivePrefField() },
+          ...(quiet ? { quiet: true } : {}),
         }),
       );
     };
@@ -146,7 +166,7 @@ export function dialProfile(
           break;
         case 'exit':
           exitMessage = msg.message || undefined;
-          fail(msg.message || lastStatus || 'connection failed');
+          fail(msg.message || lastStatus || 'connection failed', msg.unanswered === true);
           break;
       }
     };

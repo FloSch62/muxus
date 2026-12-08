@@ -1310,7 +1310,7 @@ function BehaviorSection() {
           }
         />
       </SettingsGroup>
-      <SettingsGroup title="Hosts sidebar">
+      <SettingsGroup title="Sessions sidebar">
         <SettingRow
           label="Open hosts with"
           description="With double-click, a single click selects a host, as in a file manager. Local terminals open the same way, and Enter opens either way."
@@ -1347,6 +1347,21 @@ function BehaviorSection() {
               value={prefs.environmentRefreshSeconds}
               onChange={(environmentRefreshSeconds) => prefs.set({ environmentRefreshSeconds })}
               options={ENVIRONMENT_REFRESH_OPTIONS}
+            />
+          }
+        />
+      </SettingsGroup>
+      <SettingsGroup title="Rex sessions">
+        <SettingRow
+          label="Keep Rex sessions up to date"
+          labelFor="settings-rex-stay-connected"
+          description="Connects in the background to the hosts whose Rex sessions are in the sidebar, so the list shows what runs there now and a session opens at once. It never asks for a password or a host key: a host that would ask is connected when you open one of its sessions or choose Connect."
+          control={
+            <Switch
+              id="settings-rex-stay-connected"
+              size="small"
+              checked={prefs.rexStayConnected}
+              onChange={(e) => prefs.set({ rexStayConnected: e.target.checked })}
             />
           }
         />

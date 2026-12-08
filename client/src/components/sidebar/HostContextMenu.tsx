@@ -19,6 +19,8 @@ import PlayArrowOutlinedIcon from '@mui/icons-material/PlayArrowOutlined';
 import AccountTreeOutlinedIcon from '@mui/icons-material/AccountTreeOutlined';
 import SensorsOutlinedIcon from '@mui/icons-material/SensorsOutlined';
 import ViewInArOutlinedIcon from '@mui/icons-material/ViewInArOutlined';
+import PushPinOutlinedIcon from '@mui/icons-material/PushPinOutlined';
+import RestoreOutlinedIcon from '@mui/icons-material/RestoreOutlined';
 import { useAppInfo } from '../../api/queries.js';
 import {
   environmentHostForManaged,
@@ -41,6 +43,9 @@ import {
   connectManagedHost,
   openManagedHostInNewWindow,
 } from '../../session-actions.js';
+import { ENVIRONMENTS_PANEL_LABEL } from '../../panel-names.js';
+import { addRexHost, connectInRex } from '../../rex-sessions.js';
+import { useRexHostsStore } from '../../state/rex-hosts.js';
 import {
   loadEnvironmentsPanel,
   loadFolderDialog,
@@ -109,6 +114,12 @@ export function HostContextMenu({
   // a file manager. Editing keeps both, since one host has a fuller editor.
   const forSelection = selectedCount > 1;
 
+  // Offered where Rex has been found before: what a host runs is not known until it is connected.
+  const rexHost = menu ? environmentHostForManaged(menu.host) : undefined;
+  const hasRex = useRexHostsStore((state) => !!rexHost && rexHost.key in state.hosts);
+  /** Its Rex sessions were taken out of the sidebar: the menu puts them back. */
+  const rexHidden = useRexHostsStore((state) => !!rexHost && !!state.hosts[rexHost.key]?.hidden);
+
   const systemHost = !!menu && managedHostUsesSystemOpenSsh(menu.host);
   const systemOnWindows = systemHost && platform === 'win32';
   const systemEnvironmentHost = systemHost ? environmentHostForManaged(menu.host) : undefined;
@@ -147,6 +158,51 @@ export function HostContextMenu({
         </ListItemIcon>
         Open in new window
       </MenuItem>
+      {hasRex ? (
+        <MenuItem
+          onMouseEnter={() => void loadTerminalViewImpl()}
+          onFocus={() => void loadTerminalViewImpl()}
+          disabled={systemHost}
+          onClick={run(() => {
+            if (rexHost) connectInRex(rexHost);
+          })}
+        >
+          <ListItemIcon>
+            <RestoreOutlinedIcon fontSize="small" />
+          </ListItemIcon>
+          <ListItemText
+            primary="Connect in Rex session"
+            secondary={systemHost ? SYSTEM_OPENSSH_UNAVAILABLE : 'A shell that keeps running'}
+          />
+        </MenuItem>
+      ) : null}
+      {rexHost && !hasRex && !systemHost && !forSelection ? (
+        <MenuItem
+          onClick={run(() => {
+            // Connects, which asks what the login needs, and reads the host's Rex server.
+            void addRexHost(rexHost).then((result) => {
+              if (!result.added && result.problem) showToast('info', result.problem);
+            });
+          })}
+        >
+          <ListItemIcon>
+            <RestoreOutlinedIcon fontSize="small" />
+          </ListItemIcon>
+          Look for Rex sessions
+        </MenuItem>
+      ) : null}
+      {rexHidden && !forSelection ? (
+        <MenuItem
+          onClick={run(() => {
+            if (rexHost) useRexHostsStore.getState().setHidden(rexHost.key, false);
+          })}
+        >
+          <ListItemIcon>
+            <PushPinOutlinedIcon fontSize="small" />
+          </ListItemIcon>
+          Show its Rex sessions in the sidebar
+        </MenuItem>
+      ) : null}
       {menu && isScriptHost(menu.host) ? (
         <MenuItem disabled={systemHost && !forSelection} onClick={run(onRunScript)}>
           <ListItemIcon>
@@ -201,9 +257,9 @@ export function HostContextMenu({
             <ViewInArOutlinedIcon fontSize="small" />
           </ListItemIcon>
           {environmentsUnavailable ? (
-            <ListItemText primary="Containers & VMs" secondary={environmentsUnavailable} />
+            <ListItemText primary={ENVIRONMENTS_PANEL_LABEL} secondary={environmentsUnavailable} />
           ) : (
-            <>Containers &amp; VMs</>
+            ENVIRONMENTS_PANEL_LABEL
           )}
         </MenuItem>
       ) : null}

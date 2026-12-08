@@ -15,7 +15,7 @@ import {
   type ContainerlabLab,
   type ContainerRuntimeEnvironment,
   type EnvironmentAction,
-  type EnvironmentTarget,
+  type CommandEnvironmentTarget,
   type LibvirtDomain,
   type LibvirtEnvironment,
   type ProxmoxEnvironment,
@@ -94,7 +94,7 @@ async function addGuestToHosts(
   hosts: HostDirectory,
   name: string,
   addresses: (source: EnvironmentSource) => Promise<{ addresses: string[] }>,
-  console: EnvironmentTarget,
+  console: CommandEnvironmentTarget,
 ): Promise<void> {
   const result = await withSource(host, addresses);
   if (!result) return;

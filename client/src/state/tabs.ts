@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import type { SessionProfile, WorkspaceLayoutV1 } from '@muxus/shared';
 import { isTerminalProfile } from '@muxus/shared';
 import type { ReattachMode } from '../connection-recovery.js';
+import { SESSIONS_PANEL_LABEL } from '../panel-names.js';
 import {
   equalizeSplits,
   findPane,
@@ -128,7 +129,7 @@ export function isEmptyTab(tab: TerminalTab): tab is EmptyTab {
 }
 
 export const HOST_MONITOR_TAB_TITLE = 'Host monitor';
-export const HOSTS_TAB_TITLE = 'Hosts';
+export const HOSTS_TAB_TITLE = SESSIONS_PANEL_LABEL;
 
 const VIEW_TAB_TITLES: Record<TabView, string> = {
   monitor: HOST_MONITOR_TAB_TITLE,
@@ -255,6 +256,11 @@ interface TabsState {
   /** Record terminal output, notifying only while the tab is hidden. */
   notifyOutput: (id: string) => void;
   update: (id: string, patch: TabUpdate) => void;
+  /**
+   * Remember which terminal of a Rex server a tab attached to, so that
+   * reconnecting or restoring the tab returns to that terminal.
+   */
+  setRexTerminal: (id: string, terminal: { session: string; block: string }) => void;
 }
 
 let nextId = 1;
@@ -1148,6 +1154,22 @@ export const useTabsStore = create<TabsState>()((set, get) => {
       if (visible) unreadOutputIds.delete(id);
       else unreadOutputIds.add(id);
       return { unreadOutputIds };
+    }),
+  setRexTerminal: (id, terminal) =>
+    set((state) => {
+      const tab = state.tabs.find((candidate) => candidate.id === id);
+      const profile = tab?.profile;
+      if (!profile || (profile.kind !== 'ssh' && profile.kind !== 'local')) return state;
+      const target = profile.environment;
+      if (target?.kind !== 'rex') return state;
+      if (target.session === terminal.session && target.block === terminal.block) return state;
+      const next: SessionProfile = { ...profile, environment: { ...target, ...terminal } };
+      return {
+        tabs: state.tabs.map(
+          (candidate): TerminalTab =>
+            candidate.id === id && candidate.profile ? { ...candidate, profile: next } : candidate,
+        ),
+      };
     }),
   update: (id, patch) =>
     set((state) => ({

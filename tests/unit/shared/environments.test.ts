@@ -7,7 +7,12 @@ import {
   shellQuote,
   type EnvironmentTarget,
 } from '@muxus/shared';
-import { localProfileSchema, sessionProfileSchema, sshProfileSchema } from '@muxus/shared/ws-protocol';
+import {
+  localProfileSchema,
+  sessionProfileSchema,
+  sshProfileSchema,
+  terminalClientMessageSchema,
+} from '@muxus/shared/ws-protocol';
 
 describe('environmentArgv', () => {
   it('enters a container with the best shell it has', () => {
@@ -156,6 +161,74 @@ describe('profile schemas', () => {
       expect(
         sessionProfileSchema.safeParse({ kind: 'ssh', target: 'build-01', environment }).success,
       ).toBe(false);
+    }
+  });
+});
+
+describe('Rex targets', () => {
+  const session = 'session:01a25722-cfb3-7ca1-9fc8-365903e81072';
+  const block = 'block:01a25722-cfb4-736a-afb7-d802d1ed0e19';
+
+  it('name a terminal by its ids, a session by its name, or the host’s first session', () => {
+    for (const target of [
+      { kind: 'rex' },
+      { kind: 'rex', name: 'deploys' },
+      { kind: 'rex', session },
+      { kind: 'rex', session, block, name: 'deploys eu-1' },
+    ] as EnvironmentTarget[]) {
+      expect(isValidEnvironmentTarget(target), JSON.stringify(target)).toBe(true);
+      expect(sessionProfileSchema.safeParse({ kind: 'ssh', target: 'build-01', environment: target }).success).toBe(true);
+      expect(localProfileSchema.safeParse({ kind: 'local', environment: target }).success).toBe(true);
+    }
+  });
+
+  it('are refused when they could not be an id or a one-line name', () => {
+    for (const environment of [
+      { kind: 'rex', block },
+      { kind: 'rex', session: 'not an id' },
+      { kind: 'rex', session: 'session:../../etc' },
+      { kind: 'rex', session, block: 'block:a b' },
+      { kind: 'rex', session: `session:${'a'.repeat(200)}` },
+      { kind: 'rex', name: 'two\nlines' },
+      { kind: 'rex', name: '' },
+      { kind: 'rex', name: 'x'.repeat(200) },
+    ]) {
+      expect(
+        sessionProfileSchema.safeParse({ kind: 'ssh', target: 'build-01', environment }).success,
+        JSON.stringify(environment),
+      ).toBe(false);
+    }
+  });
+
+  it('are no command: they have a title but nothing to run', () => {
+    expect(environmentTitle({ kind: 'rex', session, name: 'deploys' })).toBe('deploys');
+    expect(environmentTitle({ kind: 'rex' })).toBe('Rex');
+    expect(() => environmentArgv({ kind: 'rex', name: 'deploys' } as never)).toThrow();
+  });
+});
+
+describe('terminal colors message', () => {
+  it('carries hex colors and palette entries', () => {
+    const parsed = terminalClientMessageSchema.safeParse({
+      op: 'colors',
+      foreground: '#d6deeb',
+      background: '#011627',
+      palette: [{ index: 0, color: '#000000' }, { index: 255, color: '#FFFFFF' }],
+    });
+    expect(parsed.success).toBe(true);
+    expect(terminalClientMessageSchema.safeParse({ op: 'colors' }).success).toBe(true);
+  });
+
+  it('refuses anything that is not a plain color', () => {
+    for (const message of [
+      { op: 'colors', background: 'red' },
+      { op: 'colors', background: '#fff' },
+      { op: 'colors', foreground: '#11223344' },
+      { op: 'colors', cursor: '#112233\u001b]0;x' },
+      { op: 'colors', palette: [{ index: 256, color: '#000000' }] },
+      { op: 'colors', palette: [{ index: 1, color: '1=#000000' }] },
+    ]) {
+      expect(terminalClientMessageSchema.safeParse(message).success, JSON.stringify(message)).toBe(false);
     }
   });
 });

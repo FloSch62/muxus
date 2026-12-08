@@ -1777,7 +1777,7 @@ describe('the host monitor tab', () => {
     const state = useTabsStore.getState();
     expect(state.activeId).toBe(hostsId);
     expect(state.tabs.map((tab) => tab.view)).toEqual(['monitor', 'hosts']);
-    expect(state.tabs[1]).toMatchObject({ title: 'Hosts', profile: null, status: 'idle' });
+    expect(state.tabs[1]).toMatchObject({ title: 'Sessions', profile: null, status: 'idle' });
     expect(isEmptyTab(state.tabs[1]!)).toBe(false);
   });
 

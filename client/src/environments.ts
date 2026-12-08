@@ -7,7 +7,7 @@ import type {
   SshHostEntry,
 } from '@muxus/shared';
 import { ApiError } from './api/http.js';
-import { dialProfile, type DialedConnection, type DialHandlers } from './api/dial.js';
+import { DialError, dialProfile, type DialedConnection, type DialHandlers } from './api/dial.js';
 import { fetchEnvironments, type EnvironmentSource } from './api/environments.js';
 import {
   editableManagedHostForProfile,
@@ -22,6 +22,7 @@ import {
   type HostEnvironmentsEntry,
 } from './state/environments.js';
 import { usePrefsStore } from './state/prefs.js';
+import { useRexHostsStore } from './state/rex-hosts.js';
 import { useTabsStore, type TerminalTab } from './state/tabs.js';
 import { useUiStore } from './state/ui.js';
 
@@ -90,6 +91,25 @@ export function liveConnectionFor(host: EnvironmentHost): string | undefined {
  * host readable while the panel shows it and are let go when it closes.
  */
 const dials = new Map<string, DialedConnection>();
+/**
+ * Shell-less transports that stay when the panel closes, by host key: the
+ * sidebar lists a host's Rex sessions whether or not a tab is open to it, and
+ * reads them over these.
+ */
+const kept = new Map<string, DialedConnection>();
+/** Attempts under way, by host key. A quiet one gives way to one a person waits for. */
+const keeping = new Map<string, { quiet: boolean; run: Promise<KeptConnection>; abort: AbortController }>();
+
+/** How an attempt to keep a connection to a host ended. */
+export interface KeptConnection {
+  reached: boolean;
+  /** What the login said when it did not get through. */
+  problem?: string;
+  /** A quiet attempt stopped where a person would have been asked something. */
+  unanswered?: boolean;
+  /** Given up on from this side, before it got anywhere. */
+  cancelled?: boolean;
+}
 /** Answers the panel gives to password and host key prompts while it is open. */
 let dialHandlers: DialHandlers | undefined;
 
@@ -97,15 +117,121 @@ export function setEnvironmentDialHandlers(handlers: DialHandlers | undefined): 
   dialHandlers = handlers;
 }
 
+/** Whether the sidebar lists the host's Rex sessions and is to keep them current. */
+function keepsRexCurrent(key: string): boolean {
+  const record = useRexHostsStore.getState().hosts[key];
+  return !!record && !record.hidden && usePrefsStore.getState().rexStayConnected;
+}
+
 export function releaseEnvironmentDials(): void {
-  for (const dial of dials.values()) dial.close();
+  for (const [key, dial] of dials) {
+    // The sidebar goes on listing the Rex sessions of a host the panel
+    // connected to, so that connection is handed on instead of closed: the
+    // person has logged in once and is not asked again for a session's tab.
+    if (keepsRexCurrent(key) && !kept.has(key)) kept.set(key, dial);
+    else dial.close();
+  }
   dials.clear();
   forgetDisconnectedHosts();
 }
 
-/** Whether Muxus can read the host now without connecting: this computer, a connected tab, or the panel's own connection. */
+/** Whether Muxus can read the host now without connecting: this computer, a connected tab, or a connection of its own. */
 export function hostConnected(host: EnvironmentHost): boolean {
-  return !host.profile || dials.has(host.key) || liveConnectionFor(host) !== undefined;
+  return !host.profile || dials.has(host.key) || kept.has(host.key) || liveConnectionFor(host) !== undefined;
+}
+
+/** Whether a connection of Muxus's own is kept to the host. */
+export function connectionKept(key: string): boolean {
+  return kept.has(key);
+}
+
+/**
+ * Connect to a host without a terminal and keep the connection until
+ * {@link releaseKeptConnection}. With handlers, the login puts its questions
+ * to the person through them. `'quiet'` is a connection nobody asked for: it
+ * joins a transport that is already up, such as a tab's, or logs in where
+ * nothing is asked, and comes back `unanswered` where a person would be asked.
+ * An attempt a person waits for replaces a quiet one under way to the same
+ * host. `onClosed` runs when a kept connection goes away by itself; aborting
+ * `signal` gives up on an attempt.
+ */
+export function keepConnection(
+  host: EnvironmentHost,
+  handlers: DialHandlers | 'quiet',
+  { onClosed, signal }: { onClosed?: (reason?: string) => void; signal?: AbortSignal } = {},
+): Promise<KeptConnection> {
+  if (!host.profile || host.systemOpenSsh) return Promise.resolve({ reached: hostConnected(host) });
+  if (kept.has(host.key)) return Promise.resolve({ reached: true });
+  const quiet = handlers === 'quiet';
+  const pending = keeping.get(host.key);
+  if (pending) {
+    if (quiet || !pending.quiet) return pending.run;
+    // Somebody asks now: the quiet attempt would only tell them that it was not answered.
+    pending.abort.abort();
+  }
+  const profile = host.profile;
+  const abort = new AbortController();
+  const giveUp = () => abort.abort();
+  if (signal?.aborted) giveUp();
+  else signal?.addEventListener('abort', giveUp, { once: true });
+  const run = (async (): Promise<KeptConnection> => {
+    try {
+      const dialed = await dialProfile(
+        profile,
+        {
+          onAuthPrompt: () => Promise.resolve(null),
+          onHostKey: () => Promise.resolve(false),
+          ...(quiet ? {} : handlers),
+          onClosed: (reason) => {
+            if (kept.get(host.key) === dialed) kept.delete(host.key);
+            markDisconnected(host.key);
+            onClosed?.(reason);
+          },
+        },
+        abort.signal,
+        { quiet },
+      );
+      // A person's attempt may have got there first while this one was under way.
+      const held = kept.get(host.key);
+      if (held && held !== dialed) dialed.close();
+      else kept.set(host.key, dialed);
+      return { reached: true };
+    } catch (error) {
+      return {
+        reached: false,
+        problem: error instanceof Error ? error.message : String(error),
+        ...(error instanceof DialError && error.unanswered ? { unanswered: true } : {}),
+        ...(error instanceof DialError && error.cancelled ? { cancelled: true } : {}),
+      };
+    } finally {
+      signal?.removeEventListener('abort', giveUp);
+      if (keeping.get(host.key)?.abort === abort) keeping.delete(host.key);
+    }
+  })();
+  keeping.set(host.key, { quiet, run, abort });
+  return run;
+}
+
+/** The keys of the hosts a connection is kept to. */
+export function keptConnectionKeys(): string[] {
+  return [...kept.keys()];
+}
+
+export function releaseKeptConnection(key: string): void {
+  kept.get(key)?.close();
+  kept.delete(key);
+  markDisconnected(key);
+}
+
+/**
+ * What a host showed over a connection that is gone is not current any more:
+ * it is marked as not connected, so the panel reads it again when it is asked for.
+ */
+function markDisconnected(key: string): void {
+  const store = useEnvironmentsStore.getState();
+  const entry = store.entries[key];
+  if (!entry || entry.status !== 'ready' || reading.has(key) || hostConnected(entry)) return;
+  store.update(entry, { status: 'offline', message: 'Not connected.' });
 }
 
 /**
@@ -132,7 +258,7 @@ export async function environmentSource(
   if (!host.profile) return { kind: 'local' };
   const live = liveConnectionFor(host);
   if (live) return { kind: 'ssh', connId: live };
-  const held = dials.get(host.key);
+  const held = dials.get(host.key) ?? kept.get(host.key);
   if (held) return { kind: 'ssh', connId: held.connId };
   if (!interactive || !dialHandlers) return undefined;
   const dialed = await dialProfile(host.profile, dialHandlers);
@@ -142,10 +268,17 @@ export async function environmentSource(
 
 /** Forget a dial whose transport went away, so the next request dials again. */
 function dropDial(host: EnvironmentHost, connId: string): void {
-  const held = dials.get(host.key);
-  if (held?.connId !== connId) return;
-  held.close();
-  dials.delete(host.key);
+  for (const connections of [dials, kept]) {
+    const held = connections.get(host.key);
+    if (held?.connId !== connId) continue;
+    held.close();
+    connections.delete(host.key);
+  }
+}
+
+/** Let go of a connection of Muxus's own that turned out to be gone. */
+export function dropConnection(host: EnvironmentHost, source: EnvironmentSource): void {
+  if (source.kind === 'ssh') dropDial(host, source.connId);
 }
 
 const reading = new Map<string, Promise<void>>();
@@ -189,6 +322,11 @@ async function readHost(host: EnvironmentHost, { automatic, interactive, quiet }
       if (response.status === 'unsupported') {
         store.update(host, { status: 'unsupported', message: response.message });
         return;
+      }
+      const rex = response.environments.find((environment) => environment.kind === 'rex');
+      if (rex?.kind === 'rex') {
+        useRexHostsStore.getState().remember(host, rex);
+        useRexHostsStore.getState().setLink(host.key, { state: 'live' });
       }
       store.update(host, {
         status: 'ready',
@@ -241,7 +379,14 @@ export function refreshConnectedHosts(): void {
 // What a host runs, summarized for badges and the launcher
 // ---------------------------------------------------------------------------
 
-export type EnvironmentBadgeKind = 'docker' | 'podman' | 'containerlab' | 'kubernetes' | 'proxmox' | 'libvirt';
+export type EnvironmentBadgeKind =
+  | 'docker'
+  | 'podman'
+  | 'containerlab'
+  | 'kubernetes'
+  | 'proxmox'
+  | 'libvirt'
+  | 'rex';
 
 export interface EnvironmentBadge {
   kind: EnvironmentBadgeKind;
@@ -308,6 +453,18 @@ export function environmentBadges(environments: readonly HostEnvironment[]): Env
         if (environment.domains.length === 0) break;
         const running = environment.domains.filter((domain) => domain.state === 'running').length;
         badges.push({ kind: 'libvirt', count: running, label: `libvirt: ${plural(running, 'running VM')}` });
+        break;
+      }
+      // A server without sessions, or one that is not running, is nothing to point at.
+      case 'rex': {
+        const terminals = environment.sessions.flatMap((session) => session.windows.flatMap((window) => window.terminals));
+        if (terminals.length === 0) break;
+        const waiting = terminals.filter((terminal) => terminal.status?.state === 'blocked').length;
+        badges.push({
+          kind: 'rex',
+          count: terminals.length,
+          label: `Rex: ${plural(terminals.length, 'terminal')} in ${plural(environment.sessions.length, 'session')}${waiting > 0 ? `, ${waiting} waiting for you` : ''}`,
+        });
         break;
       }
     }

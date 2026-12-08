@@ -99,6 +99,7 @@ import { EnvironmentBadges } from './environments/EnvironmentBadges.js';
 import { LOCAL_ENVIRONMENT_KEY } from '../state/environments.js';
 import { HostTree, type HostTreeHandle } from './sidebar/HostTree.js';
 import { HostViewBar } from './sidebar/HostViewBar.js';
+import { RexSessionsSection } from './sidebar/RexSessionsSection.js';
 import { SelectionBar } from './sidebar/SelectionBar.js';
 import type { LaunchTarget } from './sidebar/LaunchGroupDialog.js';
 import { useAllManagedHosts } from './sidebar/useAllManagedHosts.js';
@@ -782,6 +783,8 @@ export const SessionSidebar = memo(function SessionSidebar() {
             </ListItemButton>
           )}
         </List>
+
+        <RexSessionsSection filter={filter} openGesture={openGesture} />
 
         {config?.error && (
           <Alert severity="warning" sx={{ mx: 1, my: 0.5, py: 0, fontSize: 12 }}>
