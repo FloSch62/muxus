@@ -100,6 +100,7 @@ export const environmentTargetSchema = z.discriminatedUnion('kind', [
       session: z.string().regex(REX_ID_PATTERN).optional(),
       block: z.string().regex(REX_ID_PATTERN).optional(),
       name: z.string().regex(REX_LABEL_PATTERN).optional(),
+      startNew: z.boolean().optional(),
     })
     .refine((target) => isValidEnvironmentTarget(target), 'a terminal of a Rex session is named together with its session'),
 ]);

@@ -169,10 +169,11 @@ describe('Rex targets', () => {
   const session = 'session:01a25722-cfb3-7ca1-9fc8-365903e81072';
   const block = 'block:01a25722-cfb4-736a-afb7-d802d1ed0e19';
 
-  it('name a terminal by its ids, a session by its name, or the host’s first session', () => {
+  it('name a terminal by its ids, a session by its name, the host’s first session, or one of its own', () => {
     for (const target of [
       { kind: 'rex' },
       { kind: 'rex', name: 'deploys' },
+      { kind: 'rex', startNew: true },
       { kind: 'rex', session },
       { kind: 'rex', session, block, name: 'deploys eu-1' },
     ] as EnvironmentTarget[]) {
@@ -192,6 +193,7 @@ describe('Rex targets', () => {
       { kind: 'rex', name: 'two\nlines' },
       { kind: 'rex', name: '' },
       { kind: 'rex', name: 'x'.repeat(200) },
+      { kind: 'rex', startNew: 'yes' },
     ]) {
       expect(
         sessionProfileSchema.safeParse({ kind: 'ssh', target: 'build-01', environment }).success,

@@ -207,6 +207,37 @@ describe('finding the terminal', () => {
     expect(rex.sessions).toHaveLength(1);
   });
 
+  it('starts a session of its own for a tab that asks for one, whatever is there', async () => {
+    const existing = one();
+    const first = await attach(undefined, undefined, { startKey: 'tab-1' });
+    expect(rex.sessions).toHaveLength(2);
+    expect(first.terminal.sessionId).toBe(rex.sessions[1]!.id);
+    expect(first.terminal.sessionId).not.toBe(existing.session.id);
+    expect(first.terminal.blockId).toBe(rex.sessions[1]!.windows[0]!.blocks[0]!.id);
+    // The server names it, and the tab is told the name.
+    expect(rex.callsOf('session.create')[0].label).toBeUndefined();
+    expect(first.terminal.sessionName).toBe(rex.sessions[1]!.label);
+    // Another tab gets another.
+    const other = await attach(undefined, undefined, { startKey: 'tab-2' });
+    expect(rex.sessions).toHaveLength(3);
+    expect(other.terminal.sessionId).toBe(rex.sessions[2]!.id);
+  });
+
+  it('starts one session for a tab whose attach is tried twice', async () => {
+    const first = await attach(undefined, undefined, { startKey: 'tab-1' });
+    const again = await attach(undefined, undefined, { startKey: 'tab-1' });
+    expect(again.terminal.sessionId).toBe(first.terminal.sessionId);
+    expect(rex.sessions).toHaveLength(1);
+  });
+
+  it('goes back to the session it knows, not to a new one, once the tab has one', async () => {
+    const { block, session } = one();
+    const { terminal } = await attach(session, block, { startKey: 'tab-1' });
+    expect(terminal.sessionId).toBe(session.id);
+    expect(terminal.blockId).toBe(block.id);
+    expect(rex.callsOf('session.create')).toEqual([]);
+  });
+
   it('opens a new terminal in the session in place of one that is gone', async () => {
     const { block, session } = one();
     const gone = rex.addBlock();
@@ -325,6 +356,18 @@ describe('a tab that comes back by itself', () => {
     expect(rex.sessions.map((session) => session.label)).toEqual(['work']);
     expect(made()).toEqual([]);
     await expect.poll(() => rex.controlCount).toBe(0);
+  });
+
+  it('starts no session of its own', async () => {
+    one();
+    const error = await attach(undefined, undefined, { startKey: 'tab-1', create: false }).then(
+      () => undefined,
+      (reason: unknown) => reason,
+    );
+    expect(error).toBeInstanceOf(RexGone);
+    expect((error as RexGone).what).toBe('session');
+    expect(rex.sessions.map((session) => session.label)).toEqual(['work']);
+    expect(made()).toEqual([]);
   });
 
   it('does not take another session for one it was not told the name of', async () => {

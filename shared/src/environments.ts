@@ -74,6 +74,13 @@ export type EnvironmentTarget =
       block?: string;
       /** The session's name: what a target without an id looks for, and what its tab is called. */
       name?: string;
+      /**
+       * A target without an id starts a session of its own instead of looking
+       * for one: a new terminal that Rex keeps. It is named `name`, or as the
+       * server picks. The tab drops this once it has attached, so that coming
+       * back returns to the session it made.
+       */
+      startNew?: boolean;
     };
 
 /** A terminal on a Rex server. */

@@ -64,6 +64,12 @@ export interface RexTerminalOptions {
    */
   sessionId?: string;
   sessionName?: string;
+  /**
+   * Without a `sessionId`: start a session for this tab instead of looking
+   * for one. The key is the tab's own, so that asking twice, as an attach
+   * that is tried again does, still makes one session.
+   */
+  startKey?: string;
   /** Absent: the terminal the session had in focus, or a new one in a session that has none. */
   blockId?: string;
   /**
@@ -657,7 +663,13 @@ async function findTerminal(
   if (!sessionId || !view) {
     // Known by an id alone that is gone: the server's first session is not this tab's.
     if (!create && sessionId && !options.sessionName) throw new RexGone('session', undefined);
-    const named = await sessionNamed(control, options.sessionName, create);
+    // A tab that asked for a session of its own has none to come back to until it made one.
+    const own = !sessionId && options.startKey ? options.startKey : undefined;
+    const named = own
+      ? create
+        ? await startSession(control, options.sessionName, `muxus-new-${own}`)
+        : undefined
+      : await sessionNamed(control, options.sessionName, create);
     if (!named) throw new RexGone('session', options.sessionName);
     sessionId = named.sessionId;
     started = named.blockId;
@@ -721,6 +733,18 @@ async function sessionNamed(
   const existing = name ? (sessions ?? []).find((session) => session.label === name) : sessions?.[0];
   if (existing) return { sessionId: existing.session_id };
   if (!create) return undefined;
+  return startSession(control, name, `muxus-session-${name ?? ''}`);
+}
+
+/**
+ * Start a session with one shell. The server answers a request it has seen,
+ * by its key, with what the first one made.
+ */
+async function startSession(
+  control: RexControl,
+  name: string | undefined,
+  key: string,
+): Promise<{ sessionId: string; blockId?: string }> {
   const created = await control.request<{
     session_id: string;
     initial_windows?: Array<{ block_ids?: string[] }> | null;
@@ -728,7 +752,7 @@ async function sessionNamed(
     // Without a name the server picks one.
     ...(name ? { label: name } : {}),
     initial_windows: [{ layout: { block: { flavor: REX_SHELL_FLAVOR } } }],
-    idempotency_key: `muxus-session-${name ?? ''}`.slice(0, 128),
+    idempotency_key: key.slice(0, 128),
   });
   const blockId = created.initial_windows?.[0]?.block_ids?.[0];
   return { sessionId: created.session_id, ...(blockId ? { blockId } : {}) };

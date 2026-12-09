@@ -275,6 +275,36 @@ describe('a user’s Rex server', () => {
     const again = await sessionNamed(rex, host, 'comes-back');
     expect(await rex.act(host, { kind: 'rex', action: 'end-session', session: again.id })).toMatchObject({ ok: true });
   });
+
+  it('starts a session of its own for a tab that asks for one, and one only when its attach is tried twice', async () => {
+    const { rex, host } = await login('alice');
+    const before = (await environment(rex, host)).sessions.map((session) => session.id);
+    const tab = { client: rex.client, startKey: `tab-${Date.now()}`, cols: 80, rows: 24 };
+
+    const terminal = await RexTerminal.attach({ ...tab, dial: await rex.dial(host) });
+    const output = watch(terminal);
+    expect(before).not.toContain(terminal.sessionId);
+    // The server named it, and the tab is told the name.
+    expect(terminal.sessionName).toBeTruthy();
+    type(terminal, 'echo own-$((30 + 4))');
+    await output.seen(/own-34/);
+
+    const again = await RexTerminal.attach({ ...tab, dial: await rex.dial(host) });
+    closers.push(() => again.close());
+    expect(again.sessionId).toBe(terminal.sessionId);
+    const other = await RexTerminal.attach({ ...tab, startKey: `${tab.startKey}-other`, dial: await rex.dial(host) });
+    closers.push(() => other.close());
+    expect(other.sessionId).not.toBe(terminal.sessionId);
+
+    const after = (await environment(rex, host)).sessions;
+    expect(after.map((session) => session.id).filter((id) => !before.includes(id)).sort()).toEqual(
+      [terminal.sessionId, other.sessionId].sort(),
+    );
+    expect(after.find((session) => session.id === terminal.sessionId)?.label).toBe(terminal.sessionName);
+    for (const session of [terminal.sessionId, other.sessionId]) {
+      expect(await rex.act(host, { kind: 'rex', action: 'end-session', session })).toMatchObject({ ok: true });
+    }
+  });
 });
 
 describe('a host whose Rex server is not running', () => {

@@ -738,6 +738,8 @@ async function handleSession(
         }
       : { key: 'local', run: localProbeRunner(), dial: localRexDial };
     io.status('Attaching to the Rex terminal …', { transient: true });
+    // A tab that asked for a session of its own: one key for both tries, so they make one.
+    const startKey = target.startNew && !target.session ? nanoid() : undefined;
     const attach = async (fresh: boolean) =>
       RexTerminal.attach({
         // A tab that wants a terminal there starts a server that is not running.
@@ -745,6 +747,7 @@ async function handleSession(
         client: ctx.rex.client,
         sessionId: target.session,
         sessionName: target.name,
+        ...(startKey ? { startKey } : {}),
         blockId: target.block,
         // A tab nobody asked for just now attaches to what is there and starts nothing.
         create: !connectMsg.unattended,
