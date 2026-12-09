@@ -189,20 +189,20 @@ describe('SecureCRT session parsing', () => {
 
   it('maps shell path, arguments and starting folder from SecureCRT', () => {
     const parsed = parseSecureCrtSessions(`
-      <VanDyke><key name="Sessions"><key name="lab"><key name="WSL Ubuntu">
+      <VanDyke><key name="Sessions"><key name="lab"><key name="Dev shell">
         <dword name="Is Session">1</dword>
         <string name="Protocol Name">Local Shell</string>
-        <string name="Shell Path">wsl.exe</string>
-        <string name="Shell Arguments">-d Ubuntu --cd ~</string>
+        <string name="Shell Path">/bin/bash</string>
+        <string name="Shell Arguments">-l -i</string>
         <string name="Local Shell Initial Folder">/home/deploy</string>
       </key></key></key></VanDyke>
     `);
     expect(parsed.sessions[0]).toMatchObject({
       kind: 'local',
-      name: 'WSL Ubuntu',
+      name: 'Dev shell',
       folder: 'lab',
-      shell: 'wsl.exe',
-      args: ['-d', 'Ubuntu', '--cd', '~'],
+      shell: '/bin/bash',
+      args: ['-l', '-i'],
       cwd: '/home/deploy',
     });
   });
