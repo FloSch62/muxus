@@ -99,7 +99,7 @@ describe('a user’s Rex server', () => {
   it('starts a session whose terminal takes input and follows the window’s size', async () => {
     const { rex, host } = await login('alice');
     const made = await rex.act(host, { kind: 'rex', action: 'new-session', name: 'work' });
-    expect(made).toMatchObject({ ok: true, rex: { session: expect.any(String), block: expect.any(String) } });
+    expect(made).toMatchObject({ ok: true, made: { session: expect.any(String), block: expect.any(String) } });
 
     const terminal = await RexTerminal.attach({
       dial: await rex.dial(host),
@@ -184,7 +184,7 @@ describe('a user’s Rex server', () => {
     const session = await sessionNamed(rex, host, 'work');
     const first = session.windows[0]!.terminals[0]!.id;
     const split = await rex.act(host, { kind: 'rex', action: 'split', session: session.id, block: first, direction: 'left' });
-    expect(split).toMatchObject({ ok: true, rex: { session: session.id } });
+    expect(split).toMatchObject({ ok: true, made: { session: session.id } });
     const added = split.made!.block!;
     expect(added).not.toBe(first);
 
