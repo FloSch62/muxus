@@ -425,11 +425,8 @@ add('environments', async () => {
 add('rex', async () => {
   const page = await open({ sidebarWidth: 330 });
   await connect(page, 'build-01');
-  // The sidebar lists a host's sessions once Muxus has looked at the host.
-  await page
-    .locator('ul[aria-label="Rex sessions"] li[aria-label$=" on build-01"]')
-    .nth(1)
-    .waitFor({ timeout: 20_000 });
+  // A host lists its sessions beneath itself once Muxus has looked at it.
+  await page.locator('[role="treeitem"][aria-label$=" on build-01"]').nth(1).waitFor({ timeout: 20_000 });
   await wait(1500);
   await shot(page, 'rex');
   await page.close_();

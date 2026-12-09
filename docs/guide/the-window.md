@@ -59,8 +59,11 @@ between the four panels once one of their icons has focus.
 The sessions panel presents saved hosts as a tree: OpenSSH `Host` blocks grouped by the file
 they came from, plus user-defined folders, colours and icons. A green dot marks a host with
 a live session, and a hover card shows the address, jump chain, key and auto-started
-forwards. Clicking a host that already has tabs open lists them so you can jump back to
-one or start another ([host rows](hosts.md#host-rows)). Hosts can also
+forwards. A host with tabs open lists them beneath itself, with its
+[Rex sessions](rex.md), and **_n_ active** narrows the tree to the hosts something runs on
+([what runs on a host](hosts.md#what-runs-on-a-host)). Clicking a host that already has
+tabs open lists them too, so you can jump back to one or start another
+([host rows](hosts.md#host-rows)). Hosts can also
 [open with a double-click](hosts.md#opening-with-a-double-click), leaving a single click to
 select them. The strip under the search box switches the tree for a
 [flat list or one folder at a time](hosts.md#other-layouts), and opens the hosts as a

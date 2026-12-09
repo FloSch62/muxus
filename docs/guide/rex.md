@@ -6,17 +6,17 @@ icon: lucide/square-terminal
 
 [Rex](https://www.superlogical.com/rex/) is a terminal server: it keeps shells and the
 programs in them running on a host, grouped into sessions, whether or not anything is
-looking at them. Muxus lists those sessions in the sidebar, like saved hosts, and opens
-their terminals as tabs. Closing a tab, or losing the connection, leaves the terminal
-running, and opening it again shows its screen as it is now.
+looking at them. Muxus lists those sessions in the sidebar, beneath the host they run on,
+and opens their terminals as tabs. Closing a tab, or losing the connection, leaves the
+terminal running, and opening it again shows its screen as it is now.
 
 Muxus is a client only. It does not ship Rex and installs nothing: you install Rex
 yourself, on a host or on this computer, and Muxus finds it there.
 
 <figure markdown="span">
-  ![The Sessions panel listing the Rex sessions of build-01 above the saved hosts](../assets/screenshots/rex.png#only-light){ .shadow }
-  ![The Sessions panel listing the Rex sessions of build-01 above the saved hosts](../assets/screenshots/rex-dark.png#only-dark){ .shadow }
-  <figcaption>The Rex sessions of a host in the sidebar, with what the programs in them report.</figcaption>
+  ![The Sessions panel listing the Rex sessions of build-01 beneath the host](../assets/screenshots/rex.png#only-light){ .shadow }
+  ![The Sessions panel listing the Rex sessions of build-01 beneath the host](../assets/screenshots/rex-dark.png#only-dark){ .shadow }
+  <figcaption>The Rex sessions of a host beneath it in the sidebar, with what the programs in them report.</figcaption>
 </figure>
 
 ## What it needs
@@ -38,23 +38,49 @@ of the user it logs in as. On this computer it opens the socket directly.
 
 ## In the sidebar
 
-The **Sessions** panel lists Rex sessions above the saved hosts, one group per host that
-has Rex, **This computer** included. They stay there: a Rex session runs on whether or not
-anything is connected to its host, so Muxus keeps the list between runs and shows it
-again the moment the window opens.
+The **Sessions** panel lists what runs on a host beneath the host: its Rex sessions, and
+the [tabs open to it](hosts.md#what-runs-on-a-host), as rows of one kind in the host's
+folder. **Local terminal** lists the Rex sessions of this computer the same way. The
+chevron beside a host folds its rows away, and the fold is kept.
 
-- A session with one terminal is one row, with the program that runs in it and its
-  directory. A session with several says how many, and its chevron unfolds them.
+Rex sessions stay listed: a session runs on whether or not anything is connected to its
+host, so Muxus keeps the list between runs and shows it again the moment the window
+opens.
+
+- The mark before a name says how the row stands: a green dot when it is open in a tab of
+  this window, a green ring when it runs without one, and a grey ring when it is shown as
+  it was last read.
 - Programs that report their state with the [Program Status Protocol](terminal.md)
   (OSC 7501) show it on the row: **waiting for you** in amber, **working** with its
-  progress, **failed** or **done**. A session shows the most urgent state among its
-  terminals, so a glance tells you which one needs you.
+  progress as a ring, **failed** or **done**. A session shows the most urgent state among
+  its terminals, so a glance tells you which one needs you.
+- A session with one terminal is one row, with the program that runs in it and its
+  directory. A session with several says how many, and its chevron unfolds them. A
+  terminal is named after the title its program gave it, or else after the program. A
+  title that is only the shell prompt's `user@host: directory` is left out: the row is
+  beneath its host already, with the directory beside it.
 - A session that has several tabs open in this window shows their number.
-- The chevron beside a host folds its sessions away, and the search box filters sessions
-  along with hosts.
+- The small Rex mark at the end of a row tells a Rex session from an ordinary tab to the
+  host: the session keeps running when its tab closes.
 
-A host where Rex is installed but no server runs says **The Rex server is not running**.
-**Start** starts it, as `rex server start` would.
+A narrow sidebar keeps the names. What follows a name is left out, whole, when there is
+no room for it, and the colour of the mark still says what the program reports.
+
+The sessions of a host are listed in the order the server has them until you arrange
+them: drag a session above or below another one of the same host, press ++alt+up++ or
+++alt+down++ on it, or choose **Move up** or **Move down** in its menu. The order is
+kept for that host, and a session started later is listed after the ones you arranged.
+
+The [hosts tab](hosts.md#the-hosts-tab) lists the same sessions, in the same order, on
+the card or beneath the table row of their host.
+
+**_n_ active** in the strip under the search box counts the hosts something runs on, a
+Rex session or a tab of this window. Click it to show only those, and again for every
+host. The search box finds sessions by their name and by the program, title and
+directory of their terminals, and shows them under their host.
+
+A host where Rex is installed but no server runs says **Start Rex** on its row. It starts
+the server, as `rex server start` would.
 
 The same sessions are in the [Workloads](environments.md) panel, beside the host's
 containers and ports, with their windows and every action on them, and in the
@@ -64,9 +90,9 @@ containers and ports, with their windows and every action on them, and in the
 
 Muxus looks for Rex whenever it [looks at a host](environments.md#when-muxus-looks): on
 this computer when the window opens, and on an SSH host when a session to it connects. A
-host it finds Rex on is added to the list by itself.
+host it finds Rex on lists its sessions from then on.
 
-To add one without connecting first:
+To read a host without connecting first:
 
 - :material-plus: **→ New host… → Rex**, beside SSH, Telnet and the other kinds. Name
   **This computer**, pick an SSH host of the sidebar, or type a destination the way you
@@ -75,39 +101,50 @@ To add one without connecting first:
   and is not added.
 - **Look for Rex sessions** in a host's context menu does the same for that host.
 
+A destination that was only typed is no host of the sidebar, so it has no folder to be
+in. It is listed above the folders, under **Rex hosts not saved**, with its sessions
+beneath it like any other host. **Save as host** on its row opens the
+[host editor](adding-hosts.md) filled in with it, and once saved the host and its
+sessions move to the folder you gave it.
+
 A destination typed here uses your SSH configuration and nothing else. A host that needs
 a key, a port or a jump host of its own is saved as an SSH host first and then picked by
 name.
 
-**Remove from the sidebar** in a host's :material-dots-horizontal: menu takes its
-sessions out of the list and lets go of the connection. Nothing changes on the host.
-**Show its Rex sessions in the sidebar** in the host's context menu brings them back, and
-so does the pin on the host's Rex line in the Workloads panel.
+**Hide its Rex sessions** in a host's context menu takes its sessions out of the list
+and lets go of the connection. Nothing changes on the host. **Show its Rex sessions** in
+the same menu brings them back, and so does the pin on the host's Rex line in the
+Workloads panel. A host that is not saved has **Remove from the sidebar** in its place.
 
 ## Staying up to date
 
-To show sessions as they are now, Muxus keeps a connection to each listed host. It has no
-terminal, and it is shared with the tabs you open, so opening a session starts at once
-and does not log in again.
+To show sessions as they are now, Muxus keeps a connection to each host that lists some.
+It has no terminal, and it is shared with the tabs you open, so opening a session starts
+at once and does not log in again. You do not connect to the host first.
 
 - **A host whose login asks nothing**, such as one with a key in the agent, is connected
   in the background when the window opens and again whenever the connection drops.
 - **A host whose login needs you** (a password, a one-time code, a passphrase, a new host
   key, a security key to touch) is never connected in the background, so no prompt appears
-  that you did not ask for. Its row shows :material-key-outline:. Click it, choose
-  **Sign in…**, or open one of its sessions, and Muxus asks once in the window. A login
-  you made in a tab or in the Workloads panel is kept for the list as well.
-- **A host that cannot be reached** shows :material-cloud-off-outline: with the reason.
-  Muxus tries it again by itself, after 15 seconds at first and then less and less often,
-  and at once when the computer comes back online or you return to the window, for
-  instance after joining a VPN. **Try again** in the host's menu does it now.
+  that you did not ask for. Its row says **Sign in**. Click that, or open one of its
+  sessions, and Muxus asks once in the window. A login you made in a tab or in the
+  Workloads panel is kept for the list as well.
+- **A host that cannot be reached** says **Unreachable · retry** in amber, with the
+  reason when you point at it. Muxus tries it again by itself, after 15 seconds at first
+  and then less and less often, and at once when the computer comes back online or you
+  return to the window, for instance after joining a VPN. Click **retry** to try now.
 
-A host that is not connected keeps its sessions in the list, greyed, with how long ago
-they were read: **Rex · 5 min ago**.
+A host that is not connected keeps its sessions beneath it, greyed, and its row says how
+long ago they were read: **read 5 min ago**. One that has simply not been connected yet
+shows :material-link-off: at the end of its row, which connects and reads it. While a
+connection is being made the row shows a spinner, and a click on it stops the attempt.
 
-**Disconnect** in the host's menu closes the connection and leaves it closed until you
-ask for the host again. Tabs keep their own connection, and the list stays current
-through it while one is open.
+Opening a greyed session needs no step before it: Muxus connects, reads the host and
+attaches, as described under [Opening a session](#opening-a-session).
+
+**Disconnect from Rex** in the host's context menu closes the connection and leaves it
+closed until you ask for the host again. Tabs keep their own connection, and the list
+stays current through it while one is open.
 
 **Settings → Behavior → Keep Rex sessions up to date** turns the background connections
 off. The list then follows the tabs you have open and the hosts you connect to by hand.
@@ -121,13 +158,17 @@ then on everything the program prints. What you type goes to the program. The ta
 ordinary Muxus tab: it splits, searches, logs, mirrors input and is saved with the
 [workspace](workspaces.md).
 
-**A session with several terminals** opens with its layout: each terminal of the
-session's active window gets a pane, split and sized as on the server. The arrangement is
-taken once. Panes you move in Muxus afterwards stay where you put them, and so do the
-ones other clients move on the server. Unfold the session to open one terminal alone.
+**A session with several terminals** opens all of them. The window the session shows on
+the server opens with its layout: each of its terminals gets a pane, split and sized as
+on the server. The terminals of the session's other windows open as tabs behind it, in
+the server's order, as those windows are behind the one in front there too. The
+arrangement is taken once. Panes you move in Muxus afterwards stay where you put them,
+and so do the ones other clients move on the server. Unfold the session to open one
+terminal alone.
 
 A session that is already open in this window comes to the front instead of opening a
-second time.
+second time. When only some of its terminals are open, a click on the session opens the
+rest beside them.
 
 A tab is titled after its session, and after the program in its terminal too when the
 session has several. The title follows the session when it is renamed and the program
@@ -154,10 +195,12 @@ A session opened with its layout is several tabs, and they close together:
 
 - The :material-close: on the session's row closes its tabs.
 - The context menu of one of its tabs has **Close the tabs of this Rex session**.
-- The :material-close: on a host's row closes the tabs of all its sessions.
+- The :material-close: on a host's row closes every tab open to the host. Its Rex
+  sessions keep running. An ordinary session to the host ends with its tab, so Muxus asks
+  first when one is still connected.
 
-None of these ends anything on the server. To end a terminal or a session, see
-[Managing sessions](#managing-sessions).
+Closing the tab of a Rex session ends nothing on the server. To end a terminal or a
+session, see [Managing sessions](#managing-sessions).
 
 ## Connecting straight into Rex
 
@@ -166,6 +209,43 @@ Once Muxus has found Rex on a host, the host's context menu in the sidebar offer
 of opening a login shell, starting the server and a session when there is none. The
 result is a shell that survives the connection: reconnect, or open the host this way
 again tomorrow, and you are back in the same terminal with the same program running.
+
+## New terminals as Rex sessions
+
+[Settings → Behavior](settings.md#behavior) → **New terminals** decides what opening a
+terminal starts, and what the :material-plus: on a row does:
+
+| New terminals | A click on a host, and every other way to open a terminal | The :material-plus: on a row |
+| --- | --- | --- |
+| **Ask** (the default) | A normal terminal | Asks, where the host can start a Rex session: **New session** or **New Rex session…** |
+| **Normal** | A normal terminal | A normal terminal |
+| **Rex sessions, where available** | A Rex session where Rex was found | A Rex session where Rex was found |
+
+A host Muxus has not found Rex on has one kind of terminal, so its :material-plus: never
+asks and always opens a normal one.
+
+Set to **Rex sessions, where available**, every new terminal on a host Muxus has found
+Rex on is a Rex session:
+
+- A click on the host or on **Local terminal**, ++enter++ in the search field, the
+  [quick launcher](quick-launcher.md), the choices of an empty tab, **New session** in the
+  list of a host's open tabs and launching a folder all start a session of its own on the
+  host's Rex server, and start the server when it is not running. The server names the
+  session, and the tab takes that name. Each new terminal is another session. To go back
+  into one that already runs, click it beneath its host.
+- A host Muxus has not found Rex on gets a normal terminal. That includes a host you
+  connect to for the first time: Rex is looked for once a session is connected, so the
+  first terminal there is a normal one. It also includes a host whose Rex sessions you
+  [took out of the list](#adding-a-host).
+- The :material-plus: on a row starts a Rex session too, without a question. A normal
+  session to such a host is **Connect without Rex** in the host's context menu, and on
+  this computer **New terminal** in the context menu of **Local terminal**.
+- A saved [local shell](settings.md#local-shells), a host that opens in a container or a
+  virtual machine, the connection the file browser opens for itself and every host that
+  is not an SSH host are left as they are.
+
+The choice is one for the whole app, is kept in [backups](settings.md#backup-data) and
+applies to every window.
 
 ## Coming back
 
@@ -195,14 +275,17 @@ These act on the server, so the changes are there for every client:
 
 | Where | Action |
 | --- | --- |
-| Host | :material-plus: **New session** starts a session with one shell and opens it. A name is optional |
+| Host | **New Rex session…** in the host's context menu starts a session with one shell and opens it. A name is optional. The :material-plus: on the host's row offers it too, beside **New session** (**New terminal** on this computer), unless [new terminals](#new-terminals-as-rex-sessions) are set to one kind: then it opens that kind without asking |
 | Session | **New terminal**, **Rename…**, **End session…** |
 | Window, in the Workloads panel | **Close window…** |
 | Terminal | **Close terminal…**, and in the Workloads panel **New terminal to the right** and **New terminal below** |
 
 A new terminal split off from one that is open in a tab opens in a pane beside that tab.
 Ending a session, closing a window and closing a terminal end the programs in them, so
-Muxus asks first. The tabs that showed them close.
+Muxus asks first. The tabs that showed them close. Tick **Don't ask again** in the
+question to end them without it from then on;
+[**Confirm before ending a Rex session or terminal**](settings.md#behavior) brings it
+back.
 
 ## Sharing a terminal with other clients
 
@@ -241,7 +324,7 @@ theme picks the right one.
 
 Muxus asks the host's `rex` where its server listens (`rex server status`) as the user
 it logs in as, and talks to that user's server only. Looking at a host never starts a
-server. One is started with **Start**, with **Connect in Rex session**, and when a Rex
-tab connects and finds none running. The list of sessions is kept on this computer with
+server. One is started with **Start Rex**, with **Connect in Rex session**, and when a
+Rex tab connects and finds none running. The list of sessions is kept on this computer with
 the rest of the window's state: names, titles, programs and directories, never what a
 terminal printed. Nothing is sent anywhere but to the host.

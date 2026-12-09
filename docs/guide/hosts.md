@@ -224,6 +224,27 @@ reconnects in place), or choose **New session**. A middle-click skips the list a
 another session straight away. ++shift++ + click [selects](#editing-several-hosts-at-once)
 every host from the last one clicked to this one, without connecting.
 
+### What runs on a host
+
+A host with tabs open in the window also lists them beneath itself, one row for each,
+with a dot for the tab's state and the remote working directory. Click a row to bring its
+tab to the front; one whose session has ended reconnects in place. The :material-close:
+on a row closes that tab, and the one on the host's row closes every tab open to the
+host. The :material-plus: beside it opens another session to the host. The chevron beside
+the host folds its rows away, and the fold is kept.
+
+The [Rex sessions](rex.md) of a host are listed in the same place, whether or not a tab
+shows them, and can be [put in an order of your own](rex.md#in-the-sidebar). Where a Rex
+server runs, the :material-plus: asks whether to open an ordinary session or start a Rex
+session, unless [**New terminals**](rex.md#new-terminals-as-rex-sessions) in the settings
+names one kind: then the :material-plus: opens that kind, and with Rex sessions a click
+on the host starts one too.
+
+**_n_ active** in the strip under the search box counts the hosts something runs on: a
+tab of this window, or a Rex session. Click it to show only those hosts, in any layout,
+and again to show them all. The flat list and one folder at a time leave it room for the
+number alone. Hosts are reordered by dragging once every host is shown again.
+
 ### Host icons
 
 A host can show an icon of your choosing instead of the one for its connection kind: pick
@@ -303,6 +324,18 @@ and search as in the sidebar.
   a column heading to sort by it, again to reverse, and a third time (or **Arrange by
   folder**) to go back to the folders in the sidebar's order.
 - The chips beside the search box narrow the list to one kind of host.
+- A host lists [what runs on it](#what-runs-on-a-host) as the sidebar does: its
+  [Rex sessions](rex.md) and the tabs open to it, on its card or beneath its row in the
+  table. The rows open, close, reorder and answer a right-click as they do in the
+  sidebar, and the host's line gains the same :material-plus: and :material-close: while
+  the pointer is over it. A host whose Rex sessions are shown as last read says so after
+  its address, with **Sign in** or **retry** beside it.
+- **This computer** comes first, with **Local terminal** and what runs here. **Rex hosts
+  not saved** follows when Rex sessions are listed for a destination that was only typed;
+  **Save as host** makes a host of it that can go in a folder. Both show while every kind
+  of host does.
+- The search finds hosts by what runs on them as well, and then lists only what it found
+  beneath them.
 
 <figure markdown="span">
   ![The hosts tab showing every saved host as cards, one section per folder](../assets/screenshots/hosts-tab.png#only-light){ .shadow }
@@ -326,8 +359,9 @@ dragged to the sidebar or onto a pane then.
 
 The arrow keys move between cards or rows, ++enter++ connects, ++shift++ + arrows extend a
 selection, ++ctrl+a++ selects everything shown, ++delete++ deletes the selection after
-asking, and ++escape++ clears it. The tab is saved with the [workspace](workspaces.md) like
-any other.
+asking, and ++escape++ clears it. ++tab++ steps through the rows a host lists; ++enter++
+opens the one in focus, and ++alt+up++ / ++alt+down++ move a Rex session. The tab is saved
+with the [workspace](workspaces.md) like any other.
 
 ## Folders
 
@@ -448,6 +482,10 @@ host's searchable text (alias, hostname, user, description, display name or fold
 tail` matches `MyAirframe1Tail` inside the `AF-Tails` folder. Matching folders open while
 you type and return to their previous collapse state when the box is cleared.
 
+The search also looks at [what runs on a host](#what-runs-on-a-host): the title and
+directory of its open tabs, and the name, programs and directories of its Rex sessions.
+A host found that way is shown with the rows that matched.
+
 **Enter connects** to the highest-ranked match, which is highlighted in the tree. Ranking
 prefers an exact name over a prefix, a prefix over a substring, and a name match over an
 address or folder match.
@@ -518,7 +556,10 @@ so you can pick Muxus there.
 
 The tree is a `treeview`. ++arrow-down++ from the search box moves into it, arrows walk and
 expand rows, ++enter++ connects, ++escape++ returns to the search box, and ++alt+up++ /
-++alt+down++ reorder the focused host or folder among its siblings.
+++alt+down++ reorder the focused host or folder among its siblings. The rows beneath a
+host are part of it: ++arrow-right++ unfolds a host and steps into them, ++arrow-left++
+leads back and folds it, and ++enter++ shows the tab or opens the Rex session in focus.
+On a Rex session, ++alt+up++ / ++alt+down++ move it among the sessions of its host.
 
 To select hosts from the keyboard, ++shift+space++ selects or deselects the focused host,
 ++shift+up++ / ++shift+down++ extend the selection, and ++ctrl+a++ selects every visible host.
@@ -531,3 +572,8 @@ host, and so does the [hosts tab](#the-hosts-tab).
 
 The first row is **Local terminal**, which opens a PTY running the login shell in a new
 tab. The shell is configurable in [settings](settings.md); `auto` lets the server pick.
+Like a host, it lists its open tabs beneath itself, and the [Rex sessions](rex.md) of
+this computer. The :material-plus: on the row opens another terminal; where a Rex server
+runs here it asks whether that is a **New terminal** or a **New Rex session…**. With
+[**New terminals**](rex.md#new-terminals-as-rex-sessions) set to one kind it opens that
+kind without asking, and set to Rex sessions the row itself starts a Rex session here.
