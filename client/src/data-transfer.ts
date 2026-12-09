@@ -60,6 +60,7 @@ import { isMonitorColumnList, isMonitorInterval, isMonitorSort } from './host-mo
 import { isStatusBarItemList } from './host-stats.js';
 import { isHostsTableSort } from './hosts-table-sort.js';
 import { isLoginSequence } from './login-sequence.js';
+import { mergeImportedLocalShellProfiles } from './local-shell-profile.js';
 import { isCustomTerminalSchemeArray } from './terminal/custom-schemes.js';
 import {
   hostTerminalInputModes,
@@ -226,6 +227,8 @@ export interface PortableConnections {
   sshHosts: PortableSshHost[];
   savedHosts: PortableSavedHost[];
   hostOrder: ManagedHostRef[];
+  /** Saved local shell profiles from a third-party import review; not stored in backups. */
+  localShellProfiles?: BackupPreferences['localShellProfiles'];
 }
 
 export interface BackupLoggingPolicy {
@@ -729,6 +732,20 @@ export async function restoreImportedConnections(
 ): Promise<RestoreResult> {
   const result: RestoreResult = { added: 0, updated: 0, skipped: 0 };
   await restoreConnections(data, conflicts, result);
+  if (data.localShellProfiles?.length) {
+    const { localShellProfiles: current, set } = usePrefsStore.getState();
+    const merged = mergeImportedLocalShellProfiles(
+      current,
+      data.localShellProfiles,
+      conflicts,
+    );
+    if (merged.added || merged.replaced) {
+      set({ localShellProfiles: merged.profiles });
+    }
+    result.added += merged.added;
+    result.updated += merged.replaced;
+    result.skipped += merged.kept;
+  }
   return result;
 }
 

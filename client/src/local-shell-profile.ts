@@ -1,4 +1,5 @@
 import type { WslDistribution } from '@muxus/shared';
+import type { TransferConflictStrategy } from './data-transfer.js';
 import type { LocalShellProfileConfig } from './state/prefs.js';
 
 const MAX_LOCAL_SHELL_ARGUMENTS = 64;
@@ -63,4 +64,38 @@ export function wslShellProfiles(
   return distributions
     .filter(({ name }) => !saved.some((profile) => opensWslDistribution(profile, name)))
     .map(wslShellProfile);
+}
+
+/** Imported SecureCRT local-shell sessions become reusable saved profiles. */
+export function mergeImportedLocalShellProfiles(
+  current: readonly LocalShellProfileConfig[],
+  imported: readonly LocalShellProfileConfig[],
+  conflicts: TransferConflictStrategy,
+): {
+  profiles: LocalShellProfileConfig[];
+  added: number;
+  replaced: number;
+  kept: number;
+} {
+  const profiles = [...current];
+  const indexById = new Map(profiles.map((profile, index) => [profile.id, index]));
+  const result = { added: 0, replaced: 0, kept: 0 };
+
+  for (const profile of imported) {
+    const index = indexById.get(profile.id);
+    if (index === undefined) {
+      profiles.push(profile);
+      indexById.set(profile.id, profiles.length - 1);
+      result.added++;
+      continue;
+    }
+    if (conflicts === 'keep') {
+      result.kept++;
+      continue;
+    }
+    profiles[index] = profile;
+    result.replaced++;
+  }
+
+  return { profiles, ...result };
 }

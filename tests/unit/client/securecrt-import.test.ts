@@ -89,20 +89,15 @@ describe('SecureCRT session parsing', () => {
   it('reads nested SSH and serial sessions while counting unsupported entries', () => {
     const parsed = parseSecureCrtSessions(EXPORT);
 
-    expect(parsed.ignoredCount).toBe(2);
+    expect(parsed.ignoredCount).toBe(1);
     expect(parsed.skippedSessions).toEqual([
-      {
-        id: expect.any(String),
-        name: 'Local terminal',
-        reason: 'Protocol “Local Shell” is not supported',
-      },
       {
         id: expect.any(String),
         name: 'Broken SSH',
         reason: 'SSH session has no hostname',
       },
     ]);
-    expect(parsed.sessions).toHaveLength(3);
+    expect(parsed.sessions).toHaveLength(4);
     expect(parsed.sessions[0]).toMatchObject({
       kind: 'ssh',
       name: 'Core router',
@@ -131,6 +126,14 @@ describe('SecureCRT session parsing', () => {
       flowControl: 'hardware',
       folder: 'Customers & labs',
       profileId: expect.stringMatching(/^securecrt-serial-/),
+    });
+    expect(parsed.sessions[3]).toMatchObject({
+      kind: 'local',
+      name: 'Local terminal',
+      shell: '',
+      args: [],
+      cwd: '',
+      profileId: expect.stringMatching(/^securecrt-local-/),
     });
   });
 
@@ -173,15 +176,35 @@ describe('SecureCRT session parsing', () => {
     expect(() => parseSecureCrtSessions('x'.repeat(MAX_SECURECRT_IMPORT_BYTES + 1))).toThrow(/20 MB/);
   });
 
-  it('rejects files without a supported, complete session', () => {
-    expect(() =>
-      parseSecureCrtSessions(`
-        <VanDyke><key name="Sessions"><key name="Shell">
-          <dword name="Is Session">1</dword>
-          <string name="Protocol Name">Local Shell</string>
-        </key></key></VanDyke>
-      `),
-    ).toThrow(/No supported SSH, Telnet or serial sessions/);
+  it('accepts a file that only contains local-shell sessions', () => {
+    const parsed = parseSecureCrtSessions(`
+      <VanDyke><key name="Sessions"><key name="Shell">
+        <dword name="Is Session">1</dword>
+        <string name="Protocol Name">Local Shell</string>
+      </key></key></VanDyke>
+    `);
+    expect(parsed.sessions).toHaveLength(1);
+    expect(parsed.sessions[0]).toMatchObject({ kind: 'local', name: 'Shell' });
+  });
+
+  it('maps shell path, arguments and starting folder from SecureCRT', () => {
+    const parsed = parseSecureCrtSessions(`
+      <VanDyke><key name="Sessions"><key name="lab"><key name="WSL Ubuntu">
+        <dword name="Is Session">1</dword>
+        <string name="Protocol Name">Local Shell</string>
+        <string name="Shell Path">wsl.exe</string>
+        <string name="Shell Arguments">-d Ubuntu --cd ~</string>
+        <string name="Local Shell Initial Folder">/home/deploy</string>
+      </key></key></key></VanDyke>
+    `);
+    expect(parsed.sessions[0]).toMatchObject({
+      kind: 'local',
+      name: 'WSL Ubuntu',
+      folder: 'lab',
+      shell: 'wsl.exe',
+      args: ['-d', 'Ubuntu', '--cd', '~'],
+      cwd: '/home/deploy',
+    });
   });
 });
 
@@ -231,6 +254,16 @@ describe('SecureCRT connection conversion', () => {
         },
         metadata: { group: 'Customers & labs' },
       }),
+    ]);
+    expect(portable.localShellProfiles).toEqual([
+      {
+        id: expect.stringMatching(/^securecrt-local-/),
+        name: 'Local terminal',
+        shell: '',
+        args: [],
+        cwd: '',
+        startupCommand: '',
+      },
     ]);
     expect(JSON.stringify(portable)).not.toContain('encrypted');
     expect(JSON.stringify(portable)).not.toContain('/private/key');

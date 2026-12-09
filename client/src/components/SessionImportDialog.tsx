@@ -30,6 +30,7 @@ import FlashOnOutlinedIcon from '@mui/icons-material/FlashOnOutlined';
 import FolderOutlinedIcon from '@mui/icons-material/FolderOutlined';
 import SearchOutlinedIcon from '@mui/icons-material/SearchOutlined';
 import UploadFileOutlinedIcon from '@mui/icons-material/UploadFileOutlined';
+import ComputerOutlinedIcon from '@mui/icons-material/ComputerOutlined';
 import { decodeImportedText } from '@muxus/shared';
 import { useSavedHostProfiles, useSshConfig } from '../api/queries.js';
 import {
@@ -127,15 +128,24 @@ export function SessionImportDialog<T extends ImportedSession>({
     () => new Set(savedProfiles?.profiles.map((profile) => profile.id) ?? []),
     [savedProfiles?.profiles],
   );
+  const localShellProfiles = usePrefsStore((state) => state.localShellProfiles);
+  const existingLocalProfileIds = useMemo(
+    () => new Set(localShellProfiles.map((profile) => profile.id)),
+    [localShellProfiles],
+  );
   const isConflict = useCallback(
     (session: T) => {
+      if (session.kind === 'local') return existingLocalProfileIds.has(session.profileId);
       const converted = connections([session], sshStorage);
+      if (converted.localShellProfiles?.[0]) {
+        return existingLocalProfileIds.has(converted.localShellProfiles[0].id);
+      }
       const profile = converted.savedHosts[0];
       if (profile) return existingProfileIds.has(profile.id);
       const sshHost = converted.sshHosts[0];
       return sshHost ? existingAliases.has(sshHost.alias) : false;
     },
-    [connections, existingAliases, existingProfileIds, sshStorage],
+    [connections, existingAliases, existingLocalProfileIds, existingProfileIds, sshStorage],
   );
   const conflictingSessions = useMemo(
     () => pending?.parsed.sessions.filter(isConflict) ?? [],
@@ -605,6 +615,9 @@ export function SessionImportDialog<T extends ImportedSession>({
 }
 
 function searchableSessionValues(session: ImportedSession): Array<string | undefined> {
+  if (session.kind === 'local') {
+    return [session.name, session.shell, session.cwd, session.folder, ...session.args];
+  }
   if (session.kind === 'serial') {
     return [session.name, session.path, String(session.baudRate), session.folder];
   }
@@ -623,6 +636,7 @@ const SESSION_KIND_LABELS = {
   rdp: 'RDP',
   vnc: 'VNC',
   telnet: 'Telnet',
+  local: 'Local shell',
 } as const;
 
 function importLabel(sessions: number, bars: number): string {
@@ -723,7 +737,7 @@ function CommandBarList({
 }
 
 function SessionKindChip({ kind }: { kind: keyof typeof SESSION_KIND_LABELS }) {
-  const Icon = hostKindIcon(kind);
+  const Icon = kind === 'local' ? ComputerOutlinedIcon : hostKindIcon(kind);
   return (
     <Chip size="small" variant="outlined" icon={<Icon />} label={SESSION_KIND_LABELS[kind]} />
   );
@@ -798,6 +812,17 @@ function SkippedSessionList({ sessions }: { sessions: readonly SkippedImportedSe
 }
 
 function sessionDetails(session: ImportedSession): string {
+  if (session.kind === 'local') {
+    const shell = session.shell.trim() || 'Default shell';
+    const args = session.args.length ? session.args.join(' ') : '';
+    const cwd = session.cwd.trim();
+    return [
+      args ? `${shell} ${args}` : shell,
+      cwd ? `starts in ${cwd}` : '',
+    ]
+      .filter(Boolean)
+      .join(' · ');
+  }
   if (session.kind !== 'serial') {
     const parts = [`${session.username ? `${session.username}@` : ''}${session.host}:${session.port}`];
     if (session.kind === 'ssh') {
