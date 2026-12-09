@@ -22,7 +22,7 @@ import {
   type HostEnvironmentsEntry,
 } from './state/environments.js';
 import { usePrefsStore } from './state/prefs.js';
-import { useRexHostsStore } from './state/rex-hosts.js';
+import { recordListed, useRexHostsStore } from './state/rex-hosts.js';
 import { useTabsStore, type TerminalTab } from './state/tabs.js';
 import { useUiStore } from './state/ui.js';
 
@@ -117,10 +117,9 @@ export function setEnvironmentDialHandlers(handlers: DialHandlers | undefined): 
   dialHandlers = handlers;
 }
 
-/** Whether the sidebar lists the host's Rex sessions and is to keep them current. */
+/** Whether the sidebar lists the host's Rex or tmux sessions and is to keep them current. */
 function keepsRexCurrent(key: string): boolean {
-  const record = useRexHostsStore.getState().hosts[key];
-  return !!record && !record.hidden && usePrefsStore.getState().rexStayConnected;
+  return recordListed(useRexHostsStore.getState().hosts[key]) && usePrefsStore.getState().rexStayConnected;
 }
 
 export function releaseEnvironmentDials(): void {
@@ -323,10 +322,18 @@ async function readHost(host: EnvironmentHost, { automatic, interactive, quiet }
         store.update(host, { status: 'unsupported', message: response.message });
         return;
       }
+      // What keeps sessions there is remembered beyond this reading: the sidebar lists it.
       const rex = response.environments.find((environment) => environment.kind === 'rex');
-      if (rex?.kind === 'rex') {
-        useRexHostsStore.getState().remember(host, rex);
-        useRexHostsStore.getState().setLink(host.key, { state: 'live' });
+      const tmux = response.environments.find((environment) => environment.kind === 'tmux');
+      const unread = (provider: 'rex' | 'tmux') => response.problems.some((problem) => problem.provider === provider);
+      if (rex?.kind === 'rex' || tmux?.kind === 'tmux' || useRexHostsStore.getState().hosts[host.key]) {
+        useRexHostsStore.getState().remember(host, {
+          ...(rex?.kind === 'rex' ? { rex } : unread('rex') ? { rex: 'unread' } : {}),
+          ...(unread('tmux') ? { tmux: 'unread' } : tmux?.kind === 'tmux' ? { tmux } : {}),
+        });
+        if (useRexHostsStore.getState().hosts[host.key]) {
+          useRexHostsStore.getState().setLink(host.key, { state: 'live' });
+        }
       }
       store.update(host, {
         status: 'ready',
@@ -386,7 +393,8 @@ export type EnvironmentBadgeKind =
   | 'kubernetes'
   | 'proxmox'
   | 'libvirt'
-  | 'rex';
+  | 'rex'
+  | 'tmux';
 
 export interface EnvironmentBadge {
   kind: EnvironmentBadgeKind;
@@ -456,14 +464,15 @@ export function environmentBadges(environments: readonly HostEnvironment[]): Env
         break;
       }
       // A server without sessions, or one that is not running, is nothing to point at.
-      case 'rex': {
+      case 'rex':
+      case 'tmux': {
         const terminals = environment.sessions.flatMap((session) => session.windows.flatMap((window) => window.terminals));
         if (terminals.length === 0) break;
         const waiting = terminals.filter((terminal) => terminal.status?.state === 'blocked').length;
         badges.push({
-          kind: 'rex',
+          kind: environment.kind,
           count: terminals.length,
-          label: `Rex: ${plural(terminals.length, 'terminal')} in ${plural(environment.sessions.length, 'session')}${waiting > 0 ? `, ${waiting} waiting for you` : ''}`,
+          label: `${environment.kind === 'rex' ? 'Rex' : 'tmux'}: ${plural(terminals.length, 'terminal')} in ${plural(environment.sessions.length, 'session')}${waiting > 0 ? `, ${waiting} waiting for you` : ''}`,
         });
         break;
       }
@@ -477,7 +486,15 @@ export function readyEntries(): HostEnvironmentsEntry[] {
   const { entries, order } = useEnvironmentsStore.getState();
   return order
     .map((key) => entries[key])
-    .filter((entry): entry is HostEnvironmentsEntry => !!entry && entry.environments.length > 0);
+    .filter((entry): entry is HostEnvironmentsEntry => !!entry && listableEnvironments(entry.environments).length > 0);
+}
+
+/**
+ * What a host runs that is worth listing it for. tmux is installed nearly
+ * everywhere, and one that keeps no session is nothing a host runs.
+ */
+export function listableEnvironments(environments: readonly HostEnvironment[]): HostEnvironment[] {
+  return environments.filter((environment) => environment.kind !== 'tmux' || environment.sessions.length > 0);
 }
 
 /** Open the panel on one host, reading it (and connecting, asking as needed) if nothing is known yet. */

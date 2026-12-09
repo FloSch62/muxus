@@ -187,9 +187,9 @@ describe('what a new terminal is', () => {
   });
 
   it('drops a stored value that is none of the choices', () => {
-    expect(migratePrefsState({ newTerminals: 'tmux' }, 17)).not.toHaveProperty('newTerminals');
+    expect(migratePrefsState({ newTerminals: 'screen' }, 17)).not.toHaveProperty('newTerminals');
     expect(migratePrefsState({ newTerminals: true }, 17)).not.toHaveProperty('newTerminals');
-    for (const newTerminals of ['normal', 'rex', 'ask']) {
+    for (const newTerminals of ['normal', 'rex', 'tmux', 'ask']) {
       expect(migratePrefsState({ newTerminals }, 17)).toMatchObject({ newTerminals });
     }
   });

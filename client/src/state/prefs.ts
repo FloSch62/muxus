@@ -82,11 +82,11 @@ export type HostsTabView = 'cards' | 'table';
 export type NewSshHostStorage = 'openssh' | 'muxus';
 /**
  * What a new terminal is: an ordinary one, which ends with its tab, or a
- * session on the host's Rex server where there is one, which runs on. `ask`
- * opens an ordinary one too, and has the + of a row ask which of the two it
- * should be where the host has Rex.
+ * session that runs on, kept by the host's Rex server or by its tmux where
+ * the host has the one named. `ask` opens an ordinary one too, and has the +
+ * of a row ask which it should be where the host has either.
  */
-export type NewTerminalKind = 'normal' | 'rex' | 'ask';
+export type NewTerminalKind = 'normal' | 'rex' | 'tmux' | 'ask';
 /** What happens to a link a program in a Rex terminal asks to have opened here. */
 export type RexOpenLinks = 'ask' | 'open' | 'never';
 
@@ -248,17 +248,19 @@ export interface PrefsState {
   /** Read connected hosts' containers, clusters and VMs again this often; 0 only on connect. */
   environmentRefreshSeconds: number;
   /**
-   * Connect in the background to the hosts whose Rex sessions the sidebar
-   * lists, where the login asks nothing, so the list shows them as they are.
+   * Connect in the background to the hosts whose Rex and tmux sessions the
+   * sidebar lists, where the login asks nothing, so the list shows them as
+   * they are.
    */
   rexStayConnected: boolean;
-  /** Ask before ending a Rex session, or closing one of its windows or terminals, on the server. */
+  /** Ask before ending a Rex or tmux session, or closing one of its windows or terminals, on the server. */
   confirmRexEnd: boolean;
   /**
    * What opening a terminal starts, on this computer and on a host: `rex`
    * makes it a session of its own on the Rex server wherever Rex was found,
-   * and an ordinary terminal everywhere else. Only `ask` has the + of a row
-   * offer both kinds; with the other two it opens the kind chosen here.
+   * `tmux` one in tmux wherever that was, and an ordinary terminal
+   * everywhere else. Only `ask` has the + of a row offer the kinds there
+   * are; with the others it opens the kind chosen here.
    */
   newTerminals: NewTerminalKind;
   /**
@@ -400,7 +402,7 @@ export function isSidebarOpenGesture(value: unknown): value is SidebarOpenGestur
 }
 
 export function isNewTerminalKind(value: unknown): value is NewTerminalKind {
-  return value === 'normal' || value === 'rex' || value === 'ask';
+  return value === 'normal' || value === 'rex' || value === 'tmux' || value === 'ask';
 }
 
 export function isRexOpenLinks(value: unknown): value is RexOpenLinks {

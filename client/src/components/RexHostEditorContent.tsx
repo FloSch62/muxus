@@ -8,7 +8,7 @@ import TerminalOutlinedIcon from '@mui/icons-material/TerminalOutlined';
 import { environmentHostForManaged, LOCAL_ENVIRONMENT_HOST } from '../environments.js';
 import { addRexHost, cancelRexConnect, typedRexHost } from '../rex-sessions.js';
 import type { EnvironmentHost } from '../state/environments.js';
-import { useRexHostsStore } from '../state/rex-hosts.js';
+import { recordListed, useRexHostsStore } from '../state/rex-hosts.js';
 import type { HostEditorState } from '../state/ui.js';
 import { useUiStore } from '../state/ui.js';
 import { EditorShell, type EditorSectionDef } from './host-editor/EditorShell.js';
@@ -28,10 +28,11 @@ const SECTIONS: EditorSectionDef<Section>[] = [
 ];
 
 /**
- * Add the Rex sessions of a host to the sidebar, in the same shell as every
- * other kind of host. A Rex server is not a host of its own: it runs on this
- * computer or on a host reached over SSH, so the form asks for that host and
- * nothing else. Muxus connects, reads the server, and lists its sessions.
+ * Add the sessions Rex or tmux keeps on a host to the sidebar, in the same
+ * shell as every other kind of host. Neither is a host of its own: they run
+ * on this computer or on a host reached over SSH, so the form asks for that
+ * host and nothing else. Muxus connects, reads what is there, and lists its
+ * sessions.
  */
 export function RexHostEditorContent({
   state,
@@ -51,15 +52,15 @@ export function RexHostEditorContent({
   const [problem, setProblem] = useState<string | undefined>();
 
   const choices = useMemo<Choice[]>(() => {
-    const hosts: Choice[] = [{ host: LOCAL_ENVIRONMENT_HOST, detail: 'A Rex server of your own, on this machine' }];
+    const hosts: Choice[] = [{ host: LOCAL_ENVIRONMENT_HOST, detail: 'What Rex or tmux keeps running on this machine' }];
     for (const entry of managed) {
       const host = environmentHostForManaged(entry);
-      // A host that goes through the system's ssh gives Muxus no way to the Rex socket.
+      // A host that goes through the system's ssh gives Muxus no way to the Rex socket, or to a tmux client.
       if (!host || host.systemOpenSsh) continue;
       hosts.push({ host, detail: host.profile?.target !== host.label ? host.profile?.target : undefined });
     }
     // Hosts whose sessions are in the sidebar already have nothing to add.
-    return hosts.filter(({ host }) => !listed[host.key] || listed[host.key]?.hidden);
+    return hosts.filter(({ host }) => !recordListed(listed[host.key]));
   }, [listed, managed]);
 
   const chosen: EnvironmentHost | undefined =
@@ -108,7 +109,7 @@ export function RexHostEditorContent({
       section="general"
       onSection={() => undefined}
       problem={problem ? null : typed.trim() && !chosen ? 'This is not a host or a destination like user@host.' : null}
-      loading={busy ? `Connecting to ${chosen?.label ?? 'the host'}…` : !chosen ? 'Name the host the Rex server runs on.' : null}
+      loading={busy ? `Connecting to ${chosen?.label ?? 'the host'}…` : !chosen ? 'Name the host the sessions run on.' : null}
       busy={busy}
       onClose={() => setState(false)}
       onSave={() => void add()}
@@ -117,8 +118,8 @@ export function RexHostEditorContent({
     >
       <Stack spacing={2}>
         <Typography variant="body2" color="textSecondary">
-          Rex keeps terminals running on a host, whether or not anything is connected to it. Name the host, and its
-          sessions are listed in the sidebar and open from there like local ones.
+          Rex and tmux keep terminals running on a host, whether or not anything is connected to it. Name the host,
+          and its sessions are listed in the sidebar and open from there like local ones.
         </Typography>
         <Autocomplete<Choice, false, false, true>
           freeSolo

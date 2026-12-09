@@ -12,6 +12,7 @@ import MoreVertIcon from '@mui/icons-material/MoreVert';
 import TerminalIcon from '@mui/icons-material/Terminal';
 import type { VisibleNode } from '../../host-tree.js';
 import { loadHostEditorDialog, loadTerminalViewImpl } from '../../lazy-features.js';
+import { keptServersLabel } from '../../rex-sessions.js';
 import { openLocalShellProfile, openLocalTerminal, requestCloseTabs } from '../../session-actions.js';
 import type { HostSessions, SessionNode } from '../../sidebar-sessions.js';
 import { LOCAL_ENVIRONMENT_KEY, type EnvironmentHost } from '../../state/environments.js';
@@ -39,13 +40,14 @@ export interface SessionRowHandlers {
   /** Close the tabs that show it. */
   onClose: (node: SessionNode) => void;
   onMenu: (node: SessionNode, position: { top: number; left: number }) => void;
-  /** Move a Rex session among the sessions of its host. */
+  /** Move a kept session among the sessions of its host. */
   onMove?: (node: SessionNode, delta: -1 | 1) => void;
 }
 
-function closeTabsLabel(count: number, rex: boolean): string {
+/** `kept` names what keeps the host's sessions, where something does. */
+function closeTabsLabel(count: number, kept?: string): string {
   const tabs = count === 1 ? 'its tab' : `its ${count} tabs`;
-  return rex ? `Close ${tabs}. Rex sessions keep running.` : `Close ${tabs}`;
+  return kept ? `Close ${tabs}. ${kept} sessions keep running.` : `Close ${tabs}`;
 }
 
 /** The dot on a row's icon while tabs of this window are open to it. */
@@ -99,7 +101,7 @@ export function SessionRows({
 /**
  * This computer, above the hosts and laid out like one of them: the row opens
  * a terminal, and beneath it are the shells it can start and what runs here,
- * its Rex sessions and the local tabs of this window.
+ * its Rex and tmux sessions and the local tabs of this window.
  */
 export const LocalTerminalRows = memo(function LocalTerminalRows({
   openGesture,
@@ -131,8 +133,6 @@ export const LocalTerminalRows = memo(function LocalTerminalRows({
   const rex = sessions?.rex;
   const openTabs = sessions?.tabIds.length ?? 0;
   const foldable = launchers.length > 0 || (sessions?.rows.length ?? 0) > 0;
-  // A server that is not running starts nothing; the mark beside the name starts it.
-  const canStartSession = !!rex && (rex.record.running || rex.link.state !== 'live');
   const notedRex = rexListingStale(rex) ? rex : undefined;
 
   return (
@@ -186,13 +186,12 @@ export const LocalTerminalRows = memo(function LocalTerminalRows({
             plainLabel="New terminal"
             onNew={() => openLocalTerminal()}
             onPlain={() => openLocalTerminal(undefined, { plain: true })}
-            hasRex={!!rex}
-            rexHost={rex && canStartSession ? rex.host : undefined}
+            hostKey={LOCAL_ENVIRONMENT_KEY}
           />
         ) : null}
         {openTabs > 0 ? (
           <RowAction
-            label={closeTabsLabel(openTabs, !!rex)}
+            label={closeTabsLabel(openTabs, rex ? keptServersLabel(rex.record) : undefined)}
             onClick={() => void requestCloseTabs(sessions!.tabIds)}
           >
             <CloseIcon sx={{ fontSize: 15 }} />
@@ -245,7 +244,7 @@ export const LocalTerminalRows = memo(function LocalTerminalRows({
   );
 });
 
-/** A Rex host that is no sidebar host, with what is listed beneath it. */
+/** A host with kept sessions that is no sidebar host, with what is listed beneath it. */
 export interface UnsavedRexHost {
   key: string;
   sessions: HostSessions;
@@ -255,7 +254,7 @@ export interface UnsavedRexHost {
 }
 
 /**
- * The hosts Rex sessions are listed for that are no hosts of the sidebar: a
+ * The hosts kept sessions are listed for that are no hosts of the sidebar: a
  * destination that was only typed. They have no folder to be listed in, so
  * they get a group of their own above the tree, where each can be saved as
  * a host and filed like any other.
@@ -287,7 +286,7 @@ export const UnsavedRexHosts = memo(function UnsavedRexHosts({
   if (hosts.length === 0) return null;
   return (
     <>
-      <List dense disablePadding aria-label="Rex hosts not saved">
+      <List dense disablePadding aria-label="Session hosts not saved">
         <ListItemButton
           component="li"
           aria-expanded={open}
@@ -307,7 +306,7 @@ export const UnsavedRexHosts = memo(function UnsavedRexHosts({
             component="span"
             sx={{ ...treeLabelSx, flex: 1, minWidth: 0, fontWeight: 550, fontSize: 12, color: 'text.secondary' }}
           >
-            Rex hosts not saved
+            Session hosts not saved
           </Box>
           <Typography
             component="span"
@@ -323,7 +322,6 @@ export const UnsavedRexHosts = memo(function UnsavedRexHosts({
               const host = rex.host;
               const foldable = expanded !== undefined;
               const openTabs = sessions.tabIds.length;
-              const canStartSession = rex.record.running || rex.link.state !== 'live';
               const menuAt = (position: { top: number; left: number }) => onMenu(host, position);
               return (
                 <Box component="li" key={key} sx={{ listStyle: 'none' }}>
@@ -386,12 +384,11 @@ export const UnsavedRexHosts = memo(function UnsavedRexHosts({
                         plainLabel="New session"
                         onNew={() => onConnect(host)}
                         onPlain={() => onConnect(host, true)}
-                        hasRex
-                        rexHost={canStartSession ? host : undefined}
+                        hostKey={host.key}
                       />
                       {openTabs > 0 ? (
                         <RowAction
-                          label={closeTabsLabel(openTabs, true)}
+                          label={closeTabsLabel(openTabs, keptServersLabel(rex.record))}
                           onClick={() => void requestCloseTabs(sessions.tabIds)}
                         >
                           <CloseIcon sx={{ fontSize: 15 }} />

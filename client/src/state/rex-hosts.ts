@@ -1,6 +1,13 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
-import type { RexEnvironment, RexSession, SshProfile } from '@muxus/shared';
+import {
+  sessionServer,
+  type RexEnvironment,
+  type RexSession,
+  type SessionServer,
+  type SshProfile,
+  type TmuxEnvironment,
+} from '@muxus/shared';
 import type { EnvironmentHost } from './environments.js';
 import { muxusStateStorage, onStateItemChange } from './persist-storage.js';
 
@@ -13,7 +20,10 @@ const MAX_COLLAPSED = 500;
 /** How exactly the time of a reading is kept while nothing else changes. */
 const SEEN_GRAIN_MS = 60_000;
 
-/** A host Rex was found on, with its sessions as they were last read. */
+/**
+ * A host on which something was found that keeps sessions running, Rex or
+ * tmux, with its sessions as they were last read.
+ */
 export interface RexHostRecord {
   key: string;
   label: string;
@@ -21,9 +31,18 @@ export interface RexHostRecord {
   profile?: SshProfile;
   color?: string;
   systemOpenSsh?: boolean;
+  /** The version of the host's Rex. */
   version?: string;
-  /** Whether the user's server was running at the last reading. */
+  /** Whether the user's Rex server was running at the last reading. */
   running: boolean;
+  /**
+   * What was found on the host that keeps sessions. Absent: Rex alone, which
+   * is what a record from before tmux was read says.
+   */
+  servers?: SessionServer[];
+  /** The host's tmux: its version, and why tabs cannot attach to it when they cannot. */
+  tmux?: { version?: string; unsupported?: string };
+  /** The sessions of every server found, each saying which one keeps it. */
   sessions: RexSession[];
   /**
    * The ids of its sessions in the order the person arranged them. Absent
@@ -73,9 +92,12 @@ interface RexHostsState {
   collapsed: string[];
   /** Per host, for this run only. */
   links: Record<string, RexLink>;
-  /** Keep what a host's server said. `environment` absent: the host is known but was not read. */
-  remember: (host: EnvironmentHost, environment: RexEnvironment) => void;
-  /** Rex is gone from the host, or the host itself is. */
+  /**
+   * Keep what a host's servers said. A host on which neither was found is
+   * forgotten.
+   */
+  remember: (host: EnvironmentHost, found: KeptFound) => void;
+  /** Nothing keeps sessions on the host any more, or the host itself is gone. */
   forget: (key: string) => void;
   /**
    * A host that was only typed has been saved: what was read of it goes on
@@ -88,6 +110,109 @@ interface RexHostsState {
   setLink: (key: string, link: RexLink) => void;
   /** Move one of a host's sessions to sit before or after another of them. */
   placeSession: (key: string, session: string, target: string, edge: 'before' | 'after') => void;
+}
+
+/**
+ * What a reading found on a host. A server that is absent is not there; one
+ * that is `unread` could not be asked just now, and what was known of it stays.
+ */
+export interface KeptFound {
+  rex?: RexEnvironment | 'unread';
+  tmux?: TmuxEnvironment | 'unread';
+}
+
+/** Whether a server was found on a host. */
+export function recordHasServer(
+  record: Pick<RexHostRecord, 'servers'> | undefined,
+  server: SessionServer,
+): boolean {
+  return !!record && (record.servers ?? ['rex']).includes(server);
+}
+
+/**
+ * Whether a host belongs in the lists of what hosts keep running: Rex was
+ * found on it, or its tmux has a session. tmux is installed nearly everywhere,
+ * and a host on which it keeps nothing has nothing to list.
+ */
+export function recordKeepsSessions(record: Pick<RexHostRecord, 'servers' | 'sessions'> | undefined): boolean {
+  return !!record && (recordHasServer(record, 'rex') || record.sessions.length > 0);
+}
+
+/** Whether the lists show a host: it has something to list, and was not taken out of them by hand. */
+export function recordListed(record: Pick<RexHostRecord, 'servers' | 'sessions' | 'hidden'> | undefined): boolean {
+  return !!record && !record.hidden && recordKeepsSessions(record);
+}
+
+/** A host's record after a reading, or nothing when no server is left on it. */
+function recordAfter(
+  host: EnvironmentHost,
+  previous: RexHostRecord | undefined,
+  found: KeptFound,
+): RexHostRecord | undefined {
+  const rexKnown = found.rex === 'unread' ? recordHasServer(previous, 'rex') : !!found.rex;
+  const tmuxKnown = found.tmux === 'unread' ? recordHasServer(previous, 'tmux') : !!found.tmux;
+  if (!rexKnown && !tmuxKnown) return undefined;
+  const before = (server: SessionServer) =>
+    (previous?.sessions ?? []).filter((session) => sessionServer(session) === server);
+  const rex = found.rex === 'unread' ? undefined : found.rex;
+  const tmux = found.tmux === 'unread' ? undefined : found.tmux;
+  const version = rex ? rex.version : rexKnown ? previous?.version : undefined;
+  const tmuxInfo = tmux
+    ? {
+        ...(tmux.version ? { version: tmux.version } : {}),
+        ...(tmux.unsupported ? { unsupported: tmux.unsupported } : {}),
+      }
+    : tmuxKnown
+      ? previous?.tmux
+      : undefined;
+  return {
+    key: host.key,
+    label: host.label,
+    ...(host.profile ? { profile: host.profile } : {}),
+    ...(host.color ? { color: host.color } : {}),
+    ...(host.systemOpenSsh ? { systemOpenSsh: true } : {}),
+    ...(version ? { version } : {}),
+    running: rex ? rex.running : rexKnown ? !!previous?.running : false,
+    // Only said where it is not Rex alone, so a host that has just Rex reads as it always did.
+    ...(tmuxKnown ? { servers: [...(rexKnown ? (['rex'] as const) : []), 'tmux' as const] } : {}),
+    ...(tmuxInfo ? { tmux: tmuxInfo } : {}),
+    sessions: [
+      ...(rex ? rex.sessions : rexKnown ? before('rex') : []),
+      ...(tmux ? tmux.sessions : tmuxKnown ? before('tmux') : []),
+    ],
+    seenAt: previous?.seenAt ?? 0,
+    ...(previous?.hidden ? { hidden: true } : {}),
+    ...(previous?.asks ? { asks: true } : {}),
+  };
+}
+
+/** A state without a host. */
+function without(state: RexHostsState, key: string): Partial<RexHostsState> | RexHostsState {
+  if (!state.hosts[key]) return state;
+  const { [key]: _gone, ...hosts } = state.hosts;
+  const { [key]: _link, ...links } = state.links;
+  return {
+    hosts,
+    links,
+    order: state.order.filter((candidate) => candidate !== key),
+    collapsed: state.collapsed.filter((candidate) => candidate !== key),
+  };
+}
+
+/**
+ * The hosts let go when there are more than are kept: those that list nothing
+ * first, the ones found longest ago before the others.
+ */
+function overflow(order: readonly string[], hosts: Readonly<Record<string, RexHostRecord>>): string[] {
+  const excess = order.length - MAX_HOSTS;
+  if (excess <= 0) return [];
+  const empty = order.filter((key) => {
+    const record = hosts[key];
+    return !!record && !recordKeepsSessions(record);
+  });
+  const first = empty.slice(0, excess);
+  const rest = order.filter((key) => !first.includes(key)).slice(0, excess - first.length);
+  return [...first, ...rest];
 }
 
 /**
@@ -124,10 +249,10 @@ function sameJson(a: unknown, b: unknown): boolean {
 const REX_HOSTS_STORAGE_NAME = 'muxus-rex-hosts';
 
 /**
- * The hosts Rex was found on and their sessions, kept between runs. A Rex
- * session outlives every connection to its host, so it belongs in the sidebar
- * whether or not anything is connected: it is listed from here, and read
- * again whenever the host can be reached.
+ * The hosts Rex or tmux was found on and their sessions, kept between runs.
+ * Such a session outlives every connection to its host, so it belongs in the
+ * sidebar whether or not anything is connected: it is listed from here, and
+ * read again whenever the host can be reached.
  */
 export const useRexHostsStore = create<RexHostsState>()(
   persist(
@@ -136,23 +261,12 @@ export const useRexHostsStore = create<RexHostsState>()(
       order: [],
       collapsed: [],
       links: {},
-      remember: (host, environment) =>
+      remember: (host, found) =>
         set((state) => {
           const previous = state.hosts[host.key];
-          const record: RexHostRecord = {
-            key: host.key,
-            label: host.label,
-            ...(host.profile ? { profile: host.profile } : {}),
-            ...(host.color ? { color: host.color } : {}),
-            ...(host.systemOpenSsh ? { systemOpenSsh: true } : {}),
-            ...(environment.version ? { version: environment.version } : {}),
-            running: environment.running,
-            sessions: environment.sessions,
-            seenAt: previous?.seenAt ?? 0,
-            ...(previous?.hidden ? { hidden: true } : {}),
-            ...(previous?.asks ? { asks: true } : {}),
-          };
-          const sessionOrder = keptSessionOrder(previous?.sessionOrder, environment.sessions);
+          const record = recordAfter(host, previous, found);
+          if (!record) return without(state, host.key);
+          const sessionOrder = keptSessionOrder(previous?.sessionOrder, record.sessions);
           if (sessionOrder) record.sessionOrder = sessionOrder;
           // Polling reads the same thing most of the time: only a change is a new
           // state, apart from the time of the reading, which is kept to the minute.
@@ -161,23 +275,12 @@ export const useRexHostsStore = create<RexHostsState>()(
           if (unchanged && now - previous!.seenAt < SEEN_GRAIN_MS) return state;
           record.seenAt = now;
           const order = previous ? state.order : [...state.order, host.key];
-          const dropped = order.slice(0, Math.max(0, order.length - MAX_HOSTS));
           const hosts = { ...state.hosts, [host.key]: record };
+          const dropped = overflow(order, hosts).filter((key) => key !== host.key);
           for (const key of dropped) delete hosts[key];
-          return { hosts, order: order.slice(dropped.length) };
+          return { hosts, order: dropped.length > 0 ? order.filter((key) => !dropped.includes(key)) : order };
         }),
-      forget: (key) =>
-        set((state) => {
-          if (!state.hosts[key]) return state;
-          const { [key]: _gone, ...hosts } = state.hosts;
-          const { [key]: _link, ...links } = state.links;
-          return {
-            hosts,
-            links,
-            order: state.order.filter((candidate) => candidate !== key),
-            collapsed: state.collapsed.filter((candidate) => candidate !== key),
-          };
-        }),
+      forget: (key) => set((state) => without(state, key)),
       adopt: (from, host) =>
         set((state) => {
           const record = state.hosts[from];
@@ -197,6 +300,8 @@ export const useRexHostsStore = create<RexHostsState>()(
             ...(host.systemOpenSsh ? { systemOpenSsh: true } : {}),
             ...(record.version ? { version: record.version } : {}),
             running: record.running,
+            ...(record.servers ? { servers: record.servers } : {}),
+            ...(record.tmux ? { tmux: record.tmux } : {}),
             sessions: record.sessions,
             ...(record.sessionOrder ? { sessionOrder: record.sessionOrder } : {}),
             seenAt: record.seenAt,

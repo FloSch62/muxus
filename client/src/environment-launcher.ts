@@ -1,3 +1,4 @@
+import { sessionServer } from '@muxus/shared';
 import { isRunning, plainContainers, showHostEnvironments, type EnvironmentBadgeKind } from './environments.js';
 import { openContainerlabNode, openEnvironmentTarget, nodeUsesSsh } from './environment-sessions.js';
 import {
@@ -6,6 +7,7 @@ import {
   rexStatusLabel,
   rexTabTitle,
   rexTerminals,
+  serverName,
 } from './rex-sessions.js';
 import type { HostEnvironmentsEntry } from './state/environments.js';
 import { rexRecordHost, type RexHostRecord } from './state/rex-hosts.js';
@@ -122,17 +124,18 @@ export function environmentLaunchItems(entries: readonly HostEnvironmentsEntry[]
           }
           break;
         case 'rex':
+        case 'tmux':
           for (const session of environment.sessions) {
             for (const terminal of rexTerminals(session)) {
               const status = rexStatusLabel(terminal.status);
               items.push({
-                id: `environment:${host.key}:rex:${session.id}:${terminal.id}`,
-                kind: 'rex',
+                id: `environment:${host.key}:${environment.kind}:${session.id}:${terminal.id}`,
+                kind: environment.kind,
                 // As its tab would be titled.
                 label: rexTabTitle(session, terminal),
-                detail: `${where} › Rex session${terminal.process ? ` · ${terminal.process}` : ''}${terminal.cwd ? ` · ${terminal.cwd}` : ''}${status ? ` · ${status}` : ''}`,
+                detail: `${where} › ${serverName(environment.kind)} session${terminal.process ? ` · ${terminal.process}` : ''}${terminal.cwd ? ` · ${terminal.cwd}` : ''}${status ? ` · ${status}` : ''}`,
                 keywords: [
-                  'rex',
+                  environment.kind,
                   'session',
                   'terminal',
                   session.label,
@@ -153,7 +156,7 @@ export function environmentLaunchItems(entries: readonly HostEnvironmentsEntry[]
 }
 
 /**
- * The Rex sessions remembered for hosts nothing has read in this run. A
+ * The Rex and tmux sessions remembered for hosts nothing has read in this run. A
  * session keeps running without a connection to its host, so it can be opened
  * from the launcher without one: opening it connects. Hosts read in this run
  * are left to `environmentLaunchItems`, which knows their terminals as they are now.
@@ -164,7 +167,7 @@ export function rememberedRexLaunchItems(
 ): EnvironmentLaunchItem[] {
   const read = new Set(
     entries
-      .filter((entry) => entry.environments.some((environment) => environment.kind === 'rex'))
+      .filter((entry) => entry.environments.some((environment) => environment.kind === 'rex' || environment.kind === 'tmux'))
       .map((entry) => entry.key),
   );
   const items: EnvironmentLaunchItem[] = [];
@@ -177,13 +180,14 @@ export function rememberedRexLaunchItems(
       const what = only
         ? `${only.process ? ` · ${only.process}` : ''}${only.cwd ? ` · ${only.cwd}` : ''}`
         : ` · ${terminals.length} terminals`;
+      const server = sessionServer(session);
       items.push({
-        id: `environment:${record.key}:rex:${session.id}`,
-        kind: 'rex',
+        id: `environment:${record.key}:${server}:${session.id}`,
+        kind: server,
         label: session.label,
-        detail: `${record.label} › Rex session${what}`,
+        detail: `${record.label} › ${serverName(server)} session${what}`,
         keywords: [
-          'rex',
+          server,
           'session',
           'terminal',
           session.label,

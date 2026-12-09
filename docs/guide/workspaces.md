@@ -44,8 +44,9 @@ By default, restore brings the whole workspace back:
 - **Local shells start fresh.** A new PTY, in the same pane, in the same position.
 - **Remote sessions reconnect.** SSH, Telnet, serial and remote desktop tabs are dialled
   again with their titles and colours; hosts that authenticate interactively prompt as
-  usual. Restoring a layout never resumes a remote process. Use tmux or screen for that,
-  or a [Rex session](rex.md), whose tab returns to the terminal it showed.
+  usual. Restoring a layout never resumes a remote process. For that, open the host's
+  [tmux](tmux.md) or [Rex](rex.md) sessions: such a tab returns to the terminal it showed,
+  with its program still running.
 - **Terminal history comes back.** Each tab replays its recent output (about the last
   thousand lines, saved locally every few seconds while you work) above a dim divider;
   the new session continues below it. Reconnects keep the buffer the same way.

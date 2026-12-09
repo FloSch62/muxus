@@ -191,7 +191,7 @@ export const HostViewBar = memo(function HostViewBar({
           title={
             active.only
               ? 'Show every host'
-              : 'Show only where something runs: a Rex session, or a tab of this window'
+              : 'Show only where something runs: a Rex or tmux session, or a tab of this window'
           }
         >
           <ButtonBase

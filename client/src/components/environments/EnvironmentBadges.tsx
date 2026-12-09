@@ -6,7 +6,7 @@ import { environmentBadges } from '../../environments.js';
 import { useEnvironmentsStore } from '../../state/environments.js';
 import { useUiStore } from '../../state/ui.js';
 import { loadEnvironmentsPanel } from '../../lazy-features.js';
-import { EnvironmentLogo } from './environment-icons.js';
+import { EnvironmentLogo, rowMarkSize } from './environment-icons.js';
 
 /**
  * What a host runs, as one small mark at the end of its sidebar row: the logos
@@ -57,7 +57,7 @@ export const EnvironmentBadges = memo(function EnvironmentBadges({ hostKey }: { 
         }}
       >
         {badges.map((badge) => (
-          <EnvironmentLogo key={badge.kind} kind={badge.kind} size={12} />
+          <EnvironmentLogo key={badge.kind} kind={badge.kind} size={rowMarkSize(badge.kind)} />
         ))}
       </ButtonBase>
     </Tooltip>

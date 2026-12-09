@@ -8,6 +8,7 @@ import Typography from '@mui/material/Typography';
 import CloseIcon from '@mui/icons-material/Close';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import { useSavedHostProfiles } from '../../api/queries.js';
+import { keptServersLabel } from '../../rex-sessions.js';
 import { folderSegments, type VisibleNode } from '../../host-tree.js';
 import {
   managedHostAddress,
@@ -123,8 +124,6 @@ export const HostRow = memo(function HostRow({
   // Folds only what is listed beneath it: a host nothing runs on has no chevron.
   const foldable = row.expanded !== undefined && !!onToggleSessions;
   const openTabs = sessions?.tabIds.length ?? 0;
-  // A server that is not running starts nothing; the mark beside the name starts it.
-  const canStartSession = !!rex && (rex.record.running || rex.link.state !== 'live');
   // Where the row has nothing else to say there: why its sessions are not read, and how old they are.
   const notedRex = !detail && rexListingStale(rex) ? rex : undefined;
   const folderPath = folderSegments(host.entry.metadata?.group);
@@ -329,15 +328,14 @@ export const HostRow = memo(function HostRow({
             plainLabel="New session"
             onNew={() => onActivate(host, undefined, { newSession: true, repeat: false })}
             onPlain={() => onActivate(host, undefined, { newSession: true, repeat: false, plain: true })}
-            hasRex={!!rex}
-            rexHost={rex && canStartSession ? rex.host : undefined}
+            hostKey={managedHostKey(host)}
           />
         ) : null}
         {openTabs > 0 ? (
           <RowAction
             label={
               rex
-                ? `Close ${openTabs === 1 ? 'its tab' : `its ${openTabs} tabs`}. Rex sessions keep running.`
+                ? `Close ${openTabs === 1 ? 'its tab' : `its ${openTabs} tabs`}. ${keptServersLabel(rex.record)} sessions keep running.`
                 : `Close ${openTabs === 1 ? 'its tab' : `its ${openTabs} tabs`}`
             }
             onClick={() => void requestCloseTabs(sessions!.tabIds)}

@@ -10,6 +10,8 @@ import podmanLogo from './logos/podman.svg';
 import proxmoxLogo from './logos/proxmox.svg';
 import rexDarkLogo from './logos/rex-dark.svg';
 import rexLogo from './logos/rex.svg';
+import tmuxDarkLogo from './logos/tmux-dark.svg';
+import tmuxLogo from './logos/tmux.svg';
 
 export interface EnvironmentKindStyle {
   /** The project's own mark. */
@@ -27,9 +29,19 @@ export const ENVIRONMENT_KINDS: Record<EnvironmentBadgeKind, EnvironmentKindStyl
   proxmox: { logo: proxmoxLogo, label: 'Proxmox VE' },
   libvirt: { logo: libvirtLogo, label: 'libvirt' },
   rex: { logo: rexLogo, logoDark: rexDarkLogo, label: 'Rex' },
+  tmux: { logo: tmuxLogo, logoDark: tmuxDarkLogo, label: 'tmux' },
 };
 
 /** A tool's logo, decorative: the line or tooltip beside it names the tool. */
+/**
+ * How large a mark is at the end of a sidebar row. The marks of Rex and
+ * tmux are tiles drawn for Muxus, told apart by their colour and by what is
+ * on them, where a logo is known by its outline: they get a little more room.
+ */
+export function rowMarkSize(kind: EnvironmentBadgeKind): number {
+  return kind === 'rex' || kind === 'tmux' ? 14 : 12;
+}
+
 export function EnvironmentLogo({ kind, size = 16 }: { kind: EnvironmentBadgeKind; size?: number }) {
   // Muxus's theme, not the system's: a mark's own media query would follow the OS.
   const dark = useTheme().palette.mode === 'dark';

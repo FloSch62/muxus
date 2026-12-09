@@ -3,16 +3,17 @@ import Box from '@mui/material/Box';
 import ListItemButton from '@mui/material/ListItemButton';
 import CloseIcon from '@mui/icons-material/Close';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
+import { sessionServer, type SessionServer } from '@muxus/shared';
 import type { VisibleNode } from '../../host-tree.js';
 import { loadTerminalViewImpl } from '../../lazy-features.js';
-import { rexMostUrgent, rexStatusHint, rexStatusLabel, rexWhereabouts } from '../../rex-sessions.js';
+import { rexMostUrgent, rexStatusHint, rexStatusLabel, rexWhereabouts, serverName } from '../../rex-sessions.js';
 import type { HostSessionRow, SessionNode } from '../../sidebar-sessions.js';
 import type { SidebarOpenGesture } from '../../state/prefs.js';
 import { useRexHostsStore } from '../../state/rex-hosts.js';
 import { useSessionDragStore } from '../../state/session-drag.js';
 import type { TabStatus } from '../../state/tabs.js';
 import { statusTextColor } from '../../theme.js';
-import { EnvironmentLogo } from '../environments/environment-icons.js';
+import { EnvironmentLogo, rowMarkSize } from '../environments/environment-icons.js';
 import { RexStateIcon } from '../environments/RexStateIcon.js';
 import { clickOpensRow } from './row-clicks.js';
 import {
@@ -92,22 +93,22 @@ function ariaLabel(node: SessionNode): string {
   return `${node.label}, open tab`;
 }
 
-/** The mark that says a row is a Rex session: it goes on running when its tab closes. */
-function RexMark() {
+/** The mark that says a row is a session Rex or tmux keeps: it goes on running when its tab closes. */
+function RexMark({ server }: { server: SessionServer }) {
   return (
     // A pixel out, where the badges of the host rows end.
     <Box
       component="span"
-      title="Rex session: it keeps running when its tab closes"
+      title={`${serverName(server)} session: it keeps running when its tab closes`}
       sx={{ display: 'flex', flexShrink: 0, mr: '-1px' }}
     >
-      <EnvironmentLogo kind="rex" size={12} />
+      <EnvironmentLogo kind={server} size={rowMarkSize(server)} />
     </Box>
   );
 }
 
 /**
- * One thing that runs on a host, on a row beneath it: a Rex session, one of
+ * One thing that runs on a host, on a row beneath it: a session Rex or tmux keeps, one of
  * its terminals, or a tab open to the host. They share one design. The mark
  * says how it stands (open here, running without a tab, last seen a while
  * ago, waiting for the person), the name follows, then what tells it from
@@ -350,7 +351,7 @@ export const SessionRow = memo(function SessionRow({
           </Box>
         ) : null}
       </Box>
-      {data.kind === 'rex-session' ? <RexMark /> : null}
+      {data.kind === 'rex-session' ? <RexMark server={sessionServer(data.session)} /> : null}
       {closeLabel ? (
         <RowAction label={closeLabel} onClick={() => onClose(node)}>
           <CloseIcon sx={{ fontSize: 15 }} />

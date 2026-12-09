@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WebSocket } from 'ws';
-import type { EnvironmentsResponse, RexEnvironment, RexReadingResponse } from '@muxus/shared';
+import type { EnvironmentsResponse, RexEnvironment, KeptSessionsResponse } from '@muxus/shared';
 import {
   TERMINAL_SESSION_CLOSE_REASON,
   terminalWebSocketProtocols,
@@ -340,10 +340,10 @@ describe('a running server', () => {
     const made = await runRexAction(control, { kind: 'rex', action: 'new-session', name: 'deploys' });
     const session = rex.sessions[0]!;
     const first = session.windows[0]!.blocks[0]!;
-    expect(made).toEqual({ ok: true, output: '', rex: { session: session.id, block: first.id, name: 'deploys' } });
+    expect(made).toEqual({ ok: true, output: '', made: { session: session.id, block: first.id, name: 'deploys' } });
 
     const unnamed = await runRexAction(control, { kind: 'rex', action: 'new-session' });
-    expect(unnamed.rex?.name).toBe(rex.sessions[1]!.label);
+    expect(unnamed.made?.name).toBe(rex.sessions[1]!.label);
 
     const split = await runRexAction(control, {
       kind: 'rex',
@@ -358,7 +358,7 @@ describe('a running server', () => {
       side: 'after',
       layout: { block: { flavor: 'com.superlogical.terminal.shell' } },
     });
-    expect(split.rex).toEqual({ session: session.id, block: session.windows[0]!.blocks[1]!.id });
+    expect(split.made).toEqual({ session: session.id, block: session.windows[0]!.blocks[1]!.id });
     expect(rex.callsOf('session.new_split')[0]).toMatchObject({ side: 'after' });
 
     // Rex calls a split horizontal when its halves sit side by side; left and up put the new one first.
@@ -373,7 +373,7 @@ describe('a running server', () => {
 
     const window = await runRexAction(control, { kind: 'rex', action: 'new-window', session: session.id });
     expect(session.windows).toHaveLength(2);
-    expect(window.rex).toEqual({ session: session.id, block: session.windows[1]!.blocks[0]!.id });
+    expect(window.made).toEqual({ session: session.id, block: session.windows[1]!.blocks[0]!.id });
 
     await runRexAction(control, { kind: 'rex', action: 'rename-session', session: session.id, name: 'releases' });
     expect(session.label).toBe('releases');
@@ -681,7 +681,8 @@ describe.skipIf(process.platform === 'win32')('Rex on this computer, through the
     return { status: response.statusCode, body: response.json() };
   };
   const read = async () =>
-    (await built.app.inject({ method: 'GET', url: '/api/environments/local/rex', headers })).json() as RexReadingResponse;
+    ((await built.app.inject({ method: 'GET', url: '/api/environments/local/sessions', headers })).json() as KeptSessionsResponse)
+      .rex;
 
   async function terminal(environment: object, size = { cols: 90, rows: 25 }, extra: object = {}) {
     const socket = new WebSocket(`ws://${base}/ws/terminal`, terminalWebSocketProtocols(TOKEN));
@@ -728,7 +729,7 @@ describe.skipIf(process.platform === 'win32')('Rex on this computer, through the
     expect(await read()).toEqual({ environment: { kind: 'rex', running: false, sessions: [] } });
     expect(await act({ kind: 'rex', action: 'start-server' })).toEqual({ status: 200, body: { ok: true, output: '' } });
     const made = await act({ kind: 'rex', action: 'new-session', name: 'deploys' });
-    expect(made.body).toMatchObject({ ok: true, rex: { session: rex.sessions[0]!.id, name: 'deploys' } });
+    expect(made.body).toMatchObject({ ok: true, made: { session: rex.sessions[0]!.id, name: 'deploys' } });
     expect((await read()).environment?.sessions.map((session) => session.label)).toEqual(['deploys']);
   });
 
@@ -755,7 +756,7 @@ describe.skipIf(process.platform === 'win32')('Rex on this computer, through the
     const session = rex.addSession('work', [{ blocks: [block] }]);
     const tab = await terminal({ kind: 'rex', session: session.id, block: block.id, name: 'work' });
     await vi.waitFor(() => expect(tab.find('ready')).toBeTruthy());
-    expect(tab.find('ready')).toMatchObject({ rex: { session: session.id, block: block.id } });
+    expect(tab.find('ready')).toMatchObject({ kept: { session: session.id, block: block.id } });
     await vi.waitFor(() => expect(tab.output()).toContain('\x1bcalice@box:~$ '));
     expect({ cols: block.cols, rows: block.rows }).toEqual({ cols: 90, rows: 25 });
 
@@ -793,9 +794,9 @@ describe.skipIf(process.platform === 'win32')('Rex on this computer, through the
     // A program in the session renames it: `rex session rename`.
     rex.rename(session, 'fix-login-redirect');
     await vi.waitFor(() =>
-      expect(tab.messages).toContainEqual({ op: 'rex-session', name: 'fix-login-redirect' }),
+      expect(tab.messages).toContainEqual({ op: 'kept-session', name: 'fix-login-redirect' }),
     );
-    expect(tab.messages).toContainEqual({ op: 'rex-session' });
+    expect(tab.messages).toContainEqual({ op: 'kept-session' });
 
     // A program asks for a link: `rex open`, or anything that starts `$BROWSER`.
     const opened = rex.perform(block, 'client.url.open', { url: 'https://example.test/device?code=ABCD' });
@@ -818,7 +819,7 @@ describe.skipIf(process.platform === 'win32')('Rex on this computer, through the
     await vi.waitFor(() => expect(tab.find('ready')).toBeTruthy());
     expect(rex.sessions).toHaveLength(1);
     // The name comes back too: it is what the tab asks by once the session's id is gone.
-    expect(tab.find('ready')?.rex).toEqual({
+    expect(tab.find('ready')?.kept).toEqual({
       session: rex.sessions[0]!.id,
       block: rex.sessions[0]!.windows[0]!.blocks[0]!.id,
       name: rex.sessions[0]!.label,
@@ -842,7 +843,7 @@ describe.skipIf(process.platform === 'win32')('Rex on this computer, through the
     const asked = await terminal(lost);
     await vi.waitFor(() => expect(asked.find('ready')).toBeTruthy());
     expect(rex.sessions.map((session) => session.label)).toEqual(['other', 'work']);
-    expect(asked.find('ready')?.rex).toMatchObject({ session: rex.sessions[1]!.id, name: 'work' });
+    expect(asked.find('ready')?.kept).toMatchObject({ session: rex.sessions[1]!.id, name: 'work' });
   });
 
   it('ends a tab that comes back by itself to a closed terminal of a session that still runs', async () => {

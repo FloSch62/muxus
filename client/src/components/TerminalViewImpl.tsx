@@ -40,7 +40,7 @@ import '@xterm/xterm/css/xterm.css';
 import type { AppInfo, PastePacing, TerminalServerMessage } from '@muxus/shared';
 import {
   isPacedPaste,
-  isRexTarget,
+  isKeptTarget,
   listedHostFor,
   MAX_PACED_PASTE_LENGTH,
   pastePacingFor,
@@ -133,6 +133,7 @@ import {
   type TerminalInputModes,
 } from '../terminal/input-modes.js';
 import { shouldFitTerminal } from '../terminal/terminal-fit.js';
+import { pinnedSizeNoted } from '../terminal/pinned-size.js';
 import { terminalSelectionText } from '../terminal/selection-text.js';
 import { bufferText } from '../terminal/buffer-text.js';
 import { normalizeTerminalKeyboardInput } from '../terminal/keyboard-input.js';
@@ -335,8 +336,16 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
   const fitRef = useRef<FitAddon | null>(null);
   const termRef = useRef<Terminal | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
-  /** Set once a Rex terminal is attached: its server is told this window's colors. */
+  /** Set once a terminal a server keeps is attached: the server is told this window's colors. */
   const rexColorsRef = useRef(false);
+  /**
+   * The size the server gives this terminal, where that is not the size that
+   * fits here. tmux decides how large a pane is: another client of its
+   * session may be the one that says, and panes of one window share its room.
+   */
+  const pinRef = useRef<{ cols: number; rows: number } | null>(null);
+  /** The size last asked of the server on the socket that is open. */
+  const wantedRef = useRef<{ cols: number; rows: number } | null>(null);
   const searchRef = useRef<SearchAddon | null>(null);
   const terminalInputReadyRef = useRef(false);
   const imageRef = useRef<ImageAddon | null>(null);
@@ -368,6 +377,14 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
   const [authPrompt, setAuthPrompt] = useState<AuthPromptRequest | null>(null);
   const [hostKey, setHostKey] = useState<HostKeyRequest | null>(null);
   const [pendingPaste, setPendingPaste] = useState<PendingPaste | null>(null);
+  /** The size the server gives the terminal, and whether it differs enough from the pane's to say so. */
+  const [pinned, setPinned] = useState<{ cols: number; rows: number; noted: boolean } | null>(null);
+  const showPinned = (pin: { cols: number; rows: number } | null, fits: { cols: number; rows: number } | undefined) => {
+    const next = pin ? { ...pin, noted: pinnedSizeNoted(pin, fits) } : null;
+    setPinned((current) =>
+      current?.cols === next?.cols && current?.rows === next?.rows && current?.noted === next?.noted ? current : next,
+    );
+  };
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchCase, setSearchCase] = useState(false);
@@ -538,10 +555,37 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
     () => termRef.current?.focus(),
   );
 
+  /** Ask the server for a size, once per size. */
+  const sendWantedSize = (cols: number, rows: number) => {
+    const socket = wsRef.current;
+    if (socket?.readyState !== WebSocket.OPEN) return;
+    const last = wantedRef.current;
+    if (last?.cols === cols && last.rows === rows) return;
+    wantedRef.current = { cols, rows };
+    socket.send(JSON.stringify({ op: 'resize', cols, rows }));
+  };
+
+  /** The size that fits the pane, where there is something to measure. */
+  const fittingSize = (): { cols: number; rows: number } | undefined => {
+    if (!shouldFitTerminal(containerRef.current)) return undefined;
+    const fits = fitRef.current?.proposeDimensions();
+    return fits && Number.isFinite(fits.cols) && Number.isFinite(fits.rows) ? fits : undefined;
+  };
+
   /** Refit, unless the pane is hidden and there is nothing to measure. */
   const fitTerminal = (): boolean => {
     if (!shouldFitTerminal(containerRef.current)) return false;
-    fitRef.current?.fit();
+    const pin = pinRef.current;
+    if (!pin) {
+      fitRef.current?.fit();
+      return true;
+    }
+    // The server decides this terminal's size: it is told what would fit, and says what it gives.
+    const fits = fittingSize();
+    if (!fits) return true;
+    if (fits.cols === pin.cols && fits.rows === pin.rows) pinRef.current = null;
+    showPinned(pinRef.current, fits);
+    sendWantedSize(fits.cols, fits.rows);
     return true;
   };
 
@@ -1090,10 +1134,11 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
             if (current?.terminalCwd !== terminalCwd) updateTab(tab.id, { terminalCwd });
           })
         : undefined;
-    // A Rex server answers what programs ask of the terminal. Registered after
-    // every other handler, so the questions reach neither xterm nor them.
+    // A Rex server answers what programs ask of the terminal, and so does tmux.
+    // Registered after every other handler, so the questions reach neither
+    // xterm nor them.
     const mutedReplies =
-      (tab.profile.kind === 'ssh' || tab.profile.kind === 'local') && isRexTarget(tab.profile.environment)
+      (tab.profile.kind === 'ssh' || tab.profile.kind === 'local') && isKeptTarget(tab.profile.environment)
         ? muteTerminalReplies(term.parser)
         : undefined;
     const fileLinks =
@@ -1263,6 +1308,10 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
       ws = socket;
       wsRef.current = socket;
       rexColorsRef.current = false;
+      // What a server said of the size, and what it was asked, held for the socket before.
+      pinRef.current = null;
+      wantedRef.current = null;
+      setPinned(null);
       socket.binaryType = 'arraybuffer';
       socket.onopen = () => {
         // The pane is usually laid out by the time the socket opens, even when
@@ -1458,9 +1507,9 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
               completeTabTransfer(pendingTransferId);
               pendingTransferId = undefined;
             }
-            if (ctl.rex) {
+            if (ctl.kept) {
               // Reconnecting or restoring the tab returns to this very terminal.
-              rexTabAttached(tab.id, ctl.rex);
+              rexTabAttached(tab.id, ctl.kept);
               // The server answers programs that ask for the colors; they are this window's.
               rexColorsRef.current = true;
               socket.send(JSON.stringify({ op: 'colors', ...themeColors(term.options.theme ?? {}) }));
@@ -1472,8 +1521,8 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
               !attachingExistingSession &&
               current?.profile?.kind === 'ssh' &&
               current.reconnectMode &&
-              // A Rex terminal is back as it was; there is no shell to type a reattach into.
-              !isRexTarget(current.profile.environment)
+              // A terminal a server keeps is back as it was; there is no shell to type a reattach into.
+              !isKeptTarget(current.profile.environment)
             ) {
               // The server announces a login sequence before `ready`; the
               // multiplexer reattaches once the sequence has logged in.
@@ -1535,10 +1584,20 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
               term.write(term.buffer.active.cursorX > 0 ? `\r\n${notice}` : notice);
             }
             break;
-          case 'rex-session':
+          case 'kept-session':
             // The server said so itself: the tab and the lists follow now, not at the next look.
             rexTabNews(tab.id, ctl.name);
             break;
+          case 'terminal-size': {
+            // The size the pane has on the server, which is what its program draws for.
+            const fits = fittingSize();
+            const same = !!fits && fits.cols === ctl.cols && fits.rows === ctl.rows;
+            // Before the terminal takes the size, so that it is not asked for as this window's own.
+            pinRef.current = same ? null : { cols: ctl.cols, rows: ctl.rows };
+            showPinned(pinRef.current, fits);
+            if (term.cols !== ctl.cols || term.rows !== ctl.rows) term.resize(ctl.cols, ctl.rows);
+            break;
+          }
           case 'rex-open': {
             const { id } = ctl;
             const current = useTabsStore.getState().tabs.find((candidate) => candidate.id === tab.id);
@@ -1830,10 +1889,9 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
       else reconnectFromTerminalInput();
     });
     const onResize = term.onResize(({ cols, rows }) => {
-      const socket = wsRef.current;
-      if (socket?.readyState === WebSocket.OPEN) {
-        socket.send(JSON.stringify({ op: 'resize', cols, rows }));
-      }
+      // A size the server gave is not one to ask it for.
+      if (pinRef.current) return;
+      sendWantedSize(cols, rows);
     });
 
     // Dragging a side panel — and the open/close transitions of those panels —
@@ -2117,7 +2175,8 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
         sx={{
           height: '100%',
           bgcolor: terminalTheme.background,
-          overflow: 'hidden',
+          // A pane tmux keeps larger than this tab has room for is scrolled to, not cut off.
+          overflow: pinned ? 'auto' : 'hidden',
           // No frame of its own: the pane's sheet is the terminal's edge.
           '& .xterm': { height: '100%', p: '8px 6px 6px 10px' },
           // xterm.css defaults the viewport to #000, which shows through the
@@ -2254,6 +2313,30 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
           </IconButton>
         </Paper>
       )}
+      {pinned?.noted ? (
+        <Tooltip title="tmux decides how large this pane is: another client of its session, or the panes beside it, have a say. It takes the size of this tab when it can.">
+          <Typography
+            variant="caption"
+            sx={{
+              position: 'absolute',
+              zIndex: 5,
+              right: 14,
+              bottom: 6,
+              px: 0.75,
+              borderRadius: 1,
+              fontSize: 11,
+              color: 'text.secondary',
+              bgcolor: 'background.paper',
+              border: 1,
+              borderColor: 'divider',
+              opacity: 0.85,
+              cursor: 'default',
+            }}
+          >
+            {pinned.cols}×{pinned.rows}
+          </Typography>
+        </Tooltip>
+      ) : null}
       {fileDrop.overlay}
       <Menu
         open={!!ctxMenu}

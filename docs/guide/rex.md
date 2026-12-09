@@ -13,6 +13,9 @@ terminal running, and opening it again shows its screen as it is now.
 Muxus is a client only. It does not ship Rex and installs nothing: you install Rex
 yourself, on a host or on this computer, and Muxus finds it there.
 
+The sessions of [tmux](tmux.md) are listed and opened the same way, beside those of Rex
+on a host that has both. That page says what is different for them.
+
 <figure markdown="span">
   ![The Sessions panel listing the Rex sessions of build-01 beneath the host](../assets/screenshots/rex.png#only-light){ .shadow }
   ![The Sessions panel listing the Rex sessions of build-01 beneath the host](../assets/screenshots/rex-dark.png#only-dark){ .shadow }
@@ -149,15 +152,17 @@ host it finds Rex on lists its sessions from then on.
 
 To read a host without connecting first:
 
-- :material-plus: **→ New host… → Rex**, beside SSH, Telnet and the other kinds. Name
-  **This computer**, pick an SSH host of the sidebar, or type a destination the way you
-  would for `ssh`, such as `alice@build-01`. Muxus connects, asking what the login needs,
-  reads the Rex server and lists its sessions. A host without Rex is said to have none
-  and is not added.
-- **Look for Rex sessions** in a host's context menu does the same for that host.
+- :material-plus: **→ New host… → Rex / tmux**, beside SSH, Telnet and the other kinds.
+  Name **This computer**, pick an SSH host of the sidebar, or type a destination the way
+  you would for `ssh`, such as `alice@build-01`. Muxus connects, asking what the login
+  needs, reads the Rex server and the host's [tmux](tmux.md), and lists their sessions.
+  A host that has neither, or a tmux that keeps no session, is said to have none and is
+  not added.
+- **Look for Rex and tmux sessions** in a host's context menu does the same for that
+  host.
 
 A destination that was only typed is no host of the sidebar, so it has no folder to be
-in. It is listed above the folders, under **Rex hosts not saved**, with its sessions
+in. It is listed above the folders, under **Session hosts not saved**, with its sessions
 beneath it like any other host. **Save as host** on its row opens the
 [host editor](adding-hosts.md) filled in with it, and once saved the host and its
 sessions move to the folder you gave it.
@@ -169,7 +174,7 @@ name.
 **Hide its Rex sessions** in a host's context menu takes its sessions out of the list
 and lets go of the connection. Nothing changes on the host. **Show its Rex sessions** in
 the same menu brings them back, and so does the pin on the host's Rex line in the
-Workloads panel. A host that is not saved has **Remove from the sidebar** in its place.
+Workloads panel. On a host that keeps sessions in tmux, the entries name tmux, or both. A host that is not saved has **Remove from the sidebar** in its place.
 
 ## Staying up to date
 
@@ -201,7 +206,7 @@ attaches, as described under [Opening a session](#opening-a-session).
 closed until you ask for the host again. Tabs keep their own connection, and the list
 stays current through it while one is open.
 
-**Settings → Behavior → Keep Rex sessions up to date** turns the background connections
+**Settings → Behavior → Keep Rex and tmux sessions up to date** turns the background connections
 off. The list then follows the tabs you have open and the hosts you connect to by hand.
 
 ## Opening a session
@@ -318,9 +323,10 @@ terminal starts, and what the :material-plus: on a row does:
 | **Ask** (the default) | A normal terminal | Asks, where the host can start a Rex session: **New session** or **New Rex session…** |
 | **Normal** | A normal terminal | A normal terminal |
 | **Rex sessions, where available** | A Rex session where Rex was found | A Rex session where Rex was found |
+| **tmux sessions, where available** | A [tmux session](tmux.md#connecting-straight-into-tmux) where tmux was found | A tmux session where tmux was found |
 
-A host Muxus has not found Rex on has one kind of terminal, so its :material-plus: never
-asks and always opens a normal one.
+A host Muxus has found neither Rex nor tmux on has one kind of terminal, so its
+:material-plus: never asks and always opens a normal one.
 
 Set to **Rex sessions, where available**, every new terminal on a host Muxus has found
 Rex on is a Rex session:
@@ -386,7 +392,7 @@ A new terminal split off from one that is open in a tab opens in a pane beside t
 Ending a session, closing a window and closing a terminal end the programs in them, so
 Muxus asks first. The tabs that showed them close. Tick **Don't ask again** in the
 question to end them without it from then on;
-[**Confirm before ending a Rex session or terminal**](settings.md#behavior) brings it
+[**Confirm before ending a Rex or tmux session or terminal**](settings.md#behavior) brings it
 back.
 
 ## Sharing a terminal with other clients

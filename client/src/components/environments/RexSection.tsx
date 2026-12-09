@@ -4,7 +4,13 @@ import PlayArrowOutlinedIcon from '@mui/icons-material/PlayArrowOutlined';
 import PushPinOutlinedIcon from '@mui/icons-material/PushPinOutlined';
 import TerminalOutlinedIcon from '@mui/icons-material/TerminalOutlined';
 import ViewQuiltOutlinedIcon from '@mui/icons-material/ViewQuiltOutlined';
-import type { RexEnvironment, RexSession, RexTerminal, RexWindow } from '@muxus/shared';
+import {
+  type RexEnvironment,
+  type RexSession,
+  type RexTerminal,
+  type RexWindow,
+  type TmuxEnvironment,
+} from '@muxus/shared';
 import {
   askCloseRexTerminal,
   askCloseRexWindow,
@@ -13,6 +19,7 @@ import {
   askRenameRexSession,
   askRenameRexTerminal,
   askRenameRexWindow,
+  canRenameRexTerminal,
 } from '../../rex-actions.js';
 import {
   newRexTerminal,
@@ -106,7 +113,10 @@ function TerminalLine({
                 label: 'New terminal below',
                 onClick: () => void splitRexTerminal(host, session, terminal, 'down'),
               },
-              { label: 'Rename…', onClick: () => void askRenameRexTerminal(host, session, terminal), divider: true },
+              // tmux names windows, not the panes that share one.
+              ...(canRenameRexTerminal(session, terminal)
+                ? [{ label: 'Rename…', onClick: () => void askRenameRexTerminal(host, session, terminal), divider: true }]
+                : []),
               { label: 'Close terminal…', onClick: () => void askCloseRexTerminal(host, session, terminal), destructive: true },
             ]}
           />
@@ -117,26 +127,32 @@ function TerminalLine({
 }
 
 /**
- * The sessions a host's Rex server keeps running. A session holds windows, a
- * window holds terminals side by side; a session with one terminal is a single
- * line. Attaching shows a terminal in a tab; closing the tab leaves it running.
+ * The sessions a host's Rex server or its tmux keeps running. A session
+ * holds windows, a window holds terminals side by side; a session with one
+ * terminal is a single line. Attaching shows a terminal in a tab; closing
+ * the tab leaves it running.
  */
-export function RexSection({ environment, ...props }: SectionProps & { environment: RexEnvironment }) {
+export function RexSection({ environment, ...props }: SectionProps & { environment: RexEnvironment | TmuxEnvironment }) {
   const { host, depth, filter, expansion } = props;
-  const key = `${host.key}/rex`;
+  const tmux = environment.kind === 'tmux';
+  const key = `${host.key}/${environment.kind}`;
   const open = expansion.isOpen(key, true);
   const hiddenFromSidebar = useRexHostsStore((state) => !!state.hosts[host.key]?.hidden);
+  // tmux has no server to start: its first session starts one.
+  const running = environment.kind === 'tmux' || environment.running;
+  // Reading tmux takes a command on the host: one that keeps nothing is not asked again and again.
+  const watched = environment.kind === 'tmux' ? environment.sessions.length > 0 : environment.running;
 
   // While its sessions are on screen the server is read every few seconds.
   const hostRef = useRef<EnvironmentHost>(host);
   hostRef.current = host;
   useEffect(() => {
-    if (!open || !environment.running) return;
+    if (!open || !watched) return;
     const timer = window.setInterval(() => {
       if (document.visibilityState !== 'hidden') void refreshRex(hostRef.current);
     }, REFRESH_MS);
     return () => window.clearInterval(timer);
-  }, [open, environment.running, host.key]);
+  }, [open, watched, host.key]);
 
   const sessions = environment.sessions.filter(
     (session) =>
@@ -145,8 +161,13 @@ export function RexSection({ environment, ...props }: SectionProps & { environme
   );
   if (filter && sessions.length === 0) return null;
 
-  const rexHeaderAction = environment.running ? (
-    <LineAction label="New session" Icon={AddOutlinedIcon} onClick={() => void askNewRexSession(host)} />
+  const unsupported = environment.kind === 'tmux' ? environment.unsupported : undefined;
+  const rexHeaderAction = unsupported || (tmux && host.systemOpenSsh) ? null : running ? (
+    <LineAction
+      label="New session"
+      Icon={AddOutlinedIcon}
+      onClick={() => void askNewRexSession(host, environment.kind)}
+    />
   ) : (
     <LineAction
       label="Start the Rex server"
@@ -161,10 +182,10 @@ export function RexSection({ environment, ...props }: SectionProps & { environme
         depth={depth}
         open={open}
         onToggle={() => expansion.toggle(key, true)}
-        icon={<EnvironmentLogo kind="rex" />}
-        title="Rex"
-        detail={environment.version ? `rex ${environment.version}` : undefined}
-        status={environment.running ? plural(environment.sessions.length, 'session') : 'not running'}
+        icon={<EnvironmentLogo kind={environment.kind} />}
+        title={tmux ? 'tmux' : 'Rex'}
+        detail={environment.version ? `${environment.kind} ${environment.version}` : undefined}
+        status={running ? plural(environment.sessions.length, 'session') : 'not running'}
         actions={
           <>
             {hiddenFromSidebar ? (
@@ -178,13 +199,20 @@ export function RexSection({ environment, ...props }: SectionProps & { environme
           </>
         }
       />
-      {open && !environment.running ? (
+      {open && !running ? (
         <NoteLine depth={depth + 1}>
           Rex is installed, but no server is running{host.profile ? ' for this user' : ''}. Start it to keep
           terminals running here.
         </NoteLine>
       ) : null}
-      {open && environment.running && environment.sessions.length === 0 ? (
+      {open && unsupported ? <NoteLine depth={depth + 1}>{unsupported}</NoteLine> : null}
+      {open && tmux && host.systemOpenSsh && !unsupported ? (
+        <NoteLine depth={depth + 1}>
+          Listed, but not attached to from here: a tmux tab takes Muxus's own SSH connection, which this host is set up
+          not to use (system OpenSSH).
+        </NoteLine>
+      ) : null}
+      {open && running && environment.sessions.length === 0 ? (
         <NoteLine depth={depth + 1}>
           No sessions yet. A session is a shell that keeps running when you close its tab or lose the connection.
         </NoteLine>

@@ -24,6 +24,7 @@ open. Nothing is installed on the host and no port is exposed.
 | Proxmox VE (`pvesh`) | VMs and containers with their state, CPU and memory | `pct enter`, serial console (`qm terminal`), SSH, start, shut down, reboot, stop |
 | libvirt (`virsh`) | Domains of `qemu:///system`, followed by those of the user's `qemu:///session` | Serial console (`virsh console`), VNC display, SSH, start, shut down, reboot, force off |
 | Rex (`rex`) | Sessions with their terminals, and what the programs in them report | The terminal itself, still running: see [Rex sessions](rex.md) |
+| tmux (`tmux`) | Sessions with their windows and panes, where tmux keeps any | The pane itself, still running: see [tmux sessions](tmux.md) |
 
 ## Where they show up
 

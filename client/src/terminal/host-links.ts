@@ -1,3 +1,4 @@
+import { isKeptTarget } from '@muxus/shared';
 import type { TerminalTab } from '../state/tabs.js';
 
 /**
@@ -44,12 +45,12 @@ export function linkThroughForward(link: URL, localPort: number): URL {
 /**
  * The SSH connection that carries a forward for a link in a tab's terminal,
  * when the terminal is a shell on the host the connection reaches: an SSH
- * tab, or a Rex terminal on an SSH host. In a container, a pod or a guest,
+ * tab, or a terminal Rex or tmux keeps on an SSH host. In a container, a pod or a guest,
  * `localhost` is not that host, and on this computer nothing needs forwarding.
  */
 export function linkConnectionOf(tab: Pick<TerminalTab, 'profile' | 'connId'> | undefined): string | undefined {
   const profile = tab?.profile;
   if (!tab?.connId || profile?.kind !== 'ssh') return undefined;
   const environment = profile.environment;
-  return !environment || environment.kind === 'rex' ? tab.connId : undefined;
+  return !environment || isKeptTarget(environment) ? tab.connId : undefined;
 }

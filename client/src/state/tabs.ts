@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { SessionProfile, WorkspaceLayoutV1 } from '@muxus/shared';
+import { isKeptTarget, type SessionProfile, type WorkspaceLayoutV1 } from '@muxus/shared';
 import { isTerminalProfile } from '@muxus/shared';
 import type { ReattachMode } from '../connection-recovery.js';
 import { SESSIONS_PANEL_LABEL } from '../panel-names.js';
@@ -261,8 +261,8 @@ interface TabsState {
   notifyOutput: (id: string) => void;
   update: (id: string, patch: TabUpdate) => void;
   /**
-   * Remember which terminal of a Rex server a tab attached to, so that
-   * reconnecting or restoring the tab returns to that terminal.
+   * Remember which terminal of a Rex server or of tmux a tab attached to, so
+   * that reconnecting or restoring the tab returns to that terminal.
    */
   setRexTerminal: (id: string, terminal: { session: string; block: string; name?: string }) => void;
 }
@@ -1166,7 +1166,7 @@ export const useTabsStore = create<TabsState>()((set, get) => {
       const profile = tab?.profile;
       if (!profile || (profile.kind !== 'ssh' && profile.kind !== 'local')) return state;
       const target = profile.environment;
-      if (target?.kind !== 'rex') return state;
+      if (!isKeptTarget(target)) return state;
       const name = terminal.name ?? target.name;
       if (target.session === terminal.session && target.block === terminal.block && target.name === name) return state;
       // A tab that asked for a session of its own has it now, and comes back to it.

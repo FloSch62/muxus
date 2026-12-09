@@ -1,3 +1,4 @@
+import type { SessionServer } from '@muxus/shared';
 import type { NewTerminalKind, SidebarOpenGesture } from '../../state/prefs.js';
 
 /** How a host row was activated. */
@@ -15,7 +16,7 @@ export interface HostActivation {
    * keyboard it extends a selection when there is one, else opens a new session.
    */
   extendSelection?: boolean;
-  /** An ordinary session, also where new terminals are Rex sessions: the entry beside "New Rex session". */
+  /** An ordinary session, also where new terminals are sessions a server keeps: the entry beside "New Rex session". */
   plain?: boolean;
 }
 
@@ -54,16 +55,24 @@ export function hostClickOutcome(
 }
 
 /** What the + of a row does: open a terminal of one kind, or ask which kind it should be. */
-export type PlusOutcome = 'normal' | 'rex' | 'ask';
+export type PlusOutcome = 'normal' | SessionServer | 'ask';
 
 /**
  * The + opens the kind new terminals are set to be, and asks only where they
- * are set to be asked for. A host without Rex has one kind, so there is
- * nothing to ask; neither is there while its Rex server cannot take a
- * session, which is for the mark beside the host to start.
+ * are set to be asked for. A host with neither Rex nor tmux has one kind, so
+ * there is nothing to ask; neither is there while none of its servers can
+ * take a session: a Rex server that is not running is for the mark beside
+ * the host to start.
+ *
+ * `found` are the servers found on the host, `startable` those that can take
+ * a session now.
  */
-export function plusOutcome(kind: NewTerminalKind, hasRex: boolean, canStartRexSession: boolean): PlusOutcome {
-  if (!hasRex || kind === 'normal') return 'normal';
-  if (kind === 'rex') return 'rex';
-  return canStartRexSession ? 'ask' : 'normal';
+export function plusOutcome(
+  kind: NewTerminalKind,
+  found: readonly SessionServer[],
+  startable: readonly SessionServer[],
+): PlusOutcome {
+  if (kind === 'normal') return 'normal';
+  if (kind === 'ask') return startable.length > 0 ? 'ask' : 'normal';
+  return found.includes(kind) ? kind : 'normal';
 }

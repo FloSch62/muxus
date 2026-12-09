@@ -577,10 +577,10 @@ describe('the tabs of a session', () => {
 describe('sessions the launcher knows from an earlier run', () => {
   it('offers the sessions of hosts not read in this run, and reads the host before opening one', async () => {
     const rex = useRexHostsStore.getState();
-    rex.remember(BUILD, { kind: 'rex', running: true, sessions: [work(), single()] });
-    rex.remember(LOCAL, { kind: 'rex', running: true, sessions: [single()] });
+    rex.remember(BUILD, { rex: { kind: 'rex', running: true, sessions: [work(), single()] } });
+    rex.remember(LOCAL, { rex: { kind: 'rex', running: true, sessions: [single()] } });
     const hidden: EnvironmentHost = { ...BUILD, key: 'config:hidden', label: 'hidden' };
-    rex.remember(hidden, { kind: 'rex', running: true, sessions: [single()] });
+    rex.remember(hidden, { rex: { kind: 'rex', running: true, sessions: [single()] } });
     rex.setHidden(hidden.key, true);
     const records = () => Object.values(useRexHostsStore.getState().hosts);
 
@@ -668,7 +668,7 @@ describe('tabs of what was ended from here', () => {
 
 describe('tabs that follow what is read', () => {
   const rexOf = (sessions: RexSession[]): RexEnvironment => ({ kind: 'rex', running: true, sessions });
-  const read = (sessions: RexSession[]) => useRexHostsStore.getState().remember(BUILD, rexOf(sessions));
+  const read = (sessions: RexSession[]) => useRexHostsStore.getState().remember(BUILD, { rex: rexOf(sessions) });
 
   it('take the new name of a session renamed on the server', () => {
     read([single()]);
@@ -759,26 +759,26 @@ describe('what a session’s server says while a tab shows it', () => {
   });
 
   it('renames the tab at once when a program renames its session, and reads the host again', async () => {
-    useRexHostsStore.getState().remember(LOCAL, rexOf([single()]));
+    useRexHostsStore.getState().remember(LOCAL, { rex: rexOf([single()]) });
     openRexSession(LOCAL, single());
     const id = tabs()[0]!.id;
     expect(tabs()[0]!.title).toBe('deploys');
-    apiFetchMock.mockResolvedValue({ environment: rexOf([{ ...single(), label: 'fix-login-redirect' }]) });
+    apiFetchMock.mockResolvedValue({ rex: { environment: rexOf([{ ...single(), label: 'fix-login-redirect' }]) }, tmux: {} });
     rexTabNews(id, 'fix-login-redirect');
     // The tab asks for the session by its new name before anything was read.
     expect(targetOf(id)).toMatchObject({ session: 'session:one', name: 'fix-login-redirect' });
     await settled();
-    expect(apiFetchMock).toHaveBeenCalledWith('/api/environments/local/rex');
+    expect(apiFetchMock).toHaveBeenCalledWith('/api/environments/local/sessions');
     expect(tabs()[0]!.title).toBe('fix-login-redirect');
     expect(useRexHostsStore.getState().hosts.local!.sessions[0]!.label).toBe('fix-login-redirect');
   });
 
   it('keeps a title the person typed, and still knows the new name', async () => {
-    useRexHostsStore.getState().remember(LOCAL, rexOf([single()]));
+    useRexHostsStore.getState().remember(LOCAL, { rex: rexOf([single()]) });
     openRexSession(LOCAL, single());
     const id = tabs()[0]!.id;
     useTabsStore.getState().update(id, { title: 'my deploys' });
-    apiFetchMock.mockResolvedValue({ environment: rexOf([{ ...single(), label: 'rollouts' }]) });
+    apiFetchMock.mockResolvedValue({ rex: { environment: rexOf([{ ...single(), label: 'rollouts' }]) }, tmux: {} });
     rexTabNews(id, 'rollouts');
     await settled();
     expect(tabs()[0]!.title).toBe('my deploys');
@@ -786,10 +786,10 @@ describe('what a session’s server says while a tab shows it', () => {
   });
 
   it('reads the host once for news that comes in a burst, and once more for what came meanwhile', async () => {
-    useRexHostsStore.getState().remember(LOCAL, rexOf([work()]));
+    useRexHostsStore.getState().remember(LOCAL, { rex: rexOf([work()]) });
     openRexTerminal(LOCAL, work(), work().windows[0]!.terminals[0]!);
     const id = tabs()[0]!.id;
-    apiFetchMock.mockResolvedValue({ environment: rexOf([work()]) });
+    apiFetchMock.mockResolvedValue({ rex: { environment: rexOf([work()]) }, tmux: {} });
     rexTabNews(id);
     rexTabNews(id);
     rexTabNews(id);
@@ -842,7 +842,7 @@ describe('one more terminal from a tab', () => {
   });
 
   it('splits the terminal on the server the way the pane is split', async () => {
-    apiFetchMock.mockResolvedValueOnce({ ok: true, output: '', rex: { session: 'session:s', block: 'block:b' } });
+    apiFetchMock.mockResolvedValueOnce({ ok: true, output: '', made: { session: 'session:s', block: 'block:b' } });
     const tab = attached(BUILD, 'conn-7');
     const profile = await rexSiblingProfile(tab, 'left');
     expect(apiFetchMock.mock.calls[0]![0]).toBe('/api/environments/ssh/conn-7/actions');
@@ -860,7 +860,7 @@ describe('one more terminal from a tab', () => {
   });
 
   it('asks for a window of its own without a direction', async () => {
-    apiFetchMock.mockResolvedValueOnce({ ok: true, output: '', rex: { session: 'session:s', block: 'block:c' } });
+    apiFetchMock.mockResolvedValueOnce({ ok: true, output: '', made: { session: 'session:s', block: 'block:c' } });
     await rexSiblingProfile(attached(LOCAL));
     expect(apiFetchMock.mock.calls[0]![0]).toBe('/api/environments/local/actions');
     expect(JSON.parse((apiFetchMock.mock.calls[0]![1] as RequestInit).body as string)).toEqual({
@@ -883,7 +883,7 @@ describe('one more terminal from a tab', () => {
   it('is what splitting a Rex tab opens in the new pane', async () => {
     usePrefsStore.setState({ splitInheritsSession: true });
     attached(LOCAL);
-    apiFetchMock.mockResolvedValueOnce({ ok: true, output: '', rex: { session: 'session:s', block: 'block:b' } });
+    apiFetchMock.mockResolvedValueOnce({ ok: true, output: '', made: { session: 'session:s', block: 'block:b' } });
     expect(splitActivePane('right')).toBe(true);
     await flush();
     expect(shape(useTabsStore.getState().root)).toEqual({ horizontal: 0.5, panes: [['work'], ['work']] });
@@ -907,14 +907,14 @@ describe('one more terminal from a tab', () => {
     splitActivePane('right');
     const pane = useTabsStore.getState().activePaneId;
     useTabsStore.getState().closePane(pane);
-    answer({ ok: true, output: '', rex: { session: 'session:s', block: 'block:z' } });
+    answer({ ok: true, output: '', made: { session: 'session:s', block: 'block:z' } });
     await flush();
     expect(tabs()).toHaveLength(1);
   });
 
   it('is what duplicating a Rex tab opens', async () => {
     const tab = attached(LOCAL);
-    apiFetchMock.mockResolvedValueOnce({ ok: true, output: '', rex: { session: 'session:s', block: 'block:d' } });
+    apiFetchMock.mockResolvedValueOnce({ ok: true, output: '', made: { session: 'session:s', block: 'block:d' } });
     expect(duplicateTab(tab.id)).toBe(true);
     await flush();
     expect(tabs().map((candidate) => targetOf(candidate.id))).toEqual([
@@ -939,16 +939,16 @@ describe('reading and acting', () => {
         { provider: 'rex', message: 'old trouble' },
       ],
     });
-    apiFetchMock.mockResolvedValueOnce({ environment: rexOf([single()]) });
+    apiFetchMock.mockResolvedValueOnce({ rex: { environment: rexOf([single()]) }, tmux: {} });
     await refreshRex(LOCAL);
-    expect(apiFetchMock).toHaveBeenCalledWith('/api/environments/local/rex');
+    expect(apiFetchMock).toHaveBeenCalledWith('/api/environments/local/sessions');
     const entry = useEnvironmentsStore.getState().entries.local!;
     expect(entry.environments.map((environment) => environment.kind)).toEqual(['proxmox', 'rex']);
     expect(entry.environments[1]).toEqual(rexOf([single()]));
     expect(entry.problems).toEqual([{ provider: 'docker', message: 'permission denied' }]);
     expect(useRexHostsStore.getState().order).toEqual(['local']);
 
-    apiFetchMock.mockResolvedValueOnce({ environment: { kind: 'rex', running: true, sessions: [] }, problem: 'cannot reach it' });
+    apiFetchMock.mockResolvedValueOnce({ rex: { environment: { kind: 'rex', running: true, sessions: [] }, problem: 'cannot reach it' }, tmux: {} });
     await refreshRex(LOCAL);
     expect(useEnvironmentsStore.getState().entries.local!.problems).toEqual([
       { provider: 'docker', message: 'permission denied' },
@@ -956,7 +956,7 @@ describe('reading and acting', () => {
     ]);
 
     // Rex was removed from the host.
-    apiFetchMock.mockResolvedValueOnce({});
+    apiFetchMock.mockResolvedValueOnce({ rex: {}, tmux: {} });
     await refreshRex(LOCAL);
     expect(useEnvironmentsStore.getState().entries.local!.environments.map((environment) => environment.kind)).toEqual(['proxmox']);
   });
@@ -995,7 +995,7 @@ describe('reading and acting', () => {
   });
 
   it('opens the session it started', async () => {
-    apiFetchMock.mockResolvedValueOnce({ ok: true, output: '', rex: { session: 'session:new', block: 'block:new', name: 'ops' } });
+    apiFetchMock.mockResolvedValueOnce({ ok: true, output: '', made: { session: 'session:new', block: 'block:new', name: 'ops' } });
     apiFetchMock.mockResolvedValue({});
     await newRexSession(LOCAL, 'ops');
     expect(tabs().map((tab) => tab.title)).toEqual(['ops']);
@@ -1011,7 +1011,7 @@ describe('reading and acting', () => {
     const session = single();
     const source = session.windows[0]!.terminals[0]!;
     openRexTerminal(LOCAL, session, source);
-    apiFetchMock.mockResolvedValueOnce({ ok: true, output: '', rex: { session: session.id, block: 'block:y' } });
+    apiFetchMock.mockResolvedValueOnce({ ok: true, output: '', made: { session: session.id, block: 'block:y' } });
     apiFetchMock.mockResolvedValue({});
     await splitRexTerminal(LOCAL, session, source, 'down');
     expect(shape(useTabsStore.getState().root)).toEqual({ vertical: 0.5, panes: [['deploys'], ['deploys']] });
@@ -1020,7 +1020,7 @@ describe('reading and acting', () => {
 
   it('opens a split-off terminal as a tab when its neighbour is not on screen', async () => {
     const session = single();
-    apiFetchMock.mockResolvedValueOnce({ ok: true, output: '', rex: { session: session.id, block: 'block:y' } });
+    apiFetchMock.mockResolvedValueOnce({ ok: true, output: '', made: { session: session.id, block: 'block:y' } });
     apiFetchMock.mockResolvedValue({});
     await splitRexTerminal(LOCAL, session, session.windows[0]!.terminals[0]!, 'right');
     expect(shape(useTabsStore.getState().root)).toEqual(['deploys']);

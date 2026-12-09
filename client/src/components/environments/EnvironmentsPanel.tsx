@@ -23,6 +23,7 @@ import { runEnvironmentAction } from '../../api/environments.js';
 import {
   discoverHost,
   environmentSource,
+  listableEnvironments,
   LOCAL_ENVIRONMENT_HOST,
   refreshHost,
   releaseEnvironmentDials,
@@ -63,6 +64,7 @@ const PROVIDER_LABELS = {
   proxmox: 'Proxmox VE',
   libvirt: 'libvirt',
   rex: 'Rex',
+  tmux: 'tmux',
 } as const;
 
 function age(sampledAt: number | undefined, now: number): string | undefined {
@@ -151,7 +153,9 @@ export function EnvironmentsPanel({
         (entry): entry is HostEnvironmentsEntry =>
           !!entry &&
           // Hosts found on connect that run nothing listable stay out of the overview.
-          (entry.key === LOCAL_ENVIRONMENT_KEY || !entry.automatic || entry.environments.length > 0),
+          (entry.key === LOCAL_ENVIRONMENT_KEY ||
+            !entry.automatic ||
+            listableEnvironments(entry.environments).length > 0),
       );
   }, [scopeKey, scoped, order, entries]);
 
@@ -427,7 +431,7 @@ function HostCard({
           ) : null}
           {host.status === 'ready' && host.environments.length === 0 ? (
             <NoteLine depth={0}>
-              No Docker, Podman, Kubernetes, Proxmox, libvirt or Rex found{local ? ' on this computer' : ''}.
+              No Docker, Podman, Kubernetes, Proxmox, libvirt, Rex or tmux found{local ? ' on this computer' : ''}.
             </NoteLine>
           ) : null}
           {host.environments.map((environment) => {
@@ -453,7 +457,8 @@ function HostCard({
               case 'libvirt':
                 return <LibvirtSection key="libvirt" {...sectionProps} depth={1} environment={environment} />;
               case 'rex':
-                return <RexSection key="rex" {...sectionProps} depth={1} environment={environment} />;
+              case 'tmux':
+                return <RexSection key={environment.kind} {...sectionProps} depth={1} environment={environment} />;
             }
           })}
           {/* Any host that runs commands has ports worth a look, with or without containers. */}

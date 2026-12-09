@@ -43,6 +43,47 @@ export const REX_ID_PATTERN = /^[a-z][a-z0-9_]{0,31}:[A-Za-z0-9._-]{1,96}$/;
 /** Names of Rex sessions, windows and terminals: one printable line. */
 // oxlint-disable-next-line no-control-regex
 export const REX_LABEL_PATTERN = /^[^\u0000-\u001f\u007f]{1,120}$/;
+/**
+ * The ids Muxus gives a tmux server's sessions, windows and panes: the second
+ * the server started, then tmux's own id (`$3`, `@5`, `%7`). tmux counts from
+ * zero again whenever its server starts, so its own id alone would name
+ * something else after a restart of the host.
+ */
+export const TMUX_ID_PATTERN = /^\d{1,12}[$@%]\d{1,9}$/;
+/**
+ * Names Muxus gives tmux sessions and windows: one printable line. tmux reads
+ * `#` as the start of a format, so a name it is asked to set has none.
+ */
+// oxlint-disable-next-line no-control-regex
+export const TMUX_NAME_PATTERN = /^[^\u0000-\u001f\u007f#]{1,120}$/;
+
+/** The servers that keep terminals running on a host, whether or not anything shows them. */
+export const SESSION_SERVERS = ['rex', 'tmux'] as const;
+export type SessionServer = (typeof SESSION_SERVERS)[number];
+
+/**
+ * A terminal a server on the host keeps running, which a tab attaches to in
+ * place of a shell started for it.
+ */
+interface KeptTerminal {
+  /**
+   * The session's id on the server. Absent: the session named `name`, or
+   * without a name the server's first session; either is started when
+   * there is none, and the server with it.
+   */
+  session?: string;
+  /** The terminal to attach to. Absent: the one the session last had in focus. */
+  block?: string;
+  /** The session's name: what a target without an id looks for, and what its tab is called. */
+  name?: string;
+  /**
+   * A target without an id starts a session of its own instead of looking
+   * for one: a new terminal that the server keeps. It is named `name`, or as
+   * the server picks. The tab drops this once it has attached, so that coming
+   * back returns to the session it made.
+   */
+  startNew?: boolean;
+}
 
 /** Something inside a host that a terminal session can enter or watch. */
 export type EnvironmentTarget =
@@ -61,32 +102,19 @@ export type EnvironmentTarget =
   | { kind: 'proxmox-lxc'; vmid: number }
   | { kind: 'proxmox-serial'; vmid: number }
   | { kind: 'libvirt-console'; domain: string; uri?: LibvirtUri }
-  | {
-      /** A terminal a Rex server keeps running on the host; see rex.ts. */
-      kind: 'rex';
-      /**
-       * The session's id on the server. Absent: the session named `name`, or
-       * without a name the server's first session; either is started when
-       * there is none, and the server with it.
-       */
-      session?: string;
-      /** The terminal to attach to. Absent: the one the session last had in focus. */
-      block?: string;
-      /** The session's name: what a target without an id looks for, and what its tab is called. */
-      name?: string;
-      /**
-       * A target without an id starts a session of its own instead of looking
-       * for one: a new terminal that Rex keeps. It is named `name`, or as the
-       * server picks. The tab drops this once it has attached, so that coming
-       * back returns to the session it made.
-       */
-      startNew?: boolean;
-    };
+  /** A terminal a Rex server keeps running on the host. */
+  | ({ kind: 'rex' } & KeptTerminal)
+  /** A pane a tmux server keeps running on the host. */
+  | ({ kind: 'tmux' } & KeptTerminal);
 
 /** A terminal on a Rex server. */
 export type RexTarget = Extract<EnvironmentTarget, { kind: 'rex' }>;
+/** A pane on a tmux server. */
+export type TmuxTarget = Extract<EnvironmentTarget, { kind: 'tmux' }>;
+/** A terminal a server keeps running: Rex's, or tmux's. */
+export type KeptTarget = RexTarget | TmuxTarget;
 /** A target entered by running a command on its host. */
-export type CommandEnvironmentTarget = Exclude<EnvironmentTarget, RexTarget>;
+export type CommandEnvironmentTarget = Exclude<EnvironmentTarget, KeptTarget>;
 
 /**
  * Whether a target is a terminal on a Rex server. It is attached over the
@@ -94,6 +122,15 @@ export type CommandEnvironmentTarget = Exclude<EnvironmentTarget, RexTarget>;
  */
 export function isRexTarget(target: EnvironmentTarget | undefined): target is RexTarget {
   return target?.kind === 'rex';
+}
+
+/**
+ * Whether a target is a terminal a server keeps running, Rex's or tmux's. A
+ * tab attaches to it and closing the tab leaves it running, where every other
+ * target is a command that ends with its tab.
+ */
+export function isKeptTarget(target: EnvironmentTarget | undefined): target is KeptTarget {
+  return target?.kind === 'rex' || target?.kind === 'tmux';
 }
 
 /** How many log lines a log session starts with before following. */
@@ -140,11 +177,14 @@ export function isValidEnvironmentTarget(target: EnvironmentTarget): boolean {
         (target.uri === undefined || (LIBVIRT_URIS as readonly string[]).includes(target.uri))
       );
     case 'rex':
+    case 'tmux': {
+      const id = target.kind === 'rex' ? REX_ID_PATTERN : TMUX_ID_PATTERN;
       return (
-        (target.session === undefined || REX_ID_PATTERN.test(target.session)) &&
-        (target.block === undefined || (target.session !== undefined && REX_ID_PATTERN.test(target.block))) &&
+        (target.session === undefined || id.test(target.session)) &&
+        (target.block === undefined || (target.session !== undefined && id.test(target.block))) &&
         (target.name === undefined || REX_LABEL_PATTERN.test(target.name))
       );
+    }
   }
 }
 
@@ -201,6 +241,8 @@ export function environmentArgv(target: EnvironmentTarget): string[] {
       return ['virsh', ...(target.uri ? ['-c', target.uri] : []), 'console', '--force', target.domain];
     case 'rex':
       throw new Error('a Rex terminal is attached over the server\'s protocol, not entered with a command');
+    case 'tmux':
+      throw new Error('a tmux pane is attached through a control client, not entered with a command');
   }
 }
 
@@ -239,6 +281,8 @@ export function environmentTitle(target: EnvironmentTarget): string {
       return `${target.domain} · console`;
     case 'rex':
       return target.name ?? 'Rex';
+    case 'tmux':
+      return target.name ?? 'tmux';
   }
 }
 
@@ -425,6 +469,8 @@ export interface RexWindow {
 export interface RexSession {
   id: string;
   label: string;
+  /** The server that keeps it. Absent: Rex. */
+  server?: SessionServer;
   /** The window shown last. */
   activeWindow?: string;
   windows: RexWindow[];
@@ -447,15 +493,52 @@ export interface RexReadingResponse {
   problem?: string;
 }
 
+/**
+ * A host's tmux: the sessions its server keeps running, described the way
+ * Rex's are. A tmux window is a window, and a pane is a terminal. tmux starts
+ * its server with the first session, so a host without sessions has none
+ * running and needs none started.
+ */
+export interface TmuxEnvironment {
+  kind: 'tmux';
+  version?: string;
+  sessions: RexSession[];
+  /**
+   * Why Muxus cannot attach to the sessions, such as a tmux older than it
+   * needs. They are listed all the same.
+   */
+  unsupported?: string;
+}
+
+/** What reading only a host's tmux gives. */
+export interface TmuxReadingResponse {
+  /** Absent when the host has no tmux. */
+  environment?: TmuxEnvironment;
+  /** Why a tmux that is there could not be read. */
+  problem?: string;
+}
+
+/** The session servers of a host, read without the rest of what it runs. */
+export interface KeptSessionsResponse {
+  rex: RexReadingResponse;
+  tmux: TmuxReadingResponse;
+}
+
+/** The server that keeps a session: Rex unless it says otherwise. */
+export function sessionServer(session: Pick<RexSession, 'server'>): SessionServer {
+  return session.server ?? 'rex';
+}
+
 export type HostEnvironment =
   | ContainerRuntimeEnvironment
   | ContainerlabEnvironment
   | KubernetesEnvironment
   | ProxmoxEnvironment
   | LibvirtEnvironment
-  | RexEnvironment;
+  | RexEnvironment
+  | TmuxEnvironment;
 
-export type EnvironmentProvider = 'docker' | 'podman' | 'kubernetes' | 'proxmox' | 'libvirt' | 'rex';
+export type EnvironmentProvider = 'docker' | 'podman' | 'kubernetes' | 'proxmox' | 'libvirt' | 'rex' | 'tmux';
 
 /** A tool that is installed but did not answer, such as docker without access to its socket. */
 export interface EnvironmentProblem {
@@ -541,7 +624,8 @@ export type EnvironmentAction =
       domain: string;
       action: 'start' | 'shutdown' | 'reboot' | 'destroy';
     }
-  | RexAction;
+  | RexAction
+  | TmuxAction;
 
 /** What Muxus can ask of a Rex server besides attaching to a terminal. */
 export type RexAction =
@@ -561,12 +645,39 @@ export type RexAction =
   /** Ends every program in the session. */
   | { kind: 'rex'; action: 'end-session'; session: string };
 
+/**
+ * What Muxus can ask of a host's tmux besides attaching to a pane. Each is one
+ * tmux command, run on the host.
+ */
+export type TmuxAction =
+  /** Starts the server too when none runs. */
+  | { kind: 'tmux'; action: 'new-session'; name?: string }
+  /** A new terminal in a window of its own. */
+  | { kind: 'tmux'; action: 'new-window'; session: string }
+  /**
+   * A new pane on that side of an existing one, in half of the existing
+   * one's space: tmux keeps the split, so the window is split again wherever
+   * it is opened next.
+   */
+  | { kind: 'tmux'; action: 'split'; session: string; block: string; direction: 'left' | 'right' | 'up' | 'down' }
+  | { kind: 'tmux'; action: 'rename-session'; session: string; name: string }
+  /** An empty name lets tmux name the window after its program again. */
+  | { kind: 'tmux'; action: 'rename-window'; session: string; window: string; name: string }
+  /** Ends the pane's program. */
+  | { kind: 'tmux'; action: 'close-terminal'; session: string; block: string }
+  | { kind: 'tmux'; action: 'close-window'; session: string; window: string }
+  /** Ends every program in the session. */
+  | { kind: 'tmux'; action: 'end-session'; session: string };
+
+/** Something asked of the server that keeps a session. */
+export type KeptAction = RexAction | TmuxAction;
+
 export interface EnvironmentActionResponse {
   ok: boolean;
   /** What the tool printed, trimmed; shown when it failed. */
   output: string;
-  /** The terminal a Rex action made, ready to open. */
-  rex?: { session: string; block?: string; name?: string };
+  /** The terminal an action on a Rex or tmux server made, ready to open. */
+  made?: { session: string; block?: string; name?: string };
 }
 
 /** A port on the far side of an SSH host, opened as a local listener. */

@@ -99,17 +99,17 @@ describe('a user’s Rex server', () => {
   it('starts a session whose terminal takes input and follows the window’s size', async () => {
     const { rex, host } = await login('alice');
     const made = await rex.act(host, { kind: 'rex', action: 'new-session', name: 'work' });
-    expect(made).toMatchObject({ ok: true, rex: { session: expect.any(String), block: expect.any(String) } });
+    expect(made).toMatchObject({ ok: true, made: { session: expect.any(String), block: expect.any(String) } });
 
     const terminal = await RexTerminal.attach({
       dial: await rex.dial(host),
       client: rex.client,
-      sessionId: made.rex!.session,
-      blockId: made.rex!.block,
+      sessionId: made.made!.session,
+      blockId: made.made!.block,
       cols: 90,
       rows: 20,
     });
-    expect(terminal).toMatchObject({ sessionId: made.rex!.session, blockId: made.rex!.block });
+    expect(terminal).toMatchObject({ sessionId: made.made!.session, blockId: made.made!.block });
     const output = watch(terminal);
     type(terminal, 'echo hello-$((40+2)) size-$(tput cols)x$(tput lines)');
     await output.seen(/hello-42 size-90x20/);
@@ -127,8 +127,8 @@ describe('a user’s Rex server', () => {
     await output.seen(/[\r\n]ünï-日本-😀/);
 
     const session = await sessionNamed(rex, host, 'work');
-    expect(session.id).toBe(made.rex!.session);
-    expect(session.windows.flatMap((window) => window.terminals.map((entry) => entry.id))).toEqual([made.rex!.block]);
+    expect(session.id).toBe(made.made!.session);
+    expect(session.windows.flatMap((window) => window.terminals.map((entry) => entry.id))).toEqual([made.made!.block]);
   });
 
   it('shows a tab that attaches later what the terminal already printed', async () => {
@@ -184,8 +184,8 @@ describe('a user’s Rex server', () => {
     const session = await sessionNamed(rex, host, 'work');
     const first = session.windows[0]!.terminals[0]!.id;
     const split = await rex.act(host, { kind: 'rex', action: 'split', session: session.id, block: first, direction: 'left' });
-    expect(split).toMatchObject({ ok: true, rex: { session: session.id } });
-    const added = split.rex!.block!;
+    expect(split).toMatchObject({ ok: true, made: { session: session.id } });
+    const added = split.made!.block!;
     expect(added).not.toBe(first);
 
     const window = (await sessionNamed(rex, host, 'work')).windows[0]!;
@@ -239,13 +239,13 @@ describe('a user’s Rex server', () => {
     const terminal = await RexTerminal.attach({
       dial: await rex.dial(host),
       client: rex.client,
-      sessionId: made.rex!.session,
-      blockId: made.rex!.block,
+      sessionId: made.made!.session,
+      blockId: made.made!.block,
       cols: 80,
       rows: 24,
     });
     const output = watch(terminal);
-    expect(await rex.act(host, { kind: 'rex', action: 'end-session', session: made.rex!.session })).toMatchObject({ ok: true });
+    expect(await rex.act(host, { kind: 'rex', action: 'end-session', session: made.made!.session })).toMatchObject({ ok: true });
     await output.ended();
     expect(terminal.ending()?.message).toMatch(/closed on the Rex server/);
     const left = (await environment(rex, host)).sessions.map((session) => session.label);
@@ -256,8 +256,8 @@ describe('a user’s Rex server', () => {
   it('leaves an ended session ended for a tab that comes back by itself, and starts it for one that is asked for', async () => {
     const { rex, host } = await login('alice');
     const made = await rex.act(host, { kind: 'rex', action: 'new-session', name: 'comes-back' });
-    expect(await rex.act(host, { kind: 'rex', action: 'end-session', session: made.rex!.session })).toMatchObject({ ok: true });
-    const tab = { client: rex.client, sessionId: made.rex!.session, sessionName: 'comes-back', blockId: made.rex!.block, cols: 80, rows: 24 };
+    expect(await rex.act(host, { kind: 'rex', action: 'end-session', session: made.made!.session })).toMatchObject({ ok: true });
+    const tab = { client: rex.client, sessionId: made.made!.session, sessionName: 'comes-back', blockId: made.made!.block, cols: 80, rows: 24 };
 
     const gone = await RexTerminal.attach({ ...tab, dial: await rex.dial(host), create: false }).then(
       () => undefined,
@@ -309,7 +309,7 @@ describe('a user’s Rex server', () => {
   it('tells a tab at once when a program renames its session, and reads the names windows and terminals were given', async () => {
     const { rex, host } = await login('alice');
     const made = await rex.act(host, { kind: 'rex', action: 'new-session', name: 'naming' });
-    const { session, block } = made.rex as { session: string; block: string };
+    const { session, block } = made.made as { session: string; block: string };
     const terminal = await RexTerminal.attach({
       dial: await rex.dial(host),
       client: rex.client,
@@ -385,7 +385,7 @@ describe('a user’s Rex server', () => {
   it('calls a program by the name it was started by, and shows the title it set, not its shell’s', async () => {
     const { rex, host } = await login('alice');
     const made = await rex.act(host, { kind: 'rex', action: 'new-session', name: 'titles' });
-    const { session, block } = made.rex as { session: string; block: string };
+    const { session, block } = made.made as { session: string; block: string };
     const terminal = await RexTerminal.attach({
       dial: await rex.dial(host),
       client: rex.client,
@@ -444,7 +444,7 @@ describe('a user’s Rex server', () => {
   it('opens a link a program asks for where the window is, and tells the program how that went', async () => {
     const { rex, host } = await login('alice');
     const made = await rex.act(host, { kind: 'rex', action: 'new-session', name: 'links' });
-    const { session, block } = made.rex as { session: string; block: string };
+    const { session, block } = made.made as { session: string; block: string };
     const attach = async () =>
       RexTerminal.attach({ dial: await rex.dial(host), client: rex.client, sessionId: session, blockId: block, cols: 100, rows: 30 });
     const terminal = await attach();

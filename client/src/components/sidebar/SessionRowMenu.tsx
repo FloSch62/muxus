@@ -19,28 +19,34 @@ import {
   askNewRexSession,
   askRenameRexSession,
   askRenameRexTerminal,
+  canRenameRexTerminal,
 } from '../../rex-actions.js';
 import {
   cancelRexConnect,
   connectRexHost,
   disconnectRexHost,
+  keptServersLabel,
   newRexTerminal,
   refreshRex,
   rexAct,
   rexConnectionKept,
+  serverName,
+  sessionServersOf,
+  startableServersOf,
   stopKeepingRex,
 } from '../../rex-sessions.js';
 import { connectTarget } from '../../session-actions.js';
 import type { HostSessions, RexListing, SessionNode } from '../../sidebar-sessions.js';
 import type { EnvironmentHost } from '../../state/environments.js';
 import { usePrefsStore } from '../../state/prefs.js';
-import { useRexHostsStore } from '../../state/rex-hosts.js';
+import { recordHasServer, useRexHostsStore } from '../../state/rex-hosts.js';
 import { statusTextColor } from '../../theme.js';
 
 /**
- * What a host's menu offers for its Rex server: start a session, bring the
- * list up to date in whatever way its state calls for, let go of the
- * connection kept for it, and take its sessions out of the sidebar.
+ * What a host's menu offers for what keeps sessions on it, Rex or tmux:
+ * start a session, bring the list up to date in whatever way its state calls
+ * for, let go of the connection kept for it, and take its sessions out of
+ * the sidebar.
  *
  * Returned as items, not as a menu: a sidebar host shows them among its own,
  * and so does this computer's row.
@@ -50,7 +56,7 @@ export function rexHostMenuItems({
   run,
   icons = false,
   compact = false,
-  hideLabel = 'Hide its Rex sessions',
+  hideLabel,
 }: {
   rex: RexListing;
   /** Wraps a handler so that the menu closes with it. */
@@ -67,7 +73,9 @@ export function rexHostMenuItems({
   const { host, record, link } = rex;
   const icon = (node: ReactNode) => (icons ? <ListItemIcon>{node}</ListItemIcon> : null);
   const items: ReactNode[] = [];
-  const stopped = link.state === 'live' && !record.running;
+  /** `Rex`, `tmux`, or both: what the host's sessions are. */
+  const kept = keptServersLabel(record);
+  const stopped = recordHasServer(record, 'rex') && link.state === 'live' && !record.running;
 
   if (stopped) {
     items.push(
@@ -76,11 +84,12 @@ export function rexHostMenuItems({
         Start the Rex server
       </MenuItem>,
     );
-  } else {
+  }
+  for (const server of startableServersOf(record, link)) {
     items.push(
-      <MenuItem key="rex-new" onClick={run(() => askNewRexSession(host))}>
+      <MenuItem key={`${server}-new`} onClick={run(() => askNewRexSession(host, server))}>
         {icon(<AddIcon fontSize="small" />)}
-        New Rex session…
+        New {serverName(server)} session…
       </MenuItem>,
     );
   }
@@ -96,17 +105,17 @@ export function rexHostMenuItems({
       <MenuItem key="rex-connect" onClick={run(() => connectRexHost(host))}>
         {icon(link.reason === 'login' ? <KeyOutlinedIcon fontSize="small" /> : <RefreshOutlinedIcon fontSize="small" />)}
         {link.reason === 'login'
-          ? 'Sign in for its Rex sessions…'
+          ? `Sign in for its ${kept} sessions…`
           : link.reason === 'unreachable'
-            ? 'Try its Rex sessions again'
-            : 'Read its Rex sessions'}
+            ? `Try its ${kept} sessions again`
+            : `Read its ${kept} sessions`}
       </MenuItem>,
     );
   } else if (!compact) {
     items.push(
-      <MenuItem key="rex-refresh" onClick={run(() => refreshRex(host))}>
+      <MenuItem key="rex-refresh" onClick={run(() => refreshRex(host, { fresh: true }))}>
         {icon(<RefreshOutlinedIcon fontSize="small" />)}
-        Refresh its Rex sessions
+        Refresh its {kept} sessions
       </MenuItem>,
     );
   }
@@ -114,7 +123,7 @@ export function rexHostMenuItems({
     items.push(
       <MenuItem key="rex-disconnect" onClick={run(() => disconnectRexHost(host))}>
         {icon(<LinkOffOutlinedIcon fontSize="small" />)}
-        Disconnect from Rex
+        Disconnect from {kept}
       </MenuItem>,
     );
   }
@@ -127,7 +136,7 @@ export function rexHostMenuItems({
       })}
     >
       {icon(<VisibilityOffOutlinedIcon fontSize="small" />)}
-      {hideLabel}
+      {hideLabel ?? `Hide its ${kept} sessions`}
     </MenuItem>,
   );
   return items;
@@ -138,7 +147,7 @@ export interface SessionRowMenuState {
   node: SessionNode;
 }
 
-/** Right-click on a row beneath a host: a Rex session, one of its terminals, or a tab. */
+/** Right-click on a row beneath a host: a session Rex or tmux keeps, one of its terminals, or a tab. */
 export function SessionRowMenu({
   menu,
   onClose,
@@ -171,9 +180,14 @@ export function SessionRowMenu({
       <MenuItem key="attach" onClick={run(() => onOpen(node))}>
         {row.tabId ? 'Show its tab' : 'Attach in a tab'}
       </MenuItem>,
-      <MenuItem key="rename" onClick={run(() => askRenameRexTerminal(row.host, row.session, row.terminal))}>
-        Rename…
-      </MenuItem>,
+      // tmux names windows, not the panes that share one.
+      ...(canRenameRexTerminal(row.session, row.terminal)
+        ? [
+            <MenuItem key="rename" onClick={run(() => askRenameRexTerminal(row.host, row.session, row.terminal))}>
+              Rename…
+            </MenuItem>,
+          ]
+        : []),
       <MenuItem key="close-tab" disabled={!row.tabId} onClick={run(() => onCloseTabs(node))}>
         Close its tab
       </MenuItem>,
@@ -251,8 +265,9 @@ export interface RexHostMenuState {
 }
 
 /**
- * The menu of a Rex host that is no sidebar host: a destination that was only
- * typed. It has no row in the tree to carry these, so it gets a menu of its own.
+ * The menu of a host with kept sessions that is no sidebar host: a
+ * destination that was only typed. It has no row in the tree to carry these,
+ * so it gets a menu of its own.
  */
 export function RexHostMenu({
   menu,
@@ -271,8 +286,10 @@ export function RexHostMenu({
 }) {
   const rex = sessions?.rex;
   const tabs = sessions?.tabIds ?? [];
-  // Where a click on the host starts a Rex session, the menu names the way to an ordinary one.
-  const target = usePrefsStore((state) => state.newTerminals) === 'rex' ? rex?.host.profile?.target : undefined;
+  // Where a click on the host starts a session Rex or tmux keeps, the menu names the way to an ordinary one.
+  const kind = usePrefsStore((state) => state.newTerminals);
+  const server = (kind === 'rex' || kind === 'tmux') && sessionServersOf(rex?.record).includes(kind) ? kind : undefined;
+  const target = server ? rex?.host.profile?.target : undefined;
   const run = (action: () => unknown) => () => {
     onClose();
     void action();
@@ -294,7 +311,7 @@ export function RexHostMenu({
                     key="plain"
                     onClick={run(() => connectTarget(target, undefined, undefined, { plain: true }))}
                   >
-                    Connect without Rex
+                    Connect without {server ? serverName(server) : 'Rex'}
                   </MenuItem>,
                 ]
               : []),
