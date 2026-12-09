@@ -1405,6 +1405,8 @@ export interface SftpEntry {
   mode?: number;
   owner?: string;
   group?: string;
+  /** What a symbolic link leads to; absent for anything else, and for a link that leads nowhere. */
+  target?: SftpEntryType;
   /** Short-lived, single-file capability used by Chromium's native DownloadURL drag format. */
   downloadTicket?: string;
 }
@@ -1447,6 +1449,22 @@ export interface SftpUploadResponse {
   /** The uploaded file's modification time, when the server reported it. */
   mtimeMs?: number;
 }
+
+/** Body of POST /api/sftp/:connId/copy: bring one file to `path` on that connection from another. */
+export interface SftpCopyRequest {
+  from: { connId: string; path: string };
+  path: string;
+  overwrite?: boolean;
+}
+
+/**
+ * One line of the answer to a copy, which is a stream of them: how far it
+ * is, then how it ended.
+ */
+export type SftpCopyEvent =
+  | { loaded: number; total?: number }
+  | { done: true }
+  | { error: ApiErrorBody };
 
 export type ForwardType = 'local' | 'remote' | 'dynamic';
 

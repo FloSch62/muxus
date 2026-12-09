@@ -13,7 +13,7 @@ import {
 } from '@muxus/shared';
 import { DEFAULT_TERM, ptyEnvironment } from '../local/pty-manager.js';
 import type { TerminalTransport } from '../transports/terminal-transport.js';
-import { spawnSftp, type SftpClient } from './engine.js';
+import { spawnSftp, type FileClient, type SftpClient } from './engine.js';
 import { parseHostSpec } from './ssh-config.js';
 
 /**
@@ -255,7 +255,7 @@ export interface SftpConnection {
   id: string;
   /** The same for every connection that reaches the host the same way, so a download can continue on the next. */
   muxKey: string;
-  sftp(): Promise<SftpClient>;
+  sftp(): Promise<FileClient>;
   onClose(listener: (reason?: string) => void): () => void;
 }
 
