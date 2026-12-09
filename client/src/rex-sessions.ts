@@ -37,9 +37,22 @@ export function rexTerminals(session: RexSession): RexTerminal[] {
   return session.windows.flatMap((window) => window.terminals);
 }
 
-/** What a terminal is best called: its program's title, else the program, else Rex's own name for it. */
+/**
+ * A title that only says where a shell is: `user@host: ~/dir`, as a shell's
+ * prompt writes it unless told otherwise. A terminal is listed beneath its
+ * host with its directory beside it, so such a title would say both again,
+ * and at length.
+ */
+const PROMPT_TITLE = /^[^\s@:]+@[^\s@:]+(?::\s*[~/].*)?$/;
+
+/**
+ * What a terminal is best called: the title its program gave it, else the
+ * program, else Rex's own name for it. A title that is only the shell's
+ * `user@host: directory` is no name, and the program is taken instead.
+ */
 export function rexTerminalName(terminal: RexTerminal): string {
-  return terminal.title || terminal.process || terminal.label;
+  const title = terminal.title && !PROMPT_TITLE.test(terminal.title.trim()) ? terminal.title : undefined;
+  return title || terminal.process || terminal.label;
 }
 
 /** The tab of a terminal: the session, and the terminal too when the session has several. */

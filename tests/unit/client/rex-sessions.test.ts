@@ -124,6 +124,24 @@ describe('what the panel says about a terminal', () => {
     expect(rexTerminalName(terminal('a'))).toBe('shell');
   });
 
+  it('does not take a shell prompt’s user@host for a name: the row is beneath its host already', () => {
+    for (const title of [
+      'alice@build-01:~',
+      'alice@build-01:~/projects',
+      'alice@build-01: ~/src/edge',
+      'root@db-01.prod.internal:/var/lib/postgresql',
+      'alice@L-PF3RX2PK',
+      ' alice@build-01:~ ',
+    ]) {
+      expect(rexTerminalName(terminal('a', { title, process: 'zsh' })), title).toBe('zsh');
+      expect(rexTerminalName(terminal('a', { title })), title).toBe('shell');
+    }
+    // What a program says about itself stays, also when it names a host.
+    for (const title of ['ssh alice@build-01', 'vim notes@work.md', 'cargo build --release', 'htop', 'alice@build-01: make test']) {
+      expect(rexTerminalName(terminal('a', { title, process: 'zsh' })), title).toBe(title);
+    }
+  });
+
   it('titles a tab after the session, and the terminal too when there are several', () => {
     expect(rexTabTitle(single(), single().windows[0]!.terminals[0]!)).toBe('deploys');
     expect(rexTabTitle(work(), work().windows[0]!.terminals[0]!)).toBe('work · vim');
