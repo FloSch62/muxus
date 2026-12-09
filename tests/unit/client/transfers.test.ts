@@ -1,6 +1,11 @@
 import type {} from '../../../client/src/desktop.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { downloadBlobWithProgress, uploadRawWithProgress } from '../../../client/src/api/transfers.js';
+import { ApiError } from '../../../client/src/api/http.js';
+import {
+  copyWithProgress,
+  downloadBlobWithProgress,
+  uploadRawWithProgress,
+} from '../../../client/src/api/transfers.js';
 
 declare global {
   interface ImportMeta {
@@ -134,5 +139,73 @@ describe('SFTP transfer progress', () => {
     const [partial] = onInterrupted.mock.calls[0]!;
     expect(partial.etag).toBe('"v1"');
     expect(await partial.blob.text()).toBe('pay');
+  });
+});
+
+describe('a copy made by the server', () => {
+  /** The server's answer, cut into chunks wherever the test likes. */
+  function answer(chunks: string[], init?: ResponseInit) {
+    const fetch = vi.fn(
+      async (_path: string, _init?: RequestInit) =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              for (const chunk of chunks) controller.enqueue(new TextEncoder().encode(chunk));
+              controller.close();
+            },
+          }),
+          init,
+        ),
+    );
+    vi.stubGlobal('fetch', fetch);
+    return fetch;
+  }
+  const request = { from: { connId: 'local', path: '/home/me/a.bin' }, path: '/srv/a.bin' };
+
+  it('asks the receiving connection for it and follows the progress to the end', async () => {
+    // Lines arrive split across chunks, and several to a chunk.
+    const fetch = answer(['{"loaded":40,"total":100}\n{"loa', 'ded":100,"total":100}\n{"done":true}\n']);
+    const progress = vi.fn();
+
+    await copyWithProgress('conn web/01', request, progress);
+
+    const [path, init] = fetch.mock.calls[0]!;
+    expect(path).toContain('/api/sftp/conn%20web%2F01/copy');
+    expect(init).toMatchObject({ method: 'POST', body: JSON.stringify(request) });
+    expect(progress).toHaveBeenLastCalledWith({ loaded: 100, total: 100, bytesPerSecond: expect.any(Number) });
+  });
+
+  it('fails with the code of a refusal that ends the stream', async () => {
+    answer(['{"loaded":10,"total":100}\n{"error":{"message":"Permission denied","code":"SFTP_DESTINATION_EXISTS"}}\n']);
+
+    const failure = await copyWithProgress('conn-1', request, vi.fn()).catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(ApiError);
+    expect(failure).toMatchObject({ message: 'Permission denied', body: { code: 'SFTP_DESTINATION_EXISTS' } });
+  });
+
+  it('fails with the code of a refusal before anything is copied', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        Response.json(
+          { message: 'a file already exists at the destination', code: 'SFTP_DESTINATION_EXISTS' },
+          { status: 409 },
+        ),
+      ),
+    );
+
+    await expect(copyWithProgress('conn-1', request, vi.fn())).rejects.toMatchObject({
+      status: 409,
+      body: { code: 'SFTP_DESTINATION_EXISTS' },
+    });
+  });
+
+  it('does not take a stream that just stops for a finished copy', async () => {
+    answer(['{"loaded":40,"total":100}\n']);
+
+    await expect(copyWithProgress('conn-1', request, vi.fn())).rejects.toThrow(
+      'The copy stopped before it finished',
+    );
   });
 });

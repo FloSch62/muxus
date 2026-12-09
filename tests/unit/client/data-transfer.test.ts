@@ -50,6 +50,8 @@ beforeEach(() => {
     keywordHighlightProfiles: [],
     pasteWarnLookalikes: true,
     showHiddenFiles: true,
+    fileBrowserView: 'details',
+    fileBrowserLocalSide: false,
   });
 });
 
@@ -558,6 +560,15 @@ describe('backing up preferences', () => {
     const document = await createBackupDocument();
 
     expect(document.data.preferences.showHiddenFiles).toBe(false);
+  });
+
+  it('includes how the file browser is laid out', async () => {
+    usePrefsStore.setState({ fileBrowserView: 'tree', fileBrowserLocalSide: true });
+    mockBackupSnapshot();
+
+    const document = await createBackupDocument();
+
+    expect(document.data.preferences).toMatchObject({ fileBrowserView: 'tree', fileBrowserLocalSide: true });
   });
 });
 
@@ -2247,6 +2258,15 @@ describe('restoring the layout preferences', () => {
     });
     expect(sanitizePreferences(prefs({ showHiddenFiles: 'no' })).showHiddenFiles).toBeUndefined();
     expect(sanitizePreferences(prefs({})).showHiddenFiles).toBeUndefined();
+  });
+
+  it('restores how the file browser is laid out, and drops what it does not know', () => {
+    expect(
+      sanitizePreferences(prefs({ fileBrowserView: 'large-icons', fileBrowserLocalSide: true })),
+    ).toMatchObject({ fileBrowserView: 'large-icons', fileBrowserLocalSide: true });
+    const unknown = sanitizePreferences(prefs({ fileBrowserView: 'columns', fileBrowserLocalSide: 'yes' }));
+    expect(unknown.fileBrowserView).toBeUndefined();
+    expect(unknown.fileBrowserLocalSide).toBeUndefined();
   });
 });
 
