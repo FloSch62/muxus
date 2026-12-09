@@ -26,13 +26,13 @@ stdenv.mkDerivation (finalAttrs: let
   hasEngine = lib.versionAtLeast finalAttrs.version "0.16";
 in {
   pname = "muxus";
-  version = "0.16.5";
+  version = "0.16.6";
 
   src = fetchFromGitHub {
     owner = "FloSch62";
     repo = "muxus";
     tag = "v${finalAttrs.version}";
-    hash = "sha256-FVnVj94bHI54wTpCPFcuLxpCGYvouQX07UpRMwJrXTg=";
+    hash = "sha256-WondwepZDholr83gpcwc+yvvlftZ8Xwg83SMtTgvqlU=";
   };
 
   # Everything the desktop app needs; leaves out the test workspace.
@@ -56,7 +56,7 @@ in {
           src
           cargoRoot
           ;
-        hash = "sha256-MPTgE/aOlywxEE8rnX/ubjz4WmGX14iEmHj+MZc1SbU=";
+        hash = "sha256-GyBpRwm4NNxs5Ibb1eHT3mKOrK/RsLLWgzkcA5ll8vY=";
       }
     else
       null;
@@ -70,7 +70,7 @@ in {
       ;
     inherit pnpm;
     fetcherVersion = 5;
-    hash = "sha256-LQ4Q506W3uRMLbZwcqe6U3jJj6bBzzstgXxMebIhvvM=";
+    hash = "sha256-IKRuFme1Y8tSPOYrIfPmo7zuGatBsXAS+uFCAUJVxZY=";
   };
 
   nativeBuildInputs = [
