@@ -284,23 +284,83 @@ describe('opening', () => {
     expect(shape(useTabsStore.getState().root)).toEqual(['work · vim', 'work · bash', 'work · logs']);
   });
 
-  it('opens a session as its one terminal, its active window, or a first shell', () => {
+  it('opens a session as its one terminal, or a first shell', () => {
     openRexSession(LOCAL, single());
     expect(tabs().map((tab) => tab.title)).toEqual(['deploys']);
-
-    useTabsStore.setState({ tabs: [], root: { id: 'pane-test', type: 'pane', activeTabId: null }, activePaneId: 'pane-test' });
-    const session = work();
-    openRexSession(LOCAL, { ...session, activeWindow: 'window:2' });
-    expect(tabs().map((tab) => tab.title)).toEqual(['work · shell']);
-
-    useTabsStore.setState({ tabs: [], root: { id: 'pane-test', type: 'pane', activeTabId: null }, activePaneId: 'pane-test' });
-    openRexSession(LOCAL, session);
-    expect(tabs()).toHaveLength(3);
 
     useTabsStore.setState({ tabs: [], root: { id: 'pane-test', type: 'pane', activeTabId: null }, activePaneId: 'pane-test' });
     openRexSession(BUILD, { id: 'session:empty', label: 'empty', windows: [] });
     expect(tabs().map((tab) => tab.title)).toEqual(['empty · build-01']);
     expect(targetOf(tabs()[0]!.id)).toEqual({ kind: 'rex', session: 'session:empty', name: 'empty' });
+  });
+
+  it('opens every terminal of a session: the window it shows laid out, its other windows as tabs behind', () => {
+    const session = work();
+    openRexSession(LOCAL, session);
+    expect(shape(useTabsStore.getState().root)).toEqual({
+      horizontal: 0.3,
+      panes: [['work · vim', 'work · shell'], { vertical: 0.6, panes: [['work · bash'], ['work · logs']] }],
+    });
+    // The window the server shows is the one on screen.
+    expect(useTabsStore.getState().activeId).toBe(tabs().find((tab) => tab.title === 'work · vim')!.id);
+    expect(tabs().map((tab) => targetOf(tab.id))).toEqual(
+      ['a', 'b', 'c', 'd'].map((id) => ({ kind: 'rex', session: 'session:work', block: `block:${id}`, name: 'work' })),
+    );
+
+    // Another window in front on the server: its terminal is, and the tabs keep the server's order.
+    useTabsStore.setState({ tabs: [], root: { id: 'pane-test', type: 'pane', activeTabId: null }, activePaneId: 'pane-test' });
+    openRexSession(LOCAL, { ...session, activeWindow: 'window:2' });
+    expect(shape(useTabsStore.getState().root)).toEqual(['work · vim', 'work · bash', 'work · logs', 'work · shell']);
+    expect(useTabsStore.getState().activeId).toBe(tabs().find((tab) => tab.title === 'work · shell')!.id);
+  });
+
+  it('opens both terminals of a session that has them in a window each', () => {
+    const session: RexSession = {
+      id: 'session:test',
+      label: 'test',
+      activeWindow: 'window:2',
+      windows: [
+        { id: 'window:1', label: 'Window 1', terminals: [terminal('p', { process: 'zsh', cwd: '/home/alice' })], layout: { terminal: 'block:p' } },
+        { id: 'window:2', label: 'Window 2', terminals: [terminal('q', { process: 'zsh', cwd: '/home/alice/projects' })], layout: { terminal: 'block:q' } },
+      ],
+    };
+    // Beside what is open in another pane, in the pane that has the focus.
+    useTabsStore.getState().open({ kind: 'local' }, 'shell');
+    const side = useTabsStore.getState().split('pane-test', 'right')!;
+    useTabsStore.getState().focusPane(side);
+    openRexSession(BUILD, session);
+    expect(shape(useTabsStore.getState().root)).toMatchObject({
+      panes: [['shell'], ['test · zsh · build-01', 'test · zsh · build-01']],
+    });
+    const opened = tabs().filter((tab) => tab.paneId === side);
+    expect(opened.map((tab) => targetOf(tab.id))).toMatchObject([{ block: 'block:p' }, { block: 'block:q' }]);
+    expect(useTabsStore.getState().activeId).toBe(opened[1]!.id);
+  });
+
+  it('opens the rest of a session that has only some of its terminals in tabs', () => {
+    const session = work();
+    const logs = openRexTerminal(BUILD, session, session.windows[0]!.terminals[2]!);
+    // Something else has the focus, in another pane.
+    const side = useTabsStore.getState().split('pane-test', 'right')!;
+    useTabsStore.getState().focusPane(side);
+    const shell = useTabsStore.getState().open({ kind: 'local' }, 'shell');
+
+    openRexSession(BUILD, session);
+    expect(shape(useTabsStore.getState().root)).toMatchObject({
+      panes: [
+        ['work · logs · build-01', 'work · vim · build-01', 'work · bash · build-01', 'work · shell · build-01'],
+        ['shell'],
+      ],
+    });
+    // The first of what was added is in front; what was open stays as it was.
+    expect(useTabsStore.getState().activeId).toBe(tabs().find((tab) => tab.title === 'work · vim · build-01')!.id);
+    expect(tabs().some((tab) => tab.id === logs)).toBe(true);
+
+    // All of it is open now: asked again, nothing more opens.
+    useTabsStore.getState().activate(shell);
+    openRexSession(BUILD, session);
+    expect(tabs()).toHaveLength(5);
+    expect(useTabsStore.getState().activeId).toBe(logs);
   });
 
   it('connects straight into Rex without naming a session', () => {
@@ -351,11 +411,12 @@ describe('the tabs of a session', () => {
       'work · vim · build-01',
       'work · bash · build-01',
       'work · logs · build-01',
+      'work · shell · build-01',
       'deploys · build-01',
     ]);
     expect(titles(rexTabs(tabs(), BUILD, single()))).toEqual(['deploys · build-01']);
-    expect(rexTabs(tabs(), LOCAL)).toHaveLength(3);
-    expect(rexTabs(tabs(), SAVED)).toHaveLength(3);
+    expect(rexTabs(tabs(), LOCAL)).toHaveLength(4);
+    expect(rexTabs(tabs(), SAVED)).toHaveLength(4);
 
     // From one of its tabs: the others of the same session on the same host.
     const logs = tabs().find((tab) => tab.title === 'work · logs · build-01')!;
@@ -363,9 +424,10 @@ describe('the tabs of a session', () => {
       'work · vim · build-01',
       'work · bash · build-01',
       'work · logs · build-01',
+      'work · shell · build-01',
     ]);
     const local = rexTabs(tabs(), LOCAL)[0]!;
-    expect(rexSessionTabs(tabs(), local)).toHaveLength(3);
+    expect(rexSessionTabs(tabs(), local)).toHaveLength(4);
     expect(rexSessionTabs(tabs(), rexTabs(tabs(), SAVED)[0]!).every((tab) => tab.title.endsWith('saved'))).toBe(true);
     // A tab that shows no Rex session has none.
     expect(rexSessionTabs(tabs(), tabs().at(-1)!)).toEqual([]);
@@ -378,13 +440,19 @@ describe('the tabs of a session', () => {
     openRexSession(BUILD, single());
     openRexSession(OTHER, work());
 
-    expect(await closeRexTabs(BUILD, work())).toBe(3);
-    expect(titles(tabs())).toEqual(['deploys · build-01', 'work · vim · build-02', 'work · bash · build-02', 'work · logs · build-02']);
+    expect(await closeRexTabs(BUILD, work())).toBe(4);
+    expect(titles(tabs())).toEqual([
+      'deploys · build-01',
+      'work · vim · build-02',
+      'work · bash · build-02',
+      'work · logs · build-02',
+      'work · shell · build-02',
+    ]);
     // Nothing was asked of the server: the tabs only detach.
     expect(apiFetchMock).not.toHaveBeenCalled();
     expect(await closeRexTabs(BUILD, work())).toBe(0);
 
-    expect(await closeRexTabs(OTHER)).toBe(3);
+    expect(await closeRexTabs(OTHER)).toBe(4);
     expect(titles(tabs())).toEqual(['deploys · build-01']);
   });
 

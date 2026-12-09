@@ -285,17 +285,30 @@ export function openRexWindow(host: EnvironmentHost, session: RexSession, window
 }
 
 /**
- * Open a session: its one terminal, or the window it showed last with its
- * arrangement. A session that already has tabs here comes to the front instead.
+ * Open a session: every terminal of it. The window it showed last opens with
+ * its arrangement, and the terminals of its other windows as tabs behind it,
+ * in the server's order. A session that has all of its terminals in tabs here
+ * comes to the front instead; one that has some of them gets the rest.
  */
 export function openRexSession(host: EnvironmentHost, session: RexSession): void {
+  const terminals = rexTerminals(session);
   const open = rexTabs(useTabsStore.getState().tabs, host, session);
   if (open.length > 0) {
-    const { activeId, activate } = useTabsStore.getState();
-    if (!open.some((tab) => tab.id === activeId)) activate(open[0]!.id);
+    const shown = new Set(open.map((tab) => rexTargetOn(tab, host)?.block));
+    const missing = terminals.filter((terminal) => !shown.has(terminal.id));
+    if (missing.length === 0) {
+      const { activeId, activate } = useTabsStore.getState();
+      if (!open.some((tab) => tab.id === activeId)) activate(open[0]!.id);
+      return;
+    }
+    // Some of it is on screen: the rest joins those tabs, and the first of the rest comes to the front.
+    const added = missing.map((terminal) => {
+      useTabsStore.getState().focusPane(open[0]!.paneId);
+      return openTab(host, session, terminal);
+    });
+    useTabsStore.getState().activate(added[0]!);
     return;
   }
-  const terminals = rexTerminals(session);
   if (terminals.length === 0) {
     // An empty session gets its first terminal on attach.
     const id = useTabsStore.getState().open(
@@ -305,11 +318,25 @@ export function openRexSession(host: EnvironmentHost, session: RexSession): void
     if (host.color) useTabsStore.getState().update(id, { color: host.color });
     return;
   }
-  const window =
-    session.windows.find((candidate) => candidate.id === session.activeWindow && candidate.terminals.length > 0) ??
-    session.windows.find((candidate) => candidate.terminals.length > 0)!;
-  if (window.terminals.length === 1) openRexTerminal(host, session, window.terminals[0]!);
-  else openRexWindow(host, session, window);
+  const windows = session.windows.filter((candidate) => candidate.terminals.length > 0);
+  const active = windows.find((candidate) => candidate.id === session.activeWindow) ?? windows[0]!;
+  // The window the server shows is laid out as it is there. Its other windows are behind
+  // that one on the server too: their terminals are tabs in the pane the session starts in.
+  let home: string | undefined;
+  let front: string | undefined;
+  for (const window of windows) {
+    const tiled = window === active && window.terminals.length > 1;
+    if (home) useTabsStore.getState().focusPane(home);
+    const opened = tiled
+      ? openRexWindow(host, session, window)
+      : window.terminals.map((terminal) => {
+          if (home) useTabsStore.getState().focusPane(home);
+          return openTab(host, session, terminal);
+        });
+    home ??= useTabsStore.getState().tabs.find((tab) => tab.id === opened[0])?.paneId;
+    if (window === active) front = opened[0];
+  }
+  if (front) useTabsStore.getState().activate(front);
 }
 
 /**
