@@ -173,7 +173,9 @@ export function SessionImportDialog<T extends ImportedSession>({
   // Jump hosts of RDP/VNC sessions are SSH hosts too, so they follow this choice.
   const hasSshHosts =
     pending?.parsed.sessions.some(
-      (session) => session.kind === 'ssh' || (session.kind !== 'serial' && session.jumpHost),
+      (session) =>
+        session.kind === 'ssh' ||
+        (session.kind !== 'serial' && session.kind !== 'local' && session.jumpHost),
     ) ?? false;
 
   const review = (content: string, source: string) => {
