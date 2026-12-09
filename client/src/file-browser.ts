@@ -1,11 +1,13 @@
+import { LOCAL_FILES_CONNECTION } from '@muxus/shared';
 import { usePrefsStore } from './state/prefs.js';
 import type { TerminalTab } from './state/tabs.js';
 import { useUiStore, type SidebarView } from './state/ui.js';
 
 /**
  * The file browser is one of the sidebar's panels and shows the files of
- * whichever SSH session is active. Every way of opening it goes through here,
- * so each behaves the same.
+ * whichever session is active: an SSH session's over its connection, a local
+ * session's on this computer. Every way of opening it goes through here, so
+ * each behaves the same.
  */
 export interface FileBrowserPlacement {
   sidebarCollapsed: boolean;
@@ -50,12 +52,25 @@ export function toggleFileBrowser(): void {
   else showFileBrowser();
 }
 
+/**
+ * The connection whose files the browser shows for a tab: the session's own
+ * SSH connection, or this computer for a local session. Undefined for a tab
+ * without files, which {@link fileBrowserUnavailableReason} explains.
+ */
+export function fileBrowserConnection(
+  tab: Pick<TerminalTab, 'profile' | 'connId' | 'sftpAvailable'> | undefined,
+): string | undefined {
+  if (!tab?.profile) return undefined;
+  if (tab.profile.kind === 'local') return LOCAL_FILES_CONNECTION;
+  return tab.connId && tab.sftpAvailable !== false ? tab.connId : undefined;
+}
+
 /** Why the browser has no files to show for the active tab. */
 export function fileBrowserUnavailableReason(
   tab: Pick<TerminalTab, 'profile' | 'status' | 'sftpAvailable' | 'systemOpenSsh'> | undefined,
 ): string {
-  if (!tab?.profile) return 'Open an SSH session to browse its files.';
-  if (tab.profile.kind !== 'ssh') return 'Only SSH sessions have a file browser.';
+  if (!tab?.profile) return 'Open an SSH or local session to browse its files.';
+  if (tab.profile.kind !== 'ssh') return 'Only SSH and local sessions have a file browser.';
   if (tab.sftpAvailable === false) {
     return tab.systemOpenSsh
       ? 'The file browser is not available for this system OpenSSH session.'

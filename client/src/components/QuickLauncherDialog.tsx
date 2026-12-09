@@ -63,7 +63,7 @@ import {
   commandButtonLabel,
 } from '../command-buttons.js';
 import { confirmDiscardRemoteEditors } from '../editor/remote-editor-registry.js';
-import { toggleFileBrowser } from '../file-browser.js';
+import { fileBrowserConnection, toggleFileBrowser } from '../file-browser.js';
 import { folderSegments } from '../host-tree.js';
 import {
   managedHostAddress,
@@ -214,11 +214,13 @@ export function QuickLauncherDialog() {
   const history = historyResult.data?.sessions ?? EMPTY_HISTORY;
   const activeTab = tabs.find((tab) => tab.id === activeId);
   const activeConnected = activeTab?.profile && activeTab.status === 'connected';
-  const activeSsh =
-    activeConnected &&
-    activeTab.profile.kind === 'ssh' &&
-    !!activeTab.connId &&
-    activeTab.sftpAvailable !== false;
+  // A local session's files are this computer's, there whether or not its shell still runs.
+  const activeFiles =
+    activeTab?.profile?.kind === 'local' ||
+    (activeConnected &&
+      activeTab.profile.kind === 'ssh' &&
+      !!activeTab.connId &&
+      activeTab.sftpAvailable !== false);
   const activeLine = isLineSession(activeTab)
     ? sessionAttached(activeTab)
       ? 'ready'
@@ -313,13 +315,13 @@ export function QuickLauncherDialog() {
     () =>
       buildActionResults({
         activeConnected: !!activeConnected,
-        activeSsh: !!activeSsh,
+        activeFiles: !!activeFiles,
         activeLine,
         activeBreak,
         activeSystemOpenSsh,
         keybindings,
       }),
-    [activeBreak, activeConnected, activeLine, activeSsh, activeSystemOpenSsh, keybindings],
+    [activeBreak, activeConnected, activeFiles, activeLine, activeSystemOpenSsh, keybindings],
   );
   const allResults = useMemo(
     () => [...catalogResults, ...queryResults, ...environmentResults, ...actionResults],
@@ -461,9 +463,7 @@ export function QuickLauncherDialog() {
         break;
       case 'sftp': {
         const tab = tabState.tabs.find((candidate) => candidate.id === tabState.activeId);
-        if (tab?.profile && tab.profile.kind === 'ssh' && tab.connId) {
-          toggleFileBrowser();
-        }
+        if (fileBrowserConnection(tab)) toggleFileBrowser();
         break;
       }
       case 'find-terminal':
@@ -1147,14 +1147,15 @@ function buildQueryResults({
 /** App actions and the searchable keymap, both independent of the query. */
 function buildActionResults({
   activeConnected,
-  activeSsh,
+  activeFiles,
   activeLine,
   activeBreak,
   activeSystemOpenSsh,
   keybindings,
 }: {
   activeConnected: boolean;
-  activeSsh: boolean;
+  /** The active tab has files to browse: a connected SSH session's, or a local session's. */
+  activeFiles: boolean;
   /** Send text file only exists for serial, Telnet and SSH tabs. */
   activeLine: 'none' | 'waiting' | 'ready';
   /** Send BREAK only exists for serial and Telnet tabs. */
@@ -1219,16 +1220,18 @@ function buildActionResults({
       'virtual machines',
     ]),
     {
-      ...actionResult('sftp', 'Toggle file browser', 'Browse files over SFTP for the active SSH session', [
+      ...actionResult('sftp', 'Toggle file browser', 'Browse the files of the active SSH or local session', [
         'files',
+        'sftp',
+        'local',
         'upload',
         'download',
       ]),
-      disabledReason: activeSsh
+      disabledReason: activeFiles
         ? undefined
         : activeSystemOpenSsh
           ? 'Not available for this system OpenSSH session'
-          : 'Select a connected SSH session first',
+          : 'Select a connected SSH session or a local one first',
     },
     {
       ...actionResult('find-terminal', 'Find in active terminal', 'Search the current terminal buffer', [

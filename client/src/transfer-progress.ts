@@ -2,7 +2,8 @@ import { showErrorToast, showToast } from './state/toast.js';
 
 /** One file transfer as the progress bar shows it. */
 export interface TransferProgressState {
-  direction: 'upload' | 'download';
+  /** `copy` is a transfer that is neither: between two hosts, or two folders of one. */
+  direction: 'upload' | 'download' | 'copy';
   name: string;
   loaded: number;
   total?: number;

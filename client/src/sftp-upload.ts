@@ -1,5 +1,6 @@
 import { ApiError, apiFetch } from './api/http.js';
 import { uploadRawWithProgress, type ByteProgress } from './api/transfers.js';
+import { joinRemotePath } from './sftp-panel-state.js';
 import { confirmAction } from './state/dialogs.js';
 import type { TransferProgressState } from './transfer-progress.js';
 
@@ -46,9 +47,7 @@ interface WebkitFileEntry {
   };
 }
 
-export function joinRemotePath(dir: string, name: string): string {
-  return dir === '/' ? `/${name}` : `${dir}/${name}`;
-}
+export { joinRemotePath };
 
 export function cleanRelativePath(value: string): string {
   return value
@@ -165,6 +164,8 @@ export async function uploadToRemote(
     signal: AbortSignal;
     onProgress: (progress: UploadProgress) => void;
     deps?: UploadDeps;
+    /** Where the files arrive, for the question before one is replaced. */
+    where?: string;
   },
 ): Promise<UploadResult> {
   const { signal, onProgress } = options;
@@ -246,7 +247,7 @@ export async function uploadToRemote(
       if (!isConflict(uploadError, 'SFTP_DESTINATION_EXISTS')) throw uploadError;
       const replace = await deps.confirm({
         title: 'Replace the existing file?',
-        description: `${relative} already exists on the remote host.`,
+        description: `${relative} already exists on ${options.where ?? 'the remote host'}.`,
         confirmLabel: 'Replace',
         destructive: true,
       });
