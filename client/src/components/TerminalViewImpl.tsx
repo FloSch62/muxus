@@ -122,6 +122,7 @@ import {
   altClickMovesCursorForFileLinkActivation,
   terminalFileLinkActivationForPlatform,
 } from '../terminal/file-link-activation.js';
+import { linkConnectionOf } from '../terminal/host-links.js';
 import { openTerminalWebLink } from '../terminal/web-links.js';
 import { flagPasteCharacters, requiresPasteConfirmation } from '../terminal/paste-safety.js';
 import { hostPastePacing } from '../terminal/paste-pacing.js';
@@ -769,6 +770,8 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
               IS_MAC,
             ),
           () => term.clearSelection(),
+          // As the tab is connected when the link is clicked, not when the terminal was made.
+          () => linkConnectionOf(useTabsStore.getState().tabs.find((candidate) => candidate.id === tab.id)),
         ),
       ),
     );

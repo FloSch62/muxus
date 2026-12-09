@@ -54,6 +54,7 @@ describe('a link a program asks for', () => {
     expect(ports('http://localhost:3000/app')).toEqual([3000]);
     expect(ports('http://127.0.0.1/')).toEqual([80]);
     expect(ports('https://[::1]/')).toEqual([443]);
+    expect(ports('http://0.0.0.0:8001')).toEqual([8001]);
     expect(
       ports('https://auth.example.test/authorize?client_id=x&redirect_uri=http%3A%2F%2Flocalhost%3A8976%2Fcallback&state=1'),
     ).toEqual([8976]);
@@ -176,6 +177,15 @@ describe('a link to the far host itself', () => {
       expect.objectContaining({ body: JSON.stringify({ host: '::1', port: 8080, samePort: true }) }),
     );
     expect(open).toHaveBeenLastCalledWith('http://127.0.0.1:41234/', '_blank', 'noopener');
+
+    // A server that listens on every address prints 0.0.0.0: the host itself as well.
+    apiFetchMock.mockResolvedValueOnce({ forwardId: 'f3', localPort: 8001 });
+    await openRexLink('http://0.0.0.0:8001/docs/', remote(), () => undefined);
+    expect(apiFetchMock).toHaveBeenLastCalledWith(
+      '/api/environments/ssh/conn-1/ports',
+      expect.objectContaining({ body: JSON.stringify({ host: '127.0.0.1', port: 8001, samePort: true }) }),
+    );
+    expect(open).toHaveBeenLastCalledWith('http://127.0.0.1:8001/docs/', '_blank', 'noopener');
   });
 
   it('forwards the port a sign-in comes back to, and leaves the link as it is', async () => {

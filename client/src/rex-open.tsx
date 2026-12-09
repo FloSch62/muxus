@@ -4,6 +4,7 @@ import { openRemotePort } from './api/environments.js';
 import { confirmAction } from './state/dialogs.js';
 import { usePrefsStore } from './state/prefs.js';
 import { showToast } from './state/toast.js';
+import { hostTargetOf, linkHostPort, linkThroughForward } from './terminal/host-links.js';
 
 /**
  * Links a program in a Rex terminal asks to have opened where the person
@@ -25,7 +26,6 @@ export interface RexOpenContext {
 }
 
 const WEB_PROTOCOLS = new Set(['http:', 'https:']);
-const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 /** Ports forwarded for one link at most. */
 const MAX_LINK_PORTS = 3;
 /** Links opened for one tab without a question, within {@link BURST_MS}. */
@@ -48,26 +48,21 @@ export function rexOpenableLink(url: string): { link: URL } | { refused: string 
   return { link };
 }
 
-/** The port of the host itself a link leads to, when it names the host as localhost. */
-function hostPort(link: URL): number | undefined {
-  if (!WEB_PROTOCOLS.has(link.protocol) || !LOOPBACK_HOSTS.has(link.hostname)) return undefined;
-  return link.port ? Number(link.port) : link.protocol === 'https:' ? 443 : 80;
-}
-
 /**
- * The ports of the host a link needs: its own when the link is to localhost,
- * and those it tells a page to send the browser back to, as a sign-in does
+ * The ports of the host a link needs: its own when the link is to the host
+ * itself, as `localhost` or as `0.0.0.0`, and those it tells a page to send
+ * the browser back to, as a sign-in does
  * (`redirect_uri=http://localhost:8976/callback`). On a far host they have to
  * be forwarded to this computer, or the browser here finds nothing there.
  */
 export function rexLinkHostPorts(link: URL): number[] {
   const ports = new Set<number>();
-  const own = hostPort(link);
+  const own = linkHostPort(link);
   if (own !== undefined) ports.add(own);
   for (const value of link.searchParams.values()) {
     if (!/^https?:\/\//i.test(value)) continue;
     try {
-      const port = hostPort(new URL(value));
+      const port = linkHostPort(new URL(value));
       if (port !== undefined) ports.add(port);
     } catch {
       // Not a link after all.
@@ -84,17 +79,16 @@ export function rexLinkHostPorts(link: URL): number[] {
  */
 async function forwardFor(link: URL, ports: readonly number[], context: RexOpenContext): Promise<URL | string> {
   if (ports.length === 0) return link;
-  const own = hostPort(link);
-  const opened = new URL(link);
+  const own = linkHostPort(link);
+  let opened = link;
   for (const port of ports) {
     // The link's own port is reached the way the link names the host; another one as localhost.
-    const target = port === own ? link.hostname.replace(/^\[|\]$/g, '') : 'localhost';
+    const target = (port === own ? hostTargetOf(link.hostname) : undefined) ?? 'localhost';
     try {
       if (!context.connId) throw new Error('the tab is not connected');
       const forward = await openRemotePort(context.connId, target, port, true);
-      if (forward.localPort === port) continue;
-      if (port === own) opened.port = String(forward.localPort);
-      else {
+      if (port === own) opened = linkThroughForward(link, forward.localPort);
+      else if (forward.localPort !== port) {
         showToast(
           'warning',
           `Port ${port} is taken on this computer.`,
@@ -107,8 +101,6 @@ async function forwardFor(link: URL, ports: readonly number[], context: RexOpenC
       showToast('warning', `Port ${port} of the host could not be forwarded.`, why);
     }
   }
-  // The forward listens on this computer's IPv4 loopback.
-  if (own !== undefined && opened.hostname === '[::1]') opened.hostname = '127.0.0.1';
   return opened;
 }
 
