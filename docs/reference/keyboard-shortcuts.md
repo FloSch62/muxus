@@ -101,6 +101,7 @@ resetting them.
 | Select hosts in the sidebar to [edit, move or delete them together](../guide/hosts.md#editing-several-hosts-at-once) | ++ctrl++ + click (++cmd++ + click on macOS) for one, ++shift++ + click for a range from the last host clicked |
 | [Upload files into an SSH session's directory](../guide/files.md#dropping-files-onto-the-terminal), or type the local paths | Drop them on the terminal; hold ++shift++ while dropping to type the paths |
 | [Select files in the file browser](../guide/files.md#selecting-several-files) to download or delete them together | ++ctrl++ + click (++cmd++ + click on macOS) for one, ++shift++ + click for a range, ++ctrl+a++ for all, ++delete++ to delete |
+| [Move through a file listing](../guide/files.md#with-the-keyboard) | The arrow keys, ++home++, ++end++, ++page-up++, ++page-down++; ++enter++ opens, ++backspace++ goes up a folder, ++f2++ renames, typing a name jumps to it |
 | Search next / previous match | ++enter++, ++shift+enter++ |
 
 ## File editor

@@ -1,14 +1,19 @@
 ---
-description: "An SFTP file browser in the Muxus sidebar for every SSH session, using the session's existing connection with no second login."
+description: "A file browser in the Muxus sidebar for every SSH and local session: SFTP over the session's own connection, this computer's files beside it, and four views."
 icon: lucide/folder-tree
 ---
 
 # File browser (SFTP)
 
-The file browser shows the remote filesystem of the active SSH session in the sidebar,
-beside the terminal. It uses the session's existing SSH transport, with one SFTP channel per
-connection shared by every file operation, so no second connection or authentication is
-required.
+The file browser shows the files of the active session in the sidebar, beside the terminal:
+the remote filesystem of an SSH session, or this computer's files for a
+[local session](#local-sessions). For an SSH session it uses the session's existing SSH
+transport, with one SFTP channel per connection shared by every file operation, so no second
+connection or authentication is required.
+
+It can show [this computer's files beside the host's](#two-sides), to copy between the two,
+and lays a folder out as a list, a tree or a grid of icons, whichever
+[view](#views) you choose.
 
 <figure markdown="span">
   ![The file browser in the sidebar, next to a terminal](../assets/screenshots/sftp.png#only-light){ .shadow }
@@ -21,7 +26,8 @@ required.
 - The path field is editable. Enter a path and press ++enter++.
 - :material-arrow-up: goes to the parent directory, :material-home: to the remote home
   directory, and :material-refresh: re-reads the current directory.
-- Double-click a directory to enter it.
+- Double-click a directory to enter it. A symbolic link that leads to a directory opens
+  like one, and is drawn as a folder with a small link mark.
 - Click **Name**, **Size** or **Modified** to sort by that column, and click it again to
   reverse the order. **Size** and **Modified** start with the largest and newest. Folders
   always stay above files, and the browser opens sorted by name.
@@ -36,20 +42,113 @@ required.
 - **Follow terminal folder** is enabled by default. The browser opens at the shell's current
   directory and follows later `cd` commands; clear it to browse independently.
 
+### With the keyboard
+
+Click a listing, or reach it with ++tab++, and it takes the keyboard:
+
+| Key | What it does |
+| --- | --- |
+| ++up++ ++down++, and ++left++ ++right++ in the icon views | Move to the next entry and select it; with ++shift++, extend the selection |
+| ++home++ ++end++ ++page-up++ ++page-down++ | Jump to the first or last entry, or by a screenful |
+| ++enter++ | Open the entry, like a double-click |
+| ++backspace++ | Go to the parent directory |
+| ++right++ ++left++ in the tree | Open or close the folder. ++right++ on an open folder moves to its first entry, and ++left++ on anything else to the folder it is in |
+| A letter or the start of a name | Jump to the next entry whose name starts with it |
+| ++f2++ | Rename the selected entry |
+| ++delete++ (++cmd+backspace++ on macOS) | Delete the selection |
+
+## Views
+
+**Change view**, the button beside the filter that shows the icon of the view in use,
+chooses how a folder is laid out. Every file browser follows the choice, and Muxus
+remembers it.
+
+| View | What it shows |
+| --- | --- |
+| **Details** | One row per entry with its size and modification time. The default |
+| **Tree** | The same rows, with an arrow before each folder that opens it in place, so several levels are on show at once |
+| **Icons** | A grid of small icons with the names beneath |
+| **Large icons** | A grid of large icons; image files are shown as small pictures of themselves |
+
+The same menu has **Sort by** for the views without column headers. In the tree, the filter
+keeps a folder on show while something inside an opened folder matches, and selecting,
+copying, renaming and deleting work on the rows of every opened level.
+
+Only the entries in view are drawn, so a folder of tens of thousands of files opens and
+scrolls like a small one. Pictures are made for PNG, JPEG, GIF, WebP, BMP, AVIF and ICO
+files of up to 4 MiB and for SVG files of up to 512 KiB; larger images keep their icon,
+since fetching them would cost more than a thumbnail shows.
+
+## Local sessions
+
+A [local terminal](terminal.md) has a file browser too. It shows this computer's files,
+starts in the shell's current directory and follows `cd` like the browser of an SSH session.
+Everything in this guide that is not a transfer works the same way: the views, the filter,
+**New folder**, **Rename**, **Delete**, **Compare with…** and the
+[editor](editor.md), which opens the file in the session's tab.
+
+- There is nothing to upload or download, so those buttons are absent. To copy between
+  this computer and a host, use [two sides](#two-sides) from the host's session.
+- In the desktop app the row menu has **Show in file manager**.
+- **Delete** removes the file or folder from the disk. It is not moved to the trash, and
+  the confirmation says so.
+- On Windows the path is written with forward slashes and one root, as in `/C:/Users/me`;
+  `/` lists the drives. Files inside WSL and on network shares are not listed.
+
+## Two sides
+
+:material-view-split-vertical: **Show this computer's files beside**, in the browser's
+header, adds a second listing with this computer's files next to the session's, as in a
+classic two-pane file transfer program. The button is a setting: Muxus remembers it, and
+every file browser follows it.
+
+- Turning it on in the sidebar also [fills the window](#full-size), where the two sides
+  stand side by side, this computer on the left. In a narrow sidebar they are stacked, this
+  computer on top.
+- Each side has its own path, filter, selection and **New folder**, and shares the
+  [view](#views). The session's side keeps following the terminal folder.
+- For a local session both sides show this computer, each its own folder.
+
+### Copying between the sides
+
+| Gesture | What it does |
+| --- | --- |
+| :material-arrow-right: or :material-arrow-left: in a side's toolbar | Copy the selected files and folders to the folder the other side shows |
+| **Copy to …** in the row menu | The same, for the row or the selection |
+| Drag rows to the other side | Copy them into the folder shown there, or into the folder they are dropped on |
+| Double-click a file on this computer's side | Copy it to the host. The editor in the tab edits the host's files, so a local file is sent across instead of opened |
+
+A folder is copied with everything inside it, hidden files and empty subfolders included.
+One progress bar on the receiving side covers the whole copy, with **Cancel**; what has
+arrived until then stays.
+
+- A file that already exists on the other side is kept until you agree to replace it.
+  **Replace every file that already exists** in that question answers it for the rest of
+  the copy. A folder that already exists takes in what it lacks.
+- Symbolic links and special files inside a folder are skipped, and the notification at
+  the end counts them. A link you select yourself is copied as the file or folder it leads
+  to.
+- A new file gets the permissions of its source, as far as the receiving side's umask
+  allows; a replaced file keeps its own.
+- The bytes go from one connection to the other on the computer Muxus runs on, without
+  passing through the window, and are written under a temporary name first like any
+  [upload](#transfer-safety).
+
 ## In the sidebar
 
 The browser is a panel of the [sidebar](the-window.md#sidebar), one for the whole window,
-and shows the files of whichever SSH session is active:
+and shows the files of whichever SSH or local session is active:
 
 - The folder icon in the sidebar rail opens it, like the hosts. Click the icon, or use the
   arrow keys once a rail icon has focus; click it again to close the panel.
-- Switching to another SSH tab shows that session's files. A local, Telnet, serial or remote
-  desktop tab has none, and the browser says so.
+- Switching to another SSH or local tab shows that session's files. A Telnet, serial or
+  remote desktop tab has none, and the browser says so.
 - The browser stays where it was while another panel is in front, so an upload keeps running
   and the folder is unchanged when you switch back.
 
 In a narrow sidebar the **Modified** column and the drag hint are hidden and the filter gets
-a row of its own; widen the sidebar by dragging its edge to bring them back.
+a row of its own; widen the sidebar by dragging its edge to bring them back. The icon views
+fit as many columns as the width has room for.
 
 ## Full size
 
@@ -61,9 +160,14 @@ it:
   reflows. The same button or ++esc++ shrinks it back to the sidebar; so does opening a file,
   which appears in the session's tab, and switching to another panel of the sidebar.
 - :material-open-in-new: **Open in new window** moves the browser into its own window on the
-  same connection, to keep beside the terminals or on another screen.
+  same connection, to keep beside the terminals or on another screen. A local session's
+  browser opens in a window titled **Files**.
 
 ## Transferring
+
+These are the transfers between a host and wherever you drop or save a file. To copy
+between a host and a folder of this computer shown in the browser, see
+[two sides](#two-sides).
 
 | Gesture | What it does |
 | --- | --- |
@@ -160,9 +264,10 @@ too.
 
 ## Managing
 
-The row menu, opened with right-click, has **Open in editor**, **Open with default
-program**, **Open with…**, **Download**, **Compare with…**, **Rename** and **Delete**. The
-toolbar adds **New folder**. Deleting a directory removes its contents and is confirmed first.
+The row menu, opened with right-click, has **Open** for a folder, **Open in editor**,
+**Open with default program**, **Open with…**, **Download**, **Compare with…**, **Rename**
+and **Delete**, and **Copy to …** while [two sides](#two-sides) are shown. The toolbar adds
+**New folder**. Deleting a directory removes its contents and is confirmed first.
 
 **Compare with…** compares the file with another file on a connected session, a local file,
 a terminal's output or a history record. See [Comparing](session-history.md#comparing).

@@ -83,7 +83,7 @@ behaviour. The pages are independent and can be read in any order.
 
 <div class="grid cards" markdown>
 
--   :material-folder-network-outline: **[File browser (SFTP)](files.md)**: upload, download, rename, delete
+-   :material-folder-network-outline: **[File browser (SFTP)](files.md)**: browse, copy between this computer and a host, upload, download, rename, delete
 -   :material-file-document-edit-outline: **[Remote editor](editor.md)**: Monaco over the live SSH transport
 -   :material-swap-horizontal: **[Tunnels & port forwarding](tunnels.md)**: saved `-L`, `-R`, `-D` without a terminal
 -   :material-cube-outline: **[Workloads](environments.md)**: Docker, Podman, Containerlab, Kubernetes, Proxmox and libvirt on your hosts, and the ports they listen on
