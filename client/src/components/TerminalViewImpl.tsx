@@ -63,7 +63,8 @@ import { openCompare, terminalCompareText } from '../compare-sources.js';
 import { loadCompareDialog, loadMonacoTextEditor, loadRemoteEditorWorkspace } from '../lazy-features.js';
 import { IS_MAC } from '../platform.js';
 import { requestCloseTabs } from '../session-actions.js';
-import { rexTabAttached } from '../rex-sessions.js';
+import { openRexLink } from '../rex-open.js';
+import { rexTabAttached, rexTabNews } from '../rex-sessions.js';
 import { showToast } from '../state/toast.js';
 import {
   broadcastTerminalInput,
@@ -1531,6 +1532,28 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
               term.write(term.buffer.active.cursorX > 0 ? `\r\n${notice}` : notice);
             }
             break;
+          case 'rex-session':
+            // The server said so itself: the tab and the lists follow now, not at the next look.
+            rexTabNews(tab.id, ctl.name);
+            break;
+          case 'rex-open': {
+            const { id } = ctl;
+            const current = useTabsStore.getState().tabs.find((candidate) => candidate.id === tab.id);
+            void openRexLink(
+              ctl.url,
+              {
+                tabId: tab.id,
+                title: current?.title ?? tab.title,
+                remote: tab.profile.kind === 'ssh',
+                connId: tab.profile.kind === 'ssh' ? current?.connId : undefined,
+              },
+              (result) => {
+                if (socket.readyState !== WebSocket.OPEN) return;
+                socket.send(JSON.stringify({ op: 'rex-open-result', id, ...result }));
+              },
+            );
+            break;
+          }
           case 'exit':
             exitMessage = ctl;
             programStatus.sessionEnded();

@@ -85,6 +85,7 @@ import {
   isSidebarHostGrouping,
   isSidebarHostView,
   isNewTerminalKind,
+  isRexOpenLinks,
   isSidebarOpenGesture,
   isSidebarPosition,
   isTabNumberVisibility,
@@ -147,6 +148,7 @@ const PREFERENCE_PLACEMENT = {
   rexStayConnected: 'backup',
   confirmRexEnd: 'backup',
   newTerminals: 'backup',
+  rexOpenLinks: 'backup',
   autoReconnectRemote: 'backup',
   sshKeepaliveIntervalSeconds: 'backup',
   sshSessionSummary: 'backup',
@@ -1424,6 +1426,9 @@ export function sanitizePreferences(
   }
   if (isNewTerminalKind(input.newTerminals)) {
     output.newTerminals = input.newTerminals;
+  }
+  if (isRexOpenLinks(input.rexOpenLinks)) {
+    output.rexOpenLinks = input.rexOpenLinks;
   }
   if (typeof input.splitInheritsSession === 'boolean') {
     output.splitInheritsSession = input.splitInheritsSession;

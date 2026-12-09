@@ -160,6 +160,23 @@ describe('asking before a Rex session or terminal is ended', () => {
   });
 });
 
+describe('links a program in a Rex terminal asks to open', () => {
+  it('are asked about first by default, also for preferences saved before the choice existed', () => {
+    const initial = usePrefsStore.getInitialState();
+    expect(initial.rexOpenLinks).toBe('ask');
+    expect(mergePersistedPrefs({ confirmRexEnd: false }, initial).rexOpenLinks).toBe('ask');
+    expect(mergePersistedPrefs({ rexOpenLinks: 'never' }, initial).rexOpenLinks).toBe('never');
+  });
+
+  it('drops a stored value that is none of the choices', () => {
+    expect(migratePrefsState({ rexOpenLinks: 'always' }, 17)).not.toHaveProperty('rexOpenLinks');
+    expect(migratePrefsState({ rexOpenLinks: true }, 17)).not.toHaveProperty('rexOpenLinks');
+    for (const rexOpenLinks of ['ask', 'open', 'never']) {
+      expect(migratePrefsState({ rexOpenLinks }, 17)).toMatchObject({ rexOpenLinks });
+    }
+  });
+});
+
 describe('what a new terminal is', () => {
   it('is asked for at the + by default, also for preferences saved before the choice existed', () => {
     const initial = usePrefsStore.getInitialState();

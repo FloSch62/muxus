@@ -85,6 +85,7 @@ export const SETTINGS_SEARCH_INDEX: readonly SettingsSearchEntry[] = [
   { section: 'behavior', group: 'Sessions sidebar', label: 'Refresh containers, clusters and VMs', keywords: ['docker', 'kubernetes', 'containerlab', 'interval', 'poll', 'update'] },
   { section: 'behavior', group: 'Rex sessions', label: 'Keep Rex sessions up to date', keywords: ['rex', 'background', 'connect', 'sidebar', 'stay connected', 'multiplexer'] },
   { section: 'behavior', group: 'Rex sessions', label: 'New terminals', keywords: ['rex', 'default', 'normal', 'ask', 'plus', 'new session', 'new terminal', 'local terminal', 'persistent', 'multiplexer'] },
+  { section: 'behavior', group: 'Rex sessions', label: 'Links programs ask to open', keywords: ['rex', 'rex open', 'browser', 'url', 'link', 'sign in', 'login', 'oauth', 'forward', 'port', 'ask'] },
   { section: 'behavior', group: 'Rex sessions', label: 'Confirm before ending a Rex session or terminal', keywords: ['rex', 'confirm', 'ask', 'end session', 'close terminal', 'don’t ask again', 'warning'] },
   { section: 'behavior', group: 'New hosts', label: 'Save new SSH hosts in', keywords: ['openssh', 'ssh config', 'storage'] },
   { section: 'behavior', group: 'Connecting', label: 'Show a summary when an SSH session connects', keywords: ['cipher', 'encryption', 'connection info'] },

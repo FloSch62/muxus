@@ -92,6 +92,7 @@ import {
   type NewSshHostStorage,
   type RightClickAction,
   type NewTerminalKind,
+  type RexOpenLinks,
   type SidebarOpenGesture,
   type SidebarPosition,
   type TabNumberVisibility,
@@ -1251,6 +1252,12 @@ const NEW_TERMINAL_OPTIONS = [
   ['ask', 'Ask'],
 ] as const satisfies ReadonlyArray<readonly [NewTerminalKind, string]>;
 
+const REX_OPEN_LINK_OPTIONS = [
+  ['ask', 'Ask first'],
+  ['open', 'Open in the browser'],
+  ['never', 'Never'],
+] as const satisfies ReadonlyArray<readonly [RexOpenLinks, string]>;
+
 function BehaviorSection() {
   const prefs = usePrefsStore();
   const keepaliveOptions: Array<readonly [number, string]> = [
@@ -1382,6 +1389,19 @@ function BehaviorSection() {
               value={prefs.newTerminals}
               onChange={(newTerminals) => prefs.set({ newTerminals })}
               options={NEW_TERMINAL_OPTIONS}
+            />
+          }
+        />
+        <SettingRow
+          label="Links programs ask to open"
+          description="A program in a Rex terminal can ask for a link to be opened on this computer, with rex open or as its browser: the sign-in page of a command-line tool, the address of a server it started. Ask first shows the link and where it leads before the browser opens. A port of a far host the link needs is forwarded to this computer for it. Never tells the program that it was not opened."
+          control={
+            <RowSelect<RexOpenLinks>
+              id="settings-rex-open-links"
+              label="Links programs ask to open"
+              value={prefs.rexOpenLinks}
+              onChange={(rexOpenLinks) => prefs.set({ rexOpenLinks })}
+              options={REX_OPEN_LINK_OPTIONS}
             />
           }
         />

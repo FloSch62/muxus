@@ -542,6 +542,15 @@ describe('backing up preferences', () => {
     expect(document.data.preferences.newTerminals).toBe('rex');
   });
 
+  it('includes what happens to links a program in a Rex terminal asks to open', async () => {
+    usePrefsStore.setState({ rexOpenLinks: 'never' });
+    mockBackupSnapshot();
+
+    const document = await createBackupDocument();
+
+    expect(document.data.preferences.rexOpenLinks).toBe('never');
+  });
+
   it('includes whether the file browser lists hidden files', async () => {
     usePrefsStore.setState({ showHiddenFiles: false });
     mockBackupSnapshot();

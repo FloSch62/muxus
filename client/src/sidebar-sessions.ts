@@ -2,7 +2,7 @@ import type { RexSession, RexTerminal } from '@muxus/shared';
 import { tabHostKey } from './host-sessions.js';
 import type { ManagedHostGroup } from './managed-hosts.js';
 import { managedHostKey } from './managed-hosts.js';
-import { rexTerminalName, rexTerminals } from './rex-sessions.js';
+import { rexTerminalName, rexTerminals, rexWindowOf } from './rex-sessions.js';
 import { LOCAL_ENVIRONMENT_KEY, type EnvironmentHost } from './state/environments.js';
 import { orderRexSessions, type RexHostRecord, type RexLink } from './state/rex-hosts.js';
 import type { TabStatus, TerminalTab } from './state/tabs.js';
@@ -153,13 +153,25 @@ function contains(needle: string, ...values: Array<string | undefined>): boolean
   return values.some((value) => value?.toLowerCase().includes(needle));
 }
 
-function terminalMatches(needle: string, terminal: RexTerminal): boolean {
-  return contains(needle, terminal.title, terminal.process, terminal.cwd, terminal.label);
+/** Whether a search finds a terminal: by what runs in it, or by a name it or its window was given. */
+function terminalMatches(needle: string, session: RexSession, terminal: RexTerminal): boolean {
+  const window = rexWindowOf(session, terminal);
+  return contains(
+    needle,
+    terminal.title,
+    terminal.process,
+    terminal.cwd,
+    terminal.label,
+    window?.named ? window.label : undefined,
+  );
 }
 
 /** Whether a search finds a session: by its name, or by what runs in one of its terminals. */
 export function rexSessionMatches(needle: string, session: RexSession): boolean {
-  return contains(needle, session.label, 'rex') || rexTerminals(session).some((terminal) => terminalMatches(needle, terminal));
+  return (
+    contains(needle, session.label, 'rex') ||
+    rexTerminals(session).some((terminal) => terminalMatches(needle, session, terminal))
+  );
 }
 
 export interface HostSessionsInput {
@@ -199,14 +211,14 @@ export function buildHostSessions({ key, rex, tabs, activeId, needle = '', hostM
     const children =
       terminals.length > 1
         ? terminals
-            .filter((terminal) => everyTerminal || terminalMatches(needle, terminal))
+            .filter((terminal) => everyTerminal || terminalMatches(needle, session, terminal))
             .map((terminal): SessionNode => {
               const tab = attached.find((candidate) => candidate.rex?.block === terminal.id);
               return {
                 kind: 'session',
                 key: `${sessionKey}:${terminal.id}`,
                 hostKey: key,
-                label: rexTerminalName(terminal),
+                label: rexTerminalName(terminal, rexWindowOf(session, terminal)),
                 row: {
                   kind: 'rex-terminal',
                   host: rex!.host,

@@ -9,6 +9,8 @@ import {
   RexError,
   isRexError,
   type RexClientInfo,
+  type RexClientReply,
+  type RexClientRequest,
   type RexDial,
   type RexErrorBody,
   type RexSessionEvent,
@@ -75,6 +77,13 @@ export async function openRexSocket(dial: RexDial, path: string, protocol: strin
   });
 }
 
+/** The events that ask this client for something, and what each asks for. */
+const CLIENT_REQUESTS: Record<string, RexClientRequest['kind']> = {
+  client_perform_requested: 'perform',
+  client_call_requested: 'call',
+  client_prompt_requested: 'prompt',
+};
+
 interface Pending {
   resolve(payload: unknown): void;
   reject(error: Error): void;
@@ -89,6 +98,7 @@ export class RexControl {
   private readonly pending = new Map<string, Pending>();
   private readonly eventListeners = new Set<(event: RexSessionEvent) => void>();
   private readonly closeListeners = new Set<(reason: string) => void>();
+  private requestHandler: ((request: RexClientRequest) => boolean) | undefined;
   private nextId = 1;
   private closedReason: string | undefined;
 
@@ -202,6 +212,22 @@ export class RexControl {
     return () => this.eventListeners.delete(listener);
   }
 
+  /**
+   * Take the requests the server passes on to this client. The handler says
+   * whether it will answer one with {@link reply}. Every request waits for an
+   * answer, and whoever asked waits with it, so one the handler leaves, or
+   * that arrives while there is none, is answered here: not supported.
+   */
+  onClientRequest(handler: (request: RexClientRequest) => boolean): void {
+    this.requestHandler = handler;
+  }
+
+  /** Answer a request the server passed on. */
+  reply(callId: string, outcome: RexClientReply): void {
+    if (this.closedReason !== undefined) return;
+    this.request('client.reply', { call_id: callId, ...outcome }).catch(() => undefined);
+  }
+
   /** Called once when the connection is gone, whoever closed it. */
   onClose(listener: (reason: string) => void): () => void {
     if (this.closedReason !== undefined) {
@@ -238,6 +264,11 @@ export class RexControl {
     const envelope = message.payload as
       | { type?: string; payload?: { session_id?: string; event?: { type?: string; payload?: unknown } } }
       | undefined;
+    const asked = envelope?.type ? CLIENT_REQUESTS[envelope.type] : undefined;
+    if (asked) {
+      this.asked(asked, (envelope?.payload ?? {}) as Record<string, unknown>);
+      return;
+    }
     if (envelope?.type !== 'session_event') return;
     const sessionId = envelope.payload?.session_id;
     const event = envelope.payload?.event;
@@ -248,6 +279,36 @@ export class RexControl {
       payload: (event.payload ?? {}) as Record<string, unknown>,
     };
     for (const listener of this.eventListeners) listener(unwrapped);
+  }
+
+  private asked(kind: RexClientRequest['kind'], payload: Record<string, unknown>): void {
+    const callId = payload.call_id;
+    if (typeof callId !== 'string') return;
+    const args = payload.args;
+    const request: RexClientRequest = {
+      kind,
+      callId,
+      ...(typeof payload.action === 'string' ? { action: payload.action } : {}),
+      args: args && typeof args === 'object' && !Array.isArray(args) ? (args as Record<string, unknown>) : {},
+      ...(typeof payload.session_id === 'string' ? { sessionId: payload.session_id } : {}),
+      ...(typeof payload.block_id === 'string' ? { blockId: payload.block_id } : {}),
+    };
+    let taken = false;
+    try {
+      taken = this.requestHandler?.(request) ?? false;
+    } catch {
+      taken = false;
+    }
+    if (taken) return;
+    this.reply(callId, {
+      error: {
+        code: 'not_supported',
+        message:
+          kind === 'prompt'
+            ? 'Muxus does not show this question.'
+            : `Muxus does not perform ${request.action ?? 'this action'}.`,
+      },
+    });
   }
 
   private ended(reason: string): void {
@@ -265,5 +326,6 @@ export class RexControl {
     for (const listener of this.closeListeners) listener(reason);
     this.closeListeners.clear();
     this.eventListeners.clear();
+    this.requestHandler = undefined;
   }
 }

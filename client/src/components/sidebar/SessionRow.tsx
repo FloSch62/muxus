@@ -3,10 +3,9 @@ import Box from '@mui/material/Box';
 import ListItemButton from '@mui/material/ListItemButton';
 import CloseIcon from '@mui/icons-material/Close';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
-import type { RexTerminal } from '@muxus/shared';
 import type { VisibleNode } from '../../host-tree.js';
 import { loadTerminalViewImpl } from '../../lazy-features.js';
-import { rexMostUrgent, rexStatusLabel } from '../../rex-sessions.js';
+import { rexMostUrgent, rexStatusHint, rexStatusLabel, rexWhereabouts } from '../../rex-sessions.js';
 import type { HostSessionRow, SessionNode } from '../../sidebar-sessions.js';
 import type { SidebarOpenGesture } from '../../state/prefs.js';
 import { useRexHostsStore } from '../../state/rex-hosts.js';
@@ -67,11 +66,6 @@ const TAB_STATUS_COLOR: Record<TabStatus, string> = {
   interrupted: 'warning.main',
   closed: 'text.disabled',
 };
-
-/** The program and where it runs: what tells one shell from another. */
-function whereabouts(terminal: RexTerminal | undefined): string {
-  return terminal ? [terminal.process, terminal.cwd].filter(Boolean).join(' · ') : '';
-}
 
 function tabDetail(row: Extract<HostSessionRow, { kind: 'tab' }>): string {
   switch (row.status) {
@@ -178,6 +172,7 @@ export const SessionRow = memo(function SessionRow({
   let mark;
   let detail = '';
   let status: string | undefined;
+  let statusHint: string | undefined;
   let waiting = false;
   let open = 0;
   let closeLabel: string | undefined;
@@ -185,6 +180,7 @@ export const SessionRow = memo(function SessionRow({
     const urgent = data.live ? rexMostUrgent(data.terminals) : undefined;
     open = data.tabIds.length;
     status = rexStatusLabel(urgent);
+    statusHint = rexStatusHint(urgent);
     waiting = urgent?.state === 'blocked';
     mark = <RexStateIcon terminals={data.terminals} stale={stale} detached={open === 0} />;
     detail =
@@ -192,10 +188,11 @@ export const SessionRow = memo(function SessionRow({
         ? status
           ? ''
           : plural(data.terminals.length, 'terminal')
-        : whereabouts(data.terminals[0]);
+        : rexWhereabouts(data.session, data.terminals[0]);
     if (open > 0) closeLabel = `Close ${open === 1 ? 'its tab' : `its ${open} tabs`}. The session keeps running.`;
   } else if (data.kind === 'rex-terminal') {
     status = data.live ? rexStatusLabel(data.terminal.status) : undefined;
+    statusHint = data.live ? rexStatusHint(data.terminal.status) : undefined;
     waiting = data.live && data.terminal.status?.state === 'blocked';
     mark = <RexStateIcon terminals={[data.terminal]} stale={stale} detached={!data.tabId} />;
     detail = data.terminal.cwd ?? '';
@@ -344,7 +341,11 @@ export const SessionRow = memo(function SessionRow({
           <RowFillingDetail faded={stale}>{detail}</RowFillingDetail>
         </Box>
         {status ? (
-          <Box component="span" sx={{ ...rowStatusSx, ...(waiting && { color: statusTextColor('warning') }) }}>
+          <Box
+            component="span"
+            title={statusHint}
+            sx={{ ...rowStatusSx, ...(waiting && { color: statusTextColor('warning') }) }}
+          >
             {status}
           </Box>
         ) : null}

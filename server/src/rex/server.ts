@@ -12,6 +12,8 @@ import type {
 import { probeFailure, type Probe, type ProbeResult, type ProbeRunner } from '../environments/probe-runner.js';
 import type { SshTransport } from '../ssh/engine.js';
 import { RexControl } from './control.js';
+import { plainTitle, programName, titleByProgram, type RexProcess, type RexTitleOwner } from './names.js';
+import type { RexStatusRecord } from './program-status.js';
 import {
   REX_SHELL_FLAVOR,
   REX_TERMINAL,
@@ -20,7 +22,9 @@ import {
   type RexClientInfo,
   type RexDial,
   type RexView,
+  type RexViewBlock,
   type RexViewLayout,
+  type RexViewWindow,
 } from './protocol.js';
 
 /**
@@ -130,6 +134,7 @@ export function localRexDial(socket: string): RexDial {
 /** A terminal's own account of itself, asked one terminal at a time. */
 interface TerminalDetails {
   title?: string;
+  titled?: boolean;
   process?: string;
   cwd?: string;
   status?: RexProgramStatus;
@@ -138,14 +143,10 @@ interface TerminalDetails {
 /** Most urgent first: a program waiting for the user outranks one that is busy. */
 const STATE_RANK = ['blocked', 'error', 'working', 'done', 'idle'];
 
-interface StatusRecord {
-  state?: unknown;
-  app?: unknown;
-  effective_app?: unknown;
-  title?: unknown;
-  msg?: unknown;
-  progress?: unknown;
-}
+type StatusRecord = RexStatusRecord;
+
+/** What a blocked program may say it waits for. */
+const BLOCKED_KINDS = new Set(['permission', 'question', 'auth']);
 
 const text = (value: unknown): string | undefined =>
   typeof value === 'string' && value.trim() !== '' ? value.trim().slice(0, 300) : undefined;
@@ -162,8 +163,10 @@ export function mostUrgentStatus(records: readonly StatusRecord[] | null | undef
     if (rank >= bestRank) continue;
     bestRank = rank;
     const progress = typeof record.progress === 'number' && Number.isFinite(record.progress) ? record.progress : undefined;
+    const kind = state === 'blocked' ? text(record.kind) : undefined;
     best = {
       state,
+      ...(kind && BLOCKED_KINDS.has(kind) ? { kind } : {}),
       ...(text(record.effective_app) ?? text(record.app) ? { app: text(record.effective_app) ?? text(record.app) } : {}),
       ...(text(record.title) ? { title: text(record.title) } : {}),
       ...(text(record.msg) ? { message: text(record.msg) } : {}),
@@ -185,6 +188,29 @@ function layoutOf(node: RexViewLayout | undefined, terminals: ReadonlySet<string
   return node.block_id && terminals.has(node.block_id) ? { terminal: node.block_id } : undefined;
 }
 
+/** The end of an id, which Rex names a window or a terminal by when it has no name: `Window 89abcdef`. */
+const idTail = (id: string) => id.slice(-8).toLowerCase();
+
+/**
+ * Whether a window's label is one somebody gave it. Until then a window is
+ * called `Window` and the end of its id, which tells a person nothing.
+ */
+export function windowNamed(window: Pick<RexViewWindow, 'window_id' | 'label'>): boolean {
+  const label = window.label?.trim();
+  return !!label && label.toLowerCase() !== `window ${idTail(window.window_id)}`;
+}
+
+/**
+ * Whether a terminal's label is one somebody gave it. A new terminal is
+ * called after its flavor, `shell`, and one whose name was taken away after
+ * its id: `Block 89abcdef`.
+ */
+export function terminalNamed(block: Pick<RexViewBlock, 'block_id' | 'label' | 'flavor'>): boolean {
+  const label = block.label?.trim().toLowerCase();
+  if (!label || label === `block ${idTail(block.block_id)}`) return false;
+  return label !== (block.flavor?.split('.').pop()?.toLowerCase() ?? 'shell');
+}
+
 /** A session as Muxus lists it, from the server's view of it and what its terminals say of themselves. */
 export function sessionFromView(view: RexView, details: ReadonlyMap<string, TerminalDetails> = new Map()): RexSession {
   const windows: RexWindow[] = (view.windows ?? []).map((window) => {
@@ -192,7 +218,12 @@ export function sessionFromView(view: RexView, details: ReadonlyMap<string, Term
     for (const layer of window.layers ?? []) {
       for (const block of layer.blocks ?? []) {
         if (block.creator_name !== undefined && block.creator_name !== REX_TERMINAL) continue;
-        terminals.push({ id: block.block_id, label: block.label ?? 'terminal', ...details.get(block.block_id) });
+        terminals.push({
+          id: block.block_id,
+          label: block.label ?? 'terminal',
+          ...(terminalNamed(block) ? { named: true } : {}),
+          ...details.get(block.block_id),
+        });
       }
     }
     const ids = new Set(terminals.map((terminal) => terminal.id));
@@ -202,6 +233,7 @@ export function sessionFromView(view: RexView, details: ReadonlyMap<string, Term
     return {
       id: window.window_id,
       label: window.label ?? 'window',
+      ...(windowNamed(window) ? { named: true } : {}),
       ...(window.focused_block_id && ids.has(window.focused_block_id) ? { focused: window.focused_block_id } : {}),
       terminals,
       ...(layout ? { layout } : {}),
@@ -221,15 +253,18 @@ const MAX_DETAILED_TERMINALS = 200;
 async function terminalDetails(control: RexControl, sessionId: string, blockId: string): Promise<TerminalDetails> {
   const ask = <T>(method: string) => control.terminal<T>(sessionId, blockId, method).catch(() => undefined);
   const [title, process, status] = await Promise.all([
-    ask<{ title?: string }>('title'),
-    ask<{ foreground?: { name?: string; cwd?: string } | null; child?: { name?: string; cwd?: string } | null }>('process'),
+    ask<{ title?: string; owner?: RexTitleOwner | null }>('title'),
+    ask<{ foreground?: RexProcess | null; child?: RexProcess | null }>('process'),
     ask<{ records?: StatusRecord[] | null }>('program_status'),
   ]);
   const program = process?.foreground ?? process?.child ?? undefined;
   const urgent = mostUrgentStatus(status?.records);
+  const shown = plainTitle(title?.title);
+  const called = programName(program);
   return {
-    ...(text(title?.title) ? { title: text(title?.title) } : {}),
-    ...(text(program?.name) ? { process: text(program?.name) } : {}),
+    ...(shown ? { title: shown } : {}),
+    ...(shown && titleByProgram(title?.owner) ? { titled: true } : {}),
+    ...(called ? { process: called } : {}),
     ...(text(program?.cwd) ? { cwd: text(program?.cwd) } : {}),
     ...(urgent ? { status: urgent } : {}),
   };
@@ -401,6 +436,20 @@ export async function runRexAction(control: RexControl, action: Exclude<RexActio
       }
       case 'rename-session':
         await control.request('session.set_label', { session_id: action.session, label: action.name });
+        return done();
+      case 'rename-window':
+        await control.request('session.set_window_label', {
+          session_id: action.session,
+          window_id: action.window,
+          label: action.name,
+        });
+        return done();
+      case 'rename-terminal':
+        await control.request('session.set_block_label', {
+          session_id: action.session,
+          block_id: action.block,
+          label: action.name,
+        });
         return done();
       case 'close-terminal':
         await control.request('block.close', { session_id: action.session, block_id: action.block });

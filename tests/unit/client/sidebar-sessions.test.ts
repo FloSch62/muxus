@@ -101,6 +101,30 @@ describe('the rows beneath a host', () => {
     expect(built.liveTabs).toBe(3);
   });
 
+  it('call a terminal by the name it or its window was given, and are found by it', () => {
+    const dev: RexSession = {
+      id: 'session:dev',
+      label: 'dev',
+      windows: [
+        {
+          id: 'window:1',
+          label: 'Window ddea9ec8',
+          terminals: [terminal('server', { label: 'Server', named: true, process: 'node' }), terminal('sh', { process: 'zsh' })],
+        },
+        { id: 'window:2', label: 'Tests', named: true, terminals: [terminal('tests', { process: 'vitest' })] },
+      ],
+    };
+    const rows = (needle = '') =>
+      buildHostSessions({ key: BUILD.key, rex: listing(BUILD, [dev, session('other')]), tabs: [], needle }).rows;
+    expect(rows()[0]!.children?.map((row) => row.label)).toEqual(['Server', 'zsh', 'Tests']);
+    // Searching for a window's name finds the terminal in it, and nothing else of the session.
+    expect(rows('tests').map((row) => row.label)).toEqual(['dev']);
+    expect(rows('tests')[0]!.children?.map((row) => row.label)).toEqual(['Tests']);
+    expect(rows('server')[0]!.children?.map((row) => row.label)).toEqual(['Server']);
+    // The name Rex made up for a window finds nothing.
+    expect(rows('ddea9ec8')).toEqual([]);
+  });
+
   it('say whether the sessions are read now or were last seen', () => {
     const stale = buildHostSessions({ key: BUILD.key, rex: listing(BUILD, [session('work')], { state: 'offline', reason: 'login' }), tabs: [] });
     expect(stale.rows[0]!.row).toMatchObject({ live: false });

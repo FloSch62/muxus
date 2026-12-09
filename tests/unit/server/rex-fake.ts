@@ -22,7 +22,10 @@ export interface FakeBlock {
   /** What `format vt` answers with. */
   screen: string;
   title: string;
-  process: { name: string; cwd: string };
+  /** The process that set the title, as the server tells it. */
+  titleOwner?: { pid: number; name: string };
+  /** The program in the foreground, as the server describes a process. */
+  process: { name: string; cwd: string; pid?: number; argv0?: string; invoked_path?: string; script?: string };
   /** How the terminal's program ended, on a terminal the server kept listed after it. */
   exit?: number;
   status: Array<Record<string, unknown>>;
@@ -114,6 +117,8 @@ export class FakeRex {
   maxWritesInFlight = 0;
 
   private readonly clients = new Set<Client>();
+  /** Requests passed on to a client that it has not answered yet. */
+  private readonly passedOn = new Map<string, (reply: { result?: unknown; error?: { code: string; message: string } }) => void>();
   private readonly tickets = new Map<string, FakeBlock>();
   private readonly blobs = new Map<number, Buffer>();
   private nextBlob = 1;
@@ -187,16 +192,62 @@ export class FakeRex {
     const session: FakeSession = {
       id: `session:${randomUUID()}`,
       label,
-      windows: windows.map((window, index) => ({
-        id: `window:${randomUUID()}`,
-        label: window.label ?? `Window ${index + 1}`,
-        focused: window.blocks[0]?.id,
-        blocks: window.blocks,
-        ...(window.layout ? { layout: window.layout } : {}),
-      })),
+      windows: windows.map((window) => {
+        const id = `window:${randomUUID()}`;
+        return {
+          id,
+          label: window.label ?? defaultWindowLabel(id),
+          focused: window.blocks[0]?.id,
+          blocks: window.blocks,
+          ...(window.layout ? { layout: window.layout } : {}),
+        };
+      }),
     };
     this.sessions.push(session);
     return session;
+  }
+
+  /** Rename a session the way a program in it does with `rex session rename`. */
+  rename(session: FakeSession, label: string): void {
+    session.label = label;
+    this.event(session.id, 'session_label_changed', { label });
+    this.event(session.id, 'session_view_changed', { revision: 1 });
+  }
+
+  /** A terminal says something of itself: its title, its program, what the program reports. */
+  blockEvent(block: FakeBlock, name: string, payload: Record<string, unknown>): void {
+    const session = this.sessions.find((candidate) => candidate.windows.some((window) => window.blocks.includes(block)));
+    if (!session) return;
+    // Only the clients attached to the session hear of its terminals; one that watches all sessions does not.
+    this.event(session.id, 'block_event', { block_id: block.id, creator_name: TERMINAL, name, payload }, true);
+  }
+
+  /**
+   * Pass a request on to the client that owns a terminal, as `rex open` does
+   * for a link, and resolve to what the client answers.
+   */
+  perform(
+    block: FakeBlock,
+    action: string,
+    args: Record<string, unknown>,
+    type = 'client_perform_requested',
+  ): Promise<{ result?: unknown; error?: { code: string; message: string } }> {
+    const session = this.sessions.find((candidate) => candidate.windows.some((window) => window.blocks.includes(block)));
+    const client = [...this.clients].find((candidate) => candidate.id === block.owner);
+    if (!session || !client) return Promise.reject(new Error('no client owns the terminal'));
+    const callId = `call:${randomUUID()}`;
+    return new Promise((resolve) => {
+      this.passedOn.set(callId, resolve);
+      client.socket.send(
+        JSON.stringify({
+          type: 'event',
+          payload: {
+            type,
+            payload: { call_id: callId, action, args, origin: 'cli', session_id: session.id, block_id: block.id },
+          },
+        }),
+      );
+    });
   }
 
   /** The program in a terminal prints something. */
@@ -305,9 +356,9 @@ export class FakeRex {
     socket.on('error', () => undefined);
   }
 
-  private event(sessionId: string, type: string, payload: Record<string, unknown>): void {
+  private event(sessionId: string, type: string, payload: Record<string, unknown>, attachedOnly = false): void {
     for (const client of this.clients) {
-      if (!client.all && !client.attached.has(sessionId)) continue;
+      if (!client.attached.has(sessionId) && (attachedOnly || !client.all)) continue;
       client.socket.send(
         JSON.stringify({
           type: 'event',
@@ -357,7 +408,7 @@ export class FakeRex {
               block_id: block.id,
               label: block.label,
               creator_name: TERMINAL,
-              flavor: 'shell',
+              flavor: `${TERMINAL}.shell`,
             })),
           },
         ],
@@ -395,12 +446,8 @@ export class FakeRex {
       case 'session.new_window': {
         const session = this.usable(client, payload.session_id);
         const block = this.addBlock();
-        const window: FakeWindow = {
-          id: `window:${randomUUID()}`,
-          label: `Window ${session.windows.length + 1}`,
-          focused: block.id,
-          blocks: [block],
-        };
+        const id = `window:${randomUUID()}`;
+        const window: FakeWindow = { id, label: defaultWindowLabel(id), focused: block.id, blocks: [block] };
         session.windows.push(window);
         return { window_id: window.id, block_ids: [block.id] };
       }
@@ -413,8 +460,31 @@ export class FakeRex {
         return { block_ids: [block.id], split_ids: [`split:${randomUUID()}`] };
       }
       case 'session.set_label':
-        this.usable(client, payload.session_id).label = payload.label;
+        this.rename(this.usable(client, payload.session_id), payload.label);
         return {};
+      case 'session.set_window_label': {
+        const session = this.usable(client, payload.session_id);
+        const window = session.windows.find((candidate) => candidate.id === payload.window_id);
+        if (!window) throw new Refusal('not_found', `window not found: ${payload.window_id}`, 404);
+        // An empty label gives the window its own name back.
+        window.label = payload.label || defaultWindowLabel(window.id);
+        this.event(session.id, 'window_label_changed', { window_id: window.id, label: window.label });
+        return {};
+      }
+      case 'session.set_block_label': {
+        const session = this.usable(client, payload.session_id);
+        const block = this.block(session, payload.block_id);
+        block.label = payload.label || `Block ${block.id.slice(-8)}`;
+        this.event(session.id, 'session_view_changed', { revision: 1 });
+        return {};
+      }
+      case 'client.reply': {
+        const waiting = this.passedOn.get(payload.call_id);
+        if (!waiting) throw new Refusal('not_found', `no such call: ${payload.call_id}`, 404);
+        this.passedOn.delete(payload.call_id);
+        waiting({ ...('result' in payload ? { result: payload.result } : {}), ...(payload.error ? { error: payload.error } : {}) });
+        return {};
+      }
       case 'block.close': {
         const session = this.usable(client, payload.session_id);
         this.closeBlock(this.block(session, payload.block_id));
@@ -508,7 +578,7 @@ export class FakeRex {
         return { id: args.id, data: all.subarray(args.offset, end).toString('utf8'), total: all.length, eof: end >= all.length };
       }
       case 'title':
-        return { title: block.title };
+        return { title: block.title, ...(block.title && block.titleOwner ? { owner: block.titleOwner } : {}) };
       case 'process':
         return block.exit === undefined
           ? { last_exit: null, foreground: block.process, child: block.process }
@@ -553,6 +623,11 @@ export class FakeRex {
       socket.on('error', () => undefined);
     });
   }
+}
+
+/** What the server calls a window nobody named: `Window` and the end of its id. */
+function defaultWindowLabel(id: string): string {
+  return `Window ${id.slice(-8)}`;
 }
 
 /** The end of a page of at most `end` bytes that, like the server's, never splits a character. */

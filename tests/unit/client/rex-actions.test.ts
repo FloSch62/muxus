@@ -4,15 +4,27 @@ import type { RexSession } from '@muxus/shared';
 const rexAct = vi.hoisted(() => vi.fn());
 const closeEndedRexTabs = vi.hoisted(() => vi.fn());
 
-vi.mock('../../../client/src/rex-sessions.js', () => ({
-  rexAct,
-  closeEndedRexTabs,
-  newRexSession: vi.fn(),
-  rexTerminalName: (terminal: { label: string }) => terminal.label,
-  rexTerminals: (session: RexSession) => session.windows.flatMap((window) => window.terminals),
-}));
+vi.mock('../../../client/src/rex-sessions.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../client/src/rex-sessions.js')>();
+  return {
+    rexAct,
+    closeEndedRexTabs,
+    newRexSession: vi.fn(),
+    rexGivenName: actual.rexGivenName,
+    rexTerminalName: actual.rexTerminalName,
+    rexTerminals: actual.rexTerminals,
+    rexWindowName: actual.rexWindowName,
+    rexWindowOf: actual.rexWindowOf,
+  };
+});
 
-import { askCloseRexTerminal, askCloseRexWindow, askEndRexSession } from '../../../client/src/rex-actions.js';
+import {
+  askCloseRexTerminal,
+  askCloseRexWindow,
+  askEndRexSession,
+  askRenameRexTerminal,
+  askRenameRexWindow,
+} from '../../../client/src/rex-actions.js';
 import { useDialogStore } from '../../../client/src/state/dialogs.js';
 import type { EnvironmentHost } from '../../../client/src/state/environments.js';
 import { usePrefsStore } from '../../../client/src/state/prefs.js';
@@ -24,7 +36,7 @@ const SESSION: RexSession = {
   windows: [
     {
       id: 'window:1',
-      label: 'Window 1',
+      label: 'Window ddea9ec8',
       terminals: [
         { id: 'block:a', label: 'shell' },
         { id: 'block:b', label: 'logs' },
@@ -121,5 +133,132 @@ describe('ending something on a Rex server', () => {
     rexAct.mockResolvedValue(undefined);
     await askEndRexSession(HOST, SESSION);
     expect(closeEndedRexTabs).not.toHaveBeenCalled();
+  });
+});
+
+describe('naming a window or a terminal', () => {
+  const prompt = () => {
+    const head = useDialogStore.getState().queue[0];
+    if (head?.kind !== 'prompt') throw new Error('expected a question for a name');
+    return head;
+  };
+  const type = async (value: string | null) => {
+    useDialogStore.getState().resolveHead(value);
+    await settle();
+  };
+  /** The session with a second window that holds one terminal. */
+  const withTests = (named: boolean): RexSession => ({
+    ...SESSION,
+    windows: [
+      ...SESSION.windows,
+      {
+        id: 'window:2',
+        label: named ? 'Tests' : 'Window 0a1b2c3d',
+        ...(named ? { named: true } : {}),
+        terminals: [{ id: 'block:t', label: 'shell', process: 'vitest' }],
+        layout: { terminal: 'block:t' },
+      },
+    ],
+  });
+
+  it('calls a window nobody named by its place, and names it', async () => {
+    const asked = askRenameRexWindow(HOST, SESSION, WINDOW);
+    await settle();
+    // Rex's own name for the window is no name to start from.
+    expect(prompt()).toMatchObject({ title: 'Rename Window 1', initialValue: '', allowEmpty: true });
+    await type(' Tests ');
+    await asked;
+    expect(rexAct).toHaveBeenCalledWith(HOST, {
+      kind: 'rex',
+      action: 'rename-window',
+      session: 'session:work',
+      window: 'window:1',
+      name: 'Tests',
+    });
+  });
+
+  it('takes a window’s name away with an empty one, and changes nothing without a change', async () => {
+    const session = withTests(true);
+    const window = session.windows[1]!;
+    let asked = askRenameRexWindow(HOST, session, window);
+    await settle();
+    expect(prompt()).toMatchObject({ title: 'Rename Tests', initialValue: 'Tests' });
+    await type('Tests');
+    await asked;
+    expect(rexAct).not.toHaveBeenCalled();
+
+    asked = askRenameRexWindow(HOST, session, window);
+    await settle();
+    await type(null);
+    await asked;
+    expect(rexAct).not.toHaveBeenCalled();
+
+    asked = askRenameRexWindow(HOST, session, window);
+    await settle();
+    await type('');
+    await asked;
+    expect(rexAct).toHaveBeenCalledWith(HOST, {
+      kind: 'rex',
+      action: 'rename-window',
+      session: 'session:work',
+      window: 'window:2',
+      name: '',
+    });
+  });
+
+  it('names a terminal that shares its window itself', async () => {
+    const asked = askRenameRexTerminal(HOST, SESSION, TERMINAL);
+    await settle();
+    expect(prompt()).toMatchObject({ title: 'Rename shell', initialValue: '' });
+    await type('Server');
+    await asked;
+    expect(rexAct).toHaveBeenCalledWith(HOST, {
+      kind: 'rex',
+      action: 'rename-terminal',
+      session: 'session:work',
+      block: 'block:a',
+      name: 'Server',
+    });
+  });
+
+  it('names a terminal that has its window to itself through the window, as Rex’s own tabs are named', async () => {
+    const session = withTests(true);
+    const asked = askRenameRexTerminal(HOST, session, session.windows[1]!.terminals[0]!);
+    await settle();
+    expect(prompt()).toMatchObject({ title: 'Rename Tests', initialValue: 'Tests' });
+    await type('Unit tests');
+    await asked;
+    expect(rexAct).toHaveBeenCalledWith(HOST, {
+      kind: 'rex',
+      action: 'rename-window',
+      session: 'session:work',
+      window: 'window:2',
+      name: 'Unit tests',
+    });
+  });
+
+  it('renames a terminal that has a name of its own, whatever its window is called', async () => {
+    const session = withTests(true);
+    session.windows[1]!.terminals[0] = { id: 'block:t', label: 'Watcher', named: true };
+    const asked = askRenameRexTerminal(HOST, session, session.windows[1]!.terminals[0]!);
+    await settle();
+    expect(prompt()).toMatchObject({ title: 'Rename Watcher', initialValue: 'Watcher' });
+    await type('');
+    await asked;
+    expect(rexAct).toHaveBeenCalledWith(HOST, {
+      kind: 'rex',
+      action: 'rename-terminal',
+      session: 'session:work',
+      block: 'block:t',
+      name: '',
+    });
+  });
+
+  it('asks before closing a window by the name the list shows', async () => {
+    const asked = askCloseRexWindow(HOST, SESSION, WINDOW);
+    await settle();
+    expect(question().title).toBe('Close Window 1?');
+    await answer(false);
+    await asked;
   });
 });

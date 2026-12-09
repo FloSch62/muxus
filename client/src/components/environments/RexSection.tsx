@@ -4,13 +4,15 @@ import PlayArrowOutlinedIcon from '@mui/icons-material/PlayArrowOutlined';
 import PushPinOutlinedIcon from '@mui/icons-material/PushPinOutlined';
 import TerminalOutlinedIcon from '@mui/icons-material/TerminalOutlined';
 import ViewQuiltOutlinedIcon from '@mui/icons-material/ViewQuiltOutlined';
-import type { RexEnvironment, RexSession, RexTerminal } from '@muxus/shared';
+import type { RexEnvironment, RexSession, RexTerminal, RexWindow } from '@muxus/shared';
 import {
   askCloseRexTerminal,
   askCloseRexWindow,
   askEndRexSession,
   askNewRexSession,
   askRenameRexSession,
+  askRenameRexTerminal,
+  askRenameRexWindow,
 } from '../../rex-actions.js';
 import {
   newRexTerminal,
@@ -22,7 +24,10 @@ import {
   rexMostUrgent,
   rexStatusLabel,
   rexTerminalName,
+  rexWhereabouts,
   rexTerminals,
+  rexWaitsFor,
+  rexWindowName,
   splitRexTerminal,
 } from '../../rex-sessions.js';
 import type { EnvironmentHost } from '../../state/environments.js';
@@ -39,8 +44,15 @@ function matches(filter: string, ...values: Array<string | undefined>): boolean 
   return !filter || values.some((value) => value?.toLowerCase().includes(filter));
 }
 
-function terminalMatches(filter: string, terminal: RexTerminal): boolean {
-  return matches(filter, terminal.label, terminal.title, terminal.process, terminal.cwd);
+function terminalMatches(filter: string, terminal: RexTerminal, window?: RexWindow): boolean {
+  return matches(
+    filter,
+    terminal.label,
+    terminal.title,
+    terminal.process,
+    terminal.cwd,
+    window?.named ? window.label : undefined,
+  );
 }
 
 function plural(count: number, noun: string): string {
@@ -74,10 +86,12 @@ function TerminalLine({
       detail={whereabouts(terminal, name)}
       status={rexStatusLabel(terminal.status)}
       hint={[
+        ['Name', terminal.named ? terminal.label : undefined],
         ['Program', terminal.process],
         ['Directory', terminal.cwd],
         ['Title', terminal.title],
         ['Reports', terminal.status?.message ?? terminal.status?.title],
+        ['Waits for', rexWaitsFor(terminal.status)],
         ['By', terminal.status?.app],
       ]}
       onOpen={attach}
@@ -91,8 +105,8 @@ function TerminalLine({
               {
                 label: 'New terminal below',
                 onClick: () => void splitRexTerminal(host, session, terminal, 'down'),
-                divider: true,
               },
+              { label: 'Rename…', onClick: () => void askRenameRexTerminal(host, session, terminal), divider: true },
               { label: 'Close terminal…', onClick: () => void askCloseRexTerminal(host, session, terminal), destructive: true },
             ]}
           />
@@ -126,7 +140,8 @@ export function RexSection({ environment, ...props }: SectionProps & { environme
 
   const sessions = environment.sessions.filter(
     (session) =>
-      matches(filter, session.label) || rexTerminals(session).some((terminal) => terminalMatches(filter, terminal)),
+      matches(filter, session.label) ||
+      session.windows.some((window) => window.terminals.some((terminal) => terminalMatches(filter, terminal, window))),
   );
   if (filter && sessions.length === 0) return null;
 
@@ -195,7 +210,7 @@ export function RexSection({ environment, ...props }: SectionProps & { environme
                   title={session.label}
                   detail={
                     single
-                      ? [single.process, single.cwd].filter(Boolean).join(' · ') || undefined
+                      ? rexWhereabouts(session, single) || undefined
                       : terminals.length === 0
                         ? 'empty'
                         : `${showWindows ? `${plural(windows.length, 'window')} · ` : ''}${plural(terminals.length, 'terminal')}`
@@ -208,6 +223,7 @@ export function RexSection({ environment, ...props }: SectionProps & { environme
                     ['Directory', single?.cwd],
                     ['Title', single?.title],
                     ['Reports', urgent?.message ?? urgent?.title],
+                    ['Waits for', rexWaitsFor(urgent)],
                   ]}
                   onOpen={openSession}
                   actions={
@@ -243,7 +259,7 @@ export function RexSection({ environment, ...props }: SectionProps & { environme
                 {sessionOpen
                   ? windows.map((window) => {
                       const shown = window.terminals.filter(
-                        (terminal) => matches(filter, session.label) || terminalMatches(filter, terminal),
+                        (terminal) => matches(filter, session.label) || terminalMatches(filter, terminal, window),
                       );
                       if (shown.length === 0) return null;
                       if (!showWindows) {
@@ -254,6 +270,7 @@ export function RexSection({ environment, ...props }: SectionProps & { environme
                       const windowKey = `${sessionKey}/${window.id}`;
                       const windowOpen = expansion.isOpen(windowKey, true);
                       const openWindow = () => openRexWindow(host, session, window);
+                      const windowName = rexWindowName(session, window);
                       return (
                         <Fragment key={window.id}>
                           <TreeLine
@@ -261,7 +278,7 @@ export function RexSection({ environment, ...props }: SectionProps & { environme
                             open={windowOpen}
                             onToggle={() => expansion.toggle(windowKey, true)}
                             icon={<RexStateIcon terminals={window.terminals} />}
-                            title={window.label}
+                            title={windowName}
                             detail={plural(window.terminals.length, 'terminal')}
                             status={rexStatusLabel(rexMostUrgent(window.terminals))}
                             onOpen={openWindow}
@@ -269,8 +286,13 @@ export function RexSection({ environment, ...props }: SectionProps & { environme
                               <>
                                 <LineAction label="Open with its layout" Icon={ViewQuiltOutlinedIcon} onClick={openWindow} />
                                 <LineMenu
-                                  label={`More actions for ${window.label}`}
+                                  label={`More actions for ${windowName}`}
                                   entries={[
+                                    {
+                                      label: 'Rename…',
+                                      onClick: () => void askRenameRexWindow(host, session, window),
+                                      divider: true,
+                                    },
                                     {
                                       label: 'Close window…',
                                       onClick: () => void askCloseRexWindow(host, session, window),

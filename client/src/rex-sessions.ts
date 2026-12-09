@@ -39,24 +39,98 @@ export function rexTerminals(session: RexSession): RexTerminal[] {
 
 /**
  * A title that only says where a shell is: `user@host: ~/dir`, as a shell's
- * prompt writes it unless told otherwise. A terminal is listed beneath its
- * host with its directory beside it, so such a title would say both again,
- * and at length.
+ * prompt writes it unless told otherwise, or the directory alone. A terminal
+ * is listed beneath its host with its directory beside it, so such a title
+ * would say both again, and at length.
  */
-const PROMPT_TITLE = /^[^\s@:]+@[^\s@:]+(?::\s*[~/].*)?$/;
+const WHERE_TITLE = /^(?:[^\s@:]+@[^\s@:]+(?::\s*[~/].*)?|[~/]\S*)$/;
 
 /**
- * What a terminal is best called: the title its program gave it, else the
- * program, else Rex's own name for it. A title that is only the shell's
- * `user@host: directory` is no name, and the program is taken instead.
+ * The title of a terminal where it says what runs in it. The title a program
+ * set does, whatever it looks like: `user@host` from a program is a shell
+ * somewhere else. One a shell wrote at its prompt, or one nobody can say who
+ * set, does unless it only says where the shell is.
  */
-export function rexTerminalName(terminal: RexTerminal): string {
-  const title = terminal.title && !PROMPT_TITLE.test(terminal.title.trim()) ? terminal.title : undefined;
-  return title || terminal.process || terminal.label;
+export function rexOwnTitle(terminal: Pick<RexTerminal, 'title' | 'titled'>): string | undefined {
+  const title = terminal.title?.trim();
+  if (!title) return undefined;
+  return terminal.titled || !WHERE_TITLE.test(title) ? title : undefined;
 }
 
-/** The tab of a terminal: the session, and the terminal too when the session has several. */
+/** The window of a session that holds a terminal. */
+export function rexWindowOf(session: RexSession, terminal: Pick<RexTerminal, 'id'>): RexWindow | undefined {
+  return session.windows.find((window) => window.terminals.some((candidate) => candidate.id === terminal.id));
+}
+
+/**
+ * The name somebody gave a terminal, a person or a program in it: its own
+ * (`rex block rename`, `rex split --label`), or the one of its window when it
+ * has the window to itself (`rex window rename`, `rex window new Tests`).
+ */
+export function rexGivenName(terminal: RexTerminal, window?: RexWindow): string | undefined {
+  if (terminal.named) return terminal.label;
+  return window?.named && window.terminals.length === 1 ? window.label : undefined;
+}
+
+/**
+ * What a terminal is called beyond its program: the name it was given, else
+ * the title its program set.
+ */
+export function rexCalled(terminal: RexTerminal, window?: RexWindow): string | undefined {
+  return rexGivenName(terminal, window) ?? rexOwnTitle(terminal);
+}
+
+/**
+ * What a terminal is best called: the name it was given, else the title its
+ * program gave it, else the program, else Rex's own name for it. A title that
+ * is only the shell's `user@host: directory` is no name, and the program is
+ * taken instead.
+ */
+export function rexTerminalName(terminal: RexTerminal, window?: RexWindow): string {
+  return rexCalled(terminal, window) || terminal.process || terminal.label;
+}
+
+const sameName = (one: string, other: string) => one.trim().toLowerCase() === other.trim().toLowerCase();
+
+/**
+ * What a session's only terminal is called, where that says more than the
+ * session's own name. A program that names its session after what it does
+ * mostly sets its title to the same.
+ */
+export function rexOnlyTerminalCalled(session: RexSession, terminal: RexTerminal): string | undefined {
+  const called = rexCalled(terminal, rexWindowOf(session, terminal));
+  return called && !sameName(called, session.label) ? called : undefined;
+}
+
+/**
+ * What tells a session with one terminal from its neighbours, beside its
+ * name: what the terminal is called or else its program, and where it runs.
+ */
+export function rexWhereabouts(session: RexSession, terminal: RexTerminal | undefined): string {
+  if (!terminal) return '';
+  return [rexOnlyTerminalCalled(session, terminal) ?? terminal.process, terminal.cwd].filter(Boolean).join(' · ');
+}
+
+/**
+ * What a window is called in a list: the name it was given, else its place
+ * among the session's windows that hold a terminal, which are the ones a list
+ * shows. Rex's own name for a window is made from its id.
+ */
+export function rexWindowName(session: RexSession, window: RexWindow): string {
+  if (window.named) return window.label;
+  const listed = session.windows.filter((candidate) => candidate.terminals.length > 0 || candidate.id === window.id);
+  return `Window ${listed.findIndex((candidate) => candidate.id === window.id) + 1}`;
+}
+
+/**
+ * The tab of a terminal: the session, and what the terminal is called, by
+ * the name it was given or the title its program set. A terminal that is
+ * called nothing is told from the others of its session by its program, and
+ * one that has the session to itself needs no telling.
+ */
 export function rexTabTitle(session: RexSession, terminal: RexTerminal): string {
+  const called = rexOnlyTerminalCalled(session, terminal);
+  if (called) return `${session.label} · ${called}`;
   if (rexTerminals(session).length < 2) return session.label;
   return `${session.label} · ${terminal.process || terminal.label}`;
 }
@@ -80,6 +154,29 @@ export function rexStatusLabel(status: RexProgramStatus | undefined): string | u
     default:
       return status.state;
   }
+}
+
+/** What a program that waits for the person waits for, where it said: for a tooltip, not for the row. */
+export function rexWaitsFor(status: RexProgramStatus | undefined): string | undefined {
+  if (status?.state !== 'blocked') return undefined;
+  switch (status.kind) {
+    case 'permission':
+      return 'your permission';
+    case 'question':
+      return 'your answer';
+    case 'auth':
+      return 'you to sign in';
+    default:
+      return undefined;
+  }
+}
+
+/** What a report says beyond the few words of the status column, for its tooltip. */
+export function rexStatusHint(status: RexProgramStatus | undefined): string | undefined {
+  if (!status) return undefined;
+  const waits = rexWaitsFor(status);
+  const parts = [waits ? `Waiting for ${waits}` : undefined, status.message ?? status.title].filter(Boolean);
+  return parts.length > 0 ? parts.join(': ') : undefined;
 }
 
 /** The report that matters most among several terminals: one waiting for the user, then a failure, then work. */
@@ -386,6 +483,65 @@ export function rexTabAttached(tabId: string, terminal: { session: string; block
   store.setRexTerminal(tabId, terminal);
   if (!tab || !profile || !started || !terminal.name) return;
   store.update(tabId, { title: profile.kind === 'local' ? terminal.name : `${terminal.name} · ${tab.title}` });
+}
+
+/** The saved Rex host a tab's terminal runs on, when its sessions are listed. */
+function rexHostOfTab(tab: Pick<TerminalTab, 'profile'>): EnvironmentHost | undefined {
+  for (const record of Object.values(useRexHostsStore.getState().hosts)) {
+    const host = rexRecordHost(record);
+    if (rexTargetOn(tab, host)) return host;
+  }
+  return undefined;
+}
+
+/** How often a host is read again because its server said that something changed. */
+const NEWS_READ_MS = 700;
+/** Hosts with a reading on the way for news, and whether more news came in since it was asked for. */
+const newsReads = new Map<string, { timer: ReturnType<typeof setTimeout>; again: boolean }>();
+
+function readForNews(host: EnvironmentHost): void {
+  const under = newsReads.get(host.key);
+  if (under) {
+    under.again = true;
+    return;
+  }
+  const entry = {
+    // A reading that is on its way may have been taken before the news.
+    again: reading.has(host.key),
+    timer: setTimeout(() => {
+      newsReads.delete(host.key);
+      if (entry.again) readForNews(host);
+    }, NEWS_READ_MS),
+  };
+  newsReads.set(host.key, entry);
+  void refreshRex(host);
+}
+
+/**
+ * The server of the session a tab shows said that something about it changed.
+ * With a `name` the session was renamed, by a person or by a program in it:
+ * the tab asks for it by that name from now on, and a title Muxus gave the
+ * tab follows at once. Either way the host is read again right away, so the
+ * lists and the other tabs of the session say the same without waiting for
+ * the next look, and also while no list is on screen to look.
+ */
+export function rexTabNews(tabId: string, name?: string): void {
+  const store = useTabsStore.getState();
+  const tab = store.tabs.find((candidate) => candidate.id === tabId);
+  const profile = tab?.profile;
+  if (!tab || !profile || (profile.kind !== 'ssh' && profile.kind !== 'local')) return;
+  const target = profile.environment;
+  if (target?.kind !== 'rex' || !target.session || !target.block) return;
+  const host = rexHostOfTab(tab);
+  if (name && name !== target.name) {
+    store.setRexTerminal(tabId, { session: target.session, block: target.block, name });
+    // Where the host's sessions are listed the reading below renames the tab,
+    // as it knows the session's terminals. Without one the name is all there is.
+    if (!host && target.name && (tab.title === target.name || tab.title.startsWith(`${target.name} · `))) {
+      store.update(tabId, { title: `${name}${tab.title.slice(target.name.length)}` });
+    }
+  }
+  if (host) readForNews(host);
 }
 
 /** Whether a tab shows a Rex terminal, which closing it leaves running. */
@@ -991,9 +1147,11 @@ export function followRexReading(previous: RexHostRecord, record: RexHostRecord)
     const earlierTerminal = earlier && rexTerminals(earlier).find((candidate) => candidate.id === target.block);
     if (!terminal || !earlier || !earlierTerminal) continue;
     const title = rexTitleOn(host, session, terminal);
-    if (title !== tab.title && tab.title === rexTitleOn(before, earlier, earlierTerminal)) {
-      store.update(tab.id, { title });
-    }
+    if (title === tab.title) continue;
+    // Muxus's own: what it would have written then, or the session's name alone.
+    const own =
+      tab.title === rexTitleOn(before, earlier, earlierTerminal) || tab.title === `${earlier.label}${hostSuffix(before)}`;
+    if (own) store.update(tab.id, { title });
   }
 }
 

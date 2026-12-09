@@ -560,6 +560,16 @@ export const terminalClientMessageSchema = z.discriminatedUnion('op', [
       .max(256)
       .optional(),
   }),
+  /**
+   * How a `rex-open` request went: the link was opened or put before the
+   * person, or it was not, and `message` tells the program that asked why.
+   */
+  z.object({
+    op: z.literal('rex-open-result'),
+    id: z.string().min(1).max(64),
+    ok: z.boolean(),
+    message: z.string().max(500).optional(),
+  }),
 ]);
 export type TerminalClientMessage = z.infer<typeof terminalClientMessageSchema>;
 
@@ -655,6 +665,19 @@ export type TerminalServerMessage =
     }
   /** Answer to `send-break`; `message` says why the BREAK did not go out. */
   | { op: 'break-result'; ok: boolean; message?: string }
+  /**
+   * What a Rex server says of the session a tab is attached to, as it happens.
+   * With `name` the session was renamed, by a person or by a program in it.
+   * Without, something else the lists show of it changed, such as a window's
+   * name, a terminal's title or what a program reports: worth reading again.
+   */
+  | { op: 'rex-session'; name?: string }
+  /**
+   * A program in the Rex terminal asked for a link to be opened on the
+   * computer the person sits at: `rex open`, which a Rex terminal also sets
+   * as `$BROWSER`. The program waits for `rex-open-result`.
+   */
+  | { op: 'rex-open'; id: string; url: string }
   | {
       op: 'exit';
       code?: number;

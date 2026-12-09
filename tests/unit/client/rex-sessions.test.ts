@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RexEnvironment, RexSession, RexTerminal, SshProfile } from '@muxus/shared';
 import { apiFetch } from '../../../client/src/api/http.js';
 import { environmentLaunchItems, rememberedRexLaunchItems } from '../../../client/src/environment-launcher.js';
@@ -20,11 +20,16 @@ import {
   rexMostUrgent,
   rexProfile,
   rexSessionTabs,
+  rexStatusHint,
   rexStatusLabel,
+  rexTabNews,
   rexTabs,
   rexTabTitle,
+  rexOwnTitle,
   rexTerminalName,
   rexWaiting,
+  rexWhereabouts,
+  rexWindowName,
   splitRexTerminal,
 } from '../../../client/src/rex-sessions.js';
 import {
@@ -142,10 +147,109 @@ describe('what the panel says about a terminal', () => {
     }
   });
 
+  it('calls a terminal by the name it was given before anything its program says', () => {
+    expect(rexTerminalName(terminal('a', { label: 'Logs', named: true, title: 'tail -f app.log', process: 'tail' }))).toBe('Logs');
+    // A label Rex made up is no name: the program still says more.
+    expect(rexTerminalName(terminal('a', { label: 'shell', process: 'tail' }))).toBe('tail');
+    // A terminal that has a named window to itself goes by the window's name.
+    const tests = { id: 'window:t', label: 'Tests', named: true, terminals: [terminal('t', { process: 'vitest' })] };
+    expect(rexTerminalName(tests.terminals[0]!, tests)).toBe('Tests');
+    const shared = { ...tests, terminals: [terminal('t', { process: 'vitest' }), terminal('u', { process: 'zsh' })] };
+    expect(rexTerminalName(shared.terminals[0]!, shared)).toBe('vitest');
+    // Its own name comes before the window's.
+    const own = { ...tests, terminals: [terminal('t', { label: 'Watcher', named: true })] };
+    expect(rexTerminalName(own.terminals[0]!, own)).toBe('Watcher');
+    // A window Rex named after its id gives no name.
+    const unnamed = { id: 'window:u', label: 'Window ddea9ec8', terminals: [terminal('t', { process: 'zsh' })] };
+    expect(rexTerminalName(unnamed.terminals[0]!, unnamed)).toBe('zsh');
+  });
+
+  it('puts a given name in the tab’s title in place of the program', () => {
+    const session = work();
+    session.windows[0]!.terminals[1] = terminal('b', { label: 'Server', named: true, process: 'node' });
+    session.windows[1] = { ...session.windows[1]!, label: 'Tests', named: true };
+    expect(rexTabTitle(session, session.windows[0]!.terminals[1]!)).toBe('work · Server');
+    expect(rexTabTitle(session, session.windows[1]!.terminals[0]!)).toBe('work · Tests');
+    expect(rexTabTitle(session, session.windows[0]!.terminals[0]!)).toBe('work · notes.md');
+  });
+
+  it('calls a window by its name, or by its place in the session', () => {
+    const session = work();
+    session.windows[0] = { ...session.windows[0]!, label: 'Window ddea9ec8' };
+    session.windows[1] = { ...session.windows[1]!, label: 'Tests', named: true };
+    expect(rexWindowName(session, session.windows[0]!)).toBe('Window 1');
+    expect(rexWindowName(session, session.windows[1]!)).toBe('Tests');
+  });
+
+  it('says in a tooltip what a waiting program waits for', () => {
+    expect(rexStatusHint({ state: 'blocked', kind: 'permission', message: 'Run the tests?' })).toBe(
+      'Waiting for your permission: Run the tests?',
+    );
+    expect(rexStatusHint({ state: 'blocked', kind: 'auth' })).toBe('Waiting for you to sign in');
+    expect(rexStatusHint({ state: 'blocked', kind: 'question', title: 'Deploy' })).toBe('Waiting for your answer: Deploy');
+    expect(rexStatusHint({ state: 'working', kind: 'permission', title: 'Building' })).toBe('Building');
+    expect(rexStatusHint({ state: 'blocked' })).toBeUndefined();
+    expect(rexStatusHint(undefined)).toBeUndefined();
+  });
+
   it('titles a tab after the session, and the terminal too when there are several', () => {
     expect(rexTabTitle(single(), single().windows[0]!.terminals[0]!)).toBe('deploys');
-    expect(rexTabTitle(work(), work().windows[0]!.terminals[0]!)).toBe('work · vim');
+    // By the title its program set, else by the program, else by Rex's name for it.
+    expect(rexTabTitle(work(), work().windows[0]!.terminals[0]!)).toBe('work · notes.md');
+    expect(rexTabTitle(work(), work().windows[0]!.terminals[1]!)).toBe('work · bash');
     expect(rexTabTitle(work(), work().windows[0]!.terminals[2]!)).toBe('work · logs');
+  });
+
+  it('adds what the program calls its work to the tab of a session with one terminal', () => {
+    const titled = (extra: Partial<RexTerminal>, label = 'polished-forest'): [RexSession, RexTerminal] => {
+      const only = terminal('x', { process: 'tool', ...extra });
+      return [{ ...single(), label, windows: [{ id: 'window:9', label: 'w', terminals: [only] }] }, only];
+    };
+    expect(rexTabTitle(...titled({ title: 'Fix the login redirect', titled: true }))).toBe(
+      'polished-forest · Fix the login redirect',
+    );
+    // A name it was given comes first.
+    expect(rexTabTitle(...titled({ label: 'Review', named: true, title: 'Fix the login redirect', titled: true }))).toBe(
+      'polished-forest · Review',
+    );
+    // A program that named the session after its work says nothing new with its title.
+    expect(rexTabTitle(...titled({ title: 'Fix the Login Redirect', titled: true }, 'fix the login redirect'))).toBe(
+      'fix the login redirect',
+    );
+    // A shell at its prompt: the session's name is all there is to say.
+    expect(rexTabTitle(...titled({ title: 'alice@build-01:~', process: 'zsh' }))).toBe('polished-forest');
+    expect(rexTabTitle(...titled({ process: 'zsh' }))).toBe('polished-forest');
+  });
+
+  it('takes a title for a name by who set it', () => {
+    // A program's title is its own, also when it looks like a prompt: a shell somewhere else.
+    expect(rexOwnTitle({ title: 'alice@db-01:~', titled: true })).toBe('alice@db-01:~');
+    expect(rexOwnTitle({ title: '~/src/edge', titled: true })).toBe('~/src/edge');
+    // A shell's only says where it is, as the directory beside it does.
+    for (const title of ['alice@build-01:~', 'alice@build-01', '~', '~/src/edge', '/var/log']) {
+      expect(rexOwnTitle({ title }), title).toBeUndefined();
+    }
+    // Unless somebody had it say more.
+    expect(rexOwnTitle({ title: 'Server logs' })).toBe('Server logs');
+    expect(rexOwnTitle({ title: ' make test ' })).toBe('make test');
+    expect(rexOwnTitle({ title: '  ' })).toBeUndefined();
+    expect(rexOwnTitle({})).toBeUndefined();
+  });
+
+  it('says beside a session with one terminal what the terminal is called, or its program, and where it runs', () => {
+    const session = (extra: Partial<RexTerminal>): [RexSession, RexTerminal] => {
+      const only = terminal('x', extra);
+      return [{ ...single(), windows: [{ id: 'window:9', label: 'w', terminals: [only] }] }, only];
+    };
+    expect(rexWhereabouts(...session({ process: 'zsh', cwd: '~/src', title: 'alice@build-01:~/src' }))).toBe('zsh · ~/src');
+    expect(rexWhereabouts(...session({ process: 'tool', cwd: '~/src', title: 'Fix the login redirect', titled: true }))).toBe(
+      'Fix the login redirect · ~/src',
+    );
+    // The session's own name is on the row already.
+    expect(rexWhereabouts(...session({ process: 'tool', cwd: '~/src', title: 'Deploys', titled: true }))).toBe('tool · ~/src');
+    expect(rexWhereabouts(...session({ label: 'Logs', named: true, process: 'tail' }))).toBe('Logs');
+    expect(rexWhereabouts(...session({}))).toBe('');
+    expect(rexWhereabouts(single(), undefined)).toBe('');
   });
 
   it('puts a program’s report in a few words', () => {
@@ -224,7 +328,7 @@ describe('opening', () => {
     const session = work();
     const id = openRexTerminal(BUILD, session, session.windows[0]!.terminals[0]!);
     const tab = tabs().find((candidate) => candidate.id === id)!;
-    expect(tab.title).toBe('work · vim · build-01');
+    expect(tab.title).toBe('work · notes.md · build-01');
     expect(tab.color).toBe('#22c55e');
     expect(tab.profile).toEqual({
       kind: 'ssh',
@@ -254,7 +358,7 @@ describe('opening', () => {
     expect(opened).toHaveLength(3);
     expect(shape(useTabsStore.getState().root)).toEqual({
       horizontal: 0.3,
-      panes: [['work · vim'], { vertical: 0.6, panes: [['work · bash'], ['work · logs']] }],
+      panes: [['work · notes.md'], { vertical: 0.6, panes: [['work · bash'], ['work · logs']] }],
     });
     expect(opened.map(targetOf)).toEqual([
       { kind: 'rex', session: 'session:work', block: 'block:a', name: 'work' },
@@ -272,7 +376,7 @@ describe('opening', () => {
     expect(tabs().some((tab) => tab.id === before)).toBe(true);
     expect(shape(useTabsStore.getState().root)).toEqual({
       horizontal: 0.3,
-      panes: [['zsh', 'work · vim'], { vertical: 0.6, panes: [['work · bash'], ['work · logs']] }],
+      panes: [['zsh', 'work · notes.md'], { vertical: 0.6, panes: [['work · bash'], ['work · logs']] }],
     });
   });
 
@@ -281,7 +385,7 @@ describe('opening', () => {
     const window = { ...session.windows[0]!, layout: { terminal: 'block:a' } };
     const opened = openRexWindow(LOCAL, session, window);
     expect(opened).toHaveLength(3);
-    expect(shape(useTabsStore.getState().root)).toEqual(['work · vim', 'work · bash', 'work · logs']);
+    expect(shape(useTabsStore.getState().root)).toEqual(['work · notes.md', 'work · bash', 'work · logs']);
   });
 
   it('opens a session as its one terminal, or a first shell', () => {
@@ -299,10 +403,10 @@ describe('opening', () => {
     openRexSession(LOCAL, session);
     expect(shape(useTabsStore.getState().root)).toEqual({
       horizontal: 0.3,
-      panes: [['work · vim', 'work · shell'], { vertical: 0.6, panes: [['work · bash'], ['work · logs']] }],
+      panes: [['work · notes.md', 'work · shell'], { vertical: 0.6, panes: [['work · bash'], ['work · logs']] }],
     });
     // The window the server shows is the one on screen.
-    expect(useTabsStore.getState().activeId).toBe(tabs().find((tab) => tab.title === 'work · vim')!.id);
+    expect(useTabsStore.getState().activeId).toBe(tabs().find((tab) => tab.title === 'work · notes.md')!.id);
     expect(tabs().map((tab) => targetOf(tab.id))).toEqual(
       ['a', 'b', 'c', 'd'].map((id) => ({ kind: 'rex', session: 'session:work', block: `block:${id}`, name: 'work' })),
     );
@@ -310,7 +414,7 @@ describe('opening', () => {
     // Another window in front on the server: its terminal is, and the tabs keep the server's order.
     useTabsStore.setState({ tabs: [], root: { id: 'pane-test', type: 'pane', activeTabId: null }, activePaneId: 'pane-test' });
     openRexSession(LOCAL, { ...session, activeWindow: 'window:2' });
-    expect(shape(useTabsStore.getState().root)).toEqual(['work · vim', 'work · bash', 'work · logs', 'work · shell']);
+    expect(shape(useTabsStore.getState().root)).toEqual(['work · notes.md', 'work · bash', 'work · logs', 'work · shell']);
     expect(useTabsStore.getState().activeId).toBe(tabs().find((tab) => tab.title === 'work · shell')!.id);
   });
 
@@ -348,12 +452,12 @@ describe('opening', () => {
     openRexSession(BUILD, session);
     expect(shape(useTabsStore.getState().root)).toMatchObject({
       panes: [
-        ['work · logs · build-01', 'work · vim · build-01', 'work · bash · build-01', 'work · shell · build-01'],
+        ['work · logs · build-01', 'work · notes.md · build-01', 'work · bash · build-01', 'work · shell · build-01'],
         ['shell'],
       ],
     });
     // The first of what was added is in front; what was open stays as it was.
-    expect(useTabsStore.getState().activeId).toBe(tabs().find((tab) => tab.title === 'work · vim · build-01')!.id);
+    expect(useTabsStore.getState().activeId).toBe(tabs().find((tab) => tab.title === 'work · notes.md · build-01')!.id);
     expect(tabs().some((tab) => tab.id === logs)).toBe(true);
 
     // All of it is open now: asked again, nothing more opens.
@@ -408,7 +512,7 @@ describe('the tabs of a session', () => {
     useTabsStore.getState().open(BUILD.profile!, 'build-01');
 
     expect(titles(rexTabs(tabs(), BUILD))).toEqual([
-      'work · vim · build-01',
+      'work · notes.md · build-01',
       'work · bash · build-01',
       'work · logs · build-01',
       'work · shell · build-01',
@@ -421,7 +525,7 @@ describe('the tabs of a session', () => {
     // From one of its tabs: the others of the same session on the same host.
     const logs = tabs().find((tab) => tab.title === 'work · logs · build-01')!;
     expect(titles(rexSessionTabs(tabs(), logs))).toEqual([
-      'work · vim · build-01',
+      'work · notes.md · build-01',
       'work · bash · build-01',
       'work · logs · build-01',
       'work · shell · build-01',
@@ -443,7 +547,7 @@ describe('the tabs of a session', () => {
     expect(await closeRexTabs(BUILD, work())).toBe(4);
     expect(titles(tabs())).toEqual([
       'deploys · build-01',
-      'work · vim · build-02',
+      'work · notes.md · build-02',
       'work · bash · build-02',
       'work · logs · build-02',
       'work · shell · build-02',
@@ -554,7 +658,7 @@ describe('tabs of what was ended from here', () => {
   it('close with the terminals named, and no others of the session', async () => {
     openRexSession(BUILD, work());
     await closeEndedRexTabs(BUILD, work(), ['block:b', 'block:d']);
-    expect(tabs().map((tab) => tab.title)).toEqual(['work · vim · build-01', 'work · logs · build-01']);
+    expect(tabs().map((tab) => tab.title)).toEqual(['work · notes.md · build-01', 'work · logs · build-01']);
     // The same session on another host is another session.
     openRexSession(LOCAL, single());
     await closeEndedRexTabs(BUILD, single());
@@ -578,7 +682,7 @@ describe('tabs that follow what is read', () => {
     read([work()]);
     openRexWindow(BUILD, work(), work().windows[0]!);
     expect(tabs().map((tab) => tab.title)).toEqual([
-      'work · vim · build-01',
+      'work · notes.md · build-01',
       'work · bash · build-01',
       'work · logs · build-01',
     ]);
@@ -586,10 +690,38 @@ describe('tabs that follow what is read', () => {
     later.windows[0]!.terminals[1] = terminal('b', { process: 'make' });
     read([later]);
     expect(tabs().map((tab) => tab.title)).toEqual([
-      'work · vim · build-01',
+      'work · notes.md · build-01',
       'work · make · build-01',
       'work · logs · build-01',
     ]);
+  });
+
+  it('take up the title a program sets in a session’s only terminal, and drop it when the program is gone', () => {
+    read([single()]);
+    openRexSession(BUILD, single());
+    expect(tabs().map((tab) => tab.title)).toEqual(['deploys · build-01']);
+    const busy = single();
+    busy.windows[0]!.terminals[0] = terminal('x', { process: 'tool', title: 'Fix the login redirect', titled: true });
+    read([busy]);
+    expect(tabs().map((tab) => tab.title)).toEqual(['deploys · Fix the login redirect · build-01']);
+    const next = single();
+    next.windows[0]!.terminals[0] = terminal('x', { process: 'tool', title: 'Write the tests', titled: true });
+    read([next]);
+    expect(tabs().map((tab) => tab.title)).toEqual(['deploys · Write the tests · build-01']);
+    read([single()]);
+    expect(tabs().map((tab) => tab.title)).toEqual(['deploys · build-01']);
+  });
+
+  it('follow from a title that is the session’s name alone, as tabs were titled before', () => {
+    const busy = single();
+    busy.windows[0]!.terminals[0] = terminal('x', { process: 'tool', title: 'Fix the login redirect', titled: true });
+    read([busy]);
+    openRexSession(BUILD, busy);
+    useTabsStore.getState().update(tabs()[0]!.id, { title: 'deploys · build-01' });
+    const next = single();
+    next.windows[0]!.terminals[0] = terminal('x', { process: 'tool', title: 'Write the tests', titled: true });
+    read([next]);
+    expect(tabs().map((tab) => tab.title)).toEqual(['deploys · Write the tests · build-01']);
   });
 
   it('keep a title the person gave them, and still learn the new name', () => {
@@ -608,6 +740,86 @@ describe('tabs that follow what is read', () => {
     const before = tabs();
     read([]);
     read([{ ...single(), id: 'session:other', label: 'rollouts' }]);
+    expect(tabs()).toBe(before);
+  });
+});
+
+describe('what a session’s server says while a tab shows it', () => {
+  const rexOf = (sessions: RexSession[]): RexEnvironment => ({ kind: 'rex', running: true, sessions });
+  const settled = () => vi.advanceTimersByTimeAsync(0);
+
+  // News is read for at most once in a while: each test starts with that wait over.
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(async () => {
+    apiFetchMock.mockResolvedValue({});
+    await vi.runAllTimersAsync();
+    vi.useRealTimers();
+  });
+
+  it('renames the tab at once when a program renames its session, and reads the host again', async () => {
+    useRexHostsStore.getState().remember(LOCAL, rexOf([single()]));
+    openRexSession(LOCAL, single());
+    const id = tabs()[0]!.id;
+    expect(tabs()[0]!.title).toBe('deploys');
+    apiFetchMock.mockResolvedValue({ environment: rexOf([{ ...single(), label: 'fix-login-redirect' }]) });
+    rexTabNews(id, 'fix-login-redirect');
+    // The tab asks for the session by its new name before anything was read.
+    expect(targetOf(id)).toMatchObject({ session: 'session:one', name: 'fix-login-redirect' });
+    await settled();
+    expect(apiFetchMock).toHaveBeenCalledWith('/api/environments/local/rex');
+    expect(tabs()[0]!.title).toBe('fix-login-redirect');
+    expect(useRexHostsStore.getState().hosts.local!.sessions[0]!.label).toBe('fix-login-redirect');
+  });
+
+  it('keeps a title the person typed, and still knows the new name', async () => {
+    useRexHostsStore.getState().remember(LOCAL, rexOf([single()]));
+    openRexSession(LOCAL, single());
+    const id = tabs()[0]!.id;
+    useTabsStore.getState().update(id, { title: 'my deploys' });
+    apiFetchMock.mockResolvedValue({ environment: rexOf([{ ...single(), label: 'rollouts' }]) });
+    rexTabNews(id, 'rollouts');
+    await settled();
+    expect(tabs()[0]!.title).toBe('my deploys');
+    expect(targetOf(id)).toMatchObject({ name: 'rollouts' });
+  });
+
+  it('reads the host once for news that comes in a burst, and once more for what came meanwhile', async () => {
+    useRexHostsStore.getState().remember(LOCAL, rexOf([work()]));
+    openRexTerminal(LOCAL, work(), work().windows[0]!.terminals[0]!);
+    const id = tabs()[0]!.id;
+    apiFetchMock.mockResolvedValue({ environment: rexOf([work()]) });
+    rexTabNews(id);
+    rexTabNews(id);
+    rexTabNews(id);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(apiFetchMock).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(apiFetchMock).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(apiFetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('renames a tab of a host whose sessions are not listed from the name alone', () => {
+    const id = useTabsStore
+      .getState()
+      .open(rexProfile(BUILD, { session: 'session:one', block: 'block:x', name: 'deploys' }), 'deploys · build-01');
+    rexTabNews(id, 'rollouts');
+    expect(tabs()[0]!.title).toBe('rollouts · build-01');
+    expect(targetOf(id)).toMatchObject({ name: 'rollouts' });
+    expect(apiFetchMock).not.toHaveBeenCalled();
+    // A title of the person's own stays.
+    useTabsStore.getState().update(id, { title: 'prod' });
+    rexTabNews(id, 'releases');
+    expect(tabs()[0]!.title).toBe('prod');
+  });
+
+  it('leaves tabs that show no Rex terminal alone', () => {
+    const id = useTabsStore.getState().open({ kind: 'ssh', target: 'build-01' }, 'build-01');
+    const before = tabs();
+    rexTabNews(id, 'rollouts');
+    rexTabNews('no-such-tab', 'rollouts');
     expect(tabs()).toBe(before);
   });
 });

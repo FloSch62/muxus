@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { RexGone, RexTerminal, focusedTerminal } from '../../../server/src/rex/terminal.js';
+import { RexGone, RexTerminal, focusedTerminal, type RexTerminalNotice } from '../../../server/src/rex/terminal.js';
 import type { RexView } from '../../../server/src/rex/protocol.js';
 import { FakeRex, type FakeBlock, type FakeSession } from './rex-fake.js';
 
@@ -665,5 +665,211 @@ describe('endings', () => {
     expect(text()).toBe(`${RESET}s`);
     terminal.resume();
     await expect.poll(text).toBe(`${RESET}sheld`);
+  });
+});
+
+describe('what the programs report', () => {
+  it('follows the screen it draws, so a window that attaches late knows who waits for the person', async () => {
+    const { block, session } = one('Run the tests? [y/n] ');
+    block.status = [
+      { id: 'build', state: 'done', app: 'make', title: 'Built', updated_at: '2026-01-01T10:00:00Z' },
+      {
+        id: 'tests',
+        state: 'blocked',
+        kind: 'permission',
+        app: 'make',
+        effective_app: 'runner',
+        title: 'Tests',
+        msg: 'Run the tests?',
+        updated_at: '2026-01-01T10:00:05Z',
+      },
+      { id: 'lint', state: 'working', progress: 40, app: 'make', updated_at: '2026-01-01T10:00:02Z' },
+    ];
+    const { text } = await attach(session, block);
+    const title = Buffer.from('Tests').toString('base64');
+    const msg = Buffer.from('Run the tests?').toString('base64');
+    // What is over is not told again: a window would announce it as news. The rest comes oldest first.
+    expect(text()).toBe(
+      `${RESET}Run the tests? [y/n] ` +
+        '\x1b]7501;state=working:id=lint:progress=40:app=make\x1b\\' +
+        `\x1b]7501;state=blocked:id=tests:kind=permission:app=runner:title=${title}:msg=${msg}\x1b\\`,
+    );
+  });
+
+  it('is left out where the server does not keep it', async () => {
+    const { block, session } = one('alice@box:~$ ');
+    rex.refuse('program_status');
+    const { text } = await attach(session, block);
+    expect(text()).toBe(`${RESET}alice@box:~$ `);
+  });
+
+  it('never carries a control character or an id a window cannot read into the output', async () => {
+    const { block, session } = one('');
+    block.status = [
+      { id: 'a b', state: 'working', app: 'make' },
+      { state: 'blocked', app: 'bad app', title: 'one\x1b]0;two\x07', msg: 'x'.repeat(5000) },
+    ];
+    const { text } = await attach(session, block);
+    const reports = text().slice(RESET.length);
+    expect(reports.split('\x1b\\').filter(Boolean)).toHaveLength(1);
+    expect(reports.startsWith('\x1b]7501;state=blocked:title=')).toBe(true);
+    const fields = Object.fromEntries(
+      reports.slice('\x1b]7501;'.length, -2).split(':').map((pair) => pair.split(/=(.*)/s).slice(0, 2)),
+    );
+    expect(Buffer.from(fields.title, 'base64').toString('utf8')).toBe('one ]0;two');
+    expect(Buffer.from(fields.msg, 'base64').length).toBe(2048);
+    expect(fields.app).toBeUndefined();
+  });
+});
+
+describe('what the server says meanwhile', () => {
+  const heard = (terminal: RexTerminal) => {
+    const notices: RexTerminalNotice[] = [];
+    terminal.onNotice((notice) => notices.push(notice));
+    return notices;
+  };
+
+  it('tells of a session a program renamed, and asks for it by that name from then on', async () => {
+    const { block, session } = one();
+    const { terminal } = await attach(session, block, { sessionName: 'work' });
+    const notices = heard(terminal);
+    rex.rename(session, 'fix-login-redirect');
+    await expect.poll(() => notices).toContainEqual({ type: 'renamed', name: 'fix-login-redirect' });
+    expect(terminal.sessionName).toBe('fix-login-redirect');
+    // The same name again is no news.
+    rex.rename(session, 'fix-login-redirect');
+    await wait(50);
+    expect(notices.filter((notice) => notice.type === 'renamed')).toHaveLength(1);
+  });
+
+  it('tells once of changes that come together, and once more for what follows', async () => {
+    const { block, session } = one();
+    const other = rex.addBlock('shell');
+    session.windows.push({ id: 'window:2', label: 'Tests', focused: other.id, blocks: [other] });
+    const { terminal } = await attach(session, block);
+    const notices = heard(terminal);
+    for (const state of ['working', 'blocked', 'working', 'done', 'idle']) {
+      rex.blockEvent(other, 'program_status_changed', { id: 'x', record: { state } });
+    }
+    await wait(60);
+    expect(notices).toEqual([{ type: 'changed' }]);
+    await expect.poll(() => notices, { timeout: 1500 }).toEqual([{ type: 'changed' }, { type: 'changed' }]);
+    await wait(350);
+    expect(notices).toHaveLength(2);
+  });
+
+  it('takes a program that only counts its progress up for no news', async () => {
+    const { block, session } = one();
+    const { terminal } = await attach(session, block);
+    const notices = heard(terminal);
+    rex.blockEvent(block, 'program_status_changed', { id: 'build', record: { state: 'working', app: 'make', progress: 1 } });
+    await expect.poll(() => notices).toHaveLength(1);
+    await wait(300);
+    for (let progress = 2; progress <= 40; progress += 1) {
+      rex.blockEvent(block, 'program_status_changed', { id: 'build', record: { state: 'working', app: 'make', progress } });
+    }
+    await wait(350);
+    expect(notices).toHaveLength(1);
+    // What it says changes, or it is done, or the report is taken back: that is news again.
+    rex.blockEvent(block, 'program_status_changed', { id: 'build', record: { state: 'working', app: 'make', msg: 'Linking', progress: 41 } });
+    await expect.poll(() => notices).toHaveLength(2);
+    await wait(300);
+    rex.blockEvent(block, 'program_status_removed', { ids: ['build'], reason: 'cleared' });
+    await expect.poll(() => notices).toHaveLength(3);
+    await wait(300);
+    rex.blockEvent(block, 'program_status_changed', { id: 'build', record: { state: 'working', app: 'make', msg: 'Linking', progress: 42 } });
+    await expect.poll(() => notices).toHaveLength(4);
+  });
+
+  it('takes a title a shell sets again at every prompt for no news', async () => {
+    const { block, session } = one();
+    const { terminal } = await attach(session, block);
+    const notices = heard(terminal);
+    rex.blockEvent(block, 'title_changed', { title: 'alice@box: ~', owner: { pid: 127, name: 'bash' } });
+    await expect.poll(() => notices).toHaveLength(1);
+    await wait(300);
+    rex.blockEvent(block, 'title_changed', { title: 'alice@box: ~', owner: { pid: 127, name: 'bash' } });
+    rex.blockEvent(block, 'bell', {});
+    rex.blockEvent(block, 'clipboard_written', { bytes: 12 });
+    await wait(80);
+    expect(notices).toHaveLength(1);
+    rex.blockEvent(block, 'title_changed', { title: 'vim notes.md', owner: { pid: 300, name: 'vim.basic' } });
+    rex.blockEvent(block, 'process_changed', { generation: 2, foreground: { name: 'vim', cwd: '/home/alice' } });
+    await expect.poll(() => notices.length, { timeout: 1500 }).toBeGreaterThan(1);
+  });
+
+  it('takes a spinner that turns ahead of a title for no news, and a link’s other name for none', async () => {
+    const { block, session } = one();
+    const { terminal } = await attach(session, block);
+    const notices = heard(terminal);
+    const owner = { pid: 323, name: '2.1.340' };
+    rex.blockEvent(block, 'title_changed', { title: '\u2733 Fix the login redirect', owner });
+    await expect.poll(() => notices).toHaveLength(1);
+    await wait(300);
+    for (const frame of ['\u2802', '\u2810', '\u2802', '\u2810', '\u2733']) {
+      rex.blockEvent(block, 'title_changed', { title: `${frame} Fix the login redirect`, owner });
+    }
+    await wait(350);
+    expect(notices).toHaveLength(1);
+    // The program by the name it was started by: the file behind the link changing is nothing a list shows.
+    rex.blockEvent(block, 'process_changed', { generation: 2, foreground: { pid: 323, name: '2.1.340', argv0: 'tool', cwd: '/src' } });
+    await expect.poll(() => notices).toHaveLength(2);
+    await wait(300);
+    rex.blockEvent(block, 'process_changed', { generation: 3, foreground: { pid: 323, name: '2.1.341', argv0: 'tool', cwd: '/src' } });
+    await wait(350);
+    expect(notices).toHaveLength(2);
+    // What the title says changing is news, and so is who says it.
+    rex.blockEvent(block, 'title_changed', { title: '\u2802 Write the tests', owner });
+    await expect.poll(() => notices).toHaveLength(3);
+    await wait(300);
+    rex.blockEvent(block, 'title_changed', { title: 'Write the tests', owner: { pid: 127, name: 'bash' } });
+    await expect.poll(() => notices).toHaveLength(4);
+  });
+
+  it('hears nothing of another session, and nothing after it closed', async () => {
+    const { block, session } = one();
+    const elsewhere = rex.addSession('other', [{ blocks: [rex.addBlock('shell')] }]);
+    const { terminal } = await attach(session, block);
+    const notices = heard(terminal);
+    rex.rename(elsewhere, 'renamed');
+    await wait(60);
+    expect(notices).toEqual([]);
+    terminal.close();
+    rex.rename(session, 'late');
+    await wait(60);
+    expect(notices).toEqual([]);
+  });
+
+  it('passes a link a program wants opened to the window, and the window’s answer back', async () => {
+    const { block, session } = one();
+    const { terminal } = await attach(session, block);
+    const notices = heard(terminal);
+    const opened = rex.perform(block, 'client.url.open', { url: 'https://example.test/login?code=1' });
+    await expect.poll(() => notices).toHaveLength(1);
+    const asked = notices[0] as Extract<RexTerminalNotice, { type: 'open' }>;
+    expect(asked).toMatchObject({ type: 'open', url: 'https://example.test/login?code=1' });
+    terminal.answerOpen(asked.id, { ok: true });
+    expect(await opened).toEqual({ result: null });
+    // One answer per link: a second one goes nowhere.
+    terminal.answerOpen(asked.id, { ok: false, message: 'late' });
+
+    const refused = rex.perform(block, 'client.url.open', { url: 'http://localhost:3000/' });
+    await expect.poll(() => notices).toHaveLength(2);
+    terminal.answerOpen((notices[1] as { id: string }).id, { ok: false, message: 'Opening links is turned off.' });
+    expect(await refused).toEqual({ error: { code: 'refused', message: 'Opening links is turned off.' } });
+  });
+
+  it('answers what no window can do right away', async () => {
+    const { block, session } = one();
+    const { terminal } = await attach(session, block);
+    // Nothing listens yet: there is no window to open a link in.
+    expect((await rex.perform(block, 'client.url.open', { url: 'https://example.test/' })).error?.code).toBe('not_supported');
+    const notices = heard(terminal);
+    expect((await rex.perform(block, 'client.clipboard.read', {})).error?.code).toBe('not_supported');
+    expect((await rex.perform(block, 'client.url.open', {})).error?.code).toBe('refused');
+    expect((await rex.perform(block, 'client.url.open', { url: `https://example.test/${'a'.repeat(3000)}` })).error?.code).toBe(
+      'refused',
+    );
+    expect(notices).toEqual([]);
   });
 });

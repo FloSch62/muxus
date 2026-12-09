@@ -72,6 +72,29 @@ export interface RexSessionEvent {
   payload: Record<string, unknown>;
 }
 
+/**
+ * Something the server asks this client to do and waits for: one of the
+ * client's own actions, for another client's request (`rex open` asks for
+ * `client.url.open`), a call on another server, or a question to the person.
+ */
+export interface RexClientRequest {
+  kind: 'perform' | 'call' | 'prompt';
+  /** Names the request in the answer. */
+  callId: string;
+  /** The action to perform, such as `client.url.open`. */
+  action?: string;
+  args: Record<string, unknown>;
+  /** The session and the terminal the action is about, as whoever asked named them. */
+  sessionId?: string;
+  blockId?: string;
+}
+
+/** How a request the server passed on ended: what the action gave back, or why it was not done. */
+export type RexClientReply = { result: unknown } | { error: { code: string; message: string } };
+
+/** The action behind `rex open`: open a link on the computer the client runs on. */
+export const REX_OPEN_URL_ACTION = 'client.url.open';
+
 // --- session.view -----------------------------------------------------------
 
 export interface RexViewBlock {

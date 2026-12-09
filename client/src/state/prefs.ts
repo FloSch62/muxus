@@ -87,6 +87,8 @@ export type NewSshHostStorage = 'openssh' | 'muxus';
  * should be where the host has Rex.
  */
 export type NewTerminalKind = 'normal' | 'rex' | 'ask';
+/** What happens to a link a program in a Rex terminal asks to have opened here. */
+export type RexOpenLinks = 'ask' | 'open' | 'never';
 
 export const DEFAULT_INACTIVE_PANE_DIM_STRENGTH = 0.15;
 export const MIN_INACTIVE_PANE_DIM_STRENGTH = 0.1;
@@ -259,6 +261,12 @@ export interface PrefsState {
    * offer both kinds; with the other two it opens the kind chosen here.
    */
   newTerminals: NewTerminalKind;
+  /**
+   * What happens when a program in a Rex terminal asks for a link to be
+   * opened on this computer (`rex open`, `$BROWSER`): a question first, the
+   * browser right away, or nothing, which the program is told.
+   */
+  rexOpenLinks: RexOpenLinks;
   /** Dial remote sessions on workspace restore and retry dropped connections. */
   autoReconnectRemote: boolean;
   /** SSH keepalive fallback in seconds; zero relies entirely on ssh_config. */
@@ -395,6 +403,10 @@ export function isNewTerminalKind(value: unknown): value is NewTerminalKind {
   return value === 'normal' || value === 'rex' || value === 'ask';
 }
 
+export function isRexOpenLinks(value: unknown): value is RexOpenLinks {
+  return value === 'ask' || value === 'open' || value === 'never';
+}
+
 export function isSidebarHostView(value: unknown): value is SidebarHostView {
   return value === 'tree' || value === 'list' || value === 'scope';
 }
@@ -497,6 +509,7 @@ export function migratePrefsState(persisted: unknown, version: number): unknown 
   if (typeof state.rexStayConnected !== 'boolean') delete state.rexStayConnected;
   if (typeof state.confirmRexEnd !== 'boolean') delete state.confirmRexEnd;
   if (!isNewTerminalKind(state.newTerminals)) delete state.newTerminals;
+  if (!isRexOpenLinks(state.rexOpenLinks)) delete state.rexOpenLinks;
   if (
     typeof state.environmentsPanelWidth !== 'number' ||
     !Number.isFinite(state.environmentsPanelWidth) ||
@@ -747,6 +760,7 @@ export const usePrefsStore = create<PrefsState>()(
       rexStayConnected: true,
       confirmRexEnd: true,
       newTerminals: 'ask',
+      rexOpenLinks: 'ask',
       autoReconnectRemote: true,
       sshKeepaliveIntervalSeconds: DEFAULT_SSH_KEEPALIVE_INTERVAL_SECONDS,
       sshSessionSummary: false,

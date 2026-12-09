@@ -4,7 +4,7 @@ import {
   openListedRexSession,
   openRexTerminal,
   rexStatusLabel,
-  rexTerminalName,
+  rexTabTitle,
   rexTerminals,
 } from './rex-sessions.js';
 import type { HostEnvironmentsEntry } from './state/environments.js';
@@ -123,15 +123,24 @@ export function environmentLaunchItems(entries: readonly HostEnvironmentsEntry[]
           break;
         case 'rex':
           for (const session of environment.sessions) {
-            const several = rexTerminals(session).length > 1;
             for (const terminal of rexTerminals(session)) {
               const status = rexStatusLabel(terminal.status);
               items.push({
                 id: `environment:${host.key}:rex:${session.id}:${terminal.id}`,
                 kind: 'rex',
-                label: several ? `${session.label} · ${rexTerminalName(terminal)}` : session.label,
+                // As its tab would be titled.
+                label: rexTabTitle(session, terminal),
                 detail: `${where} › Rex session${terminal.process ? ` · ${terminal.process}` : ''}${terminal.cwd ? ` · ${terminal.cwd}` : ''}${status ? ` · ${status}` : ''}`,
-                keywords: ['rex', 'session', 'terminal', session.label, terminal.process ?? '', terminal.title ?? '', where],
+                keywords: [
+                  'rex',
+                  'session',
+                  'terminal',
+                  session.label,
+                  terminal.process ?? '',
+                  terminal.title ?? '',
+                  terminal.named ? terminal.label : '',
+                  where,
+                ],
                 open: () => void openRexTerminal(host, session, terminal),
               });
             }

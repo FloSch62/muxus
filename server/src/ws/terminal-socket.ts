@@ -811,6 +811,25 @@ async function handleSession(
       },
     );
     socket.once('close', terminal.onData((data) => pastePacer.output(data)));
+    // What the server says of the session meanwhile: a new name, a change the
+    // lists show, a link a program wants opened where the person sits.
+    socket.once(
+      'close',
+      terminal.onNotice((notice) => {
+        if (notice.type === 'renamed') sendControl(socket, { op: 'rex-session', name: notice.name });
+        else if (notice.type === 'changed') sendControl(socket, { op: 'rex-session' });
+        else if (socket.readyState === socket.OPEN) sendControl(socket, { op: 'rex-open', id: notice.id, url: notice.url });
+        else terminal.answerOpen(notice.id, { ok: false, message: 'No Muxus window shows this terminal.' });
+      }),
+    );
+    const handleControl = control.onMessage;
+    control.onMessage = (msg) => {
+      if (msg.op !== 'rex-open-result') {
+        handleControl?.(msg);
+        return;
+      }
+      terminal.answerOpen(msg.id, msg.ok ? { ok: true } : { ok: false, ...(msg.message ? { message: msg.message } : {}) });
+    };
     writePastedInput = drainedWriter(terminal);
     app.log.info(
       { host: conn?.host ?? 'local', session: terminal.sessionId, block: terminal.blockId },

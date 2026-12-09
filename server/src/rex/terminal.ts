@@ -3,15 +3,20 @@ import type { TerminalColors } from '@muxus/shared';
 import type { TerminalEnding, TerminalTransport } from '../transports/terminal-transport.js';
 import { RexControl } from './control.js';
 import { RexDataStream } from './data-stream.js';
+import { plainTitle, programName, titleByProgram, type RexProcess, type RexTitleOwner } from './names.js';
+import { liveStatusReports, type RexStatusRecord } from './program-status.js';
 import {
   DATA_CLOSE_BLOCK_CLOSED,
   REX_DATA_PROTOCOL,
+  REX_OPEN_URL_ACTION,
   REX_SHELL_FLAVOR,
   RexError,
   isRexError,
   viewTerminals,
   type RexClientInfo,
+  type RexClientRequest,
   type RexDial,
+  type RexSessionEvent,
   type RexStreamMessage,
   type RexView,
 } from './protocol.js';
@@ -111,6 +116,65 @@ export class RexGone extends Error {
 
 /** How long a terminal whose program ended waits for the server to take it out of its session. */
 const EXIT_TIDY_MS = 500;
+/** How long the stream has to say how a program ended once the server reports its terminal closed. */
+const EXIT_WORD_MS = 250;
+/** Changes that follow one another faster than this are told as one. */
+const CHANGE_GAP_MS = 250;
+/** A link longer than this is not one a person can judge before it opens. */
+const MAX_OPEN_URL_CHARS = 2048;
+/** How long a link is remembered for the window's answer. The server stops waiting for one before that. */
+const OPEN_ANSWER_MS = 30_000;
+
+/** How a terminal ends that the server closed without a program's exit to tell of. */
+const TERMINAL_GONE: TerminalEnding = { reason: 'completed', message: 'The terminal was closed on the Rex server.' };
+
+/** What a terminal's server tells the window that shows it, between attaches. */
+export type RexTerminalNotice =
+  /** The session has another name: a person renamed it, or a program in it did. */
+  | { type: 'renamed'; name: string }
+  /**
+   * Something the lists show of the session changed: a name, a window, a
+   * terminal's title or program, what a program reports.
+   */
+  | { type: 'changed' }
+  /**
+   * A program asked for a link to be opened where the person sits, with
+   * `rex open` or through `$BROWSER`. It waits for {@link RexTerminal.answerOpen}.
+   */
+  | { type: 'open'; id: string; url: string };
+
+/** What of a terminal's own events shows in a list, by the event's name. */
+function shownOf(name: string, fields: Record<string, unknown>): string | undefined {
+  switch (name) {
+    case 'title_changed': {
+      // As a list shows it: a spinner that turns ahead of a title is no other title.
+      const owner = fields.owner as RexTitleOwner | null | undefined;
+      return `${plainTitle(fields.title) ?? ''}\n${titleByProgram(owner) ? 'program' : ''}`;
+    }
+    case 'pwd_changed':
+      return typeof fields.pwd === 'string' ? fields.pwd : '';
+    case 'process_changed': {
+      const foreground = fields.foreground as RexProcess | null | undefined;
+      return `${programName(foreground) ?? ''}\n${typeof foreground?.cwd === 'string' ? foreground.cwd : ''}`;
+    }
+    default:
+      return undefined;
+  }
+}
+
+/** Where a terminal's reports are filed among what it last showed, by the report's id. */
+const STATUS_KEY = 'status:';
+
+/**
+ * What a program's report says apart from how far along it is. Progress alone
+ * is no news: a list that is on screen reads it at its own pace.
+ */
+function statusShown(record: unknown): string {
+  const fields = record && typeof record === 'object' ? (record as Record<string, unknown>) : {};
+  return ['state', 'kind', 'effective_app', 'app', 'title', 'msg']
+    .map((field) => (typeof fields[field] === 'string' ? fields[field] : ''))
+    .join('\n');
+}
 
 /** The terminal a session shows first: the focused one of its active window. */
 export function focusedTerminal(view: RexView): string | undefined {
@@ -172,6 +236,17 @@ export class RexTerminal implements TerminalTransport {
   private colors: TerminalColors | undefined;
   private coloring = false;
 
+  // What the server says of the session while the window is attached.
+  private readonly noticeListeners = new Set<(notice: RexTerminalNotice) => void>();
+  private name: string | undefined;
+  /** What each terminal of the session last showed in a list, by the event that said so. */
+  private readonly shown = new Map<string, Map<string, string>>();
+  private changeTimer: NodeJS.Timeout | undefined;
+  private goneTimer: NodeJS.Timeout | undefined;
+  private changeWaiting = false;
+  /** Links the window was asked to open and has not answered for yet. */
+  private readonly opening = new Map<string, NodeJS.Timeout>();
+
   private constructor(
     private readonly control: RexControl,
     private readonly dial: RexDial,
@@ -179,18 +254,20 @@ export class RexTerminal implements TerminalTransport {
     readonly blockId: string,
     cols: number,
     rows: number,
-    /** What the session is called, for a tab that has to ask for it by name later. */
-    readonly sessionName?: string,
+    sessionName?: string,
   ) {
     this.wanted = { cols, rows };
+    this.name = sessionName;
     control.onClose((reason) => this.finish({ reason: 'disconnected', message: reason }));
     control.onEvent((event) => {
-      if (event.sessionId !== sessionId) return;
-      if (event.type === 'block_closed' && event.payload.block_id === blockId) {
-        // Closed because its program ended: how that went is what the tab says.
-        this.finish(this.exit ?? { reason: 'completed', message: 'The terminal was closed on the Rex server.' });
-      }
+      if (event.sessionId === sessionId) this.sessionEvent(event);
     });
+    control.onClientRequest((request) => this.asked(request));
+  }
+
+  /** What the session is called, for a tab that has to ask for it by name later. */
+  get sessionName(): string | undefined {
+    return this.name;
   }
 
   /** Attach to a terminal of a session and draw its screen. */
@@ -329,6 +406,141 @@ export class RexTerminal implements TerminalTransport {
 
   ending(): TerminalEnding | undefined {
     return this.end;
+  }
+
+  // --- What the server says meanwhile --------------------------------------
+
+  /** Hear what the server says of the session while this window is attached. */
+  onNotice(listener: (notice: RexTerminalNotice) => void): () => void {
+    this.noticeListeners.add(listener);
+    return () => this.noticeListeners.delete(listener);
+  }
+
+  /** Tell the program that asked for a link what became of it. */
+  answerOpen(id: string, outcome: { ok: true } | { ok: false; message?: string }): void {
+    const waiting = this.opening.get(id);
+    if (!waiting) return;
+    clearTimeout(waiting);
+    this.opening.delete(id);
+    this.control.reply(
+      id,
+      outcome.ok
+        ? { result: null }
+        : { error: { code: 'refused', message: outcome.message || 'Muxus did not open the link.' } },
+    );
+  }
+
+  private notify(notice: RexTerminalNotice): void {
+    for (const listener of this.noticeListeners) listener(notice);
+  }
+
+  private sessionEvent(event: RexSessionEvent): void {
+    const payload = event.payload;
+    switch (event.type) {
+      case 'block_closed':
+        if (payload.block_id === this.blockId) {
+          this.blockClosed();
+          return;
+        }
+        if (typeof payload.block_id === 'string') this.shown.delete(payload.block_id);
+        this.changed();
+        return;
+      case 'session_label_changed': {
+        const label = payload.label;
+        if (typeof label === 'string' && label !== '' && label !== this.name) {
+          this.name = label;
+          this.notify({ type: 'renamed', name: label });
+        }
+        this.changed();
+        return;
+      }
+      case 'session_view_changed':
+      case 'window_label_changed':
+      case 'window_created':
+      case 'window_closed':
+      case 'block_created':
+      case 'active_window_changed':
+        this.changed();
+        return;
+      case 'block_event':
+        this.blockEvent(payload);
+        return;
+    }
+  }
+
+  /**
+   * The server took the terminal out of its session. When that is because its
+   * program ended, how it ended is what the tab says, and that comes over the
+   * stream: a connection of its own, so either may be first. The stream gets
+   * a moment to say it, and ends the wait itself when it closes.
+   */
+  private blockClosed(): void {
+    if (this.exit || !this.stream) {
+      this.finish(this.exit ?? TERMINAL_GONE);
+      return;
+    }
+    this.goneTimer ??= setTimeout(() => this.finish(this.exit ?? TERMINAL_GONE), EXIT_WORD_MS);
+  }
+
+  /** An event of one of the session's terminals: news when it changes what a list says of the terminal. */
+  private blockEvent(payload: Record<string, unknown>): void {
+    const blockId = payload.block_id;
+    const name = payload.name;
+    if (typeof blockId !== 'string' || typeof name !== 'string') return;
+    const given = payload.payload;
+    const fields = given && typeof given === 'object' ? (given as Record<string, unknown>) : {};
+    let known = this.shown.get(blockId);
+    if (!known) this.shown.set(blockId, (known = new Map()));
+    if (name === 'program_status_removed') {
+      for (const key of known.keys()) if (key.startsWith(STATUS_KEY)) known.delete(key);
+      this.changed();
+      return;
+    }
+    // A report is filed under its id, the rest under the event that said it.
+    const key = name === 'program_status_changed' ? `${STATUS_KEY}${typeof fields.id === 'string' ? fields.id : ''}` : name;
+    const shown = name === 'program_status_changed' ? statusShown(fields.record) : shownOf(name, fields);
+    if (shown === undefined) return;
+    // A shell sets its title before every prompt, mostly to what it was, and a
+    // program that counts its progress up reports many times a second.
+    if (known.get(key) === shown) return;
+    known.set(key, shown);
+    this.changed();
+  }
+
+  /** Say that something changed: at once, and once more for whatever follows within a moment. */
+  private changed(): void {
+    if (this.closed) return;
+    if (this.changeTimer) {
+      this.changeWaiting = true;
+      return;
+    }
+    this.notify({ type: 'changed' });
+    this.changeTimer = setTimeout(() => {
+      this.changeTimer = undefined;
+      if (!this.changeWaiting) return;
+      this.changeWaiting = false;
+      this.changed();
+    }, CHANGE_GAP_MS);
+    this.changeTimer.unref();
+  }
+
+  /** A request the server passed on. Opening a link is the one a window can do. */
+  private asked(request: RexClientRequest): boolean {
+    if (request.kind !== 'perform' || request.action !== REX_OPEN_URL_ACTION) return false;
+    if (this.closed || this.noticeListeners.size === 0) return false;
+    const url = request.args.url;
+    if (typeof url !== 'string' || url === '' || url.length > MAX_OPEN_URL_CHARS) {
+      this.control.reply(request.callId, {
+        error: { code: 'refused', message: 'Muxus was asked to open a link it cannot read.' },
+      });
+      return true;
+    }
+    const id = request.callId;
+    const timer = setTimeout(() => this.opening.delete(id), OPEN_ANSWER_MS);
+    timer.unref();
+    this.opening.set(id, timer);
+    this.notify({ type: 'open', id, url });
+    return true;
   }
 
   // --- Size ----------------------------------------------------------------
@@ -492,6 +704,9 @@ export class RexTerminal implements TerminalTransport {
       }
     }
     if (this.closed) return;
+    // The rendering holds what the programs printed, not what they reported about themselves.
+    const reports = await this.statusReports();
+    if (this.closed) return;
     // The rendering names the alternate screen among its modes when a full-screen program has it.
     this.behindAlternate = ENTERS_ALTERNATE_SCREEN.test(screen);
     this.carry = '';
@@ -501,11 +716,24 @@ export class RexTerminal implements TerminalTransport {
     const consumed = this.seen - held.length;
     const after = held.subarray(Math.max(0, Math.min(held.length, cut - consumed)));
     this.drawing = false;
-    this.emit(Buffer.from(RESET + screen, 'utf8'));
+    this.emit(Buffer.from(RESET + screen + reports, 'utf8'));
     if (after.length > 0) {
       this.emit(after);
       if (this.behindAlternate) this.watchAlternateScreen(after);
     }
+  }
+
+  /**
+   * What the programs in the terminal say they are doing right now, as the
+   * reports a window reads from the output. A window draws the screen after a
+   * reset, which takes what it knew of the programs with it, and one that
+   * attaches while a program waits for the person has never heard of it.
+   */
+  private async statusReports(): Promise<string> {
+    const status = await this.control
+      .terminal<{ records?: RexStatusRecord[] | null }>(this.sessionId, this.blockId, 'program_status')
+      .catch(() => undefined);
+    return liveStatusReports(status?.records);
   }
 
   /** The screen and scrollback as escape sequences; `answered` runs when the server has taken the reading. */
@@ -576,7 +804,8 @@ export class RexTerminal implements TerminalTransport {
     this.stream = undefined;
     if (this.closed) return;
     if (code === DATA_CLOSE_BLOCK_CLOSED) {
-      this.finish({ reason: 'completed', message: 'The terminal was closed on the Rex server.' });
+      // The stream is in order: a program that ended has said so before this.
+      this.finish(this.exit ?? TERMINAL_GONE);
       return;
     }
     if (code === 1000) {
@@ -628,9 +857,15 @@ export class RexTerminal implements TerminalTransport {
     this.held = [];
     this.input = '';
     for (const resolve of this.drained.splice(0)) resolve();
+    clearTimeout(this.changeTimer);
+    clearTimeout(this.goneTimer);
+    for (const timer of this.opening.values()) clearTimeout(timer);
+    this.opening.clear();
+    this.shown.clear();
     this.dataListeners.clear();
     this.closeListeners.clear();
     this.errorListeners.clear();
+    this.noticeListeners.clear();
   }
 }
 

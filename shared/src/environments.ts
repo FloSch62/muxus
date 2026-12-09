@@ -365,6 +365,8 @@ export interface LibvirtEnvironment {
 export interface RexProgramStatus {
   /** idle, working, done, blocked, error. */
   state: string;
+  /** What a blocked program waits for, when it said: permission, question or auth. */
+  kind?: string;
   /** The program that reported it, when it said. */
   app?: string;
   title?: string;
@@ -375,11 +377,18 @@ export interface RexProgramStatus {
 
 export interface RexTerminal {
   id: string;
-  /** The name Rex gives it, such as "shell". */
+  /** The name Rex has for it: one it was given, such as "Logs", or Rex's own, such as "shell". */
   label: string;
-  /** The title its program set. */
+  /** The label was given by a person or a program. Rex's own says nothing about the terminal. */
+  named?: boolean;
+  /** The title a program set, without a mark ahead of it that only says how the program stands. */
   title?: string;
-  /** The program in the foreground, such as "vim". */
+  /**
+   * A program run in the terminal set the title, not a shell at its prompt:
+   * it says what the program is doing, where a shell's says where the shell is.
+   */
+  titled?: boolean;
+  /** The program in the foreground by the name it was started by, such as "vim". */
   process?: string;
   cwd?: string;
   columns?: number;
@@ -402,7 +411,10 @@ export type RexLayout =
 
 export interface RexWindow {
   id: string;
+  /** The name it was given, such as "Tests", or Rex's own, made from its id. */
   label: string;
+  /** The label was given by a person or a program. */
+  named?: boolean;
   /** The terminal that had the focus last. */
   focused?: string;
   terminals: RexTerminal[];
@@ -540,6 +552,9 @@ export type RexAction =
   /** A new terminal on that side of an existing one, in a split of the existing one's space. */
   | { kind: 'rex'; action: 'split'; session: string; block: string; direction: 'left' | 'right' | 'up' | 'down' }
   | { kind: 'rex'; action: 'rename-session'; session: string; name: string }
+  /** An empty name gives the window, or the terminal, Rex's own name back. */
+  | { kind: 'rex'; action: 'rename-window'; session: string; window: string; name: string }
+  | { kind: 'rex'; action: 'rename-terminal'; session: string; block: string; name: string }
   /** Ends the terminal's program. */
   | { kind: 'rex'; action: 'close-terminal'; session: string; block: string }
   | { kind: 'rex'; action: 'close-window'; session: string; window: string }

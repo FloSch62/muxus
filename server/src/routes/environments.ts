@@ -100,6 +100,21 @@ const rexActionSchema = z.discriminatedUnion('action', [
     direction: z.enum(['left', 'right', 'up', 'down']),
   }),
   z.object({ kind: z.literal('rex'), action: z.literal('rename-session'), session: rexId, name: rexName }),
+  // An empty name takes the name away again.
+  z.object({
+    kind: z.literal('rex'),
+    action: z.literal('rename-window'),
+    session: rexId,
+    window: rexId,
+    name: rexName.or(z.literal('')),
+  }),
+  z.object({
+    kind: z.literal('rex'),
+    action: z.literal('rename-terminal'),
+    session: rexId,
+    block: rexId,
+    name: rexName.or(z.literal('')),
+  }),
   z.object({ kind: z.literal('rex'), action: z.literal('close-terminal'), session: rexId, block: rexId }),
   z.object({ kind: z.literal('rex'), action: z.literal('close-window'), session: rexId, window: rexId }),
   z.object({ kind: z.literal('rex'), action: z.literal('end-session'), session: rexId }),

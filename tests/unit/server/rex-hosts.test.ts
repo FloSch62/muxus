@@ -154,11 +154,12 @@ describe('sessionFromView', () => {
         {
           id: 'window:1',
           label: 'main',
+          named: true,
           focused: 'block:b',
           terminals: [
             { id: 'block:a', label: 'shell', title: 'vim', process: 'vim', cwd: '/src' },
-            { id: 'block:b', label: 'logs' },
-            { id: 'block:f', label: 'scratch' },
+            { id: 'block:b', label: 'logs', named: true },
+            { id: 'block:f', label: 'scratch', named: true },
           ],
           // The pane that is no terminal leaves its half to the one beside it.
           layout: { direction: 'horizontal', ratio: 0.3, first: { terminal: 'block:a' }, second: { terminal: 'block:b' } },
@@ -166,6 +167,35 @@ describe('sessionFromView', () => {
         { id: 'window:2', label: 'window', terminals: [] },
       ],
     });
+  });
+
+  it('tells a name somebody gave from the one Rex makes up', () => {
+    const labelled: RexView = {
+      session_id: 'session:3',
+      windows: [
+        {
+          window_id: 'window:0f8e2a17-93c4-4d0b-8a52-6c1fddea9ec8',
+          label: 'Window ddea9ec8',
+          layers: [
+            {
+              blocks: [
+                { block_id: 'block:1', label: 'shell', flavor: 'com.superlogical.terminal.shell' },
+                { block_id: 'block:2', label: 'Logs', flavor: 'com.superlogical.terminal.shell' },
+                // A terminal whose name was taken away again is called after its id.
+                { block_id: 'block:77aa00ff-1b2c-4d3e-9f80-a1b2c3d4e5f6', label: 'Block c3d4e5f6' },
+                { block_id: 'block:4' },
+              ],
+            },
+          ],
+        },
+        { window_id: 'window:2', label: 'Tests', layers: [{ blocks: [{ block_id: 'block:5', label: 'shell' }] }] },
+      ],
+    };
+    const [first, second] = sessionFromView(labelled).windows;
+    expect(first!.named).toBeUndefined();
+    expect(first!.terminals.map((terminal) => terminal.named ?? false)).toEqual([false, true, false, false]);
+    expect(second).toMatchObject({ label: 'Tests', named: true });
+    expect(second!.terminals[0]!.named).toBeUndefined();
   });
 
   it('falls back to an even split for a ratio that is none', () => {
@@ -206,7 +236,7 @@ describe('a running server', () => {
     const shell = rex.addBlock('shell');
     shell.title = 'alice@box: ~/src';
     shell.process = { name: 'vim', cwd: '/home/alice/src' };
-    shell.status = [{ state: 'blocked', app: 'deployer', msg: 'Continue?' }];
+    shell.status = [{ state: 'blocked', kind: 'permission', app: 'deployer', msg: 'Continue?' }];
     const logs = rex.addBlock('logs');
     rex.addSession('work', [{ blocks: [shell, logs] }]);
     rex.addSession('empty');
@@ -220,9 +250,9 @@ describe('a running server', () => {
         title: 'alice@box: ~/src',
         process: 'vim',
         cwd: '/home/alice/src',
-        status: { state: 'blocked', app: 'deployer', message: 'Continue?' },
+        status: { state: 'blocked', kind: 'permission', app: 'deployer', message: 'Continue?' },
       },
-      { id: logs.id, label: 'logs', process: 'bash', cwd: '/home/alice' },
+      { id: logs.id, label: 'logs', named: true, process: 'bash', cwd: '/home/alice' },
     ]);
     expect(sessions[0]!.windows[0]!.layout).toEqual({
       direction: 'horizontal',
@@ -232,6 +262,37 @@ describe('a running server', () => {
     });
     expect(rex.callsOf('session.attach')).toEqual([]);
     expect(rex.callsOf('session.attach_all')).toEqual([{ event_scope: 'session' }]);
+    observers.close();
+  });
+
+  it('calls a program by the name it was started by, and tells its title from a shell’s', async () => {
+    // Kept under its version number, started through a link in a bin directory.
+    const tool = rex.addBlock('shell');
+    tool.process = {
+      pid: 323,
+      name: '2.1.340',
+      argv0: 'deployer',
+      invoked_path: '/home/alice/.local/bin/deployer',
+      cwd: '/home/alice/src',
+    };
+    tool.title = '\u2733 Roll out the new edge';
+    tool.titleOwner = { pid: 323, name: '2.1.340' };
+    const shell = rex.addBlock('shell');
+    shell.process = { pid: 127, name: 'bash', argv0: '-bash', invoked_path: '/bin/bash', cwd: '/home/alice' };
+    shell.title = 'alice@box: ~';
+    shell.titleOwner = { pid: 127, name: 'bash' };
+    const remote = rex.addBlock('shell');
+    remote.process = { pid: 400, name: 'ssh', argv0: 'ssh', cwd: '/home/alice' };
+    remote.title = 'alice@db-01: ~';
+    remote.titleOwner = { pid: 400, name: 'ssh' };
+    rex.addSession('work', [{ blocks: [tool, shell, remote] }]);
+    const observers = new RexObservers(CLIENT);
+    const sessions = await observers.use('box', rex.dial, readRexSessions);
+    expect(sessions[0]!.windows[0]!.terminals).toEqual([
+      { id: tool.id, label: 'shell', title: 'Roll out the new edge', titled: true, process: 'deployer', cwd: '/home/alice/src' },
+      { id: shell.id, label: 'shell', title: 'alice@box: ~', process: 'bash', cwd: '/home/alice' },
+      { id: remote.id, label: 'shell', title: 'alice@db-01: ~', titled: true, process: 'ssh', cwd: '/home/alice' },
+    ]);
     observers.close();
   });
 
@@ -254,6 +315,21 @@ describe('a running server', () => {
     const sessions = await observers.use('box', rex.dial, readRexSessions);
     expect(sessions).toHaveLength(1);
     expect(rex.hellos).toHaveLength(2);
+    observers.close();
+  });
+
+  it('tells a program that asks it for something that it does not do that, instead of leaving it waiting', async () => {
+    const block = rex.addBlock('shell');
+    rex.addSession('work', [{ blocks: [block] }]);
+    const observers = new RexObservers(CLIENT);
+    await observers.use('box', rex.dial, readRexSessions);
+    // The connection that only reads is asked, as the one a request happens to be passed on to.
+    block.owner = [...(rex as unknown as { clients: Set<{ id: string }> }).clients][0]!.id;
+    for (const type of ['client_perform_requested', 'client_call_requested', 'client_prompt_requested']) {
+      const reply = await rex.perform(block, 'client.url.open', { url: 'https://example.test/' }, type);
+      expect(reply.error?.code, type).toBe('not_supported');
+      expect(reply.error?.message, type).toMatch(/^Muxus does not /);
+    }
     observers.close();
   });
 
@@ -301,6 +377,18 @@ describe('a running server', () => {
 
     await runRexAction(control, { kind: 'rex', action: 'rename-session', session: session.id, name: 'releases' });
     expect(session.label).toBe('releases');
+
+    const second = session.windows[1]!;
+    await runRexAction(control, { kind: 'rex', action: 'rename-window', session: session.id, window: second.id, name: 'Tests' });
+    expect(second.label).toBe('Tests');
+    expect(rex.callsOf('session.set_window_label').at(-1)).toEqual({ session_id: session.id, window_id: second.id, label: 'Tests' });
+    // An empty name takes the name away: the window is called what Rex calls it again.
+    await runRexAction(control, { kind: 'rex', action: 'rename-window', session: session.id, window: second.id, name: '' });
+    expect(second.label).toBe(`Window ${second.id.slice(-8)}`);
+
+    await runRexAction(control, { kind: 'rex', action: 'rename-terminal', session: session.id, block: first.id, name: 'Logs' });
+    expect(first.label).toBe('Logs');
+    expect(rex.callsOf('session.set_block_label').at(-1)).toEqual({ session_id: session.id, block_id: first.id, label: 'Logs' });
 
     await runRexAction(control, { kind: 'rex', action: 'close-terminal', session: session.id, block: first.id });
     expect(session.windows[0]!.blocks.map((block) => block.id)).not.toContain(first.id);
@@ -649,6 +737,9 @@ describe.skipIf(process.platform === 'win32')('Rex on this computer, through the
     for (const payload of [
       { kind: 'rex', action: 'end-session', session: 'no id; rm -rf /' },
       { kind: 'rex', action: 'rename-session', session: 'session:a', name: 'two\nlines' },
+      { kind: 'rex', action: 'rename-session', session: 'session:a', name: '' },
+      { kind: 'rex', action: 'rename-window', session: 'session:a', window: 'no id', name: 'Tests' },
+      { kind: 'rex', action: 'rename-terminal', session: 'session:a', block: 'block:b', name: 'two\nlines' },
       { kind: 'rex', action: 'split', session: 'session:a', block: 'block:b', direction: 'sideways' },
       { kind: 'rex', action: 'self-destruct' },
     ]) {
@@ -686,6 +777,37 @@ describe.skipIf(process.platform === 'win32')('Rex on this computer, through the
     await vi.waitFor(() => expect(block.streams.size).toBe(0));
     expect(session.windows[0]!.blocks).toContain(block);
     expect(rex.callsOf('block.close')).toEqual([]);
+  });
+
+  it('tells the tab what the server says of its session, and opens a link a program asks for', async () => {
+    const block = rex.addBlock('shell', 'alice@box:~$ ');
+    block.status = [{ id: 'job', state: 'blocked', kind: 'question', app: 'make', msg: 'Continue?' }];
+    const session = rex.addSession('work', [{ blocks: [block] }]);
+    const tab = await terminal({ kind: 'rex', session: session.id, block: block.id, name: 'work' });
+    await vi.waitFor(() => expect(tab.find('ready')).toBeTruthy());
+    // The screen is followed by what its programs report right now.
+    await vi.waitFor(() => expect(tab.output()).toContain('\x1b]7501;state=blocked:id=job:kind=question:app=make:msg='));
+
+    // A program in the session renames it: `rex session rename`.
+    rex.rename(session, 'fix-login-redirect');
+    await vi.waitFor(() =>
+      expect(tab.messages).toContainEqual({ op: 'rex-session', name: 'fix-login-redirect' }),
+    );
+    expect(tab.messages).toContainEqual({ op: 'rex-session' });
+
+    // A program asks for a link: `rex open`, or anything that starts `$BROWSER`.
+    const opened = rex.perform(block, 'client.url.open', { url: 'https://example.test/device?code=ABCD' });
+    await vi.waitFor(() => expect(tab.find('rex-open')).toBeTruthy());
+    const asked = tab.find('rex-open')!;
+    expect(asked.url).toBe('https://example.test/device?code=ABCD');
+    tab.socket.send(JSON.stringify({ op: 'rex-open-result', id: asked.id, ok: true }));
+    expect(await opened).toEqual({ result: null });
+
+    const refused = rex.perform(block, 'client.url.open', { url: 'file:///etc/passwd' });
+    await vi.waitFor(() => expect(tab.messages.filter((message) => message.op === 'rex-open')).toHaveLength(2));
+    const second = tab.messages.filter((message) => message.op === 'rex-open')[1] as { id: string };
+    tab.socket.send(JSON.stringify({ op: 'rex-open-result', id: second.id, ok: false, message: 'Muxus opens web links, not files of the host.' }));
+    expect(await refused).toEqual({ error: { code: 'refused', message: 'Muxus opens web links, not files of the host.' } });
   });
 
   it('connects straight into Rex, starting the server and a session', async () => {

@@ -18,6 +18,7 @@ import {
   askEndRexSession,
   askNewRexSession,
   askRenameRexSession,
+  askRenameRexTerminal,
 } from '../../rex-actions.js';
 import {
   cancelRexConnect,
@@ -169,6 +170,9 @@ export function SessionRowMenu({
     items = [
       <MenuItem key="attach" onClick={run(() => onOpen(node))}>
         {row.tabId ? 'Show its tab' : 'Attach in a tab'}
+      </MenuItem>,
+      <MenuItem key="rename" onClick={run(() => askRenameRexTerminal(row.host, row.session, row.terminal))}>
+        Rename…
       </MenuItem>,
       <MenuItem key="close-tab" disabled={!row.tabId} onClick={run(() => onCloseTabs(node))}>
         Close its tab
