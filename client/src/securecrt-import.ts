@@ -7,6 +7,7 @@ import {
   stripControlCharacters,
   type ImportedCommandBar,
   type ImportedCommandButton,
+  type ImportedLocalShellSession,
   type ImportedSerialSession,
   type ImportedSession,
   type ImportedSessionParseResult,
@@ -19,13 +20,17 @@ import {
 
 export const MAX_SECURECRT_IMPORT_BYTES = 20 * 1024 * 1024;
 
-export type SecureCrtSession = ImportedSshSession | ImportedSerialSession | ImportedTelnetSession;
+export type SecureCrtSession =
+  | ImportedSshSession
+  | ImportedSerialSession
+  | ImportedTelnetSession
+  | ImportedLocalShellSession;
 export interface SecureCrtParseResult
   extends ImportedSessionParseResult<SecureCrtSession> {}
 
 /**
- * Parse SSH, Telnet and serial sessions, and the button bars, from a SecureCRT
- * Tools -> Export Settings XML file.
+ * Parse SSH, Telnet, serial and local-shell sessions, and the button bars,
+ * from a SecureCRT Tools -> Export Settings XML file.
  */
 export function parseSecureCrtSessions(text: string): SecureCrtParseResult {
   if (new TextEncoder().encode(text).byteLength > MAX_SECURECRT_IMPORT_BYTES) {
@@ -211,6 +216,21 @@ export function parseSecureCrtSessions(text: string): SecureCrtParseResult {
       });
       return;
     }
+    if (comparableName(protocol) === 'localshell') {
+      const profileId = uniqueStableId(stableImportId('securecrt-local', sourceKey), profileIds);
+      profileIds.add(profileId);
+      add({
+        id: profileId,
+        kind: 'local',
+        name,
+        profileId,
+        shell: cleanOptionValue(directValue(key, 'string', ['Shell Path'])),
+        args: secureCrtShellArguments(directValue(key, 'string', ['Shell Arguments'])),
+        cwd: cleanOptionValue(directValue(key, 'string', ['Local Shell Initial Folder'])),
+        folder,
+      });
+      return;
+    }
     skip(
       protocol
         ? `Protocol “${protocol}” is not supported`
@@ -223,7 +243,7 @@ export function parseSecureCrtSessions(text: string): SecureCrtParseResult {
   }
   if (sessions.length === 0 && commandBars.length === 0) {
     throw new Error(
-      'No supported SSH, Telnet or serial sessions were found in this SecureCRT file.',
+      'No supported SSH, Telnet, serial or local-shell sessions were found in this SecureCRT file.',
     );
   }
   // A session can name a bar that was deleted since; only link bars this file
@@ -444,6 +464,36 @@ function cleanOptionValue(value: string): string {
 function cleanSerialPath(value: string): string {
   const cleaned = stripControlCharacters(value).trim();
   return cleaned.length <= 4096 ? cleaned : '';
+}
+
+const MAX_SECURECRT_SHELL_ARGUMENTS = 64;
+const MAX_SECURECRT_SHELL_ARGUMENT_LENGTH = 4096;
+
+/** SecureCRT stores local-shell arguments as one command line. */
+function secureCrtShellArguments(value: string): string[] {
+  const cleaned = stripControlCharacters(value).trim();
+  if (!cleaned) return [];
+  const arguments_: string[] = [];
+  let index = 0;
+  while (index < cleaned.length && arguments_.length < MAX_SECURECRT_SHELL_ARGUMENTS) {
+    while (index < cleaned.length && /\s/.test(cleaned[index]!)) index++;
+    if (index >= cleaned.length) break;
+    if (cleaned[index] === '"') {
+      index++;
+      let argument = '';
+      while (index < cleaned.length && cleaned[index] !== '"') {
+        argument += cleaned[index];
+        index++;
+      }
+      if (cleaned[index] === '"') index++;
+      arguments_.push(argument.slice(0, MAX_SECURECRT_SHELL_ARGUMENT_LENGTH));
+      continue;
+    }
+    const start = index;
+    while (index < cleaned.length && !/\s/.test(cleaned[index]!)) index++;
+    arguments_.push(cleaned.slice(start, index).slice(0, MAX_SECURECRT_SHELL_ARGUMENT_LENGTH));
+  }
+  return arguments_;
 }
 
 function serialDataBits(value: string): ImportedSerialSession['dataBits'] {

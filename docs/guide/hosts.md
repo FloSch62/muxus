@@ -47,8 +47,11 @@ sessions and button bars, or keep and replace matching hosts and groups.
 Muxus imports SSH names, hosts, ports, usernames and password-vs-key authentication intent.
 Telnet sessions keep their host and port. Serial sessions include their device path, baud
 rate, data bits, stop bits, parity and flow control. SecureCRT's `Default` session templates
-are not hosts and are left out. Local-shell sessions, incomplete entries and protocols Muxus
-cannot represent are listed as skipped.
+are not hosts and are left out. Local-shell sessions become reusable
+[saved local shell profiles](settings.md#local-shells): the session name (and SecureCRT
+folder, when present), an optional shell executable, arguments and starting directory.
+An empty shell path uses Muxus's default local terminal. Incomplete entries and protocols
+Muxus cannot represent are listed as skipped.
 
 ### Button bars
 

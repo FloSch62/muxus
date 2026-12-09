@@ -10,6 +10,7 @@ import type {
   PortableSavedHost,
   PortableSshHost,
 } from './data-transfer.js';
+import type { LocalShellProfileConfig } from './state/prefs.js';
 
 const INVALID_ALIAS_CHARS_RE = /[\s#*?!]+/g;
 const FNV_OFFSET_BASIS_64 = 0xcbf29ce484222325n;
@@ -90,11 +91,22 @@ export interface ImportedTelnetSession extends ImportedSessionBase {
   jumpHost?: undefined;
 }
 
+/** Local terminal launch settings imported as a reusable saved profile. */
+export interface ImportedLocalShellSession extends ImportedSessionBase {
+  kind: 'local';
+  /** Deterministic across imports so keep/replace can identify this profile. */
+  profileId: string;
+  shell: string;
+  args: string[];
+  cwd: string;
+}
+
 export type ImportedSession =
   | ImportedSshSession
   | ImportedSerialSession
   | ImportedDesktopSession
-  | ImportedTelnetSession;
+  | ImportedTelnetSession
+  | ImportedLocalShellSession;
 export type ImportedSshStorage = 'openssh' | 'muxus';
 
 /** A saved command converted from another client's button bar or command list. */
@@ -159,6 +171,7 @@ export function importedConnections(
 ): PortableConnections {
   const sshHosts: PortableSshHost[] = [];
   const savedHosts: PortableSavedHost[] = [];
+  const localShellProfiles: LocalShellProfileConfig[] = [];
   const jumpHosts = new Map<string, ImportedJumpHost>();
   const idPrefix = sourceName.toLowerCase().replace(/[^a-z0-9]+/g, '-');
   const jumpProfileId = (jump: ImportedJumpHost) => stableImportId(`${idPrefix}-jump`, jump.id);
@@ -179,6 +192,10 @@ export function importedConnections(
   };
 
   for (const session of sessions) {
+    if (session.kind === 'local') {
+      localShellProfiles.push(importedLocalShellProfile(session));
+      continue;
+    }
     const commandGroup: PortableHostMetadata = session.commandButtonGroup
       ? { commandButtonGroup: session.commandButtonGroup }
       : {};
@@ -296,7 +313,24 @@ export function importedConnections(
     });
   }
 
-  return { sshHosts, savedHosts, hostOrder: [] };
+  return {
+    sshHosts,
+    savedHosts,
+    hostOrder: [],
+    ...(localShellProfiles.length > 0 ? { localShellProfiles } : {}),
+  };
+}
+
+function importedLocalShellProfile(session: ImportedLocalShellSession): LocalShellProfileConfig {
+  const label = session.folder ? `${session.folder}/${session.name}` : session.name;
+  return {
+    id: session.profileId,
+    name: cleanImportName(label) || session.name,
+    shell: session.shell,
+    args: session.args,
+    cwd: session.cwd,
+    startupCommand: '',
+  };
 }
 
 export function normalizeImportFolder(value: string): string | undefined {
