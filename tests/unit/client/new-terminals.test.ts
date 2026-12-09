@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RexEnvironment, SavedHostProfile, SessionProfile, SshHostEntry } from '@muxus/shared';
-import { NEW_REX_SESSION, newTerminalsUseRex, rexTabAttached } from '../../../client/src/rex-sessions.js';
+import { newKeptSession, newTerminalsServer, rexTabAttached } from '../../../client/src/rex-sessions.js';
 import {
   connectHost,
   connectManagedHost,
@@ -87,43 +87,43 @@ beforeEach(() => {
 
 describe('where a new terminal is a Rex session', () => {
   it('is nowhere while new terminals are normal ones, or asked for at the +', () => {
-    rex().remember(BUILD, REX);
+    rex().remember(BUILD, { rex: REX });
     usePrefsStore.setState({ newTerminals: 'normal' });
-    expect(newTerminalsUseRex('ssh:build-01')).toBe(false);
+    expect(newTerminalsServer('ssh:build-01')).toBeUndefined();
     usePrefsStore.setState({ newTerminals: 'ask' });
-    expect(newTerminalsUseRex('ssh:build-01')).toBe(false);
+    expect(newTerminalsServer('ssh:build-01')).toBeUndefined();
     usePrefsStore.setState({ newTerminals: 'rex' });
-    expect(newTerminalsUseRex('ssh:build-01')).toBe(true);
+    expect(newTerminalsServer('ssh:build-01')).toBe('rex');
   });
 
   it('is only where Rex was found', () => {
-    rex().remember(BUILD, REX);
-    expect(newTerminalsUseRex('ssh:edge-router')).toBe(false);
-    expect(newTerminalsUseRex('local')).toBe(false);
+    rex().remember(BUILD, { rex: REX });
+    expect(newTerminalsServer('ssh:edge-router')).toBeUndefined();
+    expect(newTerminalsServer('local')).toBeUndefined();
   });
 
   it('counts a server that is not running, which the tab starts', () => {
-    rex().remember(BUILD, { ...REX, running: false });
-    expect(newTerminalsUseRex('ssh:build-01')).toBe(true);
+    rex().remember(BUILD, { rex: { ...REX, running: false } });
+    expect(newTerminalsServer('ssh:build-01')).toBe('rex');
   });
 
   it('leaves out a host whose Rex sessions were taken out of the sidebar', () => {
-    rex().remember(BUILD, REX);
+    rex().remember(BUILD, { rex: REX });
     rex().setHidden('ssh:build-01', true);
-    expect(newTerminalsUseRex('ssh:build-01')).toBe(false);
+    expect(newTerminalsServer('ssh:build-01')).toBeUndefined();
   });
 });
 
 describe('opening a terminal on this computer', () => {
   it('starts a Rex session of its own where Rex runs here', () => {
-    rex().remember(LOCAL, REX);
+    rex().remember(LOCAL, { rex: REX });
     const id = openLocalTerminal();
     expect(profileOf(id)).toEqual({ kind: 'local', environment: { kind: 'rex', startNew: true } });
   });
 
   it('stays an ordinary shell without Rex, or with new terminals set to normal or to be asked for', () => {
     expect(profileOf(openLocalTerminal())).toEqual({ kind: 'local', shell: undefined });
-    rex().remember(LOCAL, REX);
+    rex().remember(LOCAL, { rex: REX });
     for (const newTerminals of ['normal', 'ask'] as const) {
       usePrefsStore.setState({ newTerminals });
       settle();
@@ -132,13 +132,13 @@ describe('opening a terminal on this computer', () => {
   });
 
   it('opens an ordinary shell when that is what was asked for', () => {
-    rex().remember(LOCAL, REX);
+    rex().remember(LOCAL, { rex: REX });
     const id = openLocalTerminal(undefined, { plain: true });
     expect(profileOf(id)).toEqual({ kind: 'local', shell: undefined });
   });
 
   it('does not take a normal terminal asked for right after a Rex one for a repeated click', () => {
-    rex().remember(LOCAL, REX);
+    rex().remember(LOCAL, { rex: REX });
     const first = openLocalTerminal();
     const second = openLocalTerminal(undefined, { plain: true });
     expect(second).not.toBe(first);
@@ -148,43 +148,43 @@ describe('opening a terminal on this computer', () => {
 
 describe('connecting to a host', () => {
   it('starts a Rex session on a host from the SSH config that has Rex', () => {
-    rex().remember(BUILD, REX);
+    rex().remember(BUILD, { rex: REX });
     const id = connectTarget('build-01');
-    expect(profileOf(id)).toEqual({ kind: 'ssh', target: 'build-01', environment: NEW_REX_SESSION });
+    expect(profileOf(id)).toEqual({ kind: 'ssh', target: 'build-01', environment: newKeptSession('rex') });
     expect(profileOf(connectTarget('edge-router'))).toEqual({ kind: 'ssh', target: 'edge-router' });
   });
 
   it('starts one on a destination that was only typed', () => {
-    rex().remember(TYPED, REX);
+    rex().remember(TYPED, { rex: REX });
     const id = connectTarget('ops@jump.example.test');
     expect(profileOf(id)).toEqual({
       kind: 'ssh',
       target: 'ops@jump.example.test',
-      environment: NEW_REX_SESSION,
+      environment: newKeptSession('rex'),
     });
   });
 
   it('keeps the host’s name and color on the tab', () => {
-    rex().remember(BUILD, REX);
+    rex().remember(BUILD, { rex: REX });
     const host = { ...entry('build-01', 'Build box'), metadata: { displayName: 'Build box', color: '#22c55e' } };
     const id = connectHost(host as SshHostEntry);
     expect(tabs().find((tab) => tab.id === id)).toMatchObject({ title: 'Build box', color: '#22c55e' });
-    expect(profileOf(id)).toMatchObject({ environment: NEW_REX_SESSION });
+    expect(profileOf(id)).toMatchObject({ environment: newKeptSession('rex') });
   });
 
   it('starts one on a saved SSH host', () => {
-    rex().remember(SAVED, REX);
+    rex().remember(SAVED, { rex: REX });
     const id = connectSavedHost(savedSsh);
     expect(profileOf(id)).toEqual({
       kind: 'ssh',
       target: 'lab.example.test',
       profileId: 'lab',
-      environment: NEW_REX_SESSION,
+      environment: newKeptSession('rex'),
     });
   });
 
   it('leaves a saved host alone that opens in an environment of its own, or is no SSH host', () => {
-    rex().remember(SAVED, REX);
+    rex().remember(SAVED, { rex: REX });
     const inContainer = saved({
       kind: 'ssh',
       target: 'lab.example.test',
@@ -205,8 +205,8 @@ describe('connecting to a host', () => {
   });
 
   it('opens an ordinary session when that is what was asked for', () => {
-    rex().remember(BUILD, REX);
-    rex().remember(SAVED, REX);
+    rex().remember(BUILD, { rex: REX });
+    rex().remember(SAVED, { rex: REX });
     expect(profileOf(connectTarget('build-01', undefined, undefined, { plain: true }))).toEqual({
       kind: 'ssh',
       target: 'build-01',
@@ -223,7 +223,7 @@ describe('connecting to a host', () => {
   });
 
   it('does not take an ordinary session asked for right after a Rex one for a repeated click', () => {
-    rex().remember(BUILD, REX);
+    rex().remember(BUILD, { rex: REX });
     const first = connectTarget('build-01');
     const second = connectTarget('build-01', undefined, undefined, { plain: true });
     expect(second).not.toBe(first);
@@ -231,8 +231,8 @@ describe('connecting to a host', () => {
   });
 
   it('opens a whole group the same way, host by host', async () => {
-    rex().remember(BUILD, REX);
-    rex().remember(SAVED, REX);
+    rex().remember(BUILD, { rex: REX });
+    rex().remember(SAVED, { rex: REX });
     const ids = await launchManagedHostGroup(
       [
         { kind: 'ssh', entry: entry('build-01') },
@@ -242,16 +242,16 @@ describe('connecting to a host', () => {
       'grid',
     );
     expect(ids.map(profileOf)).toEqual([
-      { kind: 'ssh', target: 'build-01', environment: NEW_REX_SESSION },
+      { kind: 'ssh', target: 'build-01', environment: newKeptSession('rex') },
       { kind: 'ssh', target: 'edge-router' },
-      { kind: 'ssh', target: 'lab.example.test', profileId: 'lab', environment: NEW_REX_SESSION },
+      { kind: 'ssh', target: 'lab.example.test', profileId: 'lab', environment: newKeptSession('rex') },
     ]);
   });
 });
 
 describe('a tab that started its session', () => {
   it('comes back to that session from then on, and is named after it', () => {
-    rex().remember(BUILD, REX);
+    rex().remember(BUILD, { rex: REX });
     const id = connectTarget('build-01', 'Build box');
     rexTabAttached(id, { session: 'session:7', block: 'block:7', name: 'session-3' });
     expect(profileOf(id)).toEqual({
@@ -263,7 +263,7 @@ describe('a tab that started its session', () => {
   });
 
   it('is named after the session alone on this computer', () => {
-    rex().remember(LOCAL, REX);
+    rex().remember(LOCAL, { rex: REX });
     const id = openLocalTerminal();
     rexTabAttached(id, { session: 'session:7', block: 'block:7', name: 'session-3' });
     expect(profileOf(id)).toEqual({
@@ -285,7 +285,7 @@ describe('a tab that started its session', () => {
   });
 
   it('does not rename itself a second time after reconnecting', () => {
-    rex().remember(BUILD, REX);
+    rex().remember(BUILD, { rex: REX });
     const id = connectTarget('build-01');
     rexTabAttached(id, { session: 'session:7', block: 'block:7', name: 'session-3' });
     rexTabAttached(id, { session: 'session:7', block: 'block:8', name: 'session-3' });

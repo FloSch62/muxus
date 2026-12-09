@@ -76,7 +76,7 @@ import {
   requestLogSessionToFile,
   splitActivePane,
 } from '../session-actions.js';
-import { closeRexSessionTabs, rexSessionTabs } from '../rex-sessions.js';
+import { closeRexSessionTabs, rexSessionTabs, serverName, tabServer } from '../rex-sessions.js';
 import { openDraggedHosts } from '../host-drop.js';
 import { useHostDragStore } from '../state/host-drag.js';
 import { useAllManagedHosts } from './sidebar/useAllManagedHosts.js';
@@ -406,7 +406,7 @@ export function TabStrip({
 
   const openMenu = (tab: TerminalTab, position: { top: number; left: number }) => setMenu({ position, tab });
   const menuTab = menu ? allTabs.find((t) => t.id === menu.tab.id) : undefined;
-  /** How many tabs of the window show the Rex session the menu's tab shows. */
+  /** How many tabs of the window show the Rex or tmux session the menu's tab shows. */
   const menuRexTabs = menuTab ? rexSessionTabs(allTabs, menuTab).length : 0;
   const editableMenuHost = menuTab?.profile
     ? editableManagedHostForProfile(
@@ -1655,7 +1655,7 @@ export function TabStrip({
               <CloseIcon fontSize="small" />
             </ListItemIcon>
             <ListItemText secondary="The session keeps running">
-              Close the {menuRexTabs} tabs of this Rex session
+              Close the {menuRexTabs} tabs of this {serverName((menuTab && tabServer(menuTab)) || 'rex')} session
             </ListItemText>
           </MenuItem>
         ) : null}

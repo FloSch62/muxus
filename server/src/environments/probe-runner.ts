@@ -28,6 +28,14 @@ const BATCH_TIMEOUT_MS = 60_000;
 /** Pod lists and topology files can be large, but not this large. */
 const MAX_OUTPUT = 16 * 1024 * 1024;
 
+/**
+ * Where a host's tools are looked for beyond the PATH a command gets, as a
+ * line of sh. ~/.local/bin is where tools a user installed for themselves
+ * live, Rex among them, and /opt/homebrew/bin is Homebrew's on a Mac.
+ */
+export const HOST_TOOL_PATH =
+  'PATH="$PATH:/usr/local/bin:/usr/bin:/bin:/usr/local/sbin:/usr/sbin:/sbin:/snap/bin:/opt/homebrew/bin:$HOME/.local/bin"';
+
 const SECTION = '@@muxus-env:';
 const EXIT = '@@muxus-env-exit:';
 const MISSING = '@@muxus-env-missing';
@@ -41,8 +49,7 @@ export function probeScript(probes: readonly Probe[]): string {
   return [
     'LC_ALL=C',
     'export LC_ALL',
-    // ~/.local/bin is where tools a user installed for themselves live, Rex among them.
-    'PATH="$PATH:/usr/local/bin:/usr/bin:/bin:/usr/local/sbin:/usr/sbin:/sbin:/snap/bin:$HOME/.local/bin"',
+    HOST_TOOL_PATH,
     'export PATH',
     'muxus_limit=""',
     `if command -v timeout >/dev/null 2>&1; then muxus_limit="timeout ${PROBE_TIMEOUT_SECONDS}"; fi`,

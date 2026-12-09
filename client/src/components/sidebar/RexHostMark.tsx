@@ -5,8 +5,9 @@ import IconButton from '@mui/material/IconButton';
 import Tooltip from '@mui/material/Tooltip';
 import ErrorOutlineIcon from '@mui/icons-material/ErrorOutlineOutlined';
 import LinkOffOutlinedIcon from '@mui/icons-material/LinkOffOutlined';
-import { cancelRexConnect, connectRexHost, rexAct } from '../../rex-sessions.js';
+import { cancelRexConnect, connectRexHost, keptServersLabel, rexAct } from '../../rex-sessions.js';
 import { readAgo, type RexListing } from '../../sidebar-sessions.js';
+import { recordHasServer } from '../../state/rex-hosts.js';
 import { statusTextColor } from '../../theme.js';
 import { RowEndNote, RowEndNotes, rowNoteTextSx } from './session-row-parts.js';
 
@@ -28,7 +29,7 @@ function RexReadAgo({ at }: { at: number }) {
   return <>read {useReadAgo(at)}</>;
 }
 
-/** Whether what is listed of a host's Rex server is what was last seen, not what is there now. */
+/** Whether what is listed of a host's kept sessions is what was last seen, not what is there now. */
 export function rexListingStale(rex: RexListing | undefined): rex is RexListing {
   return !!rex && rex.link.state !== 'live' && rex.link.state !== 'connecting';
 }
@@ -112,16 +113,21 @@ export function MarkLink({
   );
 }
 
-/** Whether the mark of a host's Rex server is spelled out in words, which take the room of a row. */
+/** Whether a host's Rex server is there and known not to run: something its mark offers to start. */
+function rexStopped(rex: RexListing): boolean {
+  return recordHasServer(rex.record, 'rex') && !rex.record.running;
+}
+
+/** Whether the mark of a host's kept sessions is spelled out in words, which take the room of a row. */
 export function rexHostMarkSpeaks(rex: RexListing): boolean {
-  const { record, link } = rex;
+  const { link } = rex;
   if (link.state === 'connecting') return false;
-  if (link.state === 'live') return !link.problem && !record.running;
+  if (link.state === 'live') return !link.problem && rexStopped(rex);
   return link.reason === 'login' || link.reason === 'unreachable';
 }
 
 /**
- * Beside a host whose Rex sessions are listed: nothing while they are read as
+ * Beside a host whose Rex or tmux sessions are listed: nothing while they are read as
  * they are, and otherwise why they are not, with one click to do something
  * about it. A login that needs the person and a host that cannot be reached
  * say so in words; a host that is merely not connected keeps to a small mark,
@@ -173,7 +179,7 @@ export const RexHostMark = memo(function RexHostMark({
         </Tooltip>
       );
     }
-    if (!record.running) {
+    if (rexStopped(rex)) {
       return (
         <MarkLink
           endInset={endInset}
@@ -188,7 +194,8 @@ export const RexHostMark = memo(function RexHostMark({
     return null;
   }
 
-  const read = `Its Rex sessions are shown as read ${ago}.`;
+  const kept = keptServersLabel(record);
+  const read = `Its ${kept} sessions are shown as read ${ago}.`;
   if (link.reason === 'login') {
     return (
       <MarkLink
@@ -221,7 +228,7 @@ export const RexHostMark = memo(function RexHostMark({
       <IconButton
         size="small"
         tabIndex={-1}
-        aria-label={`Read the Rex sessions on ${host.label}`}
+        aria-label={`Read the ${kept} sessions on ${host.label}`}
         sx={{ p: 0.125, flexShrink: 0 }}
         onMouseDown={stop}
         onDoubleClick={stop}

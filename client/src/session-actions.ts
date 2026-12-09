@@ -8,11 +8,12 @@ import { isTerminalProfile } from '@muxus/shared';
 import type { ManagedHost } from './managed-hosts.js';
 import { localShellLaunchArguments } from './local-shell-profile.js';
 import {
-  isRexTab,
-  NEW_REX_SESSION,
-  newTerminalsUseRex,
+  newKeptSession,
+  newTerminalsServer,
   rexSiblingProfile,
   showsRexTerminal,
+  tabServer,
+  isRexTab,
 } from './rex-sessions.js';
 import { savedHostDisplayName } from './saved-hosts.js';
 import { LOCAL_ENVIRONMENT_KEY } from './state/environments.js';
@@ -113,19 +114,20 @@ export function openLocalShellProfile(
 /** How a terminal was asked for. */
 export interface OpenOptions {
   /**
-   * An ordinary terminal, also where new terminals are Rex sessions: what
-   * the entry that names it beside "New Rex session" opens.
+   * An ordinary terminal, also where new terminals are sessions a server
+   * keeps: what the entry that names it beside "New Rex session" opens.
    */
   plain?: boolean;
 }
 
 /** Open the user's default local terminal. A named profile can replace the
  * automatic shell without changing callers such as Ctrl+Shift+T or splits.
- * Where new terminals are Rex sessions and Rex runs here, it is one of those,
- * in the shell Rex starts. */
+ * Where new terminals are Rex or tmux sessions and that server is here, it is
+ * one of those, in the shell the server starts. */
 export function openLocalTerminal(replaceTabId?: string, options: OpenOptions = {}): string {
-  if (!options.plain && newTerminalsUseRex(LOCAL_ENVIRONMENT_KEY)) {
-    return launchLocalTerminal({ kind: 'local', environment: NEW_REX_SESSION }, 'Local', replaceTabId);
+  const server = options.plain ? undefined : newTerminalsServer(LOCAL_ENVIRONMENT_KEY);
+  if (server) {
+    return launchLocalTerminal({ kind: 'local', environment: newKeptSession(server) }, 'Local', replaceTabId);
   }
   const { localShell, localShellProfiles, defaultLocalShellProfileId } =
     usePrefsStore.getState();
@@ -167,9 +169,11 @@ export function connectTarget(
   options: OpenOptions = {},
 ): string {
   // A config host is listed under its alias, a destination that was only typed under what was typed.
-  const rex = !options.plain && (newTerminalsUseRex(`ssh:${target}`) || newTerminalsUseRex(`target:${target}`));
-  const profile: SessionProfile = { kind: 'ssh', target, ...(rex ? { environment: NEW_REX_SESSION } : {}) };
-  return launchOnce(`ssh:${target}:${rex ? 'rex' : ''}:${replaceTabId ?? ''}`, () => {
+  const server = options.plain
+    ? undefined
+    : (newTerminalsServer(`ssh:${target}`) ?? newTerminalsServer(`target:${target}`));
+  const profile: SessionProfile = { kind: 'ssh', target, ...(server ? { environment: newKeptSession(server) } : {}) };
+  return launchOnce(`ssh:${target}:${server ?? ''}:${replaceTabId ?? ''}`, () => {
     const replacedId = replaceActiveEmpty(profile, title, replaceTabId);
     return replacedId ?? useTabsStore.getState().open(profile, title);
   });
@@ -187,8 +191,8 @@ export function connectSavedHost(
   }
   const profile = savedHostSessionProfile(host.id, host.profile, options);
   const title = savedHostDisplayName(host);
-  const rex = isRexTab({ profile });
-  const id = launchOnce(`saved:${host.id}:${rex ? 'rex' : ''}:${replaceTabId ?? ''}`, () => {
+  const server = tabServer({ profile });
+  const id = launchOnce(`saved:${host.id}:${server ?? ''}:${replaceTabId ?? ''}`, () => {
     const replacedId = replaceActiveEmpty(profile, title, replaceTabId);
     return replacedId ?? useTabsStore.getState().open(profile, title);
   });
@@ -223,8 +227,8 @@ export function connectManagedHost(host: ManagedHost, replaceTabId?: string, opt
 
 /**
  * What a tab to a saved host opens: the host's profile, as a session of its
- * own on the host's Rex server where new terminals are those and Rex was
- * found there.
+ * own on the host's Rex server or in its tmux where new terminals are those
+ * and that server was found there.
  */
 function savedHostSessionProfile(
   id: string,
@@ -233,7 +237,8 @@ function savedHostSessionProfile(
 ): SessionProfile {
   const profile = { ...saved, profileId: id };
   if (options.plain || profile.kind !== 'ssh' || profile.environment) return profile;
-  return newTerminalsUseRex(`profile:${id}`) ? { ...profile, environment: NEW_REX_SESSION } : profile;
+  const server = newTerminalsServer(`profile:${id}`);
+  return server ? { ...profile, environment: newKeptSession(server) } : profile;
 }
 
 /** Replace the current canvas with every host in a sidebar group. */
@@ -247,11 +252,12 @@ export async function launchManagedHostGroup(
   for (const host of hosts) {
     if (host.kind === 'ssh') {
       const alias = host.entry.alias;
+      const server = newTerminalsServer(`ssh:${alias}`);
       sessions.push({
         profile: {
           kind: 'ssh' as const,
           target: alias,
-          ...(newTerminalsUseRex(`ssh:${alias}`) ? { environment: NEW_REX_SESSION } : {}),
+          ...(server ? { environment: newKeptSession(server) } : {}),
         },
         title: host.entry.metadata?.displayName ?? alias,
         color: host.entry.metadata?.color,
@@ -549,7 +555,7 @@ async function confirmEndingLiveSessions(
   targets: string[],
   title: string,
 ): Promise<boolean> {
-  // A Rex tab only detaches: its terminal keeps running on the server.
+  // A Rex or tmux tab only detaches: its terminal keeps running on the server.
   const live = useTabsStore
     .getState()
     .tabs.filter((tab) => targets.includes(tab.id) && tab.status === 'connected' && !isRexTab(tab));

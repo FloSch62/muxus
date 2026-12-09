@@ -1,17 +1,18 @@
-import type { RexSession, RexTerminal } from '@muxus/shared';
+import { isKeptTarget, sessionServer, type RexSession, type RexTerminal } from '@muxus/shared';
 import { tabHostKey } from './host-sessions.js';
 import type { ManagedHostGroup } from './managed-hosts.js';
 import { managedHostKey } from './managed-hosts.js';
 import { rexTerminalName, rexTerminals, rexWindowOf } from './rex-sessions.js';
 import { LOCAL_ENVIRONMENT_KEY, type EnvironmentHost } from './state/environments.js';
-import { orderRexSessions, type RexHostRecord, type RexLink } from './state/rex-hosts.js';
+import { orderRexSessions, recordListed, type RexHostRecord, type RexLink } from './state/rex-hosts.js';
 import type { TabStatus, TerminalTab } from './state/tabs.js';
 
 /**
- * What the sidebar lists beneath a host: everything that runs there. The Rex
- * sessions its server keeps, whether or not a tab shows them, and the tabs of
- * this window open to it. One kind of row for both, so a host reads the same
- * whatever keeps its sessions alive.
+ * What the sidebar lists beneath a host: everything that runs there. The
+ * sessions its Rex server or its tmux keeps, whether or not a tab shows them,
+ * and the tabs of this window open to it. One kind of row for all of them, so
+ * a host reads the same whatever keeps its sessions alive. The rows and the
+ * names here say `rex` for a session either server keeps.
  *
  * Kept free of React, so the rules can be tested.
  */
@@ -26,7 +27,7 @@ export interface SidebarTab {
   cwd?: string;
   /** Why its connection ended or was interrupted. */
   failure?: string;
-  /** The Rex terminal it is attached to. */
+  /** The terminal a server keeps that it is attached to. */
   rex?: { session?: string; block?: string };
 }
 
@@ -52,7 +53,7 @@ export function sidebarTabs(tabs: readonly TerminalTab[]): SidebarTab[] {
       status: tab.status,
       ...(tab.terminalCwd ? { cwd: tab.terminalCwd } : {}),
       ...(tab.failureReason ? { failure: tab.failureReason } : {}),
-      ...(target?.kind === 'rex'
+      ...(isKeptTarget(target)
         ? {
             rex: {
               ...(target.session ? { session: target.session } : {}),
@@ -77,7 +78,7 @@ export function parseSidebarTabs(signature: string): { active: string | null; ta
   return JSON.parse(signature) as { active: string | null; tabs: SidebarTab[] };
 }
 
-/** The Rex server of a host as the sidebar lists it. */
+/** What a host keeps running, in Rex and in tmux, as the sidebar lists it. */
 export interface RexListing {
   host: EnvironmentHost;
   record: RexHostRecord;
@@ -169,7 +170,7 @@ function terminalMatches(needle: string, session: RexSession, terminal: RexTermi
 /** Whether a search finds a session: by its name, or by what runs in one of its terminals. */
 export function rexSessionMatches(needle: string, session: RexSession): boolean {
   return (
-    contains(needle, session.label, 'rex') ||
+    contains(needle, session.label, sessionServer(session)) ||
     rexTerminals(session).some((terminal) => terminalMatches(needle, session, terminal))
   );
 }
@@ -207,7 +208,7 @@ export function buildHostSessions({ key, rex, tabs, activeId, needle = '', hostM
     const attached = tabs.filter((tab) => tab.rex?.session === session.id);
     const sessionKey = `${REX_ROW_PREFIX}${key}:${session.id}`;
     // A search that found the session by its name shows all of its terminals.
-    const everyTerminal = all || contains(needle, session.label, 'rex');
+    const everyTerminal = all || contains(needle, session.label, sessionServer(session));
     const children =
       terminals.length > 1
         ? terminals
@@ -278,7 +279,10 @@ export function buildHostSessions({ key, rex, tabs, activeId, needle = '', hostM
   };
 }
 
-/** The Rex hosts the sidebar lists, in the order Rex was found on them. */
+/**
+ * The hosts whose kept sessions the sidebar lists, in the order they were
+ * found: those with Rex, and those whose tmux keeps a session.
+ */
 export function listRexHosts({
   order,
   records,
@@ -301,7 +305,7 @@ export function listRexHosts({
 }): RexListing[] {
   return order.flatMap((key): RexListing[] => {
     const record = records[key];
-    if (!record || record.hidden) return [];
+    if (!record || !recordListed(record)) return [];
     let host = key === LOCAL_ENVIRONMENT_KEY ? local : hosts.get(key);
     if (!host) {
       // A sidebar host that has been deleted takes its sessions with it; a

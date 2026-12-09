@@ -341,7 +341,7 @@ export function HostsViewImpl({ visible }: { visible: boolean }) {
         before.handlers === rowHandlers &&
         before.rows.length === rows.length &&
         before.rows.every((row, index) => row.key === rows[index]!.key && row.expanded === rows[index]!.expanded);
-      next.set(key, same ? before : { sessions: entry, rows, openGesture, handlers: rowHandlers });
+      next.set(key, same ? before : { hostKey: key, sessions: entry, rows, openGesture, handlers: rowHandlers });
     }
     runningBefore.current = next;
     return next;
@@ -663,9 +663,9 @@ export function HostsViewImpl({ visible }: { visible: boolean }) {
               {arranged ? (
                 <Heading
                   icon={DnsOutlinedIcon}
-                  label="Rex hosts not saved"
+                  label="Session hosts not saved"
                   count={unsavedKeys.length}
-                  tooltip="Rex was found on them, but they are no saved hosts. Save one to file it in a folder."
+                  tooltip="Rex or tmux sessions were found on them, but they are no saved hosts. Save one to file it in a folder."
                   table={!cards}
                 />
               ) : null}

@@ -18,6 +18,7 @@ import {
 import { ForwardManager } from './forwards/forward-manager.js';
 import { registerAppRoutes, serverVersion } from './routes/app.js';
 import { RexHosts } from './rex/hosts.js';
+import { TmuxHosts } from './tmux/hosts.js';
 import { registerSshRoutes } from './routes/ssh.js';
 import { registerSftpRoutes } from './routes/sftp.js';
 import { registerForwardRoutes } from './routes/forwards.js';
@@ -77,6 +78,8 @@ export interface AppContext {
   terminalInputs: TerminalInputs;
   /** The Rex servers of connected hosts: their sessions, and streams to them. */
   rex: RexHosts;
+  /** The tmux of connected hosts: its sessions, and the clients tabs are attached through. */
+  tmux: TmuxHosts;
 }
 
 // Not named __dirname: the Electron esbuild bundle defines that identifier
@@ -196,6 +199,7 @@ export async function buildApp(config: ServerConfig): Promise<{ app: FastifyInst
     x11,
     terminalInputs: new TerminalInputs(),
     rex: new RexHosts({ name: 'Muxus', version: serverVersion() }),
+    tmux: new TmuxHosts(),
   };
   database.pruneTerminalSnapshots();
 
@@ -321,6 +325,7 @@ export async function buildApp(config: ServerConfig): Promise<{ app: FastifyInst
   app.addHook('onClose', async () => {
     ctx.scriptRuns.stopAll();
     ctx.rex.close();
+    ctx.tmux.close();
     forwards.stopAll();
     connections.closeAll();
     systemOpenSsh.closeAll();

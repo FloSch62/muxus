@@ -1,17 +1,20 @@
-import type {
-  EnvironmentActionResponse,
-  RexAction,
-  RexEnvironment,
-  RexLayout,
-  RexProgramStatus,
-  RexSession,
-  RexTarget,
-  RexTerminal,
-  RexWindow,
-  SessionProfile,
+import {
+  isKeptTarget,
+  sessionServer,
+  type EnvironmentActionResponse,
+  type KeptAction,
+  type KeptTarget,
+  type RexEnvironment,
+  type RexLayout,
+  type RexProgramStatus,
+  type RexSession,
+  type RexTerminal,
+  type RexWindow,
+  type SessionProfile,
+  type SessionServer,
 } from '@muxus/shared';
 import type { DialHandlers } from './api/dial.js';
-import { fetchRex, runEnvironmentAction, type EnvironmentSource } from './api/environments.js';
+import { fetchKeptSessions, runEnvironmentAction, type EnvironmentSource } from './api/environments.js';
 import { ApiError } from './api/http.js';
 import { confirmDiscardRemoteEditors } from './editor/remote-editor-registry.js';
 import { windowDialHandlers } from './dial-prompts.js';
@@ -27,10 +30,45 @@ import {
 } from './environments.js';
 import { useEnvironmentsStore, type EnvironmentHost } from './state/environments.js';
 import { usePrefsStore } from './state/prefs.js';
-import { rexRecordHost, useRexHostsStore, type RexHostRecord } from './state/rex-hosts.js';
+import {
+  recordHasServer,
+  recordKeepsSessions,
+  rexRecordHost,
+  useRexHostsStore,
+  type KeptFound,
+  type RexHostRecord,
+  type RexLink,
+} from './state/rex-hosts.js';
 import { useTabsStore, type TerminalTab } from './state/tabs.js';
 import { showToast } from './state/toast.js';
 import { parentSplit } from './state/workspace-layout.js';
+
+/*
+ * Sessions a server on a host keeps running, whether or not a tab shows them.
+ * Two servers do that: Rex, and tmux. Both are described the same way, as
+ * sessions of windows of terminals, each session saying which server keeps
+ * it, so one set of rules lists, opens and follows them. Rex was the first,
+ * which is why the names here say `rex` where they mean either.
+ */
+
+/** A server's name as it is written for the person. */
+export function serverName(server: SessionServer): string {
+  return server === 'tmux' ? 'tmux' : 'Rex';
+}
+
+/**
+ * What keeps a host's sessions, in words: `Rex`, `tmux`, or both. tmux is
+ * installed nearly everywhere, so it is only named where it keeps something
+ * or is all there is.
+ */
+export function keptServersLabel(record: Pick<RexHostRecord, 'servers' | 'sessions'> | undefined): string {
+  const rex = !record || recordHasServer(record, 'rex');
+  const tmux =
+    !!record &&
+    recordHasServer(record, 'tmux') &&
+    (!rex || record.sessions.some((session) => sessionServer(session) === 'tmux'));
+  return rex && tmux ? 'Rex and tmux' : tmux ? 'tmux' : 'Rex';
+}
 
 /** Every terminal of a session, window by window. */
 export function rexTerminals(session: RexSession): RexTerminal[] {
@@ -195,15 +233,19 @@ export function rexMostUrgent(terminals: readonly RexTerminal[]): RexProgramStat
 }
 
 /** How many terminals of a server wait for the user. */
-export function rexWaiting(environment: RexEnvironment): number {
+export function rexWaiting(environment: Pick<RexEnvironment, 'sessions'>): number {
   return environment.sessions
     .flatMap(rexTerminals)
     .filter((terminal) => terminal.status?.state === 'blocked').length;
 }
 
-/** The profile of a tab attached to a Rex terminal on `host`. */
-export function rexProfile(host: EnvironmentHost, target: Omit<RexTarget, 'kind'>): SessionProfile {
-  const environment: RexTarget = { kind: 'rex', ...target };
+/** The profile of a tab attached to a terminal a server on `host` keeps. */
+export function rexProfile(
+  host: EnvironmentHost,
+  target: Omit<KeptTarget, 'kind'>,
+  server: SessionServer = 'rex',
+): SessionProfile {
+  const environment: KeptTarget = { kind: server, ...target };
   return host.profile ? { ...host.profile, environment } : { kind: 'local', environment };
 }
 
@@ -216,12 +258,12 @@ function rexTitleOn(host: EnvironmentHost, session: RexSession, terminal: RexTer
   return `${rexTabTitle(session, terminal)}${hostSuffix(host)}`;
 }
 
-/** The Rex terminal a tab is attached to on `host`, or undefined for any other tab. */
-function rexTargetOn(tab: Pick<TerminalTab, 'profile'>, host: EnvironmentHost): RexTarget | undefined {
+/** The kept terminal a tab is attached to on `host`, or undefined for any other tab. */
+function rexTargetOn(tab: Pick<TerminalTab, 'profile'>, host: EnvironmentHost): KeptTarget | undefined {
   const profile = tab.profile;
   if (!profile || (profile.kind !== 'ssh' && profile.kind !== 'local')) return undefined;
   const target = profile.environment;
-  if (target?.kind !== 'rex') return undefined;
+  if (!isKeptTarget(target)) return undefined;
   if (!host.profile) return profile.kind === 'local' ? target : undefined;
   if (profile.kind !== 'ssh') return undefined;
   const same = host.profile.profileId
@@ -253,11 +295,11 @@ export function rexSessionTabs(tabs: readonly TerminalTab[], tab: Pick<TerminalT
   const profile = tab.profile;
   if (!profile || (profile.kind !== 'ssh' && profile.kind !== 'local')) return [];
   const target = profile.environment;
-  if (target?.kind !== 'rex' || !target.session) return [];
+  if (!isKeptTarget(target) || !target.session) return [];
   return tabs.filter((candidate) => {
     const other = candidate.profile;
     if (!other || other.kind !== profile.kind) return false;
-    if (other.environment?.kind !== 'rex' || other.environment.session !== target.session) return false;
+    if (other.environment?.kind !== target.kind || other.environment.session !== target.session) return false;
     if (other.kind !== 'ssh' || profile.kind !== 'ssh') return true;
     return profile.profileId
       ? other.profileId === profile.profileId
@@ -322,7 +364,7 @@ export async function closeRexTabs(host: EnvironmentHost, session?: Pick<RexSess
 function openTab(host: EnvironmentHost, session: RexSession, terminal: RexTerminal): string {
   const store = useTabsStore.getState();
   const id = store.open(
-    rexProfile(host, { session: session.id, block: terminal.id, name: session.label }),
+    rexProfile(host, { session: session.id, block: terminal.id, name: session.label }, sessionServer(session)),
     rexTitleOn(host, session, terminal),
   );
   if (host.color) store.update(id, { color: host.color });
@@ -384,7 +426,8 @@ export function openRexWindow(host: EnvironmentHost, session: RexSession, window
 /**
  * Open a session: every terminal of it. The window it showed last opens with
  * its arrangement, and the terminals of its other windows as tabs behind it,
- * in the server's order. A session that has all of its terminals in tabs here
+ * in the server's order. A tmux session whose window in front is one pane
+ * opens with the arrangement of its first split window instead. A session that has all of its terminals in tabs here
  * comes to the front instead; one that has some of them gets the rest.
  */
 export function openRexSession(host: EnvironmentHost, session: RexSession): void {
@@ -409,7 +452,7 @@ export function openRexSession(host: EnvironmentHost, session: RexSession): void
   if (terminals.length === 0) {
     // An empty session gets its first terminal on attach.
     const id = useTabsStore.getState().open(
-      rexProfile(host, { session: session.id, name: session.label }),
+      rexProfile(host, { session: session.id, name: session.label }, sessionServer(session)),
       `${session.label}${hostSuffix(host)}`,
     );
     if (host.color) useTabsStore.getState().update(id, { color: host.color });
@@ -417,12 +460,18 @@ export function openRexSession(host: EnvironmentHost, session: RexSession): void
   }
   const windows = session.windows.filter((candidate) => candidate.terminals.length > 0);
   const active = windows.find((candidate) => candidate.id === session.activeWindow) ?? windows[0]!;
+  const divided = (candidate: RexWindow) => candidate.terminals.length > 1;
   // The window the server shows is laid out as it is there. Its other windows are behind
   // that one on the server too: their terminals are tabs in the pane the session starts in.
+  // tmux has one window in front as well, but only its own clients move it there: the tabs
+  // here show every window at once and leave it be. So where the one in front is a single
+  // pane, the first window that is split is laid out, and a split made here is there again.
+  const shown =
+    sessionServer(session) === 'tmux' && !divided(active) ? (windows.find(divided) ?? active) : active;
   let home: string | undefined;
   let front: string | undefined;
   for (const window of windows) {
-    const tiled = window === active && window.terminals.length > 1;
+    const tiled = window === shown && divided(window);
     if (home) useTabsStore.getState().focusPane(home);
     const opened = tiled
       ? openRexWindow(host, session, window)
@@ -431,40 +480,69 @@ export function openRexSession(host: EnvironmentHost, session: RexSession): void
           return openTab(host, session, terminal);
         });
     home ??= useTabsStore.getState().tabs.find((tab) => tab.id === opened[0])?.paneId;
-    if (window === active) front = opened[0];
+    if (window === shown) front = opened[0];
   }
   if (front) useTabsStore.getState().activate(front);
 }
 
 /**
- * Connect to a host straight into Rex: its first session, started together
- * with the server when the host has none. A shell that outlives the tab and
- * the connection, without a login shell opened beside it.
+ * Connect to a host straight into Rex or tmux: its first session, started
+ * together with the server when the host has none. A shell that outlives the
+ * tab and the connection, without a login shell opened beside it.
  */
-export function connectInRex(host: EnvironmentHost): string {
+export function connectInRex(host: EnvironmentHost, server: SessionServer = 'rex'): string {
   const store = useTabsStore.getState();
-  const id = store.open(rexProfile(host, {}), `Rex${hostSuffix(host)}`);
+  const id = store.open(rexProfile(host, {}, server), `${serverName(server)}${hostSuffix(host)}`);
   if (host.color) store.update(id, { color: host.color });
   return id;
 }
 
 /**
- * Whether a new terminal on the row `key` is a Rex session: where new
- * terminals are set to be, and Rex was found on the host. A host whose Rex
- * sessions were taken out of the sidebar counts as one without Rex. A server
- * that is not running is started by the tab.
+ * The servers a new terminal on a host can be a session of: those found
+ * there that tabs can attach to. A host whose sessions were taken out of the
+ * sidebar counts as one without any.
  */
-export function newTerminalsUseRex(key: string): boolean {
-  if (usePrefsStore.getState().newTerminals !== 'rex') return false;
-  const record = useRexHostsStore.getState().hosts[key];
-  return !!record && !record.hidden;
+export function sessionServersOf(record: RexHostRecord | undefined): SessionServer[] {
+  if (!record || record.hidden) return [];
+  return [
+    ...(recordHasServer(record, 'rex') ? (['rex'] as const) : []),
+    ...(recordHasServer(record, 'tmux') && !record.tmux?.unsupported && !record.systemOpenSsh ? (['tmux'] as const) : []),
+  ];
 }
 
 /**
- * What a new terminal asks a Rex server for: a session of its own, started
- * for the tab and named by the server.
+ * Those of a host's servers that can take a new session now. tmux starts
+ * with its first session. A Rex server that is known not to run starts
+ * nothing; the mark beside the host starts it.
  */
-export const NEW_REX_SESSION: RexTarget = { kind: 'rex', startNew: true };
+export function startableServersOf(record: RexHostRecord | undefined, link: RexLink | undefined): SessionServer[] {
+  return sessionServersOf(record).filter(
+    (server) => server === 'tmux' || !!record?.running || link?.state !== 'live',
+  );
+}
+
+export function newTerminalServers(key: string): SessionServer[] {
+  return sessionServersOf(useRexHostsStore.getState().hosts[key]);
+}
+
+/**
+ * The server a new terminal on the row `key` is a session of, or nothing for
+ * an ordinary terminal: where new terminals are set to be, and that server
+ * was found on the host. One that is not running is started by the tab.
+ */
+export function newTerminalsServer(key: string): SessionServer | undefined {
+  const wanted = usePrefsStore.getState().newTerminals;
+  if (wanted !== 'rex' && wanted !== 'tmux') return undefined;
+  return newTerminalServers(key).includes(wanted) ? wanted : undefined;
+}
+
+/**
+ * What a new terminal asks a server for: a session of its own, started for
+ * the tab and named by the server.
+ */
+export function newKeptSession(server: SessionServer): KeptTarget {
+  return { kind: server, startNew: true };
+}
 
 /**
  * A tab has attached, and comes back to this very terminal from here on. One
@@ -478,7 +556,7 @@ export function rexTabAttached(tabId: string, terminal: { session: string; block
   const started =
     !!profile &&
     (profile.kind === 'ssh' || profile.kind === 'local') &&
-    profile.environment?.kind === 'rex' &&
+    isKeptTarget(profile.environment) &&
     !!profile.environment.startNew;
   store.setRexTerminal(tabId, terminal);
   if (!tab || !profile || !started || !terminal.name) return;
@@ -531,7 +609,7 @@ export function rexTabNews(tabId: string, name?: string): void {
   const profile = tab?.profile;
   if (!tab || !profile || (profile.kind !== 'ssh' && profile.kind !== 'local')) return;
   const target = profile.environment;
-  if (target?.kind !== 'rex' || !target.session || !target.block) return;
+  if (!isKeptTarget(target) || !target.session || !target.block) return;
   const host = rexHostOfTab(tab);
   if (name && name !== target.name) {
     store.setRexTerminal(tabId, { session: target.session, block: target.block, name });
@@ -544,27 +622,34 @@ export function rexTabNews(tabId: string, name?: string): void {
   if (host) readForNews(host);
 }
 
-/** Whether a tab shows a Rex terminal, which closing it leaves running. */
-export function isRexTab(tab: Pick<TerminalTab, 'profile'>): boolean {
+/** The server that keeps the terminal a tab shows, Rex or tmux; nothing for any other tab. */
+export function tabServer(tab: Pick<TerminalTab, 'profile'>): SessionServer | undefined {
   const profile = tab.profile;
-  return !!profile && (profile.kind === 'ssh' || profile.kind === 'local') && profile.environment?.kind === 'rex';
+  if (!profile || (profile.kind !== 'ssh' && profile.kind !== 'local')) return undefined;
+  return isKeptTarget(profile.environment) ? profile.environment.kind : undefined;
 }
 
-/** Whether a tab is attached to a Rex terminal the server has named. */
+/** Whether a tab shows a terminal a server keeps, which closing the tab leaves running. */
+export function isRexTab(tab: Pick<TerminalTab, 'profile'>): boolean {
+  return tabServer(tab) !== undefined;
+}
+
+/** Whether a tab is attached to a kept terminal its server has named. */
 export function showsRexTerminal(tab: Pick<TerminalTab, 'profile'>): boolean {
   const profile = tab.profile;
   if (!profile || (profile.kind !== 'ssh' && profile.kind !== 'local')) return false;
   const target = profile.environment;
-  return target?.kind === 'rex' && !!target.session && !!target.block;
+  return isKeptTarget(target) && !!target.session && !!target.block;
 }
 
 /**
  * A new terminal beside the one a tab shows, as a profile to open. This is
- * what splitting or duplicating a Rex tab means: a second view of the same
+ * what splitting or duplicating a kept tab means: a second view of the same
  * terminal would only mirror the first. With a `direction` the terminal is
- * split on the server the way its pane is split here; without one the new
- * terminal gets a window of its own in the session. Nothing when the server
- * refused, which is shown.
+ * split on the server the way its pane is split here, so the server keeps
+ * the arrangement and the window opens split again the next time; without
+ * one the new terminal gets a window of its own in the session. Nothing
+ * when the server refused, which is shown.
  */
 export async function rexSiblingProfile(
   tab: Pick<TerminalTab, 'profile' | 'connId'>,
@@ -573,7 +658,7 @@ export async function rexSiblingProfile(
   const profile = tab.profile;
   if (!profile || (profile.kind !== 'ssh' && profile.kind !== 'local')) return undefined;
   const target = profile.environment;
-  if (target?.kind !== 'rex' || !target.session || !target.block) return undefined;
+  if (!isKeptTarget(target) || !target.session || !target.block) return undefined;
   const source: EnvironmentSource | undefined =
     profile.kind === 'local' ? { kind: 'local' } : tab.connId ? { kind: 'ssh', connId: tab.connId } : undefined;
   try {
@@ -581,19 +666,19 @@ export async function rexSiblingProfile(
     const made = await runEnvironmentAction(
       source,
       direction
-        ? { kind: 'rex', action: 'split', session: target.session, block: target.block, direction }
-        : { kind: 'rex', action: 'new-window', session: target.session },
+        ? { kind: target.kind, action: 'split', session: target.session, block: target.block, direction }
+        : { kind: target.kind, action: 'new-window', session: target.session },
     );
-    if (!made.ok || !made.rex) {
-      showToast('error', made.output || 'Rex refused.');
+    if (!made.ok || !made.made) {
+      showToast('error', made.output || `${serverName(target.kind)} refused.`);
       return undefined;
     }
     return {
       ...profile,
       environment: {
-        kind: 'rex',
-        session: made.rex.session,
-        ...(made.rex.block ? { block: made.rex.block } : {}),
+        kind: target.kind,
+        session: made.made.session,
+        ...(made.made.block ? { block: made.made.block } : {}),
         ...(target.name ? { name: target.name } : {}),
       },
     };
@@ -610,15 +695,16 @@ export async function rexSiblingProfile(
 const reading = new Set<string>();
 /** Readings in a row that failed over a connection that still looks up, by host key. */
 const failedReadings = new Map<string, number>();
-/** What the last reading of a host found: its Rex server, or why there was nothing to list. */
+/** What the last reading of a host found: something that keeps sessions, or why there was nothing to list. */
 const lastReadings = new Map<string, { found: boolean; problem?: string }>();
 
 /**
- * Read a host's Rex server again over whatever connection there is. The
- * result is what the sidebar lists and is kept for the next run; the panel's
- * entry for the host, when it has one, follows.
+ * Read what a host keeps running again, in Rex and in tmux, over whatever
+ * connection there is. The result is what the sidebar lists and is kept for
+ * the next run; the panel's entry for the host, when it has one, follows.
+ * `fresh` asks the host itself where a reading of the last seconds would do.
  */
-export async function refreshRex(host: EnvironmentHost): Promise<void> {
+export async function refreshRex(host: EnvironmentHost, options: { fresh?: boolean } = {}): Promise<void> {
   if (reading.has(host.key)) return;
   reading.add(host.key);
   const rex = useRexHostsStore.getState();
@@ -629,27 +715,36 @@ export async function refreshRex(host: EnvironmentHost): Promise<void> {
       if (rex.links[host.key]?.state === 'live') rex.setLink(host.key, { state: 'offline' });
       return;
     }
-    const result = await fetchRex(source);
+    const result = await fetchKeptSessions(source, options.fresh);
     failedReadings.delete(host.key);
-    lastReadings.set(host.key, { found: !!result.environment, ...(result.problem ? { problem: result.problem } : {}) });
-    if (result.environment) {
-      rex.remember(host, result.environment);
-      rex.setLink(host.key, { state: 'live', ...(result.problem ? { problem: result.problem } : {}) });
-    } else if (result.problem) {
-      rex.setLink(host.key, { state: 'live', problem: result.problem });
-    } else {
-      // Rex is not installed there, or no longer.
-      rex.forget(host.key);
-      stopKeepingRex(host.key);
-    }
+    // A server that could not be asked just now keeps the sessions it was known to have.
+    const found: KeptFound = {
+      ...(result.rex.environment ? { rex: result.rex.environment } : result.rex.problem ? { rex: 'unread' } : {}),
+      ...(result.tmux.problem ? { tmux: 'unread' } : result.tmux.environment ? { tmux: result.tmux.environment } : {}),
+    };
+    const problem = result.rex.problem ?? (result.tmux.problem ? `tmux: ${result.tmux.problem}` : undefined);
+    rex.remember(host, found);
+    const record = useRexHostsStore.getState().hosts[host.key];
+    lastReadings.set(host.key, { found: recordKeepsSessions(record), ...(problem ? { problem } : {}) });
+    if (record || problem) rex.setLink(host.key, { state: 'live', ...(problem ? { problem } : {}) });
+    // Nothing there keeps a session, or no longer: nothing to stay connected for.
+    if (!recordKeepsSessions(record) && !problem) stopKeepingRex(host.key);
     const store = useEnvironmentsStore.getState();
     const entry = store.entries[host.key];
     if (!entry) return;
-    const others = entry.environments.filter((environment) => environment.kind !== 'rex');
-    const problems = entry.problems.filter((problem) => problem.provider !== 'rex');
+    const others = entry.environments.filter((environment) => environment.kind !== 'rex' && environment.kind !== 'tmux');
+    const problems = entry.problems.filter((entry) => entry.provider !== 'rex' && entry.provider !== 'tmux');
     store.update(host, {
-      environments: result.environment ? [...others, result.environment] : others,
-      problems: result.problem ? [...problems, { provider: 'rex', message: result.problem }] : problems,
+      environments: [
+        ...others,
+        ...(result.rex.environment ? [result.rex.environment] : []),
+        ...(result.tmux.environment ? [result.tmux.environment] : []),
+      ],
+      problems: [
+        ...problems,
+        ...(result.rex.problem ? [{ provider: 'rex' as const, message: result.rex.problem }] : []),
+        ...(result.tmux.problem ? [{ provider: 'tmux' as const, message: result.tmux.problem }] : []),
+      ],
     });
   } catch (error) {
     if (!source) return;
@@ -1017,7 +1112,7 @@ export async function addRexHost(host: EnvironmentHost): Promise<RexHostAdded> {
   // Connecting reads the host; a host that was connected already is read now.
   if (connected || !lastReadings.has(host.key)) await refreshRex(host);
   const rex = useRexHostsStore.getState();
-  if (rex.hosts[host.key]) {
+  if (recordKeepsSessions(rex.hosts[host.key])) {
     rex.setHidden(host.key, false);
     rex.setCollapsed(host.key, false);
     return { added: true };
@@ -1027,9 +1122,12 @@ export async function addRexHost(host: EnvironmentHost): Promise<RexHostAdded> {
   const reading = lastReadings.get(host.key);
   if (reading?.problem) return { added: false, problem: reading.problem };
   if (reading) {
+    const where = host.profile ? `on ${host.label}` : 'on this computer';
     return {
       added: false,
-      problem: host.profile ? `Rex is not installed on ${host.label}.` : 'Rex is not installed on this computer.',
+      problem: recordHasServer(rex.hosts[host.key], 'tmux')
+        ? `tmux keeps no session ${where}, and Rex is not installed there.`
+        : `Neither Rex nor tmux is installed ${where}.`,
     };
   }
   return { added: false, problem: `${host.label} could not be read.` };
@@ -1050,14 +1148,14 @@ async function rexSource(host: EnvironmentHost): Promise<EnvironmentSource | und
   return (await connectRexHost(host)) ? environmentSource(host, false) : undefined;
 }
 
-/** Ask a host's Rex server for something and read it again. Failures are shown, not thrown. */
-export async function rexAct(host: EnvironmentHost, action: RexAction): Promise<EnvironmentActionResponse | undefined> {
+/** Ask a host's Rex server or its tmux for something and read it again. Failures are shown, not thrown. */
+export async function rexAct(host: EnvironmentHost, action: KeptAction): Promise<EnvironmentActionResponse | undefined> {
   try {
     const source = await rexSource(host);
     if (!source) return undefined;
     const result = await runEnvironmentAction(source, action);
     if (!result.ok) {
-      showToast('error', result.output || 'Rex refused.');
+      showToast('error', result.output || `${serverName(action.kind)} refused.`);
       return undefined;
     }
     return result;
@@ -1070,31 +1168,38 @@ export async function rexAct(host: EnvironmentHost, action: RexAction): Promise<
 }
 
 /** Open the terminal an action made. */
-function openMade(host: EnvironmentHost, made: EnvironmentActionResponse | undefined, session: RexSession | undefined): void {
-  const rex = made?.rex;
-  if (!rex) return;
-  const name = rex.name ?? session?.label ?? 'Rex';
+function openMade(
+  host: EnvironmentHost,
+  made: EnvironmentActionResponse | undefined,
+  server: SessionServer,
+  session?: RexSession,
+): void {
+  const terminal = made?.made;
+  if (!terminal) return;
+  const name = terminal.name ?? session?.label ?? serverName(server);
   const store = useTabsStore.getState();
   const id = store.open(
-    rexProfile(host, { session: rex.session, ...(rex.block ? { block: rex.block } : {}), name }),
+    rexProfile(host, { session: terminal.session, ...(terminal.block ? { block: terminal.block } : {}), name }, server),
     `${name}${hostSuffix(host)}`,
   );
   if (host.color) store.update(id, { color: host.color });
 }
 
-/** Start a session with one shell and attach to it. An empty name lets Rex pick one. */
-export async function newRexSession(host: EnvironmentHost, name?: string): Promise<void> {
-  openMade(host, await rexAct(host, { kind: 'rex', action: 'new-session', ...(name ? { name } : {}) }), undefined);
+/** Start a session with one shell and attach to it. An empty name lets the server pick one. */
+export async function newRexSession(host: EnvironmentHost, name?: string, server: SessionServer = 'rex'): Promise<void> {
+  openMade(host, await rexAct(host, { kind: server, action: 'new-session', ...(name ? { name } : {}) }), server);
 }
 
 /** A new terminal in a window of its own in a session, attached in a new tab. */
 export async function newRexTerminal(host: EnvironmentHost, session: RexSession): Promise<void> {
-  openMade(host, await rexAct(host, { kind: 'rex', action: 'new-window', session: session.id }), session);
+  const server = sessionServer(session);
+  openMade(host, await rexAct(host, { kind: server, action: 'new-window', session: session.id }), server, session);
 }
 
 /**
- * A new terminal beside or below an existing one on the server, opened here
- * in a pane on the same side of the tab that shows the existing one.
+ * A new terminal beside or below an existing one, split off on the server
+ * that keeps it, and opened here in a pane on the same side of the tab that
+ * shows the existing one.
  */
 export async function splitRexTerminal(
   host: EnvironmentHost,
@@ -1102,21 +1207,22 @@ export async function splitRexTerminal(
   terminal: RexTerminal,
   direction: 'right' | 'down',
 ): Promise<void> {
+  const server = sessionServer(session);
   const made = await rexAct(host, {
-    kind: 'rex',
+    kind: server,
     action: 'split',
     session: session.id,
     block: terminal.id,
     direction,
   });
-  if (!made?.rex) return;
+  if (!made?.made) return;
   const beside = attachedTab(host, session.id, terminal.id);
   const pane = beside ? useTabsStore.getState().tabs.find((tab) => tab.id === beside)?.paneId : undefined;
   if (pane) {
     const added = useTabsStore.getState().split(pane, direction);
     if (added) useTabsStore.getState().focusPane(added);
   }
-  openMade(host, made, session);
+  openMade(host, made, server, session);
 }
 
 // ---------------------------------------------------------------------------

@@ -384,10 +384,10 @@ export class RexObservers {
 
 const SHELL = { block: { flavor: REX_SHELL_FLAVOR } };
 
-const done = (rex?: EnvironmentActionResponse['rex']): EnvironmentActionResponse => ({
+const done = (made?: EnvironmentActionResponse['made']): EnvironmentActionResponse => ({
   ok: true,
   output: '',
-  ...(rex ? { rex } : {}),
+  ...(made ? { made } : {}),
 });
 
 async function sessionLabel(control: RexControl, sessionId: string): Promise<string | undefined> {

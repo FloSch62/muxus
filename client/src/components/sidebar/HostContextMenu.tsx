@@ -48,9 +48,9 @@ import {
   requestCloseTabs,
 } from '../../session-actions.js';
 import { ENVIRONMENTS_PANEL_LABEL } from '../../panel-names.js';
-import { addRexHost, connectInRex } from '../../rex-sessions.js';
+import { addRexHost, connectInRex, keptServersLabel, serverName, sessionServersOf } from '../../rex-sessions.js';
 import { usePrefsStore } from '../../state/prefs.js';
-import { rexLinkOf, useRexHostsStore } from '../../state/rex-hosts.js';
+import { recordHasServer, recordListed, rexLinkOf, useRexHostsStore } from '../../state/rex-hosts.js';
 import { useTabsStore } from '../../state/tabs.js';
 import {
   loadEnvironmentsPanel,
@@ -121,22 +121,31 @@ export function HostContextMenu({
   // a file manager. Editing keeps both, since one host has a fuller editor.
   const forSelection = selectedCount > 1;
 
-  // Offered where Rex has been found before: what a host runs is not known until it is connected.
+  // Offered where Rex or tmux has been found before: what a host runs is not known until it is connected.
   const rexHost = menu ? environmentHostForManaged(menu.host) : undefined;
   const rexRecord = useRexHostsStore((state) => (rexHost ? state.hosts[rexHost.key] : undefined));
   const rexLinks = useRexHostsStore((state) => state.links);
   const hasRex = !!rexRecord;
-  /** Its Rex sessions were taken out of the sidebar: the menu puts them back. */
+  /** The servers found on it that a tab can be a session of. A tmux too old to attach to is not one. */
+  const keptServers = (['rex', 'tmux'] as const).filter(
+    (server) => recordHasServer(rexRecord, server) && !(server === 'tmux' && rexRecord?.tmux?.unsupported),
+  );
+  /** What keeps its sessions, in words. */
+  const kept = keptServersLabel(rexRecord);
+  /** Its sessions were taken out of the sidebar: the menu puts them back. */
   const rexHidden = !!rexRecord?.hidden;
   /**
-   * Connecting starts a Rex session here, as new terminals are set to: the
-   * menu then names the way to an ordinary session, which nothing else does.
+   * Connecting starts a session Rex or tmux keeps here, as new terminals are
+   * set to: the menu then names the way to an ordinary session, which nothing
+   * else does.
    */
   const newTerminals = usePrefsStore((state) => state.newTerminals);
+  const connectsIn =
+    (newTerminals === 'rex' || newTerminals === 'tmux') && sessionServersOf(rexRecord).includes(newTerminals)
+      ? newTerminals
+      : undefined;
   const connectsInRex =
-    newTerminals === 'rex' &&
-    hasRex &&
-    !rexHidden &&
+    !!connectsIn &&
     !!menu &&
     (menu.host.kind === 'ssh' || (menu.host.entry.profile.kind === 'ssh' && !menu.host.entry.profile.environment));
   /** The tabs of this window open to the host, which the menu closes together. */
@@ -182,7 +191,7 @@ export function HostContextMenu({
           <ListItemIcon>
             <TerminalOutlinedIcon fontSize="small" />
           </ListItemIcon>
-          Connect without Rex
+          Connect without {connectsIn ? serverName(connectsIn) : 'Rex'}
         </MenuItem>
       ) : null}
       <MenuItem
@@ -195,28 +204,29 @@ export function HostContextMenu({
         </ListItemIcon>
         Open in new window
       </MenuItem>
-      {hasRex ? (
+      {keptServers.map((server) => (
         <MenuItem
+          key={`connect-in-${server}`}
           onMouseEnter={() => void loadTerminalViewImpl()}
           onFocus={() => void loadTerminalViewImpl()}
           disabled={systemHost}
           onClick={run(() => {
-            if (rexHost) connectInRex(rexHost);
+            if (rexHost) connectInRex(rexHost, server);
           })}
         >
           <ListItemIcon>
             <RestoreOutlinedIcon fontSize="small" />
           </ListItemIcon>
           <ListItemText
-            primary="Connect in Rex session"
+            primary={`Connect in ${serverName(server)} session`}
             secondary={systemHost ? SYSTEM_OPENSSH_UNAVAILABLE : 'A shell that keeps running'}
           />
         </MenuItem>
-      ) : null}
+      ))}
       {rexHost && !hasRex && !systemHost && !forSelection ? (
         <MenuItem
           onClick={run(() => {
-            // Connects, which asks what the login needs, and reads the host's Rex server.
+            // Connects, which asks what the login needs, and reads what the host keeps running.
             void addRexHost(rexHost).then((result) => {
               if (!result.added && result.problem) showToast('info', result.problem);
             });
@@ -225,10 +235,11 @@ export function HostContextMenu({
           <ListItemIcon>
             <RestoreOutlinedIcon fontSize="small" />
           </ListItemIcon>
-          Look for Rex sessions
+          Look for Rex and tmux sessions
         </MenuItem>
       ) : null}
-      {rexHost && rexRecord && !rexHidden && !systemHost && !forSelection
+      {/* A host that merely has tmux installed lists nothing: it gets the way in above, and no more. */}
+      {rexHost && rexRecord && recordListed(rexRecord) && !systemHost && !forSelection
         ? rexHostMenuItems({
             rex: { host: rexHost, record: rexRecord, link: rexLinkOf(rexLinks, rexHost) },
             run: (action) => run(() => void action()),
@@ -245,7 +256,7 @@ export function HostContextMenu({
           <ListItemIcon>
             <PushPinOutlinedIcon fontSize="small" />
           </ListItemIcon>
-          Show its Rex sessions
+          Show its {kept} sessions
         </MenuItem>
       ) : null}
       {openTabs > 0 && !forSelection ? (

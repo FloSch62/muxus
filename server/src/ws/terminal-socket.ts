@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events';
 import type { FastifyInstance } from 'fastify';
 import type { WebSocket } from 'ws';
 import { nanoid } from 'nanoid';
-import { isRexTarget, type ConfigForward, type TerminalServerMessage } from '@muxus/shared';
+import { isKeptTarget, type ConfigForward, type TerminalServerMessage } from '@muxus/shared';
 import {
   TERMINAL_SESSION_CLOSE_REASON,
   terminalClientMessageSchema,
@@ -30,6 +30,8 @@ import type { RexHost } from '../rex/hosts.js';
 import { isRexError } from '../rex/protocol.js';
 import { localRexDial, sshRexDial } from '../rex/server.js';
 import { RexGone, RexTerminal } from '../rex/terminal.js';
+import { localTmuxOpen, sshTmuxOpen, type TmuxHost } from '../tmux/hosts.js';
+import { TmuxGone, type TmuxTerminal } from '../tmux/link.js';
 import { AntiIdleTimer } from './anti-idle.js';
 import { PastePacer } from './paste-pacer.js';
 
@@ -708,10 +710,10 @@ async function handleSession(
     }
   };
 
-  // A terminal a Rex server keeps running: attached over the server's own
-  // protocol, on this computer or through the host's SSH connection, instead
-  // of a shell started for this tab. Closing the tab leaves it running.
-  if ((profile.kind === 'local' || profile.kind === 'ssh') && isRexTarget(profile.environment)) {
+  // A terminal a server on the host keeps running, Rex or tmux: attached to
+  // on this computer or through the host's SSH connection, instead of a shell
+  // started for this tab. Closing the tab leaves it running.
+  if ((profile.kind === 'local' || profile.kind === 'ssh') && isKeptTarget(profile.environment)) {
     const target = profile.environment;
     const lease =
       profile.kind === 'ssh'
@@ -730,42 +732,53 @@ async function handleSession(
       return;
     }
     socket.once('close', release);
-    const host: RexHost = conn
-      ? {
-          key: conn.id,
-          run: remoteProbeRunner(conn.transport),
-          dial: (rexSocket) => sshRexDial(conn.transport, rexSocket),
-        }
-      : { key: 'local', run: localProbeRunner(), dial: localRexDial };
-    io.status('Attaching to the Rex terminal …', { transient: true });
-    // A tab that asked for a session of its own: one key for both tries, so they make one.
+    // A tab that asked for a session of its own: one key for every try, so they make one.
     const startKey = target.startNew && !target.session ? nanoid() : undefined;
-    const attach = async (fresh: boolean) =>
-      RexTerminal.attach({
-        // A tab that wants a terminal there starts a server that is not running.
-        dial: await ctx.rex.dial(host, { start: true, fresh }),
-        client: ctx.rex.client,
-        sessionId: target.session,
-        sessionName: target.name,
-        ...(startKey ? { startKey } : {}),
-        blockId: target.block,
-        // A tab nobody asked for just now attaches to what is there and starts nothing.
-        create: !connectMsg.unattended,
-        cols,
-        rows,
-        exclusive: (work) => ctx.rex.exclusive(host, work),
-      });
-    let terminal: RexTerminal;
+    const wanted = {
+      sessionId: target.session,
+      sessionName: target.name,
+      ...(startKey ? { startKey } : {}),
+      blockId: target.block,
+      // A tab nobody asked for just now attaches to what is there and starts nothing.
+      create: !connectMsg.unattended,
+      cols,
+      rows,
+    };
+    let terminal: RexTerminal | TmuxTerminal;
     try {
-      try {
-        terminal = await attach(false);
-      } catch (error) {
-        // What was remembered about the server may be out of date: ask the host again.
-        if (!isRexError(error, 'connection') || !socketOpen) throw error;
-        terminal = await attach(true);
+      if (target.kind === 'rex') {
+        const host: RexHost = conn
+          ? {
+              key: conn.id,
+              run: remoteProbeRunner(conn.transport),
+              dial: (rexSocket) => sshRexDial(conn.transport, rexSocket),
+            }
+          : { key: 'local', run: localProbeRunner(), dial: localRexDial };
+        io.status('Attaching to the Rex terminal …', { transient: true });
+        const attach = async (fresh: boolean) =>
+          RexTerminal.attach({
+            ...wanted,
+            // A tab that wants a terminal there starts a server that is not running.
+            dial: await ctx.rex.dial(host, { start: true, fresh }),
+            client: ctx.rex.client,
+            exclusive: (work) => ctx.rex.exclusive(host, work),
+          });
+        try {
+          terminal = await attach(false);
+        } catch (error) {
+          // What was remembered about the server may be out of date: ask the host again.
+          if (!isRexError(error, 'connection') || !socketOpen) throw error;
+          terminal = await attach(true);
+        }
+      } else {
+        const host: TmuxHost = conn
+          ? { key: conn.id, run: remoteProbeRunner(conn.transport), open: sshTmuxOpen(conn.transport) }
+          : { key: 'local', run: localProbeRunner(), open: localTmuxOpen() };
+        io.status('Attaching to the tmux pane …', { transient: true });
+        terminal = await ctx.tmux.attach(host, wanted);
       }
     } catch (error) {
-      if (!(error instanceof RexGone)) throw error;
+      if (!(error instanceof RexGone) && !(error instanceof TmuxGone)) throw error;
       // Not a failed connection: the session ended while nothing showed it.
       recorder.end('completed');
       sendControl(socket, { op: 'exit', message: error.message, reason: 'completed' });
@@ -776,24 +789,50 @@ async function handleSession(
       terminal.close();
       return;
     }
+    const kept = terminal;
     if (conn) {
-      // Reaching Rex took a command on the host, so its other tools may be asked too.
+      // Reaching the server took a command on the host, so its other tools may be asked too.
       conn.noteRanCommand();
       const unsubscribeHealth = conn.onHealth((state) =>
         sendControl(socket, { op: 'connection-health', state }),
       );
       const unsubscribeClose = conn.onClose((reason) =>
-        terminal.lost(reason ?? 'The SSH transport closed unexpectedly.'),
+        kept.lost(reason ?? 'The SSH transport closed unexpectedly.'),
       );
       socket.once('close', () => {
         unsubscribeHealth();
         unsubscribeClose();
       });
     }
+    // What the server says of the session meanwhile: a new name, a change the
+    // lists show, a link a program wants opened where the person sits, the
+    // size a pane really has. Heard before the screen is passed on, so that a
+    // window knows the size of what it is about to draw.
+    if (kept instanceof RexTerminal) {
+      socket.once(
+        'close',
+        kept.onNotice((notice) => {
+          if (notice.type === 'renamed') sendControl(socket, { op: 'kept-session', name: notice.name });
+          else if (notice.type === 'changed') sendControl(socket, { op: 'kept-session' });
+          else if (socket.readyState === socket.OPEN) {
+            sendControl(socket, { op: 'rex-open', id: notice.id, url: notice.url });
+          } else kept.answerOpen(notice.id, { ok: false, message: 'No Muxus window shows this terminal.' });
+        }),
+      );
+    } else {
+      socket.once(
+        'close',
+        kept.onNotice((notice) => {
+          if (notice.type === 'renamed') sendControl(socket, { op: 'kept-session', name: notice.name });
+          else if (notice.type === 'changed') sendControl(socket, { op: 'kept-session' });
+          else sendControl(socket, { op: 'terminal-size', cols: notice.cols, rows: notice.rows });
+        }),
+      );
+    }
     attachTerminalTransport(
       socket,
       control,
-      terminal,
+      kept,
       (writer) => {
         writeInput = writer;
       },
@@ -803,37 +842,28 @@ async function handleSession(
       undefined,
       {
         ...(conn ? { host: conn.host, user: conn.user, sftpAvailable: conn.sftpAvailable } : {}),
-        rex: {
-          session: terminal.sessionId,
-          block: terminal.blockId,
-          ...(terminal.sessionName ? { name: terminal.sessionName } : {}),
+        kept: {
+          session: kept.sessionId,
+          block: kept.blockId,
+          ...(kept.sessionName ? { name: kept.sessionName } : {}),
         },
       },
     );
-    socket.once('close', terminal.onData((data) => pastePacer.output(data)));
-    // What the server says of the session meanwhile: a new name, a change the
-    // lists show, a link a program wants opened where the person sits.
-    socket.once(
-      'close',
-      terminal.onNotice((notice) => {
-        if (notice.type === 'renamed') sendControl(socket, { op: 'rex-session', name: notice.name });
-        else if (notice.type === 'changed') sendControl(socket, { op: 'rex-session' });
-        else if (socket.readyState === socket.OPEN) sendControl(socket, { op: 'rex-open', id: notice.id, url: notice.url });
-        else terminal.answerOpen(notice.id, { ok: false, message: 'No Muxus window shows this terminal.' });
-      }),
-    );
-    const handleControl = control.onMessage;
-    control.onMessage = (msg) => {
-      if (msg.op !== 'rex-open-result') {
-        handleControl?.(msg);
-        return;
-      }
-      terminal.answerOpen(msg.id, msg.ok ? { ok: true } : { ok: false, ...(msg.message ? { message: msg.message } : {}) });
-    };
-    writePastedInput = drainedWriter(terminal);
+    socket.once('close', kept.onData((data) => pastePacer.output(data)));
+    if (kept instanceof RexTerminal) {
+      const handleControl = control.onMessage;
+      control.onMessage = (msg) => {
+        if (msg.op !== 'rex-open-result') {
+          handleControl?.(msg);
+          return;
+        }
+        kept.answerOpen(msg.id, msg.ok ? { ok: true } : { ok: false, ...(msg.message ? { message: msg.message } : {}) });
+      };
+    }
+    writePastedInput = drainedWriter(kept);
     app.log.info(
-      { host: conn?.host ?? 'local', session: terminal.sessionId, block: terminal.blockId },
-      'rex terminal attached',
+      { host: conn?.host ?? 'local', session: kept.sessionId, block: kept.blockId },
+      `${target.kind} terminal attached`,
     );
     try {
       if (profile.kind === 'ssh') {

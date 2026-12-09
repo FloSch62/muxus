@@ -91,23 +91,32 @@ describe('sidebar rows opening on a double-click', () => {
 });
 
 describe('the + of a row', () => {
-  it('asks only where new terminals are set to be asked for, and the host can start a Rex session', () => {
-    expect(plusOutcome('ask', true, true)).toBe('ask');
-    expect(plusOutcome('normal', true, true)).toBe('normal');
-    expect(plusOutcome('rex', true, true)).toBe('rex');
+  it('asks only where new terminals are set to be asked for, and the host can start a session a server keeps', () => {
+    expect(plusOutcome('ask', ['rex'], ['rex'])).toBe('ask');
+    expect(plusOutcome('ask', ['tmux'], ['tmux'])).toBe('ask');
+    expect(plusOutcome('normal', ['rex', 'tmux'], ['rex', 'tmux'])).toBe('normal');
+    expect(plusOutcome('rex', ['rex'], ['rex'])).toBe('rex');
+    expect(plusOutcome('tmux', ['tmux'], ['tmux'])).toBe('tmux');
   });
 
-  it('has nothing to ask on a host without Rex, whatever new terminals are', () => {
-    expect(plusOutcome('ask', false, false)).toBe('normal');
-    expect(plusOutcome('rex', false, false)).toBe('normal');
-    expect(plusOutcome('normal', false, false)).toBe('normal');
+  it('has nothing to ask on a host without Rex or tmux, whatever new terminals are', () => {
+    expect(plusOutcome('ask', [], [])).toBe('normal');
+    expect(plusOutcome('rex', [], [])).toBe('normal');
+    expect(plusOutcome('tmux', [], [])).toBe('normal');
+    expect(plusOutcome('normal', [], [])).toBe('normal');
   });
 
   it('does not ask while the host’s Rex server cannot take a session', () => {
-    expect(plusOutcome('ask', true, false)).toBe('normal');
+    expect(plusOutcome('ask', ['rex'], [])).toBe('normal');
   });
 
   it('starts a Rex session where those are what new terminals are, also on a server the tab has to start', () => {
-    expect(plusOutcome('rex', true, false)).toBe('rex');
+    expect(plusOutcome('rex', ['rex'], [])).toBe('rex');
+  });
+
+  it('starts the kind new terminals are set to be only where that server was found', () => {
+    expect(plusOutcome('tmux', ['rex'], ['rex'])).toBe('normal');
+    expect(plusOutcome('rex', ['tmux'], ['tmux'])).toBe('normal');
+    expect(plusOutcome('tmux', ['rex', 'tmux'], ['rex', 'tmux'])).toBe('tmux');
   });
 });

@@ -14,6 +14,7 @@ import {
   PROXMOX_MIN_VMID,
   REX_ID_PATTERN,
   REX_LABEL_PATTERN,
+  TMUX_ID_PATTERN,
   isValidEnvironmentTarget,
 } from './environments.js';
 import {
@@ -103,6 +104,15 @@ export const environmentTargetSchema = z.discriminatedUnion('kind', [
       startNew: z.boolean().optional(),
     })
     .refine((target) => isValidEnvironmentTarget(target), 'a terminal of a Rex session is named together with its session'),
+  z
+    .object({
+      kind: z.literal('tmux'),
+      session: z.string().regex(TMUX_ID_PATTERN).optional(),
+      block: z.string().regex(TMUX_ID_PATTERN).optional(),
+      name: z.string().regex(REX_LABEL_PATTERN).optional(),
+      startNew: z.boolean().optional(),
+    })
+    .refine((target) => isValidEnvironmentTarget(target), 'a pane of a tmux session is named together with its session'),
 ]);
 
 export const localProfileSchema = z.object({
@@ -442,7 +452,7 @@ export const terminalClientMessageSchema = z.discriminatedUnion('op', [
     /**
      * The tab comes back by itself, restored with its workspace or redialed
      * after a drop, and nobody is asking for it just now. A terminal kept by
-     * a Rex server is then attached to as it is: a session or terminal that
+     * a Rex or tmux server is then attached to as it is: a session or terminal that
      * has ended meanwhile is said to be gone and not started again.
      */
     unattended: z.boolean().optional(),
@@ -546,8 +556,8 @@ export const terminalClientMessageSchema = z.discriminatedUnion('op', [
   z.object({ op: z.literal('cancel-login-sequence') }),
   /**
    * The colors this window draws the terminal in. Only a terminal kept by a
-   * server that answers programs' questions itself (Rex) has a use for them:
-   * a program asking for the background color is told this window's.
+   * server that answers programs' questions itself (Rex, tmux) has a use for
+   * them: a program asking for the background color is told this window's.
    */
   z.object({
     op: z.literal('colors'),
@@ -648,8 +658,8 @@ export type TerminalServerMessage =
       systemOpenSsh?: boolean;
       /** SSH terminal sessions only. */
       summary?: SshSessionSummary;
-      /** The terminal on a Rex server the session attached to, which a reconnect returns to. */
-      rex?: { session: string; block: string; name?: string };
+      /** The terminal on a Rex or tmux server the session attached to, which a reconnect returns to. */
+      kept?: { session: string; block: string; name?: string };
     }
   /** Current durable-log state, emitted at start and after every live change. */
   | {
@@ -666,12 +676,20 @@ export type TerminalServerMessage =
   /** Answer to `send-break`; `message` says why the BREAK did not go out. */
   | { op: 'break-result'; ok: boolean; message?: string }
   /**
-   * What a Rex server says of the session a tab is attached to, as it happens.
-   * With `name` the session was renamed, by a person or by a program in it.
-   * Without, something else the lists show of it changed, such as a window's
-   * name, a terminal's title or what a program reports: worth reading again.
+   * What a Rex or tmux server says of the session a tab is attached to, as it
+   * happens. With `name` the session was renamed, by a person or by a program
+   * in it. Without, something else the lists show of it changed, such as a
+   * window's name, a terminal's title or what a program reports: worth
+   * reading again.
    */
-  | { op: 'rex-session'; name?: string }
+  | { op: 'kept-session'; name?: string }
+  /**
+   * The size the terminal has on its server, where that is not this window's
+   * to decide: a tmux pane follows the client typed into last, and shares its
+   * window with the panes beside it. The window draws the terminal at this
+   * size, with room to spare or cut short, until it is given its own again.
+   */
+  | { op: 'terminal-size'; cols: number; rows: number }
   /**
    * A program in the Rex terminal asked for a link to be opened on the
    * computer the person sits at: `rex open`, which a Rex terminal also sets

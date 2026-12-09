@@ -12,9 +12,12 @@ import {
   PROXMOX_MIN_VMID,
   REX_ID_PATTERN,
   REX_LABEL_PATTERN,
+  TMUX_ID_PATTERN,
+  TMUX_NAME_PATTERN,
   type EnvironmentActionResponse,
   type EnvironmentPortResponse,
   type EnvironmentsResponse,
+  type KeptSessionsResponse,
   type ListeningPortsResponse,
 } from '@muxus/shared';
 import type { AppContext } from '../app.js';
@@ -36,9 +39,10 @@ import {
   type ProbeRunner,
 } from '../environments/probe-runner.js';
 import { HttpProblem, sendError } from '../util/errors.js';
-import type { RexHost, RexReading } from '../rex/hosts.js';
+import type { RexHost } from '../rex/hosts.js';
 import { isRexError } from '../rex/protocol.js';
 import { localRexDial, sshRexDial } from '../rex/server.js';
+import { localTmuxOpen, sshTmuxOpen, type TmuxHost } from '../tmux/hosts.js';
 
 const contextSchema = z.string().regex(KUBE_CONTEXT_PATTERN).optional();
 const vmidSchema = z.coerce.number().int().min(PROXMOX_MIN_VMID).max(PROXMOX_MAX_VMID);
@@ -120,6 +124,37 @@ const rexActionSchema = z.discriminatedUnion('action', [
   z.object({ kind: z.literal('rex'), action: z.literal('end-session'), session: rexId }),
 ]);
 
+const tmuxId = z.string().regex(TMUX_ID_PATTERN);
+const tmuxName = z.string().regex(TMUX_NAME_PATTERN);
+const tmuxActionSchema = z.discriminatedUnion('action', [
+  z.object({ kind: z.literal('tmux'), action: z.literal('new-session'), name: tmuxName.optional() }),
+  z.object({ kind: z.literal('tmux'), action: z.literal('new-window'), session: tmuxId }),
+  z.object({
+    kind: z.literal('tmux'),
+    action: z.literal('split'),
+    session: tmuxId,
+    block: tmuxId,
+    direction: z.enum(['left', 'right', 'up', 'down']),
+  }),
+  z.object({ kind: z.literal('tmux'), action: z.literal('rename-session'), session: tmuxId, name: tmuxName }),
+  // An empty name lets tmux name the window after its program again.
+  z.object({
+    kind: z.literal('tmux'),
+    action: z.literal('rename-window'),
+    session: tmuxId,
+    window: tmuxId,
+    name: tmuxName.or(z.literal('')),
+  }),
+  z.object({ kind: z.literal('tmux'), action: z.literal('close-terminal'), session: tmuxId, block: tmuxId }),
+  z.object({ kind: z.literal('tmux'), action: z.literal('close-window'), session: tmuxId, window: tmuxId }),
+  z.object({ kind: z.literal('tmux'), action: z.literal('end-session'), session: tmuxId }),
+]);
+
+/** How old a reading of a host's tmux may be for a list that asks every few seconds. */
+const TMUX_READING_AGE_MS = 10_000;
+
+const sessionsQuery = z.object({ fresh: z.literal('1').optional() });
+
 const portSchema = z.object({
   /** As seen from the SSH host: 127.0.0.1 for a published port, or a guest's address. */
   host: z
@@ -178,18 +213,18 @@ function freeLocalPort(): Promise<number> {
 export function registerEnvironmentRoutes(app: FastifyInstance, ctx: AppContext): void {
   const inFlight = new Map<string, Promise<EnvironmentsResponse>>();
 
-  /** Connections whose end is being watched, to forget their Rex server with them. */
+  /** Connections whose end is being watched, to forget their Rex server and their tmux with them. */
   const watched = new Set<string>();
 
   const withRunner = async <T>(
     req: FastifyRequest,
-    work: (run: ProbeRunner, rex: RexHost) => Promise<T>,
+    work: (run: ProbeRunner, rex: RexHost, tmux: TmuxHost) => Promise<T>,
     options: { auto?: boolean } = {},
   ): Promise<T | EnvironmentsResponse> => {
     const { connId } = (req.params ?? {}) as { connId?: string };
     if (!connId) {
       const run = localProbeRunner();
-      return work(run, { key: 'local', run, dial: localRexDial });
+      return work(run, { key: 'local', run, dial: localRexDial }, { key: 'local', run, open: localTmuxOpen() });
     }
     const system = ctx.systemOpenSsh.acquire(connId);
     if (system) {
@@ -197,9 +232,9 @@ export function registerEnvironmentRoutes(app: FastifyInstance, ctx: AppContext)
         if (options.auto && !(await system.connection.runsCommands())) {
           return { status: 'unsupported', message: 'The host does not run commands.' };
         }
-        // Commands run over the user's ssh; a Rex socket needs a channel of Muxus's own.
+        // Commands run over the user's ssh; a Rex socket and a tmux client need a channel of Muxus's own.
         const run = scriptProbeRunner(system.connection.runScript);
-        return await work(run, { key: connId, run });
+        return await work(run, { key: connId, run }, { key: connId, run });
       } finally {
         system.release();
       }
@@ -216,10 +251,15 @@ export function registerEnvironmentRoutes(app: FastifyInstance, ctx: AppContext)
         lease.connection.onClose(() => {
           watched.delete(connId);
           ctx.rex.forget(connId);
+          ctx.tmux.forget(connId);
         });
       }
       const run = remoteProbeRunner(transport);
-      return await work(run, { key: connId, run, dial: (socket) => sshRexDial(transport, socket) });
+      return await work(
+        run,
+        { key: connId, run, dial: (socket) => sshRexDial(transport, socket) },
+        { key: connId, run, open: sshTmuxOpen(transport) },
+      );
     } finally {
       lease.release();
     }
@@ -319,13 +359,25 @@ export function registerEnvironmentRoutes(app: FastifyInstance, ctx: AppContext)
     );
 
     /**
-     * Only the host's Rex server, for a panel that keeps its sessions
-     * current: read over a connection that stays open between requests,
-     * without running a command once the server's address is known.
+     * Only what the host keeps running, for a list that keeps its sessions
+     * current. Rex is read over a connection that stays open between
+     * requests, without running a command once the server's address is
+     * known. tmux is asked through a client a tab is attached with; with no
+     * tab there it takes a command, so a reading is good for a few seconds
+     * unless `fresh` asks for a new one.
      */
     app.get(
-      `${prefix}/rex`,
-      handle((req) => withRunner(req, (_run, rex): Promise<RexReading> => ctx.rex.read(rex))),
+      `${prefix}/sessions`,
+      handle((req) => {
+        const { fresh } = parse(sessionsQuery, req.query);
+        return withRunner(req, async (_run, rex, tmux): Promise<KeptSessionsResponse> => {
+          const [rexReading, tmuxReading] = await Promise.all([
+            ctx.rex.read(rex),
+            ctx.tmux.read(tmux, fresh ? {} : { maxAgeMs: TMUX_READING_AGE_MS }),
+          ]);
+          return { rex: rexReading, tmux: tmuxReading };
+        });
+      }),
     );
 
     app.post(
@@ -341,6 +393,10 @@ export function registerEnvironmentRoutes(app: FastifyInstance, ctx: AppContext)
               return { ok: false, output: error.message };
             }
           });
+        }
+        if ((req.body as { kind?: unknown } | null)?.kind === 'tmux') {
+          const action = parse(tmuxActionSchema, req.body);
+          return withRunner(req, (_run, _rex, tmux) => ctx.tmux.act(tmux, action));
         }
         const action = parse(actionSchema, req.body);
         return withRunner(req, (run) => runEnvironmentAction(run, action));

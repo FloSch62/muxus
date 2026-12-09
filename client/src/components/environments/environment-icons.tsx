@@ -10,6 +10,8 @@ import podmanLogo from './logos/podman.svg';
 import proxmoxLogo from './logos/proxmox.svg';
 import rexDarkLogo from './logos/rex-dark.svg';
 import rexLogo from './logos/rex.svg';
+import tmuxDarkLogo from './logos/tmux-dark.svg';
+import tmuxLogo from './logos/tmux.svg';
 
 export interface EnvironmentKindStyle {
   /** The project's own mark. */
@@ -27,6 +29,7 @@ export const ENVIRONMENT_KINDS: Record<EnvironmentBadgeKind, EnvironmentKindStyl
   proxmox: { logo: proxmoxLogo, label: 'Proxmox VE' },
   libvirt: { logo: libvirtLogo, label: 'libvirt' },
   rex: { logo: rexLogo, logoDark: rexDarkLogo, label: 'Rex' },
+  tmux: { logo: tmuxLogo, logoDark: tmuxDarkLogo, label: 'tmux' },
 };
 
 /** A tool's logo, decorative: the line or tooltip beside it names the tool. */

@@ -214,7 +214,7 @@ export function ConnectionTypeTabs({
       <Tab value="ssh" icon={<DnsOutlinedIcon fontSize="small" />} iconPosition="start" label="SSH" />
       <Tab value="telnet" icon={<LanguageOutlinedIcon fontSize="small" />} iconPosition="start" label="Telnet" />
       <Tab value="serial" icon={<UsbOutlinedIcon fontSize="small" />} iconPosition="start" label="Serial" />
-      <Tab value="rex" icon={<TerminalOutlinedIcon fontSize="small" />} iconPosition="start" label="Rex" />
+      <Tab value="rex" icon={<TerminalOutlinedIcon fontSize="small" />} iconPosition="start" label="Rex / tmux" />
       <Tab value="rdp" icon={<DesktopWindowsOutlinedIcon fontSize="small" />} iconPosition="start" label="RDP" />
       <Tab value="vnc" icon={<ScreenShareOutlinedIcon fontSize="small" />} iconPosition="start" label="VNC" />
       <Tab value="gnmi" icon={<SensorsOutlinedIcon fontSize="small" />} iconPosition="start" label="gNMI" />

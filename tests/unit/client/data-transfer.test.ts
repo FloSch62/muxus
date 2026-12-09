@@ -2053,7 +2053,8 @@ describe('restoring what a new terminal is', () => {
     expect(sanitizePreferences(prefs({ newTerminals: 'rex' }))).toMatchObject({ newTerminals: 'rex' });
     expect(sanitizePreferences(prefs({ newTerminals: 'normal' }))).toMatchObject({ newTerminals: 'normal' });
     expect(sanitizePreferences(prefs({ newTerminals: 'ask' }))).toMatchObject({ newTerminals: 'ask' });
-    expect(sanitizePreferences(prefs({ newTerminals: 'tmux' })).newTerminals).toBeUndefined();
+    expect(sanitizePreferences(prefs({ newTerminals: 'tmux' }))).toMatchObject({ newTerminals: 'tmux' });
+    expect(sanitizePreferences(prefs({ newTerminals: 'screen' })).newTerminals).toBeUndefined();
     expect(sanitizePreferences(prefs({})).newTerminals).toBeUndefined();
   });
 });

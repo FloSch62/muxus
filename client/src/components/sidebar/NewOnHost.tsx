@@ -3,8 +3,9 @@ import Menu from '@mui/material/Menu';
 import MenuItem from '@mui/material/MenuItem';
 import AddIcon from '@mui/icons-material/Add';
 import { askNewRexSession } from '../../rex-actions.js';
-import type { EnvironmentHost } from '../../state/environments.js';
+import { serverName, sessionServersOf, startableServersOf } from '../../rex-sessions.js';
 import { usePrefsStore } from '../../state/prefs.js';
+import { rexRecordHost, useRexHostsStore } from '../../state/rex-hosts.js';
 import { plusOutcome } from './row-clicks.js';
 import { RowAction } from './session-row-parts.js';
 
@@ -28,16 +29,15 @@ const KEEP_FROM_ROW = {
 /**
  * The + of a row that something runs on: one more terminal there, of the
  * kind new terminals are set to be. Only where they are set to be asked for
- * does it ask, and only where a Rex server can take a session: an ordinary
- * one, which ends with its tab, or a Rex session, which runs on. A host
- * without Rex has one kind, and the + opens it.
+ * does it ask, and only where a server can take a session: an ordinary one,
+ * which ends with its tab, or a session Rex or tmux keeps, which runs on. A
+ * host with neither has one kind, and the + opens it.
  */
 export function NewOnHost({
   plainLabel,
   onNew,
   onPlain,
-  hasRex,
-  rexHost,
+  hostKey,
 }: {
   /** What an ordinary tab to the host is called: a session, or a terminal on this computer. */
   plainLabel: string;
@@ -45,21 +45,26 @@ export function NewOnHost({
   onNew: () => void;
   /** An ordinary one, whatever new terminals are set to be: the entry beside "New Rex session". */
   onPlain: () => void;
-  /** Rex was found on the host, so a new terminal there can be a Rex session. */
-  hasRex: boolean;
-  /** The host, when its Rex server can start a session. */
-  rexHost?: EnvironmentHost;
+  /** The key the host's sessions are kept under, which says what was found on it. */
+  hostKey: string;
 }) {
   const kind = usePrefsStore((state) => state.newTerminals);
+  const record = useRexHostsStore((state) => state.hosts[hostKey]);
+  const link = useRexHostsStore((state) => state.links[hostKey]);
   const [at, setAt] = useState<{ top: number; left: number } | null>(null);
-  const outcome = plusOutcome(kind, hasRex, !!rexHost);
-  if (outcome !== 'ask' || !rexHost) {
+  const startable = startableServersOf(record, link);
+  const outcome = plusOutcome(kind, sessionServersOf(record), startable);
+  if (outcome !== 'ask' || !record) {
     return (
-      <RowAction label={outcome === 'rex' ? 'New Rex session' : plainLabel} onClick={() => onNew()}>
+      <RowAction
+        label={outcome === 'normal' || outcome === 'ask' ? plainLabel : `New ${serverName(outcome)} session`}
+        onClick={() => onNew()}
+      >
         <AddIcon sx={{ fontSize: 15 }} />
       </RowAction>
     );
   }
+  const host = rexRecordHost(record);
   const run = (action: () => unknown) => () => {
     setAt(null);
     void action();
@@ -67,7 +72,7 @@ export function NewOnHost({
   return (
     <>
       <RowAction
-        label={`${plainLabel} or Rex session`}
+        label={`${plainLabel} or ${startable.map(serverName).join(' or ')} session`}
         onClick={(event) => {
           // The button folds away when the pointer leaves the row: the menu keeps the spot.
           const box = event.currentTarget.getBoundingClientRect();
@@ -85,7 +90,11 @@ export function NewOnHost({
         {...KEEP_FROM_ROW}
       >
         <MenuItem onClick={run(onPlain)}>{plainLabel}</MenuItem>
-        <MenuItem onClick={run(() => askNewRexSession(rexHost))}>New Rex session…</MenuItem>
+        {startable.map((server) => (
+          <MenuItem key={server} onClick={run(() => askNewRexSession(host, server))}>
+            New {serverName(server)} session…
+          </MenuItem>
+        ))}
       </Menu>
     </>
   );

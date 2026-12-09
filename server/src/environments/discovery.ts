@@ -42,6 +42,7 @@ import {
 import { HttpProblem } from '../util/errors.js';
 import type { RexReading } from '../rex/hosts.js';
 import { REX_STATUS_PROBE } from '../rex/server.js';
+import { TMUX_LIST_PROBE, TMUX_VERSION_PROBE, parseTmuxListing, tmuxReading } from '../tmux/listing.js';
 
 /** How many lab containers one inspect call asks about. */
 const MAX_INSPECTED = 256;
@@ -74,6 +75,8 @@ const DISCOVERY_PROBES: Probe[] = [
   { id: 'virsh-system', argv: ['virsh', '-c', 'qemu:///system', 'list', '--all'] },
   { id: 'virsh-session', argv: ['virsh', '-c', 'qemu:///session', 'list', '--all'] },
   REX_STATUS_PROBE,
+  TMUX_VERSION_PROBE,
+  TMUX_LIST_PROBE,
 ];
 
 /**
@@ -197,6 +200,11 @@ export async function discoverEnvironments(run: ProbeRunner, readRex?: RexReader
     if (rex.environment) environments.push(rex.environment);
     if (rex.problem) problems.push({ provider: 'rex', message: rex.problem });
   }
+
+  // tmux answers on its command line: what it keeps running is in the batch already.
+  const tmux = tmuxReading(parseTmuxListing(results.get(TMUX_VERSION_PROBE.id), results.get(TMUX_LIST_PROBE.id)));
+  if (tmux.environment) environments.push(tmux.environment);
+  if (tmux.problem) problems.push({ provider: 'tmux', message: tmux.problem });
   return { environments, problems };
 }
 
@@ -399,6 +407,9 @@ export function actionArgv(action: EnvironmentAction): string[] {
     case 'rex':
       // Asked of the Rex server over its own protocol; see rex/hosts.ts.
       throw new HttpProblem(400, 'a Rex action is not a command');
+    case 'tmux':
+      // Several commands with an answer to read; see tmux/listing.ts.
+      throw new HttpProblem(400, 'a tmux action is not one command');
   }
 }
 

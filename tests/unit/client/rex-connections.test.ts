@@ -90,7 +90,7 @@ const flush = async () => {
   for (let i = 0; i < 12; i += 1) await Promise.resolve();
 };
 /** The sidebar lists the host: it was read in an earlier run. */
-const listed = (target: EnvironmentHost, sessions: RexSession[] = [session('work')]) => rex().remember(target, rexOf(sessions));
+const listed = (target: EnvironmentHost, sessions: RexSession[] = [session('work')]) => rex().remember(target, { rex: rexOf(sessions) });
 /** A tab with a connection of its own to the host. */
 function connectedTab(target: EnvironmentHost, connId: string): string {
   const id = useTabsStore.getState().open(target.profile!, target.label);
@@ -142,10 +142,11 @@ beforeEach(() => {
   );
   apiFetchMock.mockReset();
   apiFetchMock.mockImplementation((path: string) => {
-    const match = /^\/api\/environments\/(?:(local)|ssh\/([^/]+))\/rex$/.exec(path);
+    const match = /^\/api\/environments\/(?:(local)|ssh\/([^/]+))\/sessions(?:\?fresh=1)?$/.exec(path);
     if (!match) return Promise.resolve({});
     const answer = readings.get(match[1] ?? decodeURIComponent(match[2]!)) ?? {};
-    return answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer);
+    // What the host's Rex says; its tmux is asked in the same reading and is not there.
+    return answer instanceof Error ? Promise.reject(answer) : Promise.resolve({ rex: answer, tmux: {} });
   });
   useTabsStore.setState({
     tabs: [],
@@ -992,8 +993,8 @@ describe('adding a host by naming it', () => {
     expect(rex().hosts.local).toMatchObject({ running: false, sessions: [] });
   });
 
-  it('says that this computer has no Rex, and lists nothing', async () => {
-    expect(await addRexHost(LOCAL)).toEqual({ added: false, problem: 'Rex is not installed on this computer.' });
+  it('says that this computer has neither Rex nor tmux, and lists nothing', async () => {
+    expect(await addRexHost(LOCAL)).toEqual({ added: false, problem: 'Neither Rex nor tmux is installed on this computer.' });
     expect(rex().order).toEqual([]);
   });
 
@@ -1013,12 +1014,12 @@ describe('adding a host by naming it', () => {
     expect(rexConnectionKept(typed.key)).toBe(true);
   });
 
-  it('says that a host has no Rex and keeps no connection to it', async () => {
+  it('says that a host has neither Rex nor tmux and keeps no connection to it', async () => {
     promptHost();
     const plain = host('plain');
     const adding = addRexHost(plain);
     dials[0]!.reach();
-    expect(await adding).toEqual({ added: false, problem: `Rex is not installed on ${plain.label}.` });
+    expect(await adding).toEqual({ added: false, problem: `Neither Rex nor tmux is installed on ${plain.label}.` });
     expect(rex().hosts[plain.key]).toBeUndefined();
     expect(dials[0]!.closed).toBe(true);
   });

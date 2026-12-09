@@ -8,6 +8,7 @@ import CheckIcon from '@mui/icons-material/Check';
 import CloseIcon from '@mui/icons-material/Close';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import type { VisibleNode } from '../../host-tree.js';
+import { keptServersLabel } from '../../rex-sessions.js';
 import { loadTerminalViewImpl } from '../../lazy-features.js';
 import { managedHostAddress, managedHostDisplayName, type ManagedHost } from '../../managed-hosts.js';
 import { requestCloseTabs } from '../../session-actions.js';
@@ -26,7 +27,9 @@ export const HOST_CARD_HEIGHT = 52;
 
 /** What a card lists of its host beneath the host's own line. */
 export interface CardRunning {
-  /** What runs on the host: its Rex server, and the tabs of this window open to it. */
+  /** The key of the host's row, which its sessions are kept under. */
+  hostKey?: string;
+  /** What runs on the host: the sessions Rex or tmux keeps, and the tabs of this window open to it. */
   sessions?: HostSessions;
   /** Its rows as they show, the terminals of an unfolded session among them. */
   rows: readonly VisibleNode[];
@@ -251,21 +254,13 @@ export function RunningActions({
   const sessions = running?.sessions;
   const rex = sessions?.rex;
   const openTabs = sessions?.tabIds.length ?? 0;
-  if (!rex && openTabs === 0) return null;
-  // A server that is not running starts nothing; its mark starts it.
-  const canStartSession = !!rex && (rex.record.running || rex.link.state !== 'live');
+  if (!running?.hostKey || (!rex && openTabs === 0)) return null;
   return (
     <>
-      <NewOnHost
-        plainLabel={plainLabel}
-        onNew={onNew}
-        onPlain={onPlain}
-        hasRex={!!rex}
-        rexHost={rex && canStartSession ? rex.host : undefined}
-      />
+      <NewOnHost plainLabel={plainLabel} onNew={onNew} onPlain={onPlain} hostKey={running.hostKey} />
       {openTabs > 0 ? (
         <RowAction
-          label={`Close ${openTabs === 1 ? 'its tab' : `its ${openTabs} tabs`}${rex ? '. Rex sessions keep running.' : ''}`}
+          label={`Close ${openTabs === 1 ? 'its tab' : `its ${openTabs} tabs`}${rex ? `. ${keptServersLabel(rex.record)} sessions keep running.` : ''}`}
           onClick={() => void requestCloseTabs(sessions!.tabIds)}
         >
           <CloseIcon sx={{ fontSize: 15 }} />

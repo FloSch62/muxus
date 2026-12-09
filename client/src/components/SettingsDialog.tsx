@@ -1249,6 +1249,7 @@ const SIDEBAR_OPEN_GESTURE_OPTIONS = [
 const NEW_TERMINAL_OPTIONS = [
   ['normal', 'Normal'],
   ['rex', 'Rex sessions, where available'],
+  ['tmux', 'tmux sessions, where available'],
   ['ask', 'Ask'],
 ] as const satisfies ReadonlyArray<readonly [NewTerminalKind, string]>;
 
@@ -1365,11 +1366,11 @@ function BehaviorSection() {
           }
         />
       </SettingsGroup>
-      <SettingsGroup title="Rex sessions">
+      <SettingsGroup title="Rex and tmux sessions">
         <SettingRow
-          label="Keep Rex sessions up to date"
+          label="Keep Rex and tmux sessions up to date"
           labelFor="settings-rex-stay-connected"
-          description="Connects in the background to the hosts whose Rex sessions are in the sidebar, so the list shows what runs there now and a session opens at once. It never asks for a password or a host key: a host that would ask is connected when you open one of its sessions or choose Connect."
+          description="Connects in the background to the hosts whose Rex or tmux sessions are in the sidebar, so the list shows what runs there now and a session opens at once. It never asks for a password or a host key: a host that would ask is connected when you open one of its sessions or choose Connect."
           control={
             <Switch
               id="settings-rex-stay-connected"
@@ -1381,7 +1382,7 @@ function BehaviorSection() {
         />
         <SettingRow
           label="New terminals"
-          description="What opening a terminal starts, on this computer and on a host. As Rex sessions, each is a session of its own that keeps running when its tab closes, wherever Muxus has found Rex; everywhere else it is a normal terminal. Ask opens a normal terminal, and the + on a row asks which kind it should be where Rex is available."
+          description="What opening a terminal starts, on this computer and on a host. As Rex or as tmux sessions, each is a session of its own that keeps running when its tab closes, wherever Muxus has found that one; everywhere else it is a normal terminal. Ask opens a normal terminal, and the + on a row asks which kind it should be where Rex or tmux is available."
           control={
             <RowSelect<NewTerminalKind>
               id="settings-new-terminals"
@@ -1406,9 +1407,9 @@ function BehaviorSection() {
           }
         />
         <SettingRow
-          label="Confirm before ending a Rex session or terminal"
+          label="Confirm before ending a Rex or tmux session or terminal"
           labelFor="settings-confirm-rex-end"
-          description="Ending a session, closing one of its windows or closing a terminal ends the programs in it, on the server and for every client. Closing a tab never asks: it only detaches."
+          description="Ending a session, closing one of its windows or closing a terminal ends the programs in it, on the host and for every client. Closing a tab never asks: it only detaches."
           control={
             <Switch
               id="settings-confirm-rex-end"

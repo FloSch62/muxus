@@ -10,8 +10,8 @@ import type {
   KubernetesPodsResponse,
   LibvirtDisplayResponse,
   LibvirtUri,
+  KeptSessionsResponse,
   ListeningPortsResponse,
-  RexReadingResponse,
 } from '@muxus/shared';
 import { apiFetch } from './http.js';
 
@@ -98,9 +98,13 @@ export function runEnvironmentAction(
   });
 }
 
-/** Only the host's Rex server: cheap enough to ask every few seconds while its sessions are on screen. */
-export function fetchRex(source: EnvironmentSource): Promise<RexReadingResponse> {
-  return apiFetch(`${base(source)}/rex`);
+/**
+ * Only what the host keeps running, in Rex and in tmux: cheap enough to ask
+ * every few seconds while its sessions are on screen. `fresh` asks for a
+ * reading taken now, after something was changed there.
+ */
+export function fetchKeptSessions(source: EnvironmentSource, fresh = false): Promise<KeptSessionsResponse> {
+  return apiFetch(`${base(source)}/sessions${fresh ? '?fresh=1' : ''}`);
 }
 
 /** The TCP ports the host listens on, with the program behind each where the host tells. */
