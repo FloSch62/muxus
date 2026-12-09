@@ -260,8 +260,10 @@ Muxus opens such a link in the browser of this computer, after asking:
 - The question names the tab, the site the link leads to and the whole link. **Open**
   opens it. Tick **Open links from Rex terminals without asking** to skip the question
   from then on.
-- **A link to the host itself**, such as `http://localhost:3000`, would lead nowhere on
-  this computer. Muxus first [forwards](tunnels.md) that port of the host over
+- **A link to the host itself**, such as `http://localhost:3000` or
+  `http://0.0.0.0:8001`, would lead nowhere on this computer, as with a
+  [link a server prints](tunnels.md#links-a-server-prints) and you click. Muxus first
+  [forwards](tunnels.md) that port of the host over
   the tab's SSH connection, under the same number where it is free here, and opens the
   link where the forward answers. It does the same for the port a sign-in page is told to
   come back to (`redirect_uri=http://localhost:8976/callback`), so signing in to a tool

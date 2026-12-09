@@ -72,6 +72,8 @@ policy should not change under a running recorder.
   or a context menu.
 - **Open terminal links**: choose Alt or direct left click on every platform, plus Ctrl on
   Linux and Windows or Cmd on macOS. The gesture applies to both file paths and web URLs.
+  A web link to a far host's own port, such as `http://localhost:3000`, has that port
+  [forwarded first](tunnels.md#links-a-server-prints).
   Alt + left click is the default so ordinary clicks and double-clicks remain available for
   terminal text selection.
 - **Copy on select**, **OSC 52 clipboard writes** from terminal programs such as tmux and

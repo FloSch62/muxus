@@ -62,13 +62,38 @@ The lower section lists each connected host and the forwards running on it:
 - **`config`-badged** forwards come from the host's `LocalForward`, `RemoteForward` or
   `DynamicForward` lines. They start and stop with the session. Stopping one manually
   affects only the current session; the configuration rule is unchanged.
-- **Ad-hoc** forwards are those started from the panel with **+**, or from a host's
-  [listening ports](environments.md#listening-ports). Two actions make them durable:
+- **Ad-hoc** forwards are those started from the panel with **+**, from a host's
+  [listening ports](environments.md#listening-ports), or by opening a
+  [link to the host](#links-a-server-prints) in its terminal. Two actions make them
+  durable:
     - :material-content-save: **Save as tunnel** moves it into the persistent list, so it
       can be started later without a terminal;
     - :material-bookmark-plus: **Save to ssh config** writes it into that host's `Host`
       block, so every future connection starts it, including from `ssh` on the command
       line.
+
+## Links a server prints
+
+A server started in a terminal prints where it listens as the host sees it:
+`http://localhost:3000`, `http://0.0.0.0:8001`. On a far host that address leads nowhere
+on this computer. When you open such a link in the terminal, with ++alt++ and a click
+unless you [chose another gesture](settings.md#terminal), Muxus forwards that port of the
+host over the tab's SSH connection first and opens the link where the forward answers.
+
+- The forward takes the same port number here where that is free, so the address in the
+  browser is the one the server printed. Otherwise it takes a free one and the link is
+  opened on that.
+- A link counts as one to the host when it names `localhost` or a name beneath it,
+  `127.0.0.1`, `[::1]`, or `0.0.0.0` and `[::]`, which a server prints that listens on
+  every address. Every other link opens as it is.
+- This applies to a terminal that is a shell on the host: an SSH tab, and a
+  [Rex session](rex.md) on an SSH host. In a container, a pod or a guest, `localhost` is
+  not the host, and the link opens as it is, as it does in a terminal on this computer.
+- The forward is listed above with the others, is reused the next time, and stops with
+  the connection.
+- When the port cannot be forwarded, as on a host with
+  [**Use system OpenSSH**](../reference/ssh-config.md#system-openssh), Muxus says so and
+  opens the link as it is.
 
 ## Adding a forward
 
