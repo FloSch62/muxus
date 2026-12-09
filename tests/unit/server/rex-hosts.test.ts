@@ -719,7 +719,9 @@ describe.skipIf(process.platform === 'win32')('Rex on this computer, through the
       label: 'work',
       windows: [{ terminals: [{ id: block.id, status: { state: 'working', app: 'make', progress: 60 } }] }],
     });
-  });
+    // The first reading asks every tool the machine has. Where container tools are
+    // installed and nothing answers them, as on a build runner, that takes seconds.
+  }, 30_000);
 
   it('starts a stopped server and makes a session in it', async () => {
     rmSync(path.join(scratch, 'rex-running'));
