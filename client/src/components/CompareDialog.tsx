@@ -31,6 +31,7 @@ import {
 } from '../compare-sources.js';
 import { exportFilename, saveTextFile } from '../save-file.js';
 import { promptForText } from '../state/dialogs.js';
+import { tabTitle } from '../state/remote-titles.js';
 import { useTabsStore } from '../state/tabs.js';
 import { showErrorToast } from '../state/toast.js';
 import { useUiStore } from '../state/ui.js';
@@ -210,12 +211,12 @@ export function CompareDialog({ source }: { source: CompareText }) {
         {terminals.flatMap((tab) => {
           const handle = terminalHandle(tab.id)!;
           return [
-            <MenuItem key={`${tab.id}-output`} onClick={() => pick(() => terminalCompareText(tab.title, handle.bufferText(), false))}>
-              {tab.title}
+            <MenuItem key={`${tab.id}-output`} onClick={() => pick(() => terminalCompareText(tabTitle(tab), handle.bufferText(), false))}>
+              {tabTitle(tab)}
             </MenuItem>,
             handle.hasSelection() ? (
-              <MenuItem key={`${tab.id}-selection`} onClick={() => pick(() => terminalCompareText(tab.title, handle.getSelection(), true))}>
-                {tab.title} (selection)
+              <MenuItem key={`${tab.id}-selection`} onClick={() => pick(() => terminalCompareText(tabTitle(tab), handle.getSelection(), true))}>
+                {tabTitle(tab)} (selection)
               </MenuItem>
             ) : null,
           ];

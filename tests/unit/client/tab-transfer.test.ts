@@ -186,6 +186,47 @@ describe('cross-window tab transfer', () => {
     await vi.waitFor(() => expect(complete).toHaveBeenCalledOnce());
   });
 
+  it('keeps the title the session set when the live tab moves to another window', async () => {
+    vi.stubGlobal('BroadcastChannel', TestBroadcastChannel);
+    vi.resetModules();
+    const source = await import('../../../client/src/tab-transfer.js');
+    const sourceTabs = (await import('../../../client/src/state/tabs.js')).useTabsStore;
+    const sourceTitles = (await import('../../../client/src/state/remote-titles.js')).useRemoteTitleStore;
+    const { registerTerminal } = await import('../../../client/src/terminal/terminal-registry.js');
+    vi.resetModules();
+    const destination = await import('../../../client/src/tab-transfer.js');
+    const { useTabsStore } = await import('../../../client/src/state/tabs.js');
+    const { tabTitle } = await import('../../../client/src/state/remote-titles.js');
+    for (const store of [sourceTabs, useTabsStore]) {
+      store.setState({
+        tabs: [],
+        unreadOutputIds: new Set(),
+        root: { id: 'pane-test', type: 'pane', activeTabId: null },
+        activePaneId: 'pane-test',
+        activeId: null,
+        zoomedPaneId: null,
+      });
+    }
+    const tabId = sourceTabs
+      .getState()
+      .open({ kind: 'telnet', host: '192.0.2.10', port: 32769 }, '192.0.2.10:32769');
+    sourceTabs.getState().update(tabId, { status: 'connected', terminalId: 'terminal-r3' });
+    sourceTitles.getState().set(tabId, 'R3');
+    // The console sent its title once, at connect; the moved terminal is not sent it again.
+    registerTerminal(tabId, {
+      prepareTransfer: async () => true,
+      persistSnapshot: async () => {},
+      cancelTransfer: () => {},
+    } as never);
+
+    source.registerTabTransferSource('opaque-r3-token', tabId);
+    await destination.receiveTabTransfer('opaque-r3-token', 'pane-test');
+
+    const [moved] = useTabsStore.getState().tabs;
+    expect(moved).toMatchObject({ id: tabId, title: '192.0.2.10:32769', transferId: 'opaque-r3-token' });
+    expect(tabTitle(moved!)).toBe('R3');
+  });
+
   it('puts only the opaque transfer token in the drag payload', async () => {
     vi.stubGlobal('BroadcastChannel', TestBroadcastChannel);
     vi.resetModules();

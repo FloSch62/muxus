@@ -66,6 +66,11 @@ function validId(id: string): boolean {
   return segments.length <= MAX_ID_DEPTH && segments.every((segment) => SEGMENT_PATTERN.test(segment));
 }
 
+/** Untrusted text without the bidi overrides and invisible characters that could disguise it. */
+export function stripInvisibleCharacters(text: string): string {
+  return text.replace(INVISIBLE_PATTERN, '');
+}
+
 /** Decode a base64 text value, or undefined when the whole report must be dropped. */
 function decodeText(value: string, maxBytes: number): string | undefined {
   if (!BASE64_PATTERN.test(value)) return undefined;
@@ -84,7 +89,7 @@ function decodeText(value: string, maxBytes: number): string | undefined {
     return undefined;
   }
   if (CONTROL_PATTERN.test(text)) return undefined;
-  return text.replace(INVISIBLE_PATTERN, '');
+  return stripInvisibleCharacters(text);
 }
 
 /** Parse one OSC 7501 payload (the part after `7501;`). */

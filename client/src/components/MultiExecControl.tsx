@@ -20,6 +20,7 @@ import SaveOutlinedIcon from '@mui/icons-material/SaveOutlined';
 import { alpha } from '@mui/material/styles';
 import { useChordLabel } from '../keymap/hints.js';
 import { useMultiExecStore } from '../state/multi-exec.js';
+import { tabTitle } from '../state/remote-titles.js';
 import { isMultiExecTarget, useTabsStore } from '../state/tabs.js';
 import { visibleTabIds } from '../state/workspace-layout.js';
 import { withChord } from './ChordHint.js';
@@ -208,7 +209,7 @@ export function MultiExecControl() {
                 }}
               />
               <ListItemText
-                primary={tab.title}
+                primary={tabTitle(tab)}
                 secondary={tab.paneId === activePaneId ? 'Current split' : 'Live session'}
                 slotProps={{ primary: { noWrap: true }, secondary: { noWrap: true } }}
               />

@@ -13,6 +13,7 @@ import {
   type LocalShellProfileConfig,
 } from './state/prefs.js';
 import { useMultiExecStore } from './state/multi-exec.js';
+import { tabTitle } from './state/remote-titles.js';
 import { isEmptyTab, isMultiExecTarget, isRemoteSessionTab, useTabsStore } from './state/tabs.js';
 import type {
   PaneDirection,
@@ -273,7 +274,7 @@ export async function requestForceReconnect(tabId: string): Promise<boolean> {
   if (!tab || !isRemoteSessionTab(tab)) return false;
   if (tab.status !== 'closed') {
     const confirmed = await confirmAction({
-      title: `Force reconnect ${tab.title}?`,
+      title: `Force reconnect ${tabTitle(tab)}?`,
       description:
         'This ends the current session and starts a fresh connection in the same tab. Remote programs survive only when they run in tmux or screen.',
       confirmLabel: 'Force reconnect',
@@ -482,7 +483,7 @@ async function confirmEndingLiveSessions(
     title,
     description:
       live.length === 1
-        ? `“${live[0]!.title}” has a live session — closing ends it.`
+        ? `“${tabTitle(live[0]!)}” has a live session — closing ends it.`
         : `${live.length} tabs have live sessions — closing ends them.`,
     confirmLabel: 'Close',
     destructive: true,

@@ -4,6 +4,8 @@ import {
   type SavedHostProfile,
   type SessionProfile,
   type SshHostEntry,
+  type SshProfile,
+  type TelnetProfile,
   type WorkspaceSummary,
 } from '@muxus/shared';
 import { buildHostTree, type ContainerNode } from './host-tree.js';
@@ -199,10 +201,11 @@ function linkCandidates(
   return candidates;
 }
 
-function linkTitle(link: ConnectionLink): string {
-  if (link.scheme === 'ssh') return connectionLinkTarget(link);
-  const host = link.host.includes(':') ? `[${link.host}]` : link.host;
-  return link.port === undefined || link.port === DEFAULT_PORTS.telnet ? host : `${host}:${link.port}`;
+/** The title of a tab dialed by address, as links and quick connect name it. */
+export function addressTitle(profile: SshProfile | TelnetProfile): string {
+  if (profile.kind === 'ssh') return profile.target;
+  const host = profile.host.includes(':') ? `[${profile.host}]` : profile.host;
+  return profile.port === DEFAULT_PORTS.telnet ? host : `${host}:${profile.port}`;
 }
 
 /**
@@ -241,16 +244,9 @@ export function resolveConnectionLink(
     });
     return { kind: 'host', host: match, profile: { kind: 'ssh', target, ...pin } };
   }
-  if (link.scheme === 'telnet') {
-    return {
-      kind: 'ad-hoc',
-      profile: { kind: 'telnet', host: link.host, port: link.port ?? DEFAULT_PORTS.telnet },
-      title: linkTitle(link),
-    };
-  }
-  return {
-    kind: 'ad-hoc',
-    profile: { kind: 'ssh', target: connectionLinkTarget(link), ...pin },
-    title: linkTitle(link),
-  };
+  const profile: SshProfile | TelnetProfile =
+    link.scheme === 'telnet'
+      ? { kind: 'telnet', host: link.host, port: link.port ?? DEFAULT_PORTS.telnet }
+      : { kind: 'ssh', target: connectionLinkTarget(link), ...pin };
+  return { kind: 'ad-hoc', profile, title: addressTitle(profile) };
 }

@@ -78,6 +78,7 @@ import {
 } from '../session-actions.js';
 import { openDraggedHosts } from '../host-drop.js';
 import { useHostDragStore } from '../state/host-drag.js';
+import { tabTitle, useRemoteTitleStore } from '../state/remote-titles.js';
 import { useAllManagedHosts } from './sidebar/useAllManagedHosts.js';
 import {
   closableTabIdsToRight,
@@ -180,6 +181,47 @@ function PinIcon(props: SvgIconProps) {
     <SvgIcon {...props}>
       <path d="M9 2h6v8l4 3v2h-6v7h-2v-7H5v-2l4-3z" />
     </SvgIcon>
+  );
+}
+
+/**
+ * The name on a tab, with the address in the tooltip when the session set the
+ * name. A shell retitling the tab at every prompt re-renders this, not the strip.
+ */
+function TabTitle({
+  tab,
+  active,
+  hasUnreadOutput,
+}: {
+  tab: TerminalTab;
+  active: boolean;
+  hasUnreadOutput: boolean;
+}) {
+  const remoteTitle = useRemoteTitleStore((state) => state.byTab[tab.id]);
+  return (
+    <Tooltip
+      title={remoteTitle ? `${remoteTitle} · ${tab.title}` : tab.title}
+      enterDelay={650}
+      placement="bottom"
+    >
+      <Typography
+        variant="body2"
+        noWrap
+        sx={{
+          // Flat weight on purpose: the underline, icon tint and lifted
+          // background already mark the active tab, and a weight jump
+          // would re-measure the title on every switch. Weight and
+          // tracking follow the sidebar labels (treeLabelSx).
+          fontWeight: 450,
+          letterSpacing: -0.1,
+          color: active ? 'text.primary' : hasUnreadOutput ? 'info.main' : 'text.secondary',
+          flex: 1,
+          minWidth: 0,
+        }}
+      >
+        {remoteTitle ?? tab.title}
+      </Typography>
+    </Tooltip>
   );
 }
 
@@ -432,7 +474,11 @@ export function TabStrip({
   const menuTabWithoutTerminal = !!menuTab?.profile && !isTerminalProfile(menuTab.profile);
 
   const commitRename = () => {
-    if (renaming && renameValue.trim()) update(renaming.id, { title: renameValue.trim() });
+    if (renaming && renameValue.trim()) {
+      update(renaming.id, { title: renameValue.trim() });
+      // The tab now has a name of its own: titles from the session no longer apply.
+      useRemoteTitleStore.getState().set(renaming.id, undefined);
+    }
     setRenaming(null);
   };
 
@@ -576,6 +622,7 @@ export function TabStrip({
       ) : null}
       {tabs.map((tab) => {
         const active = tab.id === activeId;
+        const title = tabTitle(tab);
         const tabNumber = tabNumberById.get(tab.id);
         const hasUnreadOutput = unreadOutputIds.has(tab.id);
         const TabIcon =
@@ -591,7 +638,7 @@ export function TabStrip({
             role="tab"
             aria-selected={active}
             aria-label={[
-              tab.title,
+              title,
               tab.pinned ? 'pinned' : '',
               hasUnreadOutput ? 'new terminal output' : '',
             ].filter(Boolean).join(', ')}
@@ -671,7 +718,7 @@ export function TabStrip({
               openMenu(tab, { top: e.clientY, left: e.clientX });
             }}
             onDoubleClick={() => {
-              setRenameValue(tab.title);
+              setRenameValue(tabTitle(tab));
               setRenaming(tab);
             }}
             sx={(theme) => ({
@@ -823,25 +870,7 @@ export function TabStrip({
                 ) : null}
               </Box>
             </Tooltip>
-            <Tooltip title={tab.title} enterDelay={650} placement="bottom">
-              <Typography
-                variant="body2"
-                noWrap
-                sx={{
-                  // Flat weight on purpose: the underline, icon tint and lifted
-                  // background already mark the active tab, and a weight jump
-                  // would re-measure the title on every switch. Weight and
-                  // tracking follow the sidebar labels (treeLabelSx).
-                  fontWeight: 450,
-                  letterSpacing: -0.1,
-                  color: active ? 'text.primary' : hasUnreadOutput ? 'info.main' : 'text.secondary',
-                  flex: 1,
-                  minWidth: 0,
-                }}
-              >
-                {tab.title}
-              </Typography>
-            </Tooltip>
+            <TabTitle tab={tab} active={active} hasUnreadOutput={hasUnreadOutput} />
             {tab.pinned ? (
               <PinIcon
                 aria-label="Pinned"
@@ -883,7 +912,7 @@ export function TabStrip({
             <IconButton
               className="muxus-tab-close"
               size="small"
-              aria-label={`Close ${tab.title}`}
+              aria-label={`Close ${title}`}
               onClick={(e) => {
                 e.stopPropagation();
                 void requestCloseTabs([tab.id]);
@@ -1109,7 +1138,7 @@ export function TabStrip({
                 />
               </ListItemIcon>
               <ListItemText
-                primary={tab.title}
+                primary={tabTitle(tab)}
                 secondary={tabStatusLabel(tab)}
                 slotProps={{ primary: { noWrap: true }, secondary: { noWrap: true } }}
               />
@@ -1239,7 +1268,7 @@ export function TabStrip({
         <MenuItem
           onClick={() => {
             if (menuTab) {
-              setRenameValue(menuTab.title);
+              setRenameValue(tabTitle(menuTab));
               setRenaming(menuTab);
             }
             setMenu(null);

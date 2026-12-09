@@ -14,6 +14,8 @@ export default defineConfig({
     alias: {
       '@muxus/shared/ws-protocol': path.resolve(here, '../shared/src/ws-protocol.ts'),
       '@muxus/shared': path.resolve(here, '../shared/src/index.ts'),
+      // The client's xterm.js, for tests that run its parser.
+      '@xterm/xterm': path.resolve(here, '../client/node_modules/@xterm/xterm/lib/xterm.mjs'),
     },
   },
 });

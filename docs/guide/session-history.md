@@ -144,10 +144,10 @@ The log file settings are in [Settings → Session logging](settings.md#session-
 | File name | `{host}_{date}_{time}.log` |
 | Show timestamps (UTC) | Off; when on, each line starts with the time it last changed |
 
-The file name fills in `{host}`, `{title}` (the tab title), `{kind}` (`ssh`, `local`, `serial`
-or `telnet`), `{date}` and `{time}`, both in local time. A `/` starts a subfolder, so
-`{host}/{date}_{time}.log` keeps one folder per host. Characters that file names cannot hold
-are replaced with `_`.
+The file name fills in `{host}`, `{title}` (the tab's own title, never one the host sets),
+`{kind}` (`ssh`, `local`, `serial` or `telnet`), `{date}` and `{time}`, both in local time. A
+`/` starts a subfolder, so `{host}/{date}_{time}.log` keeps one folder per host. Characters
+that file names cannot hold are replaced with `_`.
 
 Log files are ordinary files: history retention and quotas never remove them. On macOS and
 Linux, new log files are readable only by you.

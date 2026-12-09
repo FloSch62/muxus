@@ -94,6 +94,8 @@ import {
 import { attachCommandTracker, attachCwdTracker } from '../terminal/shell-integration.js';
 import { attachProgramStatus } from '../terminal/program-status.js';
 import { useProgramStatusStore } from '../state/program-status.js';
+import { tabTitle, useRemoteTitleStore } from '../state/remote-titles.js';
+import { applyRemoteTitle, attachRemoteTitle } from '../terminal/remote-title.js';
 import { usePaneSurfaceStore } from '../state/pane-surface.js';
 import { attachOsc52Clipboard } from '../terminal/osc52-clipboard.js';
 import {
@@ -429,6 +431,11 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
   useEffect(() => {
     hostMetadataRef.current = hostMetadata;
   }, [hostMetadata]);
+  // Titles the session sets are checked against the host list as it is then.
+  const sshHostsRef = useRef(sshConfig?.hosts);
+  useEffect(() => {
+    sshHostsRef.current = sshConfig?.hosts;
+  }, [sshConfig]);
   const currentPastePacing = (): PastePacing =>
     hostPastePacing(usePrefsStore.getState(), hostMetadataRef.current);
   // Keys and echo follow the host's setting live, like its pacing.
@@ -1070,6 +1077,9 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
       },
       update: (change) => useProgramStatusStore.getState().update(tab.id, change),
     });
+    const remoteTitles = attachRemoteTitle(term, (title) =>
+      applyRemoteTitle(tab.id, title, sshHostsRef.current),
+    );
     const cwdTracker =
       tab.profile.kind === 'ssh' || tab.profile.kind === 'local'
         ? attachCwdTracker(term, (terminalCwd) => {
@@ -1241,6 +1251,7 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
         updateTab(tab.id, { loginSequence: undefined, pasteStopNoted: undefined });
         // A new shell: what programs reported in the old one no longer applies.
         programStatus.reset();
+        useRemoteTitleStore.getState().set(tab.id, undefined);
       }
       diagnosable = false;
       ws = socket;
@@ -1837,6 +1848,7 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
       onSearchResults.dispose();
       commandTracker.dispose();
       programStatus.dispose();
+      remoteTitles.dispose();
       cwdTracker?.dispose();
       fileLinks?.dispose();
       keywordHighlighterRef.current?.dispose();
@@ -2290,7 +2302,7 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
             const term = termRef.current;
             const selection = ctxMenu?.selection;
             if (term) {
-              openCompare(() => terminalCompareText(tab.title, selection || bufferText(term.buffer.active), !!selection));
+              openCompare(() => terminalCompareText(tabTitle(tab), selection || bufferText(term.buffer.active), !!selection));
             }
             setCtxMenu(null);
           }}

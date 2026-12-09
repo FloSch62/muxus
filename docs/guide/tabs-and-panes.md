@@ -110,6 +110,23 @@ serial, a remote desktop, or a remote editor.
 Each tab shows a status dot: amber while connecting, green when connected, red when the
 transport is gone.
 
+### Titles from the host
+
+A tab opened by address, from an `ssh://` or `telnet://` link that names no saved host, with
+quick connect or with [`--connect`](../reference/cli.md#ad-hoc-ssh-connections), is named
+after the address it dials. When the program on the other end sets a terminal title, the tab
+shows that title instead. Lab consoles such as PNETLab send the node name as you connect, so a
+console tab reads `R3` rather than `192.168.1.10:32769`; many Linux shells set
+`user@host: directory` at every prompt. Hovering the tab shows the title and the address.
+
+- An empty title from the host brings the address back, and so does a new connection until
+  the host sets one again.
+- [Saved hosts](hosts.md) and local shells keep their own names.
+- A tab you rename keeps the name you give it. Rename it back to its address to show the
+  host's title again.
+- The title is only shown: [session history](session-history.md), log file names and
+  [workspaces](workspaces.md) keep the tab's own name.
+
 ### Program status
 
 Programs that report their state with OSC 7501, the Program Status Protocol, mark their

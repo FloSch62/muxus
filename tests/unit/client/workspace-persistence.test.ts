@@ -2,6 +2,7 @@ import type { WorkspaceRecord, WorkspaceSummary } from '@muxus/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WorkspaceRuntime } from '../../../client/src/workspace-persistence.js';
 import { useMultiExecStore } from '../../../client/src/state/multi-exec.js';
+import { applyRemoteTitle } from '../../../client/src/terminal/remote-title.js';
 import { useTabsStore } from '../../../client/src/state/tabs.js';
 import { useWorkspacesStore } from '../../../client/src/state/workspaces.js';
 
@@ -561,6 +562,60 @@ describe('workspace persistence', () => {
       id: persisted.id,
       overwriteLocked: true,
     });
+
+    runtime.stop();
+  });
+
+  it('saves nothing when a session sets its title, and saves a rename', async () => {
+    let persisted: WorkspaceRecord = {
+      id: 'lab',
+      name: 'Lab',
+      layout: { version: 1, root: null },
+      multiExecGroups: [],
+      isLocked: false,
+      isStartup: true,
+      createdAt: '2026-08-03T12:00:00Z',
+      updatedAt: '2026-08-03T12:00:00Z',
+    };
+    const fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const path =
+        typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      const method = init?.method ?? 'GET';
+      if (path === '/api/workspaces' && method === 'GET') {
+        return json({ workspaces: [summaryOf(persisted)] });
+      }
+      if (path === '/api/workspaces/startup' || path === '/api/workspaces/latest') {
+        return json({ workspace: persisted });
+      }
+      if (path === `/api/workspaces/${persisted.id}/open`) return json(persisted);
+      if (path === '/api/workspaces' && method === 'PUT') {
+        persisted = { ...persisted, ...(JSON.parse(init!.body as string) as Partial<WorkspaceRecord>) };
+        return json(persisted);
+      }
+      throw new Error(`Unexpected request: ${method} ${path}`);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const saves = () =>
+      fetchMock.mock.calls.filter(([path, init]) => path === '/api/workspaces' && init?.method === 'PUT');
+    const runtime = new WorkspaceRuntime();
+    await runtime.start();
+    const id = useTabsStore
+      .getState()
+      .open({ kind: 'telnet', host: '192.0.2.10', port: 32769 }, '192.0.2.10:32769');
+    await vi.advanceTimersByTimeAsync(400);
+    expect(saves()).toHaveLength(1);
+
+    for (let prompt = 0; prompt < 20; prompt++) {
+      applyRemoteTitle(id, `x@r3: /tmp/${prompt}`, []);
+      await vi.advanceTimersByTimeAsync(100);
+    }
+    await vi.advanceTimersByTimeAsync(400);
+    expect(saves()).toHaveLength(1);
+
+    useTabsStore.getState().update(id, { title: 'Core' });
+    await vi.advanceTimersByTimeAsync(400);
+    expect(saves()).toHaveLength(2);
+    expect(JSON.stringify(persisted.layout)).toContain('"title":"Core"');
 
     runtime.stop();
   });

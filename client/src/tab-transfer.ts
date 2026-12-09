@@ -7,6 +7,7 @@ import {
   type TransferableTab,
 } from './state/tabs.js';
 import { findPane } from './state/workspace-layout.js';
+import { useRemoteTitleStore } from './state/remote-titles.js';
 import { showToast } from './state/toast.js';
 import { terminalHandle } from './terminal/terminal-registry.js';
 
@@ -14,9 +15,18 @@ const CHANNEL_NAME = 'muxus-tab-transfer-v1';
 const CLAIM_TIMEOUT_MS = 10_000;
 const SOURCE_TTL_MS = 2 * 60_000;
 
+interface TransferOffer {
+  kind: 'offer';
+  requestId: string;
+  transferId: string;
+  tab?: TransferableTab;
+  /** The title the tab's session set, which the session does not send again. */
+  remoteTitle?: string;
+}
+
 type TransferMessage =
   | { kind: 'claim'; requestId: string; transferId: string }
-  | { kind: 'offer'; requestId: string; transferId: string; tab?: TransferableTab }
+  | TransferOffer
   | { kind: 'cancel'; transferId: string }
   | { kind: 'complete'; transferId: string };
 
@@ -35,7 +45,7 @@ const sources = new Map<string, TransferSource>();
 const claims = new Map<
   string,
   {
-    resolve: (tab: TransferableTab | undefined) => void;
+    resolve: (offer: TransferOffer | undefined) => void;
     retry: ReturnType<typeof setInterval>;
     timer: ReturnType<typeof setTimeout>;
   }
@@ -59,7 +69,8 @@ function transferChannel(): BroadcastChannel | undefined {
         }
       })();
       void source.prepared.then((tab) => {
-        channel?.postMessage({ ...message, kind: 'offer', tab } satisfies TransferMessage);
+        const remoteTitle = useRemoteTitleStore.getState().byTab[source.tabId];
+        channel?.postMessage({ ...message, kind: 'offer', tab, remoteTitle } satisfies TransferMessage);
       });
       return;
     }
@@ -69,7 +80,7 @@ function transferChannel(): BroadcastChannel | undefined {
       clearInterval(claim.retry);
       clearTimeout(claim.timer);
       claims.delete(message.requestId);
-      claim.resolve(message.tab);
+      claim.resolve(message);
       return;
     }
     if (message.kind === 'cancel') {
@@ -187,7 +198,7 @@ export function finishLocalTabTransfer(transferId: string): void {
 }
 
 /** Resolve a cross-window token over a same-origin channel. */
-export function claimTabTransfer(transferId: string): Promise<TransferableTab | undefined> {
+export function claimTabTransfer(transferId: string): Promise<TransferOffer | undefined> {
   const transferChannelInstance = transferChannel();
   if (!transferChannelInstance) return Promise.resolve(undefined);
   const requestId = randomId();
@@ -256,12 +267,13 @@ export async function receiveTabTransfer(
   targetId?: string,
   edge: 'before' | 'after' = 'after',
 ): Promise<void> {
-  const offered = await claimTabTransfer(transferId);
-  if (!offered) {
+  const offer = await claimTabTransfer(transferId);
+  if (!offer?.tab) {
     transferChannel()?.postMessage({ kind: 'cancel', transferId } satisfies TransferMessage);
     showToast('warning', 'The tab could not be moved from the other window.');
     return;
   }
+  const offered = offer.tab;
   const live = offered.profile !== null && !!offered.terminalId;
   // A remote desktop or management session cannot be handed over live (its
   // client state is in the source renderer); it reconnects here, and RDP
@@ -281,5 +293,6 @@ export async function receiveTabTransfer(
     showToast('warning', 'A tab with the same identity already exists in this window.');
     return;
   }
+  useRemoteTitleStore.getState().set(offered.id, offer.remoteTitle);
   if (!live) completeTabTransfer(transferId);
 }

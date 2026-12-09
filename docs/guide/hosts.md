@@ -486,7 +486,9 @@ names a host you already have, that host's settings are used:
 
 Anything else connects like [quick connect](#search-and-quick-connect): `ssh://` dials
 `[user@]host[:port]` through the OpenSSH configuration, and `telnet://` opens a Telnet
-session to the host, on port 23 unless the link says otherwise.
+session to the host, on port 23 unless the link says otherwise. The tab is named after the
+address, or after the title the host sets, as a lab console does with the node name: see
+[Titles from the host](tabs-and-panes.md#titles-from-the-host).
 
 | Link | Opens |
 | --- | --- |
