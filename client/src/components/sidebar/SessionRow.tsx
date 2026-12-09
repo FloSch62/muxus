@@ -13,7 +13,7 @@ import { useRexHostsStore } from '../../state/rex-hosts.js';
 import { useSessionDragStore } from '../../state/session-drag.js';
 import type { TabStatus } from '../../state/tabs.js';
 import { statusTextColor } from '../../theme.js';
-import { EnvironmentLogo } from '../environments/environment-icons.js';
+import { EnvironmentLogo, rowMarkSize } from '../environments/environment-icons.js';
 import { RexStateIcon } from '../environments/RexStateIcon.js';
 import { clickOpensRow } from './row-clicks.js';
 import {
@@ -102,7 +102,7 @@ function RexMark({ server }: { server: SessionServer }) {
       title={`${serverName(server)} session: it keeps running when its tab closes`}
       sx={{ display: 'flex', flexShrink: 0, mr: '-1px' }}
     >
-      <EnvironmentLogo kind={server} size={12} />
+      <EnvironmentLogo kind={server} size={rowMarkSize(server)} />
     </Box>
   );
 }

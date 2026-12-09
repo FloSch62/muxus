@@ -33,6 +33,15 @@ export const ENVIRONMENT_KINDS: Record<EnvironmentBadgeKind, EnvironmentKindStyl
 };
 
 /** A tool's logo, decorative: the line or tooltip beside it names the tool. */
+/**
+ * How large a mark is at the end of a sidebar row. The marks of Rex and
+ * tmux are tiles drawn for Muxus, told apart by their colour and by what is
+ * on them, where a logo is known by its outline: they get a little more room.
+ */
+export function rowMarkSize(kind: EnvironmentBadgeKind): number {
+  return kind === 'rex' || kind === 'tmux' ? 14 : 12;
+}
+
 export function EnvironmentLogo({ kind, size = 16 }: { kind: EnvironmentBadgeKind; size?: number }) {
   // Muxus's theme, not the system's: a mark's own media query would follow the OS.
   const dark = useTheme().palette.mode === 'dark';
