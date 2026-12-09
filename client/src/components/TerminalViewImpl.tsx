@@ -686,6 +686,7 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
     if (!el) return;
     terminalInputReadyRef.current = false;
     const shouldConnect = generation > 0;
+    const unattended = tab.reconnectRequest === 0 ? tab.restored === true : tab.reconnectUnattended === true;
     // A tmux/screen reattach brings back its own directory instead.
     const reconnectCwd =
       tab.profile.kind === 'ssh' && tab.reconnectRequest > 0 && !tab.reconnectMode
@@ -1284,6 +1285,9 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
                 title: titleRef.current,
                 // Restored by the remote shell's startup files, not typed in.
                 cwd: reconnectCwd,
+                // Back by itself, with its workspace or after a drop: a Rex
+                // terminal is then attached to as it is, and nothing is started.
+                ...(unattended ? { unattended: true } : {}),
                 cols: term.cols,
                 rows: term.rows,
               },
@@ -1630,10 +1634,10 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
               const state = useTabsStore.getState();
               const current = state.tabs.find((candidate) => candidate.id === tab.id);
               if (current?.status !== 'closed') return;
-              state.reconnect(
-                [tab.id],
-                current.reconnectMode ? { reattach: current.reconnectMode } : undefined,
-              );
+              state.reconnect([tab.id], {
+                ...(current.reconnectMode ? { reattach: current.reconnectMode } : {}),
+                unattended: true,
+              });
             }, redialDelay);
           }
           updateTab(tab.id, {

@@ -27,7 +27,7 @@ import {
 } from './environments.js';
 import { useEnvironmentsStore, type EnvironmentHost } from './state/environments.js';
 import { usePrefsStore } from './state/prefs.js';
-import { useRexHostsStore } from './state/rex-hosts.js';
+import { rexRecordHost, useRexHostsStore, type RexHostRecord } from './state/rex-hosts.js';
 import { useTabsStore, type TerminalTab } from './state/tabs.js';
 import { showToast } from './state/toast.js';
 import { parentSplit } from './state/workspace-layout.js';
@@ -101,6 +101,11 @@ function hostSuffix(host: EnvironmentHost): string {
   return host.profile ? ` · ${host.label}` : '';
 }
 
+/** The title Muxus gives the tab of a terminal on a host. */
+function rexTitleOn(host: EnvironmentHost, session: RexSession, terminal: RexTerminal): string {
+  return `${rexTabTitle(session, terminal)}${hostSuffix(host)}`;
+}
+
 /** The Rex terminal a tab is attached to on `host`, or undefined for any other tab. */
 function rexTargetOn(tab: Pick<TerminalTab, 'profile'>, host: EnvironmentHost): RexTarget | undefined {
   const profile = tab.profile;
@@ -161,6 +166,28 @@ export async function closeRexSessionTabs(tabId: string): Promise<void> {
   for (const id of ids) close(id);
 }
 
+/**
+ * Close the tabs of this window whose terminals were ended on purpose just
+ * now: all of a session's, or those of the terminals named. Left open they
+ * would only say that their terminal is gone, and offer to start it again.
+ */
+export async function closeEndedRexTabs(
+  host: EnvironmentHost,
+  session: Pick<RexSession, 'id'>,
+  terminals?: readonly string[],
+): Promise<void> {
+  const ids = rexTabs(useTabsStore.getState().tabs, host, session)
+    .filter((tab) => {
+      if (!terminals) return true;
+      const block = rexTargetOn(tab, host)?.block;
+      return !!block && terminals.includes(block);
+    })
+    .map((tab) => tab.id);
+  if (ids.length === 0 || !(await confirmDiscardRemoteEditors(ids))) return;
+  const { close } = useTabsStore.getState();
+  for (const id of ids) close(id);
+}
+
 /** The open tab already attached to a terminal, if there is one in this window. */
 function attachedTab(host: EnvironmentHost, session: string, block: string): string | undefined {
   return useTabsStore.getState().tabs.find((tab) => {
@@ -186,7 +213,7 @@ function openTab(host: EnvironmentHost, session: RexSession, terminal: RexTermin
   const store = useTabsStore.getState();
   const id = store.open(
     rexProfile(host, { session: session.id, block: terminal.id, name: session.label }),
-    `${rexTabTitle(session, terminal)}${hostSuffix(host)}`,
+    rexTitleOn(host, session, terminal),
   );
   if (host.color) store.update(id, { color: host.color });
   return id;
@@ -858,3 +885,45 @@ export async function splitRexTerminal(
   }
   openMade(host, made, session);
 }
+
+// ---------------------------------------------------------------------------
+// Tabs that follow what is read
+// ---------------------------------------------------------------------------
+
+/**
+ * Keep the tabs of a host's sessions in step with a new reading. A session
+ * renamed on the server is asked for by its new name from then on, and a
+ * title Muxus gave a tab follows the session's name and the program in its
+ * terminal. A title the person typed is theirs: it no longer matches what
+ * Muxus would have written, and is left alone.
+ */
+export function followRexReading(previous: RexHostRecord, record: RexHostRecord): void {
+  const host = rexRecordHost(record);
+  const before = rexRecordHost(previous);
+  const store = useTabsStore.getState();
+  for (const tab of rexTabs(store.tabs, host)) {
+    const target = rexTargetOn(tab, host);
+    if (!target?.session || !target.block) continue;
+    const session = record.sessions.find((candidate) => candidate.id === target.session);
+    if (!session) continue;
+    if (session.label !== target.name) {
+      store.setRexTerminal(tab.id, { session: target.session, block: target.block, name: session.label });
+    }
+    const terminal = rexTerminals(session).find((candidate) => candidate.id === target.block);
+    const earlier = previous.sessions.find((candidate) => candidate.id === target.session);
+    const earlierTerminal = earlier && rexTerminals(earlier).find((candidate) => candidate.id === target.block);
+    if (!terminal || !earlier || !earlierTerminal) continue;
+    const title = rexTitleOn(host, session, terminal);
+    if (title !== tab.title && tab.title === rexTitleOn(before, earlier, earlierTerminal)) {
+      store.update(tab.id, { title });
+    }
+  }
+}
+
+useRexHostsStore.subscribe((state, earlier) => {
+  if (state.hosts === earlier.hosts) return;
+  for (const [key, record] of Object.entries(state.hosts)) {
+    const previous = earlier.hosts[key];
+    if (previous && previous !== record && previous.sessions !== record.sessions) followRexReading(previous, record);
+  }
+});

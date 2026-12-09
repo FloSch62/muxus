@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import type { RexEnvironment, RexSession, SshProfile } from '@muxus/shared';
 import type { EnvironmentHost } from './environments.js';
-import { muxusStateStorage } from './persist-storage.js';
+import { muxusStateStorage, onStateItemChange } from './persist-storage.js';
 
 /** Enough for every host a person has Rex on; the oldest are dropped beyond it. */
 const MAX_HOSTS = 200;
@@ -74,6 +74,8 @@ interface RexHostsState {
 function sameJson(a: unknown, b: unknown): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
+
+const REX_HOSTS_STORAGE_NAME = 'muxus-rex-hosts';
 
 /**
  * The hosts Rex was found on and their sessions, kept between runs. A Rex
@@ -163,7 +165,7 @@ export const useRexHostsStore = create<RexHostsState>()(
         }),
     }),
     {
-      name: 'muxus-rex-hosts',
+      name: REX_HOSTS_STORAGE_NAME,
       version: 2,
       storage: createJSONStorage(() => muxusStateStorage),
       partialize: (state) => ({ hosts: state.hosts, order: state.order, collapsed: state.collapsed }),
@@ -192,6 +194,18 @@ export const useRexHostsStore = create<RexHostsState>()(
     },
   ),
 );
+
+/**
+ * Take over what another window wrote: a host added or removed there, a
+ * group folded, a fresher reading. Each window keeps the connections it
+ * holds itself (`links`), which the stored list does not carry.
+ * Rehydrating sets the state without saving it again, so nothing echoes.
+ */
+export function followRexHostsFromOtherWindows(): () => void {
+  return onStateItemChange(REX_HOSTS_STORAGE_NAME, () => {
+    void useRexHostsStore.persist.rehydrate();
+  });
+}
 
 /** The environment host a record stands for, to connect to it or read it. */
 export function rexRecordHost(record: RexHostRecord): EnvironmentHost {

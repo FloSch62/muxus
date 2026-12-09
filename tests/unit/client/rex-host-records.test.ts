@@ -1,7 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RexEnvironment, RexSession, SshProfile } from '@muxus/shared';
 import type { EnvironmentHost } from '../../../client/src/state/environments.js';
-import { rexRecordHost, useRexHostsStore, type RexHostRecord } from '../../../client/src/state/rex-hosts.js';
+import {
+  followRexHostsFromOtherWindows,
+  rexRecordHost,
+  useRexHostsStore,
+  type RexHostRecord,
+} from '../../../client/src/state/rex-hosts.js';
 
 const session = (id: string): RexSession => ({
   id: `session:${id}`,
@@ -206,5 +211,55 @@ describe('the list kept between runs', () => {
     // Nothing saved, or something else entirely.
     expect(options().merge!(undefined, rex())).toMatchObject({ hosts: {}, order: [], collapsed: [] });
     expect(options().merge!({ hosts: [], order: 'x', collapsed: 3 }, rex())).toMatchObject({ hosts: {}, order: [], collapsed: [] });
+  });
+});
+
+describe('what another window wrote', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('is taken over, while the connections this window holds stay its own', async () => {
+    const saved = new Map<string, string>();
+    const listeners = new Set<(name: string) => void>();
+    const setItem = vi.fn();
+    vi.stubGlobal('window', {
+      muxusDesktop: {
+        stateStorage: {
+          getItem: (name: string) => saved.get(name) ?? null,
+          setItem,
+          removeItem: vi.fn(),
+          onChange(callback: (name: string) => void) {
+            listeners.add(callback);
+            return () => listeners.delete(callback);
+          },
+        },
+      },
+    });
+    rex().remember(BUILD, rexOf([session('work')]));
+    rex().setLink(BUILD.key, { state: 'live' });
+    setItem.mockClear();
+    const stop = followRexHostsFromOtherWindows();
+
+    // The other window found Rex on this computer too, and took build-01 out of its sidebar.
+    const theirs = {
+      hosts: {
+        [BUILD.key]: { ...rex().hosts[BUILD.key]!, hidden: true },
+        local: { key: 'local', label: 'This computer', running: true, sessions: [session('notes')], seenAt: 1 },
+      },
+      order: [BUILD.key, 'local'],
+      collapsed: ['local'],
+    };
+    saved.set('muxus-rex-hosts', JSON.stringify({ state: theirs, version: 2 }));
+    for (const listener of listeners) listener('muxus-prefs');
+    expect(rex().order).toEqual([BUILD.key]);
+
+    for (const listener of listeners) listener('muxus-rex-hosts');
+    await vi.waitFor(() => expect(rex().order).toEqual([BUILD.key, 'local']));
+    expect(rex().hosts[BUILD.key]!.hidden).toBe(true);
+    expect(rex().collapsed).toEqual(['local']);
+    expect(rex().links[BUILD.key]).toEqual({ state: 'live' });
+    expect(setItem).not.toHaveBeenCalled();
+
+    stop();
+    expect(listeners.size).toBe(0);
   });
 });

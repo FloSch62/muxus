@@ -595,7 +595,7 @@ describe.skipIf(process.platform === 'win32')('Rex on this computer, through the
   const read = async () =>
     (await built.app.inject({ method: 'GET', url: '/api/environments/local/rex', headers })).json() as RexReadingResponse;
 
-  async function terminal(environment: object, size = { cols: 90, rows: 25 }) {
+  async function terminal(environment: object, size = { cols: 90, rows: 25 }, extra: object = {}) {
     const socket = new WebSocket(`ws://${base}/ws/terminal`, terminalWebSocketProtocols(TOKEN));
     sockets.push(socket);
     const messages: TerminalServerMessage[] = [];
@@ -608,7 +608,9 @@ describe.skipIf(process.platform === 'win32')('Rex on this computer, through the
       socket.once('open', () => resolve());
       socket.once('error', reject);
     });
-    socket.send(JSON.stringify({ op: 'connect', profile: { kind: 'local', environment }, title: 'rex', ...size }));
+    socket.send(
+      JSON.stringify({ op: 'connect', profile: { kind: 'local', environment }, title: 'rex', ...size, ...extra }),
+    );
     const find = <Op extends TerminalServerMessage['op']>(op: Op) =>
       messages.find((message): message is Extract<TerminalServerMessage, { op: Op }> => message.op === op);
     return { socket, messages, output: () => output, find };
@@ -691,10 +693,48 @@ describe.skipIf(process.platform === 'win32')('Rex on this computer, through the
     const tab = await terminal({ kind: 'rex' });
     await vi.waitFor(() => expect(tab.find('ready')).toBeTruthy());
     expect(rex.sessions).toHaveLength(1);
+    // The name comes back too: it is what the tab asks by once the session's id is gone.
     expect(tab.find('ready')?.rex).toEqual({
       session: rex.sessions[0]!.id,
       block: rex.sessions[0]!.windows[0]!.blocks[0]!.id,
+      name: rex.sessions[0]!.label,
     });
+  });
+
+  it('ends a tab that comes back by itself to an ended session, and starts nothing', async () => {
+    const kept = rex.addSession('other', [{ blocks: [rex.addBlock()] }]);
+    const lost = { kind: 'rex', session: 'session:ended', block: 'block:ended', name: 'work' };
+    const tab = await terminal(lost, undefined, { unattended: true });
+    await vi.waitFor(() => expect(tab.find('exit')).toBeTruthy());
+    // An ending, not a failure: nothing redials by itself, and nothing asks to be diagnosed.
+    expect(tab.find('exit')).toMatchObject({
+      reason: 'completed',
+      message: 'The Rex session work has ended. Reconnecting starts it again.',
+    });
+    expect(tab.find('ready')).toBeUndefined();
+    expect(rex.sessions).toEqual([kept]);
+
+    // The person who then asks for the tab gets the session started.
+    const asked = await terminal(lost);
+    await vi.waitFor(() => expect(asked.find('ready')).toBeTruthy());
+    expect(rex.sessions.map((session) => session.label)).toEqual(['other', 'work']);
+    expect(asked.find('ready')?.rex).toMatchObject({ session: rex.sessions[1]!.id, name: 'work' });
+  });
+
+  it('ends a tab that comes back by itself to a closed terminal of a session that still runs', async () => {
+    const block = rex.addBlock();
+    const session = rex.addSession('work', [{ blocks: [block] }]);
+    const tab = await terminal(
+      { kind: 'rex', session: session.id, block: 'block:closed', name: 'work' },
+      undefined,
+      { unattended: true },
+    );
+    await vi.waitFor(() => expect(tab.find('exit')).toBeTruthy());
+    expect(tab.find('exit')).toMatchObject({
+      reason: 'completed',
+      message: 'This terminal was closed on the Rex server. Reconnecting opens a new one.',
+    });
+    expect(session.windows.flatMap((window) => window.blocks)).toEqual([block]);
   });
 
   it('ends the tab with the program’s exit status', async () => {

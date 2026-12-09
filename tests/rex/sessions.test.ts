@@ -3,7 +3,7 @@ import type { RexEnvironment, RexSession } from '@muxus/shared';
 import { remoteProbeRunner } from '../../server/src/environments/probe-runner.js';
 import { RexHosts, type RexHost } from '../../server/src/rex/hosts.js';
 import { sshRexDial } from '../../server/src/rex/server.js';
-import { RexTerminal } from '../../server/src/rex/terminal.js';
+import { RexGone, RexTerminal } from '../../server/src/rex/terminal.js';
 import { SshTransport } from '../../server/src/ssh/engine.js';
 
 const server = inject('rex');
@@ -251,6 +251,29 @@ describe('a user’s Rex server', () => {
     const left = (await environment(rex, host)).sessions.map((session) => session.label);
     expect(left).toContain('work');
     expect(left).not.toContain('short-lived');
+  });
+
+  it('leaves an ended session ended for a tab that comes back by itself, and starts it for one that is asked for', async () => {
+    const { rex, host } = await login('alice');
+    const made = await rex.act(host, { kind: 'rex', action: 'new-session', name: 'comes-back' });
+    expect(await rex.act(host, { kind: 'rex', action: 'end-session', session: made.rex!.session })).toMatchObject({ ok: true });
+    const tab = { client: rex.client, sessionId: made.rex!.session, sessionName: 'comes-back', blockId: made.rex!.block, cols: 80, rows: 24 };
+
+    const gone = await RexTerminal.attach({ ...tab, dial: await rex.dial(host), create: false }).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    expect(gone).toBeInstanceOf(RexGone);
+    expect((gone as RexGone).message).toMatch(/comes-back has ended/);
+    expect((await environment(rex, host)).sessions.map((session) => session.label)).not.toContain('comes-back');
+
+    const terminal = await RexTerminal.attach({ ...tab, dial: await rex.dial(host) });
+    const output = watch(terminal);
+    expect(terminal.sessionName).toBe('comes-back');
+    type(terminal, 'echo back-$((20 + 3))');
+    await output.seen(/back-23/);
+    const again = await sessionNamed(rex, host, 'comes-back');
+    expect(await rex.act(host, { kind: 'rex', action: 'end-session', session: again.id })).toMatchObject({ ok: true });
   });
 });
 

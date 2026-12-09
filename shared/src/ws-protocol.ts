@@ -438,6 +438,13 @@ export const terminalClientMessageSchema = z.discriminatedUnion('op', [
      * startup; every other shell ignores it.
      */
     cwd: z.string().min(1).max(4096).optional(),
+    /**
+     * The tab comes back by itself, restored with its workspace or redialed
+     * after a drop, and nobody is asking for it just now. A terminal kept by
+     * a Rex server is then attached to as it is: a session or terminal that
+     * has ended meanwhile is said to be gone and not started again.
+     */
+    unattended: z.boolean().optional(),
     cols: z.number().int().positive(),
     rows: z.number().int().positive(),
   }),
@@ -631,7 +638,7 @@ export type TerminalServerMessage =
       /** SSH terminal sessions only. */
       summary?: SshSessionSummary;
       /** The terminal on a Rex server the session attached to, which a reconnect returns to. */
-      rex?: { session: string; block: string };
+      rex?: { session: string; block: string; name?: string };
     }
   /** Current durable-log state, emitted at start and after every live change. */
   | {

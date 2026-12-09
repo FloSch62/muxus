@@ -129,6 +129,10 @@ ones other clients move on the server. Unfold the session to open one terminal a
 A session that is already open in this window comes to the front instead of opening a
 second time.
 
+A tab is titled after its session, and after the program in its terminal too when the
+session has several. The title follows the session when it is renamed and the program
+when another one runs, until you give the tab a title of your own.
+
 **From a list that is not current.** When nothing is connected to the host, Muxus
 connects and reads it before it opens anything. A session that has ended since is said
 to be gone, and nothing is started under its name. One that changed opens as it is now.
@@ -166,17 +170,24 @@ again tomorrow, and you are back in the same terminal with the same program runn
 ## Coming back
 
 A tab remembers which terminal it shows. **Reconnect**, automatic reconnection and
-restoring a workspace all return to that terminal, with its program where it was. This is
-the difference from a plain SSH tab, which gets a new shell.
+restoring a [workspace](workspaces.md) all return to that terminal, with its program
+where it was. This is the difference from a plain SSH tab, which gets a new shell. A
+workspace with Rex tabs is a view of sessions that run without it: open it on Monday and
+the panes show what the programs did over the weekend.
 
-When the terminal is gone, the tab still comes back with a shell:
+A tab that comes back by itself, with its workspace or after the connection dropped,
+only attaches. It starts nothing on the server. When its terminal or its whole session
+has ended meanwhile, the tab says so and waits for you, so a session you ended somewhere
+else is not started again behind your back. Pressing a key in the tab, or **Reconnect**,
+gives it a shell again:
 
-- The program in it exited: the tab says so, with the exit status. Pressing a key opens
-  a new terminal in the same session.
-- The terminal was closed on the server: the tab says **The terminal was closed on the
-  Rex server**, and a key press does the same.
-- The whole session ended, or the host was restarted: the session of the same name is
-  used, and started anew when there is none.
+- The program in it exited, or the terminal was closed on the server: a new terminal in
+  the same session.
+- The whole session ended, or the host was restarted: the session is started again
+  under its name, and each of its tabs that you reconnect gets a terminal in it.
+
+After a host restart, **Reconnect all** in the workspace dialog brings every session of
+the workspace back at once.
 
 ## Managing sessions
 
@@ -191,7 +202,7 @@ These act on the server, so the changes are there for every client:
 
 A new terminal split off from one that is open in a tab opens in a pane beside that tab.
 Ending a session, closing a window and closing a terminal end the programs in them, so
-Muxus asks first.
+Muxus asks first. The tabs that showed them close.
 
 ## Sharing a terminal with other clients
 

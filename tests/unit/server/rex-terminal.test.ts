@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { RexTerminal, focusedTerminal } from '../../../server/src/rex/terminal.js';
+import { RexGone, RexTerminal, focusedTerminal } from '../../../server/src/rex/terminal.js';
 import type { RexView } from '../../../server/src/rex/protocol.js';
 import { FakeRex, type FakeBlock, type FakeSession } from './rex-fake.js';
 
@@ -296,6 +296,86 @@ describe('finding the terminal', () => {
     rex.rejectData = 2;
     await expect(attach(session, block)).rejects.toThrow(/refused the terminal stream/);
     await expect.poll(() => rex.controlCount).toBe(0);
+  });
+});
+
+describe('a tab that comes back by itself', () => {
+  const made = () => rex.calls.filter((call) => /session\.create|session\.new_window/.test(call.method));
+
+  it('attaches to its terminal as before', async () => {
+    const { block, session } = one();
+    const { terminal } = await attach(session, block, { create: false });
+    expect(terminal.blockId).toBe(block.id);
+    expect(terminal.sessionName).toBe('work');
+    expect(made()).toEqual([]);
+  });
+
+  it('says that its session has ended, and starts nothing under its name', async () => {
+    one();
+    const lost = { id: 'session:ended', label: 'deploys', windows: [] };
+    const error = await attach(lost, rex.addBlock(), { sessionName: 'deploys', create: false }).then(
+      () => undefined,
+      (reason: unknown) => reason,
+    );
+    expect(error).toBeInstanceOf(RexGone);
+    expect((error as RexGone).what).toBe('session');
+    expect((error as RexGone).message).toBe(
+      'The Rex session deploys has ended. Reconnecting starts it again.',
+    );
+    expect(rex.sessions.map((session) => session.label)).toEqual(['work']);
+    expect(made()).toEqual([]);
+    await expect.poll(() => rex.controlCount).toBe(0);
+  });
+
+  it('does not take another session for one it was not told the name of', async () => {
+    one();
+    const lost = { id: 'session:ended', label: '', windows: [] };
+    // Without a name the first session does for a tab somebody asks for; a tab back by itself wants its own.
+    const error = await attach(lost, undefined, { create: false }).then(
+      () => undefined,
+      (reason: unknown) => reason,
+    );
+    expect(error).toBeInstanceOf(RexGone);
+    expect((error as RexGone).message).toBe('The Rex session has ended. Reconnecting starts it again.');
+    expect(made()).toEqual([]);
+  });
+
+  it('says that its terminal was closed, and opens none in its place', async () => {
+    const { block, session } = one();
+    const error = await attach(session, { ...rex.addBlock() }, { create: false }).then(
+      () => undefined,
+      (reason: unknown) => reason,
+    );
+    expect(error).toBeInstanceOf(RexGone);
+    expect((error as RexGone).what).toBe('terminal');
+    expect(session.windows.flatMap((window) => window.blocks)).toEqual([block]);
+    expect(made()).toEqual([]);
+  });
+
+  it('counts a terminal whose program has ended as closed', async () => {
+    const { block, session } = one();
+    block.exit = 0;
+    await expect(attach(session, block, { create: false })).rejects.toBeInstanceOf(RexGone);
+    expect(made()).toEqual([]);
+  });
+
+  it('finds a session started again under its name, but not a terminal in it', async () => {
+    const { session } = one();
+    const lost = { id: 'session:ended', label: 'work', windows: [] };
+    const error = await attach(lost, { ...rex.addBlock() }, { sessionName: 'work', create: false }).then(
+      () => undefined,
+      (reason: unknown) => reason,
+    );
+    expect((error as RexGone).what).toBe('terminal');
+    expect(rex.sessions).toEqual([session]);
+  });
+
+  it('is started again for the person who asks', async () => {
+    const lost = { id: 'session:ended', label: 'deploys', windows: [] };
+    await expect(attach(lost, rex.addBlock(), { sessionName: 'deploys', create: false })).rejects.toBeInstanceOf(RexGone);
+    const { terminal } = await attach(lost, rex.addBlock(), { sessionName: 'deploys' });
+    expect(rex.sessions.map((session) => session.label)).toEqual(['deploys']);
+    expect(terminal.sessionName).toBe('deploys');
   });
 });
 

@@ -1,5 +1,5 @@
 import type { RexSession, RexTerminal, RexWindow } from '@muxus/shared';
-import { newRexSession, rexAct, rexTerminalName, rexTerminals } from './rex-sessions.js';
+import { closeEndedRexTabs, newRexSession, rexAct, rexTerminalName, rexTerminals } from './rex-sessions.js';
 import { confirmAction, promptForText } from './state/dialogs.js';
 import type { EnvironmentHost } from './state/environments.js';
 
@@ -40,11 +40,13 @@ export async function askEndRexSession(host: EnvironmentHost, session: RexSessio
   const count = rexTerminals(session).length;
   const confirmed = await confirmAction({
     title: `End ${session.label}?`,
-    description: `${count === 1 ? 'Its terminal closes' : `Its ${count} terminals close`} and the programs in ${count === 1 ? 'it' : 'them'} are ended.`,
+    description: `${count === 1 ? 'Its terminal closes' : `Its ${count} terminals close`} and the programs in ${count === 1 ? 'it' : 'them'} are ended, on the server and for every client. The tabs that show ${count === 1 ? 'it' : 'them'} close.`,
     confirmLabel: 'End session',
     destructive: true,
   });
-  if (confirmed) await rexAct(host, { kind: 'rex', action: 'end-session', session: session.id });
+  if (!confirmed) return;
+  const ended = await rexAct(host, { kind: 'rex', action: 'end-session', session: session.id });
+  if (ended) await closeEndedRexTabs(host, session);
 }
 
 export async function askCloseRexTerminal(
@@ -58,9 +60,14 @@ export async function askCloseRexTerminal(
     confirmLabel: 'Close terminal',
     destructive: true,
   });
-  if (confirmed) {
-    await rexAct(host, { kind: 'rex', action: 'close-terminal', session: session.id, block: terminal.id });
-  }
+  if (!confirmed) return;
+  const closed = await rexAct(host, {
+    kind: 'rex',
+    action: 'close-terminal',
+    session: session.id,
+    block: terminal.id,
+  });
+  if (closed) await closeEndedRexTabs(host, session, [terminal.id]);
 }
 
 export async function askCloseRexWindow(host: EnvironmentHost, session: RexSession, window: RexWindow): Promise<void> {
@@ -70,7 +77,13 @@ export async function askCloseRexWindow(host: EnvironmentHost, session: RexSessi
     confirmLabel: 'Close window',
     destructive: true,
   });
-  if (confirmed) {
-    await rexAct(host, { kind: 'rex', action: 'close-window', session: session.id, window: window.id });
+  if (!confirmed) return;
+  const closed = await rexAct(host, { kind: 'rex', action: 'close-window', session: session.id, window: window.id });
+  if (closed) {
+    await closeEndedRexTabs(
+      host,
+      session,
+      window.terminals.map((terminal) => terminal.id),
+    );
   }
 }

@@ -4,6 +4,7 @@ import { apiFetch } from '../../../client/src/api/http.js';
 import { environmentLaunchItems, rememberedRexLaunchItems } from '../../../client/src/environment-launcher.js';
 import { environmentBadges } from '../../../client/src/environments.js';
 import {
+  closeEndedRexTabs,
   closeRexSessionTabs,
   closeRexTabs,
   connectInRex,
@@ -432,6 +433,17 @@ describe('the terminal a tab ended up with', () => {
     expect(targetOf(named)).toEqual({ kind: 'rex', name: 'ops', session: 'session:o', block: 'block:p' });
   });
 
+  it('learns the session’s name from the server, for the day it has to ask for it by name', () => {
+    const id = connectInRex(BUILD);
+    useTabsStore.getState().setRexTerminal(id, { session: 'session:s', block: 'block:b', name: 'main' });
+    expect(targetOf(id)).toEqual({ kind: 'rex', session: 'session:s', block: 'block:b', name: 'main' });
+    useTabsStore.getState().setRexTerminal(id, { session: 'session:s', block: 'block:b', name: 'renamed' });
+    expect(targetOf(id)).toMatchObject({ name: 'renamed' });
+    const before = tabs();
+    useTabsStore.getState().setRexTerminal(id, { session: 'session:s', block: 'block:b' });
+    expect(tabs()).toBe(before);
+  });
+
   it('leaves other tabs alone', () => {
     const shell = useTabsStore.getState().open({ kind: 'local' }, 'zsh');
     const container = useTabsStore
@@ -441,6 +453,75 @@ describe('the terminal a tab ended up with', () => {
     useTabsStore.getState().setRexTerminal(shell, { session: 'session:s', block: 'block:b' });
     useTabsStore.getState().setRexTerminal(container, { session: 'session:s', block: 'block:b' });
     useTabsStore.getState().setRexTerminal('no-such-tab', { session: 'session:s', block: 'block:b' });
+    expect(tabs()).toBe(before);
+  });
+});
+
+describe('tabs of what was ended from here', () => {
+  it('close with the session, and leave the other sessions’ tabs open', async () => {
+    openRexSession(BUILD, work());
+    openRexSession(BUILD, single());
+    await closeEndedRexTabs(BUILD, work());
+    expect(tabs().map((tab) => tab.title)).toEqual(['deploys · build-01']);
+  });
+
+  it('close with the terminals named, and no others of the session', async () => {
+    openRexSession(BUILD, work());
+    await closeEndedRexTabs(BUILD, work(), ['block:b', 'block:d']);
+    expect(tabs().map((tab) => tab.title)).toEqual(['work · vim · build-01', 'work · logs · build-01']);
+    // The same session on another host is another session.
+    openRexSession(LOCAL, single());
+    await closeEndedRexTabs(BUILD, single());
+    expect(tabs()).toHaveLength(3);
+  });
+});
+
+describe('tabs that follow what is read', () => {
+  const rexOf = (sessions: RexSession[]): RexEnvironment => ({ kind: 'rex', running: true, sessions });
+  const read = (sessions: RexSession[]) => useRexHostsStore.getState().remember(BUILD, rexOf(sessions));
+
+  it('take the new name of a session renamed on the server', () => {
+    read([single()]);
+    openRexSession(BUILD, single());
+    read([{ ...single(), label: 'rollouts' }]);
+    expect(tabs().map((tab) => tab.title)).toEqual(['rollouts · build-01']);
+    expect(targetOf(tabs()[0]!.id)).toMatchObject({ session: 'session:one', name: 'rollouts' });
+  });
+
+  it('say which program runs in their terminal now', () => {
+    read([work()]);
+    openRexWindow(BUILD, work(), work().windows[0]!);
+    expect(tabs().map((tab) => tab.title)).toEqual([
+      'work · vim · build-01',
+      'work · bash · build-01',
+      'work · logs · build-01',
+    ]);
+    const later = work();
+    later.windows[0]!.terminals[1] = terminal('b', { process: 'make' });
+    read([later]);
+    expect(tabs().map((tab) => tab.title)).toEqual([
+      'work · vim · build-01',
+      'work · make · build-01',
+      'work · logs · build-01',
+    ]);
+  });
+
+  it('keep a title the person gave them, and still learn the new name', () => {
+    read([single()]);
+    openRexSession(BUILD, single());
+    useTabsStore.getState().update(tabs()[0]!.id, { title: 'my deploys' });
+    read([{ ...single(), label: 'rollouts' }]);
+    expect(tabs()[0]!.title).toBe('my deploys');
+    expect(targetOf(tabs()[0]!.id)).toMatchObject({ name: 'rollouts' });
+  });
+
+  it('leave the tabs of other hosts and of sessions that are gone alone', () => {
+    read([single()]);
+    openRexSession(BUILD, single());
+    openRexSession(LOCAL, single());
+    const before = tabs();
+    read([]);
+    read([{ ...single(), id: 'session:other', label: 'rollouts' }]);
     expect(tabs()).toBe(before);
   });
 });

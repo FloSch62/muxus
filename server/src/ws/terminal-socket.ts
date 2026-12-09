@@ -29,7 +29,7 @@ import { localProbeRunner, remoteProbeRunner } from '../environments/probe-runne
 import type { RexHost } from '../rex/hosts.js';
 import { isRexError } from '../rex/protocol.js';
 import { localRexDial, sshRexDial } from '../rex/server.js';
-import { RexTerminal } from '../rex/terminal.js';
+import { RexGone, RexTerminal } from '../rex/terminal.js';
 import { AntiIdleTimer } from './anti-idle.js';
 import { PastePacer } from './paste-pacer.js';
 
@@ -746,17 +746,28 @@ async function handleSession(
         sessionId: target.session,
         sessionName: target.name,
         blockId: target.block,
+        // A tab nobody asked for just now attaches to what is there and starts nothing.
+        create: !connectMsg.unattended,
         cols,
         rows,
         exclusive: (work) => ctx.rex.exclusive(host, work),
       });
     let terminal: RexTerminal;
     try {
-      terminal = await attach(false);
+      try {
+        terminal = await attach(false);
+      } catch (error) {
+        // What was remembered about the server may be out of date: ask the host again.
+        if (!isRexError(error, 'connection') || !socketOpen) throw error;
+        terminal = await attach(true);
+      }
     } catch (error) {
-      // What was remembered about the server may be out of date: ask the host again.
-      if (!isRexError(error, 'connection') || !socketOpen) throw error;
-      terminal = await attach(true);
+      if (!(error instanceof RexGone)) throw error;
+      // Not a failed connection: the session ended while nothing showed it.
+      recorder.end('completed');
+      sendControl(socket, { op: 'exit', message: error.message, reason: 'completed' });
+      socket.close();
+      return;
     }
     if (!socketOpen) {
       terminal.close();
@@ -789,7 +800,11 @@ async function handleSession(
       undefined,
       {
         ...(conn ? { host: conn.host, user: conn.user, sftpAvailable: conn.sftpAvailable } : {}),
-        rex: { session: terminal.sessionId, block: terminal.blockId },
+        rex: {
+          session: terminal.sessionId,
+          block: terminal.blockId,
+          ...(terminal.sessionName ? { name: terminal.sessionName } : {}),
+        },
       },
     );
     socket.once('close', terminal.onData((data) => pastePacer.output(data)));

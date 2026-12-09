@@ -66,6 +66,13 @@ export interface RexTerminalOptions {
   sessionName?: string;
   /** Absent: the terminal the session had in focus, or a new one in a session that has none. */
   blockId?: string;
+  /**
+   * False for a tab that comes back by itself, restored with its workspace
+   * or redialed after a drop: it attaches to what is there and starts
+   * nothing. What is gone ends the attach as a `RexGone`, and the person who
+   * then asks for the tab again gets it started.
+   */
+  create?: boolean;
   cols: number;
   rows: number;
   /**
@@ -76,6 +83,25 @@ export interface RexTerminalOptions {
 }
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/**
+ * What a tab was attached to is no longer on the server, and the tab came
+ * back without anybody asking, so nothing is started in its place. This is
+ * how the tab's session ends, not a failure of the connection.
+ */
+export class RexGone extends Error {
+  constructor(
+    readonly what: 'session' | 'terminal',
+    sessionName: string | undefined,
+  ) {
+    super(
+      what === 'session'
+        ? `The Rex session${sessionName ? ` ${sessionName}` : ''} has ended. Reconnecting starts it again.`
+        : 'This terminal was closed on the Rex server. Reconnecting opens a new one.',
+    );
+    this.name = 'RexGone';
+  }
+}
 
 /** How long a terminal whose program ended waits for the server to take it out of its session. */
 const EXIT_TIDY_MS = 500;
@@ -147,6 +173,8 @@ export class RexTerminal implements TerminalTransport {
     readonly blockId: string,
     cols: number,
     rows: number,
+    /** What the session is called, for a tab that has to ask for it by name later. */
+    readonly sessionName?: string,
   ) {
     this.wanted = { cols, rows };
     control.onClose((reason) => this.finish({ reason: 'disconnected', message: reason }));
@@ -164,7 +192,7 @@ export class RexTerminal implements TerminalTransport {
     const control = await RexControl.open(options.dial, options.client);
     try {
       const exclusive = options.exclusive ?? (<T>(work: () => Promise<T>) => work());
-      const { sessionId, blockId } = await exclusive(() => findTerminal(control, options));
+      const { sessionId, sessionName, blockId } = await exclusive(() => findTerminal(control, options));
       const terminal = new RexTerminal(
         control,
         options.dial,
@@ -172,12 +200,13 @@ export class RexTerminal implements TerminalTransport {
         blockId,
         options.cols,
         options.rows,
+        sessionName,
       );
       await terminal.start();
       return terminal;
     } catch (error) {
       control.close();
-      throw describeFailure(error);
+      throw error instanceof RexGone ? error : describeFailure(error);
     }
   }
 
@@ -611,7 +640,8 @@ export class RexTerminal implements TerminalTransport {
 async function findTerminal(
   control: RexControl,
   options: RexTerminalOptions,
-): Promise<{ sessionId: string; blockId: string }> {
+): Promise<{ sessionId: string; sessionName?: string; blockId: string }> {
+  const create = options.create !== false;
   const attach = (id: string) => control.request<{ view: RexView }>('session.attach', { session_id: id });
   let sessionId = options.sessionId;
   let view: RexView | undefined;
@@ -625,13 +655,18 @@ async function findTerminal(
   /** The first terminal of a session started just now. */
   let started: string | undefined;
   if (!sessionId || !view) {
-    const named = await sessionNamed(control, options.sessionName);
+    // Known by an id alone that is gone: the server's first session is not this tab's.
+    if (!create && sessionId && !options.sessionName) throw new RexGone('session', undefined);
+    const named = await sessionNamed(control, options.sessionName, create);
+    if (!named) throw new RexGone('session', options.sessionName);
     sessionId = named.sessionId;
     started = named.blockId;
     ({ view } = await attach(sessionId));
   }
   const terminals = new Set(viewTerminals(view).map(({ block }) => block.block_id));
   const session = sessionId;
+  const sessionName = view.label || options.sessionName;
+  const found = (blockId: string) => ({ sessionId: session, ...(sessionName ? { sessionName } : {}), blockId });
   /** Take a terminal nothing runs in any more out of the session; whether it is one says the answer. */
   const ended = async (id: string): Promise<boolean> => {
     if (!(await programEnded(control, session, id))) return false;
@@ -639,12 +674,13 @@ async function findTerminal(
     return true;
   };
   if (options.blockId && terminals.has(options.blockId) && !(await ended(options.blockId))) {
-    return { sessionId, blockId: options.blockId };
+    return found(options.blockId);
   }
   // Without a terminal asked for, the one in focus. In place of one that is
   // gone, never a terminal another tab may show: a new one.
   let blockId = options.blockId ? (started && terminals.has(started) ? started : undefined) : focusedTerminal(view);
   if (blockId && !options.blockId && (await ended(blockId))) blockId = undefined;
+  if (!blockId && !create) throw new RexGone('terminal', sessionName);
   if (!blockId) {
     const created = await control.request<{ block_ids?: string[] }>('session.new_window', {
       session_id: sessionId,
@@ -653,7 +689,7 @@ async function findTerminal(
     blockId = created.block_ids?.[0];
   }
   if (!blockId) throw new RexError('The Rex session has no terminal to attach to.', 'not_found');
-  return { sessionId, blockId };
+  return found(blockId);
 }
 
 /**
@@ -670,19 +706,21 @@ async function programEnded(control: RexControl, sessionId: string, blockId: str
 
 /**
  * The session with this name, or without a name the first the server lists,
- * started with one shell when there is none. Callers that ask at once still
- * get one session: the server answers a repeated request with what the first
- * one made.
+ * started with one shell when there is none and `create` allows it. Callers
+ * that ask at once still get one session: the server answers a repeated
+ * request with what the first one made.
  */
 async function sessionNamed(
   control: RexControl,
   name: string | undefined,
-): Promise<{ sessionId: string; blockId?: string }> {
+  create: boolean,
+): Promise<{ sessionId: string; blockId?: string } | undefined> {
   const { sessions } = await control.request<{ sessions?: Array<{ session_id: string; label?: string }> | null }>(
     'session.list',
   );
   const existing = name ? (sessions ?? []).find((session) => session.label === name) : sessions?.[0];
   if (existing) return { sessionId: existing.session_id };
+  if (!create) return undefined;
   const created = await control.request<{
     session_id: string;
     initial_windows?: Array<{ block_ids?: string[] }> | null;

@@ -79,6 +79,8 @@ interface TabBase {
   disconnectReason?: 'completed' | 'failed' | 'disconnected';
   /** Tab came from a persisted workspace layout, so stored scrollback may exist. */
   restored?: boolean;
+  /** The reconnect under way was started by the tab itself after a drop, not by a person. */
+  reconnectUnattended?: boolean;
   /** The host's login sequence while it runs: the current step and what it does. */
   loginSequence?: LoginSequenceProgress;
   /** The last stopped paste of the session this tab noted; it moves with the tab to another window. */
@@ -162,6 +164,8 @@ type TabUpdate = Partial<{
 
 export interface ReconnectOptions {
   reattach?: ReattachMode;
+  /** The tab redials by itself after a drop; nobody asked for it just now. */
+  unattended?: boolean;
 }
 
 export interface SessionSetEntry {
@@ -260,7 +264,7 @@ interface TabsState {
    * Remember which terminal of a Rex server a tab attached to, so that
    * reconnecting or restoring the tab returns to that terminal.
    */
-  setRexTerminal: (id: string, terminal: { session: string; block: string }) => void;
+  setRexTerminal: (id: string, terminal: { session: string; block: string; name?: string }) => void;
 }
 
 let nextId = 1;
@@ -294,10 +298,11 @@ export function tabLostConnection(tabs: readonly TerminalTab[], tabId: string): 
  */
 function reconnectPatch(
   tab: SessionTab,
-  options?: { reattach?: ReattachMode; freshTransport?: string },
+  options?: { reattach?: ReattachMode; freshTransport?: string; unattended?: boolean },
 ) {
   return {
     status: 'connecting' as const,
+    reconnectUnattended: options?.unattended === true,
     connectOnMount: true,
     connId: undefined,
     terminalId: undefined,
@@ -1162,8 +1167,12 @@ export const useTabsStore = create<TabsState>()((set, get) => {
       if (!profile || (profile.kind !== 'ssh' && profile.kind !== 'local')) return state;
       const target = profile.environment;
       if (target?.kind !== 'rex') return state;
-      if (target.session === terminal.session && target.block === terminal.block) return state;
-      const next: SessionProfile = { ...profile, environment: { ...target, ...terminal } };
+      const name = terminal.name ?? target.name;
+      if (target.session === terminal.session && target.block === terminal.block && target.name === name) return state;
+      const next: SessionProfile = {
+        ...profile,
+        environment: { ...target, session: terminal.session, block: terminal.block, ...(name ? { name } : {}) },
+      };
       return {
         tabs: state.tabs.map(
           (candidate): TerminalTab =>
