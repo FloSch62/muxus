@@ -88,6 +88,7 @@ behaviour. The pages are independent and can be read in any order.
 -   :material-swap-horizontal: **[Tunnels & port forwarding](tunnels.md)**: saved `-L`, `-R`, `-D` without a terminal
 -   :material-cube-outline: **[Workloads](environments.md)**: Docker, Podman, Containerlab, Kubernetes, Proxmox and libvirt on your hosts, and the ports they listen on
 -   :material-console: **[Rex sessions](rex.md)**: the terminals a Rex server keeps running, on a host or on this computer, listed in the sidebar and opened as tabs
+-   :material-view-split-vertical: **[tmux sessions](tmux.md)**: the sessions tmux keeps on a host, listed the same way, their panes opened as tabs and split as they are in tmux
 -   :material-pulse: **[Host monitor](host-monitor.md)**: CPU, memory, disk, traffic and latency of every connected host in one table
 -   :material-view-dashboard-outline: **[Workspaces](workspaces.md)**: save, reopen, reconnect a whole layout
 -   :material-history: **[Session history](session-history.md)**: opt-in retention, search, replay

@@ -50,6 +50,7 @@ nav = [
     { "Tunnels & port forwarding" = "guide/tunnels.md" },
     { "Workloads" = "guide/environments.md" },
     { "Rex sessions" = "guide/rex.md" },
+    { "tmux sessions" = "guide/tmux.md" },
     { "Host monitor" = "guide/host-monitor.md" },
     { "Graphical apps (X11)" = "guide/x11.md" },
     { "Command buttons & multi-exec" = "guide/commands.md" },

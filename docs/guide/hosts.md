@@ -236,10 +236,11 @@ on a row closes that tab, and the one on the host's row closes every tab open to
 host. The :material-plus: beside it opens another session to the host. The chevron beside
 the host folds its rows away, and the fold is kept.
 
-The [Rex sessions](rex.md) of a host are listed in the same place, whether or not a tab
-shows them, and can be [put in an order of your own](rex.md#in-the-sidebar). Where a Rex
-server runs, the :material-plus: asks whether to open an ordinary session or start a Rex
-session, unless [**New terminals**](rex.md#new-terminals-as-rex-sessions) in the settings
+The [Rex sessions](rex.md) and [tmux sessions](tmux.md) of a host are listed in the same
+place, whether or not a tab shows them, and can be
+[put in an order of your own](rex.md#in-the-sidebar). Where a Rex server runs or tmux was
+found, the :material-plus: asks whether to open an ordinary session or start a session
+there, unless [**New terminals**](rex.md#new-terminals-as-rex-sessions) in the settings
 names one kind: then the :material-plus: opens that kind, and with Rex sessions a click
 on the host starts one too.
 
@@ -333,8 +334,8 @@ and search as in the sidebar.
   sidebar, and the host's line gains the same :material-plus: and :material-close: while
   the pointer is over it. A host whose Rex sessions are shown as last read says so after
   its address, with **Sign in** or **retry** beside it.
-- **This computer** comes first, with **Local terminal** and what runs here. **Rex hosts
-  not saved** follows when Rex sessions are listed for a destination that was only typed;
+- **This computer** comes first, with **Local terminal** and what runs here. **Session
+  hosts not saved** follows when sessions are listed for a destination that was only typed;
   **Save as host** makes a host of it that can go in a folder. Both show while every kind
   of host does.
 - The search finds hosts by what runs on them as well, and then lists only what it found
@@ -575,8 +576,9 @@ host, and so does the [hosts tab](#the-hosts-tab).
 
 The first row is **Local terminal**, which opens a PTY running the login shell in a new
 tab. The shell is configurable in [settings](settings.md); `auto` lets the server pick.
-Like a host, it lists its open tabs beneath itself, and the [Rex sessions](rex.md) of
-this computer. The :material-plus: on the row opens another terminal; where a Rex server
-runs here it asks whether that is a **New terminal** or a **New Rex session…**. With
+Like a host, it lists its open tabs beneath itself, and the [Rex sessions](rex.md) and
+[tmux sessions](tmux.md) of this computer. The :material-plus: on the row opens another
+terminal; where a Rex server runs here, or tmux was found, it asks whether that is a
+**New terminal**, a **New Rex session…** or a **New tmux session…**. With
 [**New terminals**](rex.md#new-terminals-as-rex-sessions) set to one kind it opens that
 kind without asking, and set to Rex sessions the row itself starts a Rex session here.
