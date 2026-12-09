@@ -7,8 +7,15 @@ import type {
 import { isTerminalProfile } from '@muxus/shared';
 import type { ManagedHost } from './managed-hosts.js';
 import { localShellLaunchArguments } from './local-shell-profile.js';
-import { isRexTab, rexSiblingProfile, showsRexTerminal } from './rex-sessions.js';
+import {
+  isRexTab,
+  NEW_REX_SESSION,
+  newTerminalsUseRex,
+  rexSiblingProfile,
+  showsRexTerminal,
+} from './rex-sessions.js';
 import { savedHostDisplayName } from './saved-hosts.js';
+import { LOCAL_ENVIRONMENT_KEY } from './state/environments.js';
 import {
   usePrefsStore,
   type LocalShellProfileConfig,
@@ -103,9 +110,23 @@ export function openLocalShellProfile(
   return launchLocalTerminal(profile, saved.name.trim() || 'Local', replaceTabId);
 }
 
+/** How a terminal was asked for. */
+export interface OpenOptions {
+  /**
+   * An ordinary terminal, also where new terminals are Rex sessions: what
+   * the entry that names it beside "New Rex session" opens.
+   */
+  plain?: boolean;
+}
+
 /** Open the user's default local terminal. A named profile can replace the
- * automatic shell without changing callers such as Ctrl+Shift+T or splits. */
-export function openLocalTerminal(replaceTabId?: string): string {
+ * automatic shell without changing callers such as Ctrl+Shift+T or splits.
+ * Where new terminals are Rex sessions and Rex runs here, it is one of those,
+ * in the shell Rex starts. */
+export function openLocalTerminal(replaceTabId?: string, options: OpenOptions = {}): string {
+  if (!options.plain && newTerminalsUseRex(LOCAL_ENVIRONMENT_KEY)) {
+    return launchLocalTerminal({ kind: 'local', environment: NEW_REX_SESSION }, 'Local', replaceTabId);
+  }
   const { localShell, localShellProfiles, defaultLocalShellProfileId } =
     usePrefsStore.getState();
   const saved = localShellProfiles.find(
@@ -139,23 +160,35 @@ export function openEmptyTab(paneId?: string): string {
  * Open an SSH tab. `target` is a ~/.ssh/config alias or an ad-hoc
  * "[user@]host[:port]" — the server resolves it exactly like `ssh <target>`.
  */
-export function connectTarget(target: string, title = target, replaceTabId?: string): string {
-  const profile: SessionProfile = { kind: 'ssh', target };
-  return launchOnce(`ssh:${target}:${replaceTabId ?? ''}`, () => {
+export function connectTarget(
+  target: string,
+  title = target,
+  replaceTabId?: string,
+  options: OpenOptions = {},
+): string {
+  // A config host is listed under its alias, a destination that was only typed under what was typed.
+  const rex = !options.plain && (newTerminalsUseRex(`ssh:${target}`) || newTerminalsUseRex(`target:${target}`));
+  const profile: SessionProfile = { kind: 'ssh', target, ...(rex ? { environment: NEW_REX_SESSION } : {}) };
+  return launchOnce(`ssh:${target}:${rex ? 'rex' : ''}:${replaceTabId ?? ''}`, () => {
     const replacedId = replaceActiveEmpty(profile, title, replaceTabId);
     return replacedId ?? useTabsStore.getState().open(profile, title);
   });
 }
 
-export function connectSavedHost(host: SavedHostProfile, replaceTabId?: string): string {
+export function connectSavedHost(
+  host: SavedHostProfile,
+  replaceTabId?: string,
+  options: OpenOptions = {},
+): string {
   // A web page opens in its own browser window, never in a tab.
   if (host.profile.kind === 'web') {
     openWebHost(host);
     return '';
   }
-  const profile = { ...host.profile, profileId: host.id };
+  const profile = savedHostSessionProfile(host.id, host.profile, options);
   const title = savedHostDisplayName(host);
-  const id = launchOnce(`saved:${host.id}:${replaceTabId ?? ''}`, () => {
+  const rex = isRexTab({ profile });
+  const id = launchOnce(`saved:${host.id}:${rex ? 'rex' : ''}:${replaceTabId ?? ''}`, () => {
     const replacedId = replaceActiveEmpty(profile, title, replaceTabId);
     return replacedId ?? useTabsStore.getState().open(profile, title);
   });
@@ -165,8 +198,8 @@ export function connectSavedHost(host: SavedHostProfile, replaceTabId?: string):
 
 /** Connect a listed host with its Muxus display name and color carried into
  *  the tab, preserving the visual cue after the sidebar is hidden. */
-export function connectHost(host: SshHostEntry, replaceTabId?: string): string {
-  const id = connectTarget(host.alias, host.metadata?.displayName ?? host.alias, replaceTabId);
+export function connectHost(host: SshHostEntry, replaceTabId?: string, options: OpenOptions = {}): string {
+  const id = connectTarget(host.alias, host.metadata?.displayName ?? host.alias, replaceTabId, options);
   if (host.metadata?.color) useTabsStore.getState().update(id, { color: host.metadata.color });
   return id;
 }
@@ -182,10 +215,25 @@ export function openSessionProfile(profile: SessionProfile, title: string, color
 }
 
 /** Connect any sidebar host, regardless of which source it comes from. */
-export function connectManagedHost(host: ManagedHost, replaceTabId?: string): string {
+export function connectManagedHost(host: ManagedHost, replaceTabId?: string, options: OpenOptions = {}): string {
   return host.kind === 'ssh'
-    ? connectHost(host.entry, replaceTabId)
-    : connectSavedHost(host.entry, replaceTabId);
+    ? connectHost(host.entry, replaceTabId, options)
+    : connectSavedHost(host.entry, replaceTabId, options);
+}
+
+/**
+ * What a tab to a saved host opens: the host's profile, as a session of its
+ * own on the host's Rex server where new terminals are those and Rex was
+ * found there.
+ */
+function savedHostSessionProfile(
+  id: string,
+  saved: Exclude<SavedHostProfile['profile'], { kind: 'web' }>,
+  options: OpenOptions = {},
+): SessionProfile {
+  const profile = { ...saved, profileId: id };
+  if (options.plain || profile.kind !== 'ssh' || profile.environment) return profile;
+  return newTerminalsUseRex(`profile:${id}`) ? { ...profile, environment: NEW_REX_SESSION } : profile;
 }
 
 /** Replace the current canvas with every host in a sidebar group. */
@@ -198,16 +246,21 @@ export async function launchManagedHostGroup(
   const sessions: SessionSetEntry[] = [];
   for (const host of hosts) {
     if (host.kind === 'ssh') {
+      const alias = host.entry.alias;
       sessions.push({
-        profile: { kind: 'ssh' as const, target: host.entry.alias },
-        title: host.entry.metadata?.displayName ?? host.entry.alias,
+        profile: {
+          kind: 'ssh' as const,
+          target: alias,
+          ...(newTerminalsUseRex(`ssh:${alias}`) ? { environment: NEW_REX_SESSION } : {}),
+        },
+        title: host.entry.metadata?.displayName ?? alias,
         color: host.entry.metadata?.color,
       });
     } else if (host.entry.profile.kind === 'web') {
       openWebHost(host.entry);
     } else {
       sessions.push({
-        profile: { ...host.entry.profile, profileId: host.entry.id },
+        profile: savedHostSessionProfile(host.entry.id, host.entry.profile),
         title: savedHostDisplayName(host.entry),
         color: host.entry.metadata.color,
       });

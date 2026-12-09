@@ -51,7 +51,8 @@ export function openManagedHostSftp(host: ManagedHost): string | undefined {
     matching.find((tab) => !!tab.connId) ??
     matching.find((tab) => tab.id === state.activeId) ??
     matching[0];
-  const id = reusable?.id ?? connectManagedHost(host);
+  // The files are browsed over an ordinary session's connection.
+  const id = reusable?.id ?? connectManagedHost(host, undefined, { plain: true });
   useTabsStore.getState().activate(id);
   showFileBrowser();
   return id;

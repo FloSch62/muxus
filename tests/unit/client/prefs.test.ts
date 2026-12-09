@@ -146,6 +146,38 @@ describe('close tab on clean exit preference', () => {
   });
 });
 
+describe('asking before a Rex session or terminal is ended', () => {
+  it('is on by default, also for preferences saved before it existed', () => {
+    const initial = usePrefsStore.getInitialState();
+    expect(initial.confirmRexEnd).toBe(true);
+    expect(mergePersistedPrefs({ confirmCloseConnected: false }, initial).confirmRexEnd).toBe(true);
+    expect(mergePersistedPrefs({ confirmRexEnd: false }, initial).confirmRexEnd).toBe(false);
+  });
+
+  it('drops a stored value that is not a boolean', () => {
+    expect(migratePrefsState({ confirmRexEnd: 'no' }, 17)).not.toHaveProperty('confirmRexEnd');
+    expect(migratePrefsState({ confirmRexEnd: false }, 17)).toMatchObject({ confirmRexEnd: false });
+  });
+});
+
+describe('what a new terminal is', () => {
+  it('is asked for at the + by default, also for preferences saved before the choice existed', () => {
+    const initial = usePrefsStore.getInitialState();
+    expect(initial.newTerminals).toBe('ask');
+    expect(mergePersistedPrefs({ confirmRexEnd: false }, initial).newTerminals).toBe('ask');
+    expect(mergePersistedPrefs({ newTerminals: 'rex' }, initial).newTerminals).toBe('rex');
+    expect(mergePersistedPrefs({ newTerminals: 'normal' }, initial).newTerminals).toBe('normal');
+  });
+
+  it('drops a stored value that is none of the choices', () => {
+    expect(migratePrefsState({ newTerminals: 'tmux' }, 17)).not.toHaveProperty('newTerminals');
+    expect(migratePrefsState({ newTerminals: true }, 17)).not.toHaveProperty('newTerminals');
+    for (const newTerminals of ['normal', 'rex', 'ask']) {
+      expect(migratePrefsState({ newTerminals }, 17)).toMatchObject({ newTerminals });
+    }
+  });
+});
+
 describe('look-alike paste preference', () => {
   it('is on by default, also for preferences saved before it existed', () => {
     const initial = usePrefsStore.getInitialState();

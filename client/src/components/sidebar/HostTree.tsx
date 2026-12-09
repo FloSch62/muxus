@@ -16,13 +16,16 @@ import {
   flattenVisibleTree,
   type ContainerNode,
   type HostTree as HostTreeModel,
+  type SessionRows,
   type VisibleNode,
 } from '../../host-tree.js';
 import { isSectionKey } from '../../host-views.js';
 import { managedHostDisplayName, managedHostKey, type ManagedHost } from '../../managed-hosts.js';
+import type { HostSessions, SessionNode } from '../../sidebar-sessions.js';
 import type { SidebarOpenGesture } from '../../state/prefs.js';
 import { FolderRow } from './FolderRow.js';
 import { HostRow } from './HostRow.js';
+import { SessionRow } from './SessionRow.js';
 import { hostClickOutcome, type HostActivation } from './row-clicks.js';
 import { focusAfterChange } from './tree-navigation.js';
 import {
@@ -101,6 +104,26 @@ export interface HostTreeProps {
   hostDetail?: (host: ManagedHost) => string | undefined;
   /** Backspace: step out of the folder the list is narrowed to. */
   onBack?: () => void;
+  /** What runs on the hosts: the rows listed beneath each, and what they do. */
+  sessions?: TreeSessionsBinding;
+}
+
+/**
+ * What the tree lists beneath its hosts. The rows fold apart from the folders:
+ * a host folded here stays folded wherever else it is listed.
+ */
+export interface TreeSessionsBinding {
+  byKey: ReadonlyMap<string, HostSessions>;
+  /** Whether a host, or a session with several terminals, shows what is beneath it. */
+  isExpanded: (key: string) => boolean;
+  setExpanded: (key: string, expanded: boolean) => void;
+  /** Click or Enter on a row: show it, attaching or reconnecting where it takes that. */
+  onOpen: (node: SessionNode) => void;
+  /** Close the tabs that show a row. */
+  onClose: (node: SessionNode) => void;
+  onMenu: (node: SessionNode, position: { top: number; left: number }) => void;
+  /** Move a Rex session among the sessions of its host. */
+  onMove?: (node: SessionNode, delta: -1 | 1) => void;
 }
 
 export interface TreeDndBinding {
@@ -172,6 +195,7 @@ export function HostTree({
   flat = false,
   hostDetail,
   onBack,
+  sessions,
 }: HostTreeProps) {
   const [focusedKey, setFocusedKey] = useState<string | undefined>();
   const [rowWindow, setRowWindow] = useState(initialRowWindow);
@@ -190,9 +214,21 @@ export function HostTree({
     [isExpanded, isDragExpanded],
   );
 
+  const sessionsByKey = sessions?.byKey;
+  const sessionsExpanded = sessions?.isExpanded;
+  const setSessionsExpanded = sessions?.setExpanded;
+  const openSession = sessions?.onOpen;
+  const sessionRows = useMemo<SessionRows | undefined>(
+    () =>
+      sessionsByKey && sessionsExpanded
+        ? { of: (key) => sessionsByKey.get(key)?.rows, isExpanded: sessionsExpanded }
+        : undefined,
+    [sessionsByKey, sessionsExpanded],
+  );
+
   const nodes = useMemo(
-    () => flattenVisibleTree(tree, expandedFor, folderColor),
-    [tree, expandedFor, folderColor],
+    () => flattenVisibleTree(tree, expandedFor, folderColor, sessionRows),
+    [tree, expandedFor, folderColor, sessionRows],
   );
   const nodesRef = useRef(nodes);
   nodesRef.current = nodes;
@@ -336,11 +372,30 @@ export function HostTree({
     (row: VisibleNode) => {
       if (row.node.kind === 'host') {
         onActivate(row.node.host, refs.current.get(row.key), { newSession: false, repeat: false });
+      } else if (row.node.kind === 'session') {
+        openSession?.(row.node);
       } else {
         setExpanded(row.key, !expandedFor(row.key));
       }
     },
-    [onActivate, setExpanded, expandedFor],
+    [onActivate, openSession, setExpanded, expandedFor],
+  );
+
+  /**
+   * Fold or unfold a row by its key. A host and the rows beneath it fold what
+   * runs there, which is kept apart from the folders.
+   */
+  const setRowExpanded = useCallback(
+    (key: string, expanded: boolean) => {
+      const kind = nodesRef.current.find((row) => row.key === key)?.node.kind;
+      if (kind === 'host' || kind === 'session') setSessionsExpanded?.(key, expanded);
+      else setExpanded(key, expanded);
+    },
+    [setExpanded, setSessionsExpanded],
+  );
+  const toggleSessions = useCallback(
+    (row: VisibleNode) => setSessionsExpanded?.(row.key, !row.expanded),
+    [setSessionsExpanded],
   );
 
   /**
@@ -395,7 +450,7 @@ export function HostTree({
     nodes,
     focusedIndex: focusedIndex >= 0 ? focusedIndex : 0,
     focusKey,
-    setExpanded,
+    setExpanded: setRowExpanded,
     activate,
     labels,
     onEscape,
@@ -458,20 +513,50 @@ export function HostTree({
   );
   const launchFolder = useCallback(
     (row: VisibleNode) => {
-      if (row.node.kind !== 'host') onLaunch(row.node);
+      if (row.node.kind === 'folder' || row.node.kind === 'file') onLaunch(row.node);
     },
     [onLaunch],
   );
   const openFolderMenu = useCallback(
     (row: VisibleNode, anchor: HTMLElement, position?: { top: number; left: number }) => {
-      if (row.node.kind !== 'host') onFolderMenu(row.node, anchor, position);
+      if (row.node.kind === 'folder' || row.node.kind === 'file') onFolderMenu(row.node, anchor, position);
     },
     [onFolderMenu],
   );
 
-  const renderRow = (row: VisibleNode) => {
+  const renderRow = (row: VisibleNode, index: number) => {
     const focused = row.key === activeKey;
+    if (row.node.kind === 'session') {
+      if (!sessions) return null;
+      // A flat list draws its hosts without an indent, and what is beneath them one step in.
+      const hostKey = row.host?.key;
+      const lastOfHost = !!hostKey && nodes[index + 1]?.host?.key !== hostKey;
+      return (
+        <SessionRow
+          key={row.key}
+          row={row}
+          node={row.node}
+          depth={flat ? row.depth - (row.host?.depth ?? 0) : row.depth}
+          railColor={flat ? undefined : row.railColor}
+          // The colour is the folder's: its line runs on past what the host lists.
+          railLevel={row.host ? row.host.depth - 1 : undefined}
+          inTree
+          focused={focused}
+          registerRef={registerRef(row.key)}
+          openGesture={openGesture}
+          onOpen={sessions.onOpen}
+          onToggle={toggleSessions}
+          onClose={sessions.onClose}
+          onMenu={sessions.onMenu}
+          onMove={sessions.onMove}
+          // After a host is after everything it lists.
+          dropAfter={lastOfHost && dnd?.dropEdgeFor(hostKey) === 'after'}
+        />
+      );
+    }
     if (row.node.kind === 'host') {
+      const dropEdge = dnd?.dropEdgeFor(row.key);
+      const unfolded = nodes[index + 1]?.host?.key === row.key;
       return (
         <HostRow
           key={row.key}
@@ -492,9 +577,11 @@ export function HostTree({
           onDragStart={dnd?.onDragStart}
           onDragEnd={dnd?.onDragEnd}
           dragging={dnd?.isDragging(row.key)}
-          dropEdge={dnd?.dropEdgeFor(row.key)}
+          dropEdge={dropEdge === 'after' && unfolded ? undefined : dropEdge}
           flat={flat}
           detail={hostDetail?.(row.node.host)}
+          sessions={sessionsByKey?.get(row.key)}
+          onToggleSessions={sessions ? toggleSessions : undefined}
         />
       );
     }
@@ -554,7 +641,7 @@ export function HostTree({
     >
       {segments.map((segment, index) =>
         segment.kind === 'row' ? (
-          renderRow(nodes[segment.index]!)
+          renderRow(nodes[segment.index]!, segment.index)
         ) : (
           // A spacer carries a row's margins too, so they collapse exactly as
           // the rows it stands in for would and nothing shifts as rows mount.

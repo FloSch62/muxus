@@ -1169,9 +1169,11 @@ export const useTabsStore = create<TabsState>()((set, get) => {
       if (target?.kind !== 'rex') return state;
       const name = terminal.name ?? target.name;
       if (target.session === terminal.session && target.block === terminal.block && target.name === name) return state;
+      // A tab that asked for a session of its own has it now, and comes back to it.
+      const { startNew: _started, ...known } = target;
       const next: SessionProfile = {
         ...profile,
-        environment: { ...target, session: terminal.session, block: terminal.block, ...(name ? { name } : {}) },
+        environment: { ...known, session: terminal.session, block: terminal.block, ...(name ? { name } : {}) },
       };
       return {
         tabs: state.tabs.map(

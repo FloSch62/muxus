@@ -311,6 +311,43 @@ export function connectInRex(host: EnvironmentHost): string {
   return id;
 }
 
+/**
+ * Whether a new terminal on the row `key` is a Rex session: where new
+ * terminals are set to be, and Rex was found on the host. A host whose Rex
+ * sessions were taken out of the sidebar counts as one without Rex. A server
+ * that is not running is started by the tab.
+ */
+export function newTerminalsUseRex(key: string): boolean {
+  if (usePrefsStore.getState().newTerminals !== 'rex') return false;
+  const record = useRexHostsStore.getState().hosts[key];
+  return !!record && !record.hidden;
+}
+
+/**
+ * What a new terminal asks a Rex server for: a session of its own, started
+ * for the tab and named by the server.
+ */
+export const NEW_REX_SESSION: RexTarget = { kind: 'rex', startNew: true };
+
+/**
+ * A tab has attached, and comes back to this very terminal from here on. One
+ * that started its session takes the session's name, as the tabs opened from
+ * the list have it: it was opened under the name of its host.
+ */
+export function rexTabAttached(tabId: string, terminal: { session: string; block: string; name?: string }): void {
+  const store = useTabsStore.getState();
+  const tab = store.tabs.find((candidate) => candidate.id === tabId);
+  const profile = tab?.profile;
+  const started =
+    !!profile &&
+    (profile.kind === 'ssh' || profile.kind === 'local') &&
+    profile.environment?.kind === 'rex' &&
+    !!profile.environment.startNew;
+  store.setRexTerminal(tabId, terminal);
+  if (!tab || !profile || !started || !terminal.name) return;
+  store.update(tabId, { title: profile.kind === 'local' ? terminal.name : `${terminal.name} · ${tab.title}` });
+}
+
 /** Whether a tab shows a Rex terminal, which closing it leaves running. */
 export function isRexTab(tab: Pick<TerminalTab, 'profile'>): boolean {
   const profile = tab.profile;

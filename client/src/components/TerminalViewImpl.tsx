@@ -63,6 +63,7 @@ import { openCompare, terminalCompareText } from '../compare-sources.js';
 import { loadCompareDialog, loadMonacoTextEditor, loadRemoteEditorWorkspace } from '../lazy-features.js';
 import { IS_MAC } from '../platform.js';
 import { requestCloseTabs } from '../session-actions.js';
+import { rexTabAttached } from '../rex-sessions.js';
 import { showToast } from '../state/toast.js';
 import {
   broadcastTerminalInput,
@@ -1455,7 +1456,7 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
             }
             if (ctl.rex) {
               // Reconnecting or restoring the tab returns to this very terminal.
-              useTabsStore.getState().setRexTerminal(tab.id, ctl.rex);
+              rexTabAttached(tab.id, ctl.rex);
               // The server answers programs that ask for the colors; they are this window's.
               rexColorsRef.current = true;
               socket.send(JSON.stringify({ op: 'colors', ...themeColors(term.options.theme ?? {}) }));

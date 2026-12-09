@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   clickOpensRow,
   hostClickOutcome,
+  plusOutcome,
   type HostActivation,
 } from '../../../client/src/components/sidebar/row-clicks.js';
 
@@ -86,5 +87,27 @@ describe('sidebar rows opening on a double-click', () => {
     expect(
       hostClickOutcome({ newSession: false, repeat: false, toggleSelection: true }, 'double-click', false),
     ).toBe('toggle');
+  });
+});
+
+describe('the + of a row', () => {
+  it('asks only where new terminals are set to be asked for, and the host can start a Rex session', () => {
+    expect(plusOutcome('ask', true, true)).toBe('ask');
+    expect(plusOutcome('normal', true, true)).toBe('normal');
+    expect(plusOutcome('rex', true, true)).toBe('rex');
+  });
+
+  it('has nothing to ask on a host without Rex, whatever new terminals are', () => {
+    expect(plusOutcome('ask', false, false)).toBe('normal');
+    expect(plusOutcome('rex', false, false)).toBe('normal');
+    expect(plusOutcome('normal', false, false)).toBe('normal');
+  });
+
+  it('does not ask while the host’s Rex server cannot take a session', () => {
+    expect(plusOutcome('ask', true, false)).toBe('normal');
+  });
+
+  it('starts a Rex session where those are what new terminals are, also on a server the tab has to start', () => {
+    expect(plusOutcome('rex', true, false)).toBe('rex');
   });
 });

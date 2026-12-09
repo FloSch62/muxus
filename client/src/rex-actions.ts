@@ -1,12 +1,30 @@
 import type { RexSession, RexTerminal, RexWindow } from '@muxus/shared';
 import { closeEndedRexTabs, newRexSession, rexAct, rexTerminalName, rexTerminals } from './rex-sessions.js';
-import { confirmAction, promptForText } from './state/dialogs.js';
+import { confirmAction, promptForText, type ConfirmOptions } from './state/dialogs.js';
 import type { EnvironmentHost } from './state/environments.js';
+import { usePrefsStore } from './state/prefs.js';
 
 /** What the sidebar and the panel ask before they change something on a Rex server. */
 
 function plural(count: number, noun: string): string {
   return `${count} ${noun}${count === 1 ? '' : 's'}`;
+}
+
+/**
+ * The question before something ends on a server, which a person who ends
+ * sessions all day can turn off from the question itself. The setting that
+ * brings it back is under Behavior.
+ */
+function confirmEndingOnServer(options: Pick<ConfirmOptions, 'title' | 'description' | 'confirmLabel'>): Promise<boolean> {
+  if (!usePrefsStore.getState().confirmRexEnd) return Promise.resolve(true);
+  return confirmAction({
+    ...options,
+    destructive: true,
+    checkbox: {
+      label: 'Don’t ask again',
+      onChecked: () => usePrefsStore.getState().set({ confirmRexEnd: false }),
+    },
+  });
 }
 
 /** Ask for a name and start a session with one shell, attached in a new tab. */
@@ -38,11 +56,10 @@ export async function askRenameRexSession(host: EnvironmentHost, session: RexSes
 
 export async function askEndRexSession(host: EnvironmentHost, session: RexSession): Promise<void> {
   const count = rexTerminals(session).length;
-  const confirmed = await confirmAction({
+  const confirmed = await confirmEndingOnServer({
     title: `End ${session.label}?`,
     description: `${count === 1 ? 'Its terminal closes' : `Its ${count} terminals close`} and the programs in ${count === 1 ? 'it' : 'them'} are ended, on the server and for every client. The tabs that show ${count === 1 ? 'it' : 'them'} close.`,
     confirmLabel: 'End session',
-    destructive: true,
   });
   if (!confirmed) return;
   const ended = await rexAct(host, { kind: 'rex', action: 'end-session', session: session.id });
@@ -54,11 +71,10 @@ export async function askCloseRexTerminal(
   session: RexSession,
   terminal: RexTerminal,
 ): Promise<void> {
-  const confirmed = await confirmAction({
+  const confirmed = await confirmEndingOnServer({
     title: `Close ${rexTerminalName(terminal)}?`,
     description: 'The terminal closes on the server and the program in it is ended.',
     confirmLabel: 'Close terminal',
-    destructive: true,
   });
   if (!confirmed) return;
   const closed = await rexAct(host, {
@@ -71,11 +87,10 @@ export async function askCloseRexTerminal(
 }
 
 export async function askCloseRexWindow(host: EnvironmentHost, session: RexSession, window: RexWindow): Promise<void> {
-  const confirmed = await confirmAction({
+  const confirmed = await confirmEndingOnServer({
     title: `Close ${window.label}?`,
     description: `${plural(window.terminals.length, 'terminal')} close on the server and the programs in them are ended.`,
     confirmLabel: 'Close window',
-    destructive: true,
   });
   if (!confirmed) return;
   const closed = await rexAct(host, { kind: 'rex', action: 'close-window', session: session.id, window: window.id });

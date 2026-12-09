@@ -693,7 +693,7 @@ const HostRow = memo(function HostRow({ row, columns, onReadAnyway, onKeep, onCo
     : tabs.find((candidate) => !!candidate.connId && connIds.includes(candidate.connId));
   const profile = row.source?.profile;
   const openTerminal = row.local
-    ? () => void openLocalTerminal()
+    ? () => void openLocalTerminal(undefined, { plain: true })
     : profile
       ? () => void openSessionProfile(profile, row.label, row.color)
       : undefined;

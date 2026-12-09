@@ -5,6 +5,7 @@ import ListItemButton from '@mui/material/ListItemButton';
 import Stack from '@mui/material/Stack';
 import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
+import CloseIcon from '@mui/icons-material/Close';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import { useSavedHostProfiles } from '../../api/queries.js';
 import { folderSegments, type VisibleNode } from '../../host-tree.js';
@@ -17,8 +18,18 @@ import {
 import { EnvironmentBadges } from '../environments/EnvironmentBadges.js';
 import { loadTerminalViewImpl } from '../../lazy-features.js';
 import { managedHostIcon } from '../host-icon.js';
+import { requestCloseTabs } from '../../session-actions.js';
+import type { HostSessions } from '../../sidebar-sessions.js';
 import { hostDetailLines } from './host-details.js';
+import { NewOnHost } from './NewOnHost.js';
+import { RexHostMark, RexHostNotes, rexListingStale } from './RexHostMark.js';
 import type { HostActivation } from './row-clicks.js';
+import {
+  RowAction,
+  RowChevron,
+  revealRowActionsSx,
+  rowDetailSx,
+} from './session-row-parts.js';
 import {
   TREE_BASE_INSET,
   TREE_CHEVRON_SLOT,
@@ -27,6 +38,9 @@ import {
   treeRowSx,
 } from './tree-row-style.js';
 import type { LiveCounts } from './useLiveHostCounts.js';
+
+/** How far the options button, an edge button, reaches past the row's padding. */
+const MENU_EDGE = 3;
 
 export interface HostRowProps {
   row: VisibleNode;
@@ -56,6 +70,10 @@ export interface HostRowProps {
   flat?: boolean;
   /** Said quietly at the row's end, such as the folder a host of a flat list is in. */
   detail?: string;
+  /** What runs on the host: the rows listed beneath it, and how its Rex server stands. */
+  sessions?: HostSessions;
+  /** Fold or unfold what the host lists beneath it. */
+  onToggleSessions?: (row: VisibleNode) => void;
 }
 
 /**
@@ -88,6 +106,8 @@ export const HostRow = memo(function HostRow({
   dropEdge,
   flat = false,
   detail,
+  sessions,
+  onToggleSessions,
 }: HostRowProps) {
   const depth = flat ? 0 : row.depth;
   const title = managedHostDisplayName(host);
@@ -99,6 +119,14 @@ export const HostRow = memo(function HostRow({
   const details = hostDetailLines(host, savedData?.profiles);
   const connected = live?.connected ?? 0;
   const connecting = live?.connecting ?? 0;
+  const rex = sessions?.rex;
+  // Folds only what is listed beneath it: a host nothing runs on has no chevron.
+  const foldable = row.expanded !== undefined && !!onToggleSessions;
+  const openTabs = sessions?.tabIds.length ?? 0;
+  // A server that is not running starts nothing; the mark beside the name starts it.
+  const canStartSession = !!rex && (rex.record.running || rex.link.state !== 'live');
+  // Where the row has nothing else to say there: why its sessions are not read, and how old they are.
+  const notedRex = !detail && rexListingStale(rex) ? rex : undefined;
   const folderPath = folderSegments(host.entry.metadata?.group);
   const hoverCard = (
     <Stack spacing={0.25} sx={{ py: 0.25 }}>
@@ -137,6 +165,7 @@ export const HostRow = memo(function HostRow({
         aria-setsize={row.setSize}
         aria-posinset={row.posInSet}
         aria-selected={selected}
+        aria-expanded={foldable ? row.expanded : undefined}
         selected={selected}
         tabIndex={focused ? 0 : -1}
         aria-keyshortcuts={
@@ -205,6 +234,7 @@ export const HostRow = memo(function HostRow({
               p: 0.125,
               ml: 0,
             },
+            ...revealRowActionsSx,
             ...(dropEdge && {
               [`&::${dropEdge === 'before' ? 'before' : 'after'}`]: {
                 content: '""',
@@ -221,8 +251,21 @@ export const HostRow = memo(function HostRow({
           },
         ]}
       >
+        {foldable ? (
+          <RowChevron
+            open={row.expanded ?? false}
+            label={row.expanded ? `Hide what runs on ${title}` : `Show what runs on ${title}`}
+            onToggle={() => onToggleSessions(row)}
+          />
+        ) : null}
         <Box
-          sx={{ position: 'relative', display: 'flex', flexShrink: 0, ml: `${TREE_CHEVRON_SLOT}px` }}
+          sx={{
+            position: 'relative',
+            display: 'flex',
+            flexShrink: 0,
+            // The chevron and the row's gap take the slot a host without one leaves empty.
+            ml: foldable ? 0 : `${TREE_CHEVRON_SLOT}px`,
+          }}
         >
           <Icon sx={{ fontSize: 16, color: color ?? 'text.secondary' }} />
           {connected + connecting > 0 && (
@@ -244,8 +287,11 @@ export const HostRow = memo(function HostRow({
             />
           )}
         </Box>
-        {/* Beside a detail the name keeps its width: the detail gives way first. */}
-        <Box sx={{ flex: detail ? '1 1 auto' : 1, minWidth: 0 }}>
+        {/*
+          Beside a detail the name keeps its width: the detail gives way first.
+          The notes on its Rex server only take the room the name leaves.
+        */}
+        <Box sx={{ flex: notedRex ? '0 1 auto' : detail ? '1 1 auto' : 1, minWidth: 0 }}>
           <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center', minWidth: 0 }}>
             <Box component="span" sx={{ ...treeLabelSx, minWidth: 0 }}>
               {title}
@@ -260,21 +306,15 @@ export const HostRow = memo(function HostRow({
         {detail ? (
           <Box
             component="span"
-            sx={{
-              flex: '0 100 auto',
-              minWidth: 0,
-              fontSize: 11.5,
-              letterSpacing: -0.1,
-              color: 'text.secondary',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              whiteSpace: 'nowrap',
-            }}
+            sx={rowDetailSx}
           >
             {detail}
           </Box>
+        ) : notedRex ? (
+          <RexHostNotes rex={notedRex} />
         ) : null}
         <EnvironmentBadges hostKey={managedHostKey(host)} />
+        {rex ? <RexHostMark rex={rex} terse={!!notedRex} endInset={MENU_EDGE} /> : null}
         {match ? (
           <Typography
             component="span"
@@ -283,6 +323,27 @@ export const HostRow = memo(function HostRow({
           >
             ⏎
           </Typography>
+        ) : null}
+        {rex || openTabs > 0 ? (
+          <NewOnHost
+            plainLabel="New session"
+            onNew={() => onActivate(host, undefined, { newSession: true, repeat: false })}
+            onPlain={() => onActivate(host, undefined, { newSession: true, repeat: false, plain: true })}
+            hasRex={!!rex}
+            rexHost={rex && canStartSession ? rex.host : undefined}
+          />
+        ) : null}
+        {openTabs > 0 ? (
+          <RowAction
+            label={
+              rex
+                ? `Close ${openTabs === 1 ? 'its tab' : `its ${openTabs} tabs`}. Rex sessions keep running.`
+                : `Close ${openTabs === 1 ? 'its tab' : `its ${openTabs} tabs`}`
+            }
+            onClick={() => void requestCloseTabs(sessions!.tabIds)}
+          >
+            <CloseIcon sx={{ fontSize: 15 }} />
+          </RowAction>
         ) : null}
         <IconButton
           className="host-row-menu"

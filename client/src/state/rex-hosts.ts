@@ -7,6 +7,9 @@ import { muxusStateStorage, onStateItemChange } from './persist-storage.js';
 /** Enough for every host a person has Rex on; the oldest are dropped beyond it. */
 const MAX_HOSTS = 200;
 
+/** Folded hosts remembered; the oldest are unfolded again beyond it. */
+const MAX_COLLAPSED = 500;
+
 /** How exactly the time of a reading is kept while nothing else changes. */
 const SEEN_GRAIN_MS = 60_000;
 
@@ -22,6 +25,11 @@ export interface RexHostRecord {
   /** Whether the user's server was running at the last reading. */
   running: boolean;
   sessions: RexSession[];
+  /**
+   * The ids of its sessions in the order the person arranged them. Absent
+   * until they did: the sessions are then listed as the server lists them.
+   */
+  sessionOrder?: string[];
   /** When the sessions were last read, in milliseconds since the epoch. */
   seenAt: number;
   /** Taken out of the sidebar by hand; finding Rex there again does not bring it back. */
@@ -57,7 +65,11 @@ interface RexHostsState {
   hosts: Record<string, RexHostRecord>;
   /** Host keys in the order Rex was found on them. */
   order: string[];
-  /** Hosts whose sessions are folded away in the sidebar. */
+  /**
+   * Sidebar hosts whose sessions are folded away, by the key of their row.
+   * Any host that lists something beneath it: its Rex sessions, or the tabs
+   * open to it, so a key here need not be a host Rex was found on.
+   */
   collapsed: string[];
   /** Per host, for this run only. */
   links: Record<string, RexLink>;
@@ -65,10 +77,44 @@ interface RexHostsState {
   remember: (host: EnvironmentHost, environment: RexEnvironment) => void;
   /** Rex is gone from the host, or the host itself is. */
   forget: (key: string) => void;
+  /**
+   * A host that was only typed has been saved: what was read of it goes on
+   * under the saved host, which is read again from there on.
+   */
+  adopt: (from: string, host: EnvironmentHost) => void;
   setHidden: (key: string, hidden: boolean) => void;
   setAsks: (key: string, asks: boolean) => void;
   setCollapsed: (key: string, collapsed: boolean) => void;
   setLink: (key: string, link: RexLink) => void;
+  /** Move one of a host's sessions to sit before or after another of them. */
+  placeSession: (key: string, session: string, target: string, edge: 'before' | 'after') => void;
+}
+
+/**
+ * A host's sessions in the order its row lists them: the person's own where
+ * they arranged them, and the sessions that arrived since after those, as the
+ * server lists them.
+ */
+export function orderRexSessions<Session extends { id: string }>(
+  sessions: readonly Session[],
+  order: readonly string[] | undefined,
+): Session[] {
+  if (!order || order.length === 0) return [...sessions];
+  const rank = new Map(order.map((id, index) => [id, index]));
+  return sessions
+    .map((session, index) => ({ session, at: rank.get(session.id) ?? order.length + index }))
+    .sort((a, b) => a.at - b.at)
+    .map((entry) => entry.session);
+}
+
+/** What is kept of an arrangement once the server has been read again: the sessions still there. */
+function keptSessionOrder(order: readonly string[] | undefined, sessions: readonly RexSession[]): string[] | undefined {
+  if (!order) return undefined;
+  // A reading without sessions is a server that stopped, which may bring them back.
+  if (sessions.length === 0) return [...order];
+  const present = new Set(sessions.map((session) => session.id));
+  const kept = order.filter((id) => present.has(id));
+  return kept.length > 0 ? kept : undefined;
 }
 
 function sameJson(a: unknown, b: unknown): boolean {
@@ -106,6 +152,8 @@ export const useRexHostsStore = create<RexHostsState>()(
             ...(previous?.hidden ? { hidden: true } : {}),
             ...(previous?.asks ? { asks: true } : {}),
           };
+          const sessionOrder = keptSessionOrder(previous?.sessionOrder, environment.sessions);
+          if (sessionOrder) record.sessionOrder = sessionOrder;
           // Polling reads the same thing most of the time: only a change is a new
           // state, apart from the time of the reading, which is kept to the minute.
           const now = Date.now();
@@ -130,6 +178,37 @@ export const useRexHostsStore = create<RexHostsState>()(
             collapsed: state.collapsed.filter((candidate) => candidate !== key),
           };
         }),
+      adopt: (from, host) =>
+        set((state) => {
+          const record = state.hosts[from];
+          if (!record || from === host.key) return state;
+          const { [from]: _gone, ...hosts } = state.hosts;
+          const { [from]: _link, ...links } = state.links;
+          const collapsed = state.collapsed.filter((candidate) => candidate !== from);
+          // The saved host has been read itself already: that reading is the one to keep.
+          if (hosts[host.key]) {
+            return { hosts, links, collapsed, order: state.order.filter((candidate) => candidate !== from) };
+          }
+          const moved: RexHostRecord = {
+            key: host.key,
+            label: host.label,
+            ...(host.profile ? { profile: host.profile } : {}),
+            ...(host.color ? { color: host.color } : {}),
+            ...(host.systemOpenSsh ? { systemOpenSsh: true } : {}),
+            ...(record.version ? { version: record.version } : {}),
+            running: record.running,
+            sessions: record.sessions,
+            ...(record.sessionOrder ? { sessionOrder: record.sessionOrder } : {}),
+            seenAt: record.seenAt,
+            ...(record.asks ? { asks: true } : {}),
+          };
+          return {
+            hosts: { ...hosts, [host.key]: moved },
+            links,
+            collapsed,
+            order: state.order.map((candidate) => (candidate === from ? host.key : candidate)),
+          };
+        }),
       setHidden: (key, hidden) =>
         set((state) => {
           const record = state.hosts[key];
@@ -148,7 +227,9 @@ export const useRexHostsStore = create<RexHostsState>()(
         set((state) => {
           if (state.collapsed.includes(key) === collapsed) return state;
           return {
-            collapsed: collapsed ? [...state.collapsed, key] : state.collapsed.filter((candidate) => candidate !== key),
+            collapsed: collapsed
+              ? [...state.collapsed, key].slice(-MAX_COLLAPSED)
+              : state.collapsed.filter((candidate) => candidate !== key),
           };
         }),
       setLink: (key, link) =>
@@ -162,6 +243,17 @@ export const useRexHostsStore = create<RexHostsState>()(
             return state;
           }
           return { links: { ...state.links, [key]: link } };
+        }),
+      placeSession: (key, session, target, edge) =>
+        set((state) => {
+          const record = state.hosts[key];
+          if (!record || session === target) return state;
+          const before = orderRexSessions(record.sessions, record.sessionOrder).map((entry) => entry.id);
+          if (!before.includes(session) || !before.includes(target)) return state;
+          const after = before.filter((id) => id !== session);
+          after.splice(after.indexOf(target) + (edge === 'after' ? 1 : 0), 0, session);
+          if (sameJson(before, after)) return state;
+          return { hosts: { ...state.hosts, [key]: { ...record, sessionOrder: after } } };
         }),
     }),
     {
@@ -181,14 +273,20 @@ export const useRexHostsStore = create<RexHostsState>()(
         for (const key of Array.isArray(saved.order) ? saved.order : []) {
           const record = saved.hosts?.[key];
           if (!record || typeof record !== 'object' || record.key !== key || !Array.isArray(record.sessions)) continue;
-          hosts[key] = record;
+          const { sessionOrder, ...rest } = record;
+          // An arrangement that is no list of names is let go; the sessions list as the server has them.
+          const arranged = Array.isArray(sessionOrder) && sessionOrder.every((id) => typeof id === 'string');
+          hosts[key] = arranged || sessionOrder === undefined ? record : rest;
           order.push(key);
         }
         return {
           ...current,
           hosts,
           order,
-          collapsed: (Array.isArray(saved.collapsed) ? saved.collapsed : []).filter((key) => key in hosts),
+          // Not only hosts with a record: a host that lists nothing but its open tabs folds too.
+          collapsed: (Array.isArray(saved.collapsed) ? saved.collapsed : [])
+            .filter((key): key is string => typeof key === 'string')
+            .slice(-MAX_COLLAPSED),
         };
       },
     },
@@ -205,6 +303,14 @@ export function followRexHostsFromOtherWindows(): () => void {
   return onStateItemChange(REX_HOSTS_STORAGE_NAME, () => {
     void useRexHostsStore.persist.rehydrate();
   });
+}
+
+/**
+ * How current a host's sessions are. Until something was tried, a host that
+ * takes a connection is not connected, and this computer needs none.
+ */
+export function rexLinkOf(links: Record<string, RexLink>, host: Pick<EnvironmentHost, 'key' | 'profile'>): RexLink {
+  return links[host.key] ?? { state: host.profile ? 'offline' : 'live' };
 }
 
 /** The environment host a record stands for, to connect to it or read it. */

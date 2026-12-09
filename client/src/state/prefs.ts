@@ -80,6 +80,13 @@ export type SidebarHostGrouping = 'recent' | 'name' | 'kind';
 export type HostsTabView = 'cards' | 'table';
 /** Where the host editor saves a new SSH host unless told otherwise. */
 export type NewSshHostStorage = 'openssh' | 'muxus';
+/**
+ * What a new terminal is: an ordinary one, which ends with its tab, or a
+ * session on the host's Rex server where there is one, which runs on. `ask`
+ * opens an ordinary one too, and has the + of a row ask which of the two it
+ * should be where the host has Rex.
+ */
+export type NewTerminalKind = 'normal' | 'rex' | 'ask';
 
 export const DEFAULT_INACTIVE_PANE_DIM_STRENGTH = 0.15;
 export const MIN_INACTIVE_PANE_DIM_STRENGTH = 0.1;
@@ -243,6 +250,15 @@ export interface PrefsState {
    * lists, where the login asks nothing, so the list shows them as they are.
    */
   rexStayConnected: boolean;
+  /** Ask before ending a Rex session, or closing one of its windows or terminals, on the server. */
+  confirmRexEnd: boolean;
+  /**
+   * What opening a terminal starts, on this computer and on a host: `rex`
+   * makes it a session of its own on the Rex server wherever Rex was found,
+   * and an ordinary terminal everywhere else. Only `ask` has the + of a row
+   * offer both kinds; with the other two it opens the kind chosen here.
+   */
+  newTerminals: NewTerminalKind;
   /** Dial remote sessions on workspace restore and retry dropped connections. */
   autoReconnectRemote: boolean;
   /** SSH keepalive fallback in seconds; zero relies entirely on ssh_config. */
@@ -375,6 +391,10 @@ export function isSidebarOpenGesture(value: unknown): value is SidebarOpenGestur
   return value === 'click' || value === 'double-click';
 }
 
+export function isNewTerminalKind(value: unknown): value is NewTerminalKind {
+  return value === 'normal' || value === 'rex' || value === 'ask';
+}
+
 export function isSidebarHostView(value: unknown): value is SidebarHostView {
   return value === 'tree' || value === 'list' || value === 'scope';
 }
@@ -475,6 +495,8 @@ export function migratePrefsState(persisted: unknown, version: number): unknown 
   if (typeof state.showProgramStatus !== 'boolean') delete state.showProgramStatus;
   if (typeof state.discoverEnvironments !== 'boolean') delete state.discoverEnvironments;
   if (typeof state.rexStayConnected !== 'boolean') delete state.rexStayConnected;
+  if (typeof state.confirmRexEnd !== 'boolean') delete state.confirmRexEnd;
+  if (!isNewTerminalKind(state.newTerminals)) delete state.newTerminals;
   if (
     typeof state.environmentsPanelWidth !== 'number' ||
     !Number.isFinite(state.environmentsPanelWidth) ||
@@ -723,6 +745,8 @@ export const usePrefsStore = create<PrefsState>()(
       discoverEnvironments: true,
       environmentRefreshSeconds: 30,
       rexStayConnected: true,
+      confirmRexEnd: true,
+      newTerminals: 'ask',
       autoReconnectRemote: true,
       sshKeepaliveIntervalSeconds: DEFAULT_SSH_KEEPALIVE_INTERVAL_SECONDS,
       sshSessionSummary: false,

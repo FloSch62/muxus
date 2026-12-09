@@ -5,6 +5,7 @@ import {
   type ManagedHost,
   type ManagedHostGroup,
 } from './managed-hosts.js';
+import type { SessionNode } from './sidebar-sessions.js';
 
 /**
  * Folders are not a separate record type: a host's Muxus group string *is* its
@@ -310,20 +311,29 @@ function sortFolders(folders: FolderNode[], rank: Map<string, number> | undefine
   );
 }
 
+/** What a host lists beneath itself, and which of it is unfolded. */
+export interface SessionRows {
+  /** The rows beneath a host, by the key of its row; none for a host nothing runs on. */
+  of: (hostKey: string) => readonly SessionNode[] | undefined;
+  isExpanded: (key: string) => boolean;
+}
+
 export interface VisibleNode {
-  node: TreeNode;
+  node: TreeNode | SessionNode;
   key: string;
   depth: number;
   /** aria-level is 1-based. */
   level: number;
   posInSet: number;
   setSize: number;
-  /** Undefined for hosts — a leaf must not carry aria-expanded at all. */
+  /** Undefined for a row with nothing beneath it — a leaf must not carry aria-expanded at all. */
   expanded?: boolean;
   /** Colour of the nearest coloured ancestor folder, for the indent rail. */
   railColor?: string;
   /** Ancestor folder keys, outermost first; one indent guide per entry. */
   ancestors: string[];
+  /** For a row beneath a host: that host. */
+  host?: HostNode;
 }
 
 /**
@@ -335,6 +345,7 @@ export function flattenVisibleTree(
   tree: HostTree,
   isExpanded: (key: string) => boolean,
   folderColor: (key: string) => string | undefined = () => undefined,
+  sessions?: SessionRows,
 ): VisibleNode[] {
   const out: VisibleNode[] = [];
 
@@ -347,7 +358,13 @@ export function flattenVisibleTree(
     nodes.forEach((node, index) => {
       const ownColor = node.kind === 'folder' ? folderColor(node.key) : undefined;
       const railColor = ownColor ?? inheritedColor;
-      const expanded = node.kind === 'host' ? undefined : isExpanded(node.key);
+      const below = node.kind === 'host' ? sessions?.of(node.key) : undefined;
+      const expanded =
+        node.kind !== 'host'
+          ? isExpanded(node.key)
+          : below && below.length > 0
+            ? sessions!.isExpanded(node.key)
+            : undefined;
       out.push({
         node,
         key: node.key,
@@ -359,13 +376,57 @@ export function flattenVisibleTree(
         railColor,
         ancestors,
       });
-      if (node.kind !== 'host' && expanded && node.children.length > 0) {
+      if (node.kind === 'host') {
+        if (expanded && below && sessions) {
+          out.push(
+            ...flattenSessionRows(below, sessions.isExpanded, {
+              depth: depth + 1,
+              railColor,
+              ancestors,
+              host: node,
+            }),
+          );
+        }
+      } else if (expanded && node.children.length > 0) {
         walk(node.children, depth + 1, [...ancestors, node.key], railColor);
       }
     });
   };
 
   walk(tree.roots, 0, [], undefined);
+  return out;
+}
+
+/**
+ * The rows beneath one host as they show: each of them, and the terminals of
+ * a session that is unfolded. The tree uses it for its hosts, and so do the
+ * rows above the tree that are no part of it, such as this computer's.
+ */
+export function flattenSessionRows(
+  nodes: readonly SessionNode[],
+  isExpanded: (key: string) => boolean,
+  at: { depth: number; railColor?: string; ancestors?: string[]; host?: HostNode },
+): VisibleNode[] {
+  const out: VisibleNode[] = [];
+  const walk = (list: readonly SessionNode[], depth: number) => {
+    list.forEach((node, index) => {
+      const expanded = node.children && node.children.length > 0 ? isExpanded(node.key) : undefined;
+      out.push({
+        node,
+        key: node.key,
+        depth,
+        level: depth + 1,
+        posInSet: index + 1,
+        setSize: list.length,
+        expanded,
+        railColor: at.railColor,
+        ancestors: at.ancestors ?? [],
+        ...(at.host ? { host: at.host } : {}),
+      });
+      if (expanded && node.children) walk(node.children, depth + 1);
+    });
+  };
+  walk(nodes, at.depth);
   return out;
 }
 

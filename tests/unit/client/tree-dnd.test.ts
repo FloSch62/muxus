@@ -108,6 +108,35 @@ describe('dropTargetForRow', () => {
   it('sends an ssh_config file group edge to the root', () => {
     expect(dropTargetForRow(row(fileGroupKey), 0.9)).toEqual({ kind: 'root' });
   });
+
+  it('takes a row beneath a host for the place after that host', () => {
+    const withSessions = flattenVisibleTree(tree, () => true, undefined, {
+      of: (key) =>
+        key === 'ssh:core'
+          ? [
+              {
+                kind: 'session',
+                key: 'tab:t1',
+                hostKey: key,
+                label: 'core',
+                row: { kind: 'tab', tabId: 't1', title: 'core', status: 'connected', detaches: false, current: false },
+              },
+            ]
+          : undefined,
+      isExpanded: () => true,
+    });
+    const session = withSessions.find((entry) => entry.key === 'tab:t1')!;
+    const after = { kind: 'host-edge', hostKey: 'ssh:core', parentKey: folderKey('Prod'), edge: 'after' };
+    // Wherever on the row: it has no before of its own.
+    expect(dropTargetForRow(session, 0.1)).toEqual(after);
+    expect(dropTargetForRow(session, 0.9)).toEqual(after);
+    // The host cannot be dropped beneath itself, another can be dropped after it.
+    const dragCore: DragSource = { kind: 'host', hosts: [{ hostKey: 'ssh:core', parentKey: folderKey('Prod') }] };
+    expect(canDrop(dragCore, dropTargetForRow(session, 0.5)!, tree)).toBe(false);
+    expect(canDrop(dragEdge, dropTargetForRow(session, 0.5)!, tree)).toBe(true);
+    // A row of a host outside the tree is nowhere to drop.
+    expect(dropTargetForRow({ ...session, host: undefined }, 0.5)).toBeUndefined();
+  });
 });
 
 describe('folder ordering', () => {

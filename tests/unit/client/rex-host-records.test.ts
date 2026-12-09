@@ -3,6 +3,7 @@ import type { RexEnvironment, RexSession, SshProfile } from '@muxus/shared';
 import type { EnvironmentHost } from '../../../client/src/state/environments.js';
 import {
   followRexHostsFromOtherWindows,
+  orderRexSessions,
   rexRecordHost,
   useRexHostsStore,
   type RexHostRecord,
@@ -142,6 +143,62 @@ describe('the hosts Rex was found on', () => {
     expect(rex().collapsed).toEqual([]);
   });
 
+  it('remember the folds of a few hundred rows, and let go of the oldest beyond', () => {
+    for (let index = 0; index < 502; index++) rex().setCollapsed(`ssh:host-${index}`, true);
+    expect(rex().collapsed).toHaveLength(500);
+    expect(rex().collapsed[0]).toBe('ssh:host-2');
+    expect(rex().collapsed.at(-1)).toBe('ssh:host-501');
+  });
+
+  it('move to the saved host when a typed one is saved', () => {
+    const typed: EnvironmentHost = { key: 'target:alice@devbox', label: 'alice@devbox', profile: { kind: 'ssh', target: 'alice@devbox' } as SshProfile };
+    const saved: EnvironmentHost = { key: 'ssh:devbox', label: 'devbox', profile: { kind: 'ssh', target: 'devbox' } as SshProfile, color: '#3b82f6' };
+    rex().remember(LOCAL, rexOf([]));
+    rex().remember(typed, rexOf([session('debug')], { version: '1.0.2' }));
+    rex().remember(BUILD, rexOf([]));
+    rex().setAsks(typed.key, true);
+    rex().setHidden(typed.key, true);
+    rex().setCollapsed(typed.key, true);
+    rex().setLink(typed.key, { state: 'live' });
+    const seen = rex().hosts[typed.key]!.seenAt;
+
+    rex().adopt(typed.key, saved);
+    // In its place, with what was read of it; shown again, and read again from there on.
+    expect(rex().order).toEqual(['local', 'ssh:devbox', BUILD.key]);
+    expect(rex().hosts).not.toHaveProperty(typed.key);
+    expect(rex().hosts['ssh:devbox']).toEqual({
+      key: 'ssh:devbox',
+      label: 'devbox',
+      profile: saved.profile,
+      color: '#3b82f6',
+      version: '1.0.2',
+      running: true,
+      sessions: [session('debug')],
+      seenAt: seen,
+      asks: true,
+    });
+    expect(rex().collapsed).toEqual([]);
+    expect(rex().links).toEqual({});
+  });
+
+  it('keep what was read of the saved host itself when both were', () => {
+    const typed: EnvironmentHost = { key: 'target:build-01', label: 'build-01', profile: { kind: 'ssh', target: 'build-01' } as SshProfile };
+    rex().remember(BUILD, rexOf([session('work')]));
+    rex().remember(typed, rexOf([session('old')]));
+    const kept = rex().hosts[BUILD.key];
+
+    rex().adopt(typed.key, BUILD);
+    expect(rex().order).toEqual([BUILD.key]);
+    expect(rex().hosts).toEqual({ [BUILD.key]: kept });
+
+    // Nothing to move: an unknown host, or a host onto itself.
+    const before = rex();
+    rex().adopt('target:unknown', BUILD);
+    rex().adopt(BUILD.key, BUILD);
+    expect(rex().hosts).toBe(before.hosts);
+    expect(rex().order).toBe(before.order);
+  });
+
   it('drop the oldest beyond two hundred', () => {
     for (let index = 0; index < 203; index += 1) {
       rex().remember({ ...BUILD, key: `config:host-${index}`, label: `host-${index}` }, rexOf([]));
@@ -157,6 +214,78 @@ describe('the hosts Rex was found on', () => {
     rex().remember(LOCAL, rexOf([]));
     expect(rexRecordHost(rex().hosts[BUILD.key]!)).toEqual({ ...BUILD, systemOpenSsh: true });
     expect(rexRecordHost(rex().hosts.local!)).toEqual(LOCAL);
+  });
+});
+
+describe('the order of a host\'s sessions', () => {
+  const ids = (key: string) => {
+    const record = rex().hosts[key]!;
+    return orderRexSessions(record.sessions, record.sessionOrder).map((entry) => entry.id);
+  };
+
+  it('is the server\'s until a session is moved', () => {
+    rex().remember(BUILD, rexOf([session('work'), session('test'), session('logs')]));
+    expect(rex().hosts[BUILD.key]).not.toHaveProperty('sessionOrder');
+    expect(ids(BUILD.key)).toEqual(['session:work', 'session:test', 'session:logs']);
+    expect(orderRexSessions([session('a'), session('b')], [])).toEqual([session('a'), session('b')]);
+  });
+
+  it('puts a session before or after another', () => {
+    rex().remember(BUILD, rexOf([session('work'), session('test'), session('logs')]));
+    rex().placeSession(BUILD.key, 'session:logs', 'session:work', 'before');
+    expect(ids(BUILD.key)).toEqual(['session:logs', 'session:work', 'session:test']);
+    rex().placeSession(BUILD.key, 'session:logs', 'session:test', 'after');
+    expect(ids(BUILD.key)).toEqual(['session:work', 'session:test', 'session:logs']);
+    rex().placeSession(BUILD.key, 'session:work', 'session:test', 'after');
+    expect(ids(BUILD.key)).toEqual(['session:test', 'session:work', 'session:logs']);
+    // What the server lists is left as it was read.
+    expect(rex().hosts[BUILD.key]!.sessions.map((entry) => entry.id)).toEqual(['session:work', 'session:test', 'session:logs']);
+  });
+
+  it('changes nothing for a move that goes nowhere', () => {
+    rex().remember(BUILD, rexOf([session('work'), session('test')]));
+    const before = rex().hosts;
+    rex().placeSession(BUILD.key, 'session:work', 'session:work', 'before');
+    rex().placeSession(BUILD.key, 'session:work', 'session:test', 'before');
+    rex().placeSession(BUILD.key, 'session:test', 'session:work', 'after');
+    rex().placeSession(BUILD.key, 'session:gone', 'session:work', 'before');
+    rex().placeSession(BUILD.key, 'session:work', 'session:gone', 'before');
+    rex().placeSession('config:nowhere', 'session:work', 'session:test', 'after');
+    expect(rex().hosts).toBe(before);
+  });
+
+  it('holds across readings, with a new session after the others and an ended one let go', () => {
+    rex().remember(BUILD, rexOf([session('work'), session('test'), session('logs')]));
+    rex().placeSession(BUILD.key, 'session:logs', 'session:work', 'before');
+
+    rex().remember(BUILD, rexOf([session('work'), session('test'), session('logs'), session('new')]));
+    expect(ids(BUILD.key)).toEqual(['session:logs', 'session:work', 'session:test', 'session:new']);
+
+    rex().remember(BUILD, rexOf([session('work'), session('logs'), session('new')]));
+    expect(rex().hosts[BUILD.key]!.sessionOrder).toEqual(['session:logs', 'session:work']);
+    expect(ids(BUILD.key)).toEqual(['session:logs', 'session:work', 'session:new']);
+
+    // The last arranged session ends: nothing is left to arrange.
+    rex().remember(BUILD, rexOf([session('new')]));
+    expect(rex().hosts[BUILD.key]).not.toHaveProperty('sessionOrder');
+  });
+
+  it('outlasts a server that stopped and came back', () => {
+    rex().remember(BUILD, rexOf([session('work'), session('test')]));
+    rex().placeSession(BUILD.key, 'session:test', 'session:work', 'before');
+    rex().remember(BUILD, rexOf([], { running: false }));
+    expect(rex().hosts[BUILD.key]!.sessionOrder).toEqual(['session:test', 'session:work']);
+    rex().remember(BUILD, rexOf([session('work'), session('test')]));
+    expect(ids(BUILD.key)).toEqual(['session:test', 'session:work']);
+  });
+
+  it('moves with a typed host that is saved', () => {
+    const typed: EnvironmentHost = { key: 'target:alice@devbox', label: 'alice@devbox', profile: { kind: 'ssh', target: 'alice@devbox' } as SshProfile };
+    const saved: EnvironmentHost = { key: 'ssh:devbox', label: 'devbox', profile: { kind: 'ssh', target: 'devbox' } as SshProfile };
+    rex().remember(typed, rexOf([session('work'), session('test')]));
+    rex().placeSession(typed.key, 'session:test', 'session:work', 'before');
+    rex().adopt(typed.key, saved);
+    expect(ids('ssh:devbox')).toEqual(['session:test', 'session:work']);
   });
 });
 
@@ -205,8 +334,28 @@ describe('the list kept between runs', () => {
     );
     expect(merged.order).toEqual(['local']);
     expect(merged.hosts).toEqual({ local: record('local', { asks: true }) });
-    expect(merged.collapsed).toEqual(['local']);
+    // Any row folds, not only a host Rex was found on: a host with nothing but tabs beneath it too.
+    expect(merged.collapsed).toEqual(['local', 'config:broken', 'config:gone']);
     expect(merged.links).toEqual({});
+
+    // An order of sessions that is no list of names is let go, and the host is kept.
+    const arranged = options().merge!(
+      {
+        hosts: {
+          local: record('local', { sessionOrder: ['session:work'] }),
+          'config:odd': { ...record('config:odd'), sessionOrder: { 0: 'session:work' } },
+          'config:mixed': { ...record('config:mixed'), sessionOrder: ['session:work', 7] },
+        },
+        order: ['local', 'config:odd', 'config:mixed'],
+        collapsed: [],
+      },
+      rex(),
+    );
+    expect(arranged.hosts).toEqual({
+      local: record('local', { sessionOrder: ['session:work'] }),
+      'config:odd': record('config:odd'),
+      'config:mixed': record('config:mixed'),
+    });
 
     // Nothing saved, or something else entirely.
     expect(options().merge!(undefined, rex())).toMatchObject({ hosts: {}, order: [], collapsed: [] });

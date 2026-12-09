@@ -91,6 +91,7 @@ import {
   type MacOptionAsMeta,
   type NewSshHostStorage,
   type RightClickAction,
+  type NewTerminalKind,
   type SidebarOpenGesture,
   type SidebarPosition,
   type TabNumberVisibility,
@@ -1244,6 +1245,12 @@ const SIDEBAR_OPEN_GESTURE_OPTIONS = [
   ['double-click', 'Double-click'],
 ] as const satisfies ReadonlyArray<readonly [SidebarOpenGesture, string]>;
 
+const NEW_TERMINAL_OPTIONS = [
+  ['normal', 'Normal'],
+  ['rex', 'Rex sessions, where available'],
+  ['ask', 'Ask'],
+] as const satisfies ReadonlyArray<readonly [NewTerminalKind, string]>;
+
 function BehaviorSection() {
   const prefs = usePrefsStore();
   const keepaliveOptions: Array<readonly [number, string]> = [
@@ -1362,6 +1369,32 @@ function BehaviorSection() {
               size="small"
               checked={prefs.rexStayConnected}
               onChange={(e) => prefs.set({ rexStayConnected: e.target.checked })}
+            />
+          }
+        />
+        <SettingRow
+          label="New terminals"
+          description="What opening a terminal starts, on this computer and on a host. As Rex sessions, each is a session of its own that keeps running when its tab closes, wherever Muxus has found Rex; everywhere else it is a normal terminal. Ask opens a normal terminal, and the + on a row asks which kind it should be where Rex is available."
+          control={
+            <RowSelect<NewTerminalKind>
+              id="settings-new-terminals"
+              label="New terminals"
+              value={prefs.newTerminals}
+              onChange={(newTerminals) => prefs.set({ newTerminals })}
+              options={NEW_TERMINAL_OPTIONS}
+            />
+          }
+        />
+        <SettingRow
+          label="Confirm before ending a Rex session or terminal"
+          labelFor="settings-confirm-rex-end"
+          description="Ending a session, closing one of its windows or closing a terminal ends the programs in it, on the server and for every client. Closing a tab never asks: it only detaches."
+          control={
+            <Switch
+              id="settings-confirm-rex-end"
+              size="small"
+              checked={prefs.confirmRexEnd}
+              onChange={(e) => prefs.set({ confirmRexEnd: e.target.checked })}
             />
           }
         />

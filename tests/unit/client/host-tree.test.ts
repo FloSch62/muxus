@@ -5,6 +5,7 @@ import {
   ancestorPaths,
   buildHostTree,
   expandFolderPaths,
+  flattenSessionRows,
   flattenVisibleTree,
   folderKey,
   folderParentPath,
@@ -19,7 +20,9 @@ import {
   siblingHostKeys,
   TREE_ROOT_KEY,
   type FolderNode,
+  type SessionRows,
 } from '../../../client/src/host-tree.js';
+import type { SessionNode } from '../../../client/src/sidebar-sessions.js';
 
 const ROOT = '/home/test/.ssh/config';
 
@@ -325,6 +328,89 @@ describe('flattenVisibleTree', () => {
       folderKey('P/EU'),
       folderKey('P/EU/Edge'),
     ]);
+  });
+});
+
+describe('what a host lists beneath itself', () => {
+  const built = () => tree([sshHost('edge', 'P/EU'), sshHost('us', 'P/US'), sshHost('loose')]);
+  const tab = (id: string, hostKey: string): SessionNode => ({
+    kind: 'session',
+    key: `tab:${id}`,
+    hostKey,
+    label: id,
+    row: { kind: 'tab', tabId: id, title: id, status: 'connected', detaches: false, current: false },
+  });
+  const several = (hostKey: string): SessionNode => ({
+    ...tab('logs', hostKey),
+    key: `rex:${hostKey}:logs`,
+    children: [tab('tail', hostKey), tab('less', hostKey)],
+  });
+  const sessions = (folded: readonly string[] = [], unfolded: readonly string[] = []): SessionRows => ({
+    of: (key) => (key === 'ssh:edge' ? [several(key), tab('shell', key)] : key === 'ssh:us' ? [] : undefined),
+    isExpanded: (key) => (key.startsWith('rex:') ? unfolded.includes(key) : !folded.includes(key)),
+  });
+
+  it('follows the host, one level in, and counts among its own', () => {
+    const coloured = folderKey('P');
+    const rows = flattenVisibleTree(built(), () => true, (key) => (key === coloured ? '#ef5350' : undefined), sessions());
+    const at = rows.findIndex((row) => row.key === 'ssh:edge');
+    const host = rows[at]!;
+
+    expect(rows.slice(at, at + 4).map((row) => row.key)).toEqual(['ssh:edge', 'rex:ssh:edge:logs', 'tab:shell', folderKey('P/US')]);
+    expect(host.expanded).toBe(true);
+    expect(rows[at + 1]).toMatchObject({
+      depth: host.depth + 1,
+      level: host.level + 1,
+      posInSet: 1,
+      setSize: 2,
+      // Several terminals, folded until asked for.
+      expanded: false,
+      railColor: '#ef5350',
+      ancestors: host.ancestors,
+    });
+    expect(rows[at + 1]!.host).toBe(host.node);
+    expect(rows[at + 2]).toMatchObject({ posInSet: 2, setSize: 2 });
+    expect(rows[at + 2]!.expanded).toBeUndefined();
+  });
+
+  it('gives a host a fold only while something is listed beneath it', () => {
+    const rows = flattenVisibleTree(built(), () => true, undefined, sessions());
+    // Rex is known there but nothing runs, and nothing is known of the third.
+    expect(rows.find((row) => row.key === 'ssh:us')!.expanded).toBeUndefined();
+    expect(rows.find((row) => row.key === 'ssh:loose')!.expanded).toBeUndefined();
+    // Without sessions at all, hosts are the leaves they were.
+    expect(flattenVisibleTree(built(), () => true).find((row) => row.key === 'ssh:edge')!.expanded).toBeUndefined();
+  });
+
+  it('folds with the host, and unfolds a session into its terminals', () => {
+    const folded = flattenVisibleTree(built(), () => true, undefined, sessions(['ssh:edge']));
+    expect(folded.find((row) => row.key === 'ssh:edge')!.expanded).toBe(false);
+    expect(folded.some((row) => row.node.kind === 'session')).toBe(false);
+
+    const unfolded = flattenVisibleTree(built(), () => true, undefined, sessions([], ['rex:ssh:edge:logs']));
+    const at = unfolded.findIndex((row) => row.key === 'rex:ssh:edge:logs');
+    expect(unfolded[at]!.expanded).toBe(true);
+    expect(unfolded.slice(at + 1, at + 4).map((row) => [row.key, row.depth - unfolded[at]!.depth])).toEqual([
+      ['tab:tail', 1],
+      ['tab:less', 1],
+      ['tab:shell', 0],
+    ]);
+    expect(unfolded[at + 1]!.host!.key).toBe('ssh:edge');
+
+    // A folder that is shut hides its hosts and what they list.
+    const shut = folderKey('P/EU');
+    expect(flattenVisibleTree(built(), (key) => key !== shut, undefined, sessions()).some((row) => row.node.kind === 'session')).toBe(false);
+  });
+
+  it('lays out the rows of a host that is no part of the tree', () => {
+    const rows = flattenSessionRows([several('local'), tab('zsh', 'local')], (key) => key === 'rex:local:logs', { depth: 1 });
+    expect(rows.map((row) => [row.key, row.depth, row.level])).toEqual([
+      ['rex:local:logs', 1, 2],
+      ['tab:tail', 2, 3],
+      ['tab:less', 2, 3],
+      ['tab:zsh', 1, 2],
+    ]);
+    expect(rows.every((row) => row.host === undefined && row.ancestors.length === 0 && row.railColor === undefined)).toBe(true);
   });
 });
 

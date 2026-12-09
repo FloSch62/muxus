@@ -49,11 +49,16 @@ export function indentPx(depth: number): number {
  * hairline per ancestor, plus a thicker line in the folder's colour for the
  * nearest coloured one. No extra DOM, and the lines stay pixel-aligned as the
  * sidebar resizes.
+ *
+ * `railLevel` is the guide that carries the colour, counted from the outside:
+ * the innermost unless said otherwise. A row beneath a host names the level
+ * of the host's folder, so the folder's line runs on past what the host lists.
  */
 export function indentGuides(
   theme: Theme,
   depth: number,
   railColor: string | undefined,
+  railLevel?: number,
 ):
   | {
       backgroundImage: string;
@@ -67,11 +72,12 @@ export function indentGuides(
   const layers: string[] = [];
   const positions: string[] = [];
   const sizes: string[] = [];
+  // The innermost guide marks this row's own parent, so it carries the colour.
+  const coloured = Math.min(railLevel ?? levels - 1, levels - 1);
   for (let level = 0; level < levels; level++) {
-    // The innermost guide marks this row's own parent, so it carries the colour.
-    const innermost = level === levels - 1;
-    const color = innermost && railColor ? railColor : theme.palette.divider;
-    const width = innermost && railColor ? 2 : 1;
+    const rail = level === coloured && !!railColor;
+    const color = rail ? railColor : theme.palette.divider;
+    const width = rail ? 2 : 1;
     layers.push(`linear-gradient(${color}, ${color})`);
     positions.push(`${TREE_BASE_INSET + level * TREE_INDENT_STEP + 6}px 0`);
     // Position and size must stay separate properties: packing them into the
@@ -91,7 +97,7 @@ export function indentGuides(
  * Shared geometry for every row in the tree, whatever it holds. Returns the
  * callback form specifically so callers can put it first in an `sx` array.
  */
-export function treeRowSx(depth: number, railColor: string | undefined): SxEntry {
+export function treeRowSx(depth: number, railColor: string | undefined, railLevel?: number): SxEntry {
   return (theme) => ({
     height: TREE_ROW_HEIGHT,
     my: `${TREE_ROW_GAP}px`,
@@ -102,6 +108,6 @@ export function treeRowSx(depth: number, railColor: string | undefined): SxEntry
     userSelect: 'none',
     contentVisibility: 'auto',
     containIntrinsicSize: `0 ${TREE_ROW_HEIGHT}px`,
-    ...indentGuides(theme, depth, railColor),
+    ...indentGuides(theme, depth, railColor, railLevel),
   });
 }

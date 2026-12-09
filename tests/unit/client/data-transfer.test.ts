@@ -524,6 +524,24 @@ describe('backing up preferences', () => {
     expect(document.data.preferences.closeTabOnCleanExit).toBe(true);
   });
 
+  it('includes whether ending a Rex session asks first', async () => {
+    usePrefsStore.setState({ confirmRexEnd: false });
+    mockBackupSnapshot();
+
+    const document = await createBackupDocument();
+
+    expect(document.data.preferences.confirmRexEnd).toBe(false);
+  });
+
+  it('includes what a new terminal is', async () => {
+    usePrefsStore.setState({ newTerminals: 'rex' });
+    mockBackupSnapshot();
+
+    const document = await createBackupDocument();
+
+    expect(document.data.preferences.newTerminals).toBe('rex');
+  });
+
   it('includes whether the file browser lists hidden files', async () => {
     usePrefsStore.setState({ showHiddenFiles: false });
     mockBackupSnapshot();
@@ -2006,6 +2024,28 @@ describe('restoring the close tab on clean exit preference', () => {
     expect(sanitizePreferences(prefs({ closeTabOnCleanExit: 1 })).closeTabOnCleanExit)
       .toBeUndefined();
     expect(sanitizePreferences(prefs({})).closeTabOnCleanExit).toBeUndefined();
+  });
+});
+
+describe('restoring whether ending a Rex session asks first', () => {
+  const prefs = (patch: Record<string, unknown>) => patch as unknown as BackupPreferences;
+
+  it('restores only boolean choices and leaves older backups at the default', () => {
+    expect(sanitizePreferences(prefs({ confirmRexEnd: false }))).toMatchObject({ confirmRexEnd: false });
+    expect(sanitizePreferences(prefs({ confirmRexEnd: 0 })).confirmRexEnd).toBeUndefined();
+    expect(sanitizePreferences(prefs({})).confirmRexEnd).toBeUndefined();
+  });
+});
+
+describe('restoring what a new terminal is', () => {
+  const prefs = (patch: Record<string, unknown>) => patch as unknown as BackupPreferences;
+
+  it('restores only a kind it knows and leaves older backups at the default', () => {
+    expect(sanitizePreferences(prefs({ newTerminals: 'rex' }))).toMatchObject({ newTerminals: 'rex' });
+    expect(sanitizePreferences(prefs({ newTerminals: 'normal' }))).toMatchObject({ newTerminals: 'normal' });
+    expect(sanitizePreferences(prefs({ newTerminals: 'ask' }))).toMatchObject({ newTerminals: 'ask' });
+    expect(sanitizePreferences(prefs({ newTerminals: 'tmux' })).newTerminals).toBeUndefined();
+    expect(sanitizePreferences(prefs({})).newTerminals).toBeUndefined();
   });
 });
 

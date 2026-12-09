@@ -1,4 +1,4 @@
-import type { SidebarOpenGesture } from '../../state/prefs.js';
+import type { NewTerminalKind, SidebarOpenGesture } from '../../state/prefs.js';
 
 /** How a host row was activated. */
 export interface HostActivation {
@@ -15,6 +15,8 @@ export interface HostActivation {
    * keyboard it extends a selection when there is one, else opens a new session.
    */
   extendSelection?: boolean;
+  /** An ordinary session, also where new terminals are Rex sessions: the entry beside "New Rex session". */
+  plain?: boolean;
 }
 
 /**
@@ -49,4 +51,19 @@ export function hostClickOutcome(
   if (activation.toggleSelection) return 'toggle';
   if (activation.extendSelection && (clicks > 0 || hasSelection)) return 'extend';
   return selectsOnClick ? 'select' : 'open';
+}
+
+/** What the + of a row does: open a terminal of one kind, or ask which kind it should be. */
+export type PlusOutcome = 'normal' | 'rex' | 'ask';
+
+/**
+ * The + opens the kind new terminals are set to be, and asks only where they
+ * are set to be asked for. A host without Rex has one kind, so there is
+ * nothing to ask; neither is there while its Rex server cannot take a
+ * session, which is for the mark beside the host to start.
+ */
+export function plusOutcome(kind: NewTerminalKind, hasRex: boolean, canStartRexSession: boolean): PlusOutcome {
+  if (!hasRex || kind === 'normal') return 'normal';
+  if (kind === 'rex') return 'rex';
+  return canStartRexSession ? 'ask' : 'normal';
 }

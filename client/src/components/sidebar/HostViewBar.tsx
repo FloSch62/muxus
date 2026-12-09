@@ -44,6 +44,7 @@ export const HostViewBar = memo(function HostViewBar({
   scopePath,
   onScopeChange,
   summary,
+  active,
   onOpenHostsTab,
 }: {
   view: SidebarHostView;
@@ -55,6 +56,12 @@ export const HostViewBar = memo(function HostViewBar({
   onScopeChange: (path: string) => void;
   /** Said while the tree is showing, such as how many hosts there are. */
   summary: string;
+  /**
+   * How many rows have something running on them, and whether the hosts are
+   * narrowed to those. Offered in every layout, once there is something to
+   * narrow to.
+   */
+  active?: { count: number; only: boolean; onToggle: () => void };
   onOpenHostsTab: () => void;
 }) {
   const crumbs = scopeCrumbs(scopePath);
@@ -179,6 +186,42 @@ export const HostViewBar = memo(function HostViewBar({
           </Stack>
         </Stack>
       )}
+      {active && (active.count > 0 || active.only) ? (
+        <Tooltip
+          title={
+            active.only
+              ? 'Show every host'
+              : 'Show only where something runs: a Rex session, or a tab of this window'
+          }
+        >
+          <ButtonBase
+            aria-pressed={active.only}
+            aria-label={`${active.count} active. Show only where something runs.`}
+            onClick={active.onToggle}
+            sx={{
+              ...textSx,
+              flexShrink: 0,
+              height: 22,
+              px: 0.75,
+              gap: 0.625,
+              borderRadius: '6px',
+              whiteSpace: 'nowrap',
+              color: active.only ? 'text.primary' : 'text.secondary',
+              bgcolor: active.only ? 'action.selected' : 'transparent',
+              '&:hover': { color: 'text.primary' },
+              '&.Mui-focusVisible': { outline: 2, outlineColor: 'primary.main', outlineOffset: -2 },
+            }}
+          >
+            <Box
+              component="span"
+              aria-hidden
+              sx={{ width: 6, height: 6, borderRadius: '50%', bgcolor: 'success.main', flexShrink: 0 }}
+            />
+            {/* The tree has the room to say what the number counts. */}
+            {view === 'tree' ? `${active.count} active` : active.count}
+          </ButtonBase>
+        </Tooltip>
+      ) : null}
       <Stack
         direction="row"
         component="fieldset"
