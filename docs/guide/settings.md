@@ -204,6 +204,19 @@ See [Staying up to date](rex.md#staying-up-to-date).
 
 See [New terminals as Rex sessions](rex.md#new-terminals-as-rex-sessions).
 
+**Links programs ask to open** chooses what happens when a program in a Rex terminal asks
+for a link to be opened on this computer, with `rex open` or by starting the terminal's
+`$BROWSER`, as command-line tools do to sign you in:
+
+- **Ask first** (the default) shows the link and the site it leads to, and opens it in
+  your browser when you agree. The question can be turned off from itself.
+- **Open in the browser** opens it without a question.
+- **Never** opens nothing and tells the program so.
+
+A port of a far host the link needs is forwarded to this computer for it. Only `http`
+and `https` links are ever opened. See
+[Links a program asks to open](rex.md#links-a-program-asks-to-open).
+
 **Confirm before ending a Rex session or terminal** is on by default. Ending a session,
 closing one of its windows and closing a terminal end the programs in them on the server,
 for every client, so Muxus asks first. **Don't ask again** in that question turns the

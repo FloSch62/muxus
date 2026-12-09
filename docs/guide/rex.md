@@ -53,12 +53,14 @@ opens.
 - Programs that report their state with the [Program Status Protocol](terminal.md)
   (OSC 7501) show it on the row: **waiting for you** in amber, **working** with its
   progress as a ring, **failed** or **done**. A session shows the most urgent state among
-  its terminals, so a glance tells you which one needs you.
-- A session with one terminal is one row, with the program that runs in it and its
-  directory. A session with several says how many, and its chevron unfolds them. A
-  terminal is named after the title its program gave it, or else after the program. A
-  title that is only the shell prompt's `user@host: directory` is left out: the row is
-  beneath its host already, with the directory beside it.
+  its terminals, so a glance tells you which one needs you. Point at the state to read
+  what the program said, and what it waits for when it told: your permission, an answer,
+  or a sign-in.
+- A session with one terminal is one row, with what runs in it and its directory. A
+  session with several says how many, and its chevron unfolds them. A terminal goes by
+  the [name it was given](#names), or else by the [title its program set](#titles), or
+  else by the program. A title that is only the shell prompt's `user@host: directory`
+  is left out: the row is beneath its host already, with the directory beside it.
 - A session that has several tabs open in this window shows their number.
 - The small Rex mark at the end of a row tells a Rex session from an ordinary tab to the
   host: the session keeps running when its tab closes.
@@ -76,7 +78,7 @@ the card or beneath the table row of their host.
 
 **_n_ active** in the strip under the search box counts the hosts something runs on, a
 Rex session or a tab of this window. Click it to show only those, and again for every
-host. The search box finds sessions by their name and by the program, title and
+host. The search box finds sessions by their name and by the name, program, title and
 directory of their terminals, and shows them under their host.
 
 A host where Rex is installed but no server runs says **Start Rex** on its row. It starts
@@ -85,6 +87,59 @@ the server, as `rex server start` would.
 The same sessions are in the [Workloads](environments.md) panel, beside the host's
 containers and ports, with their windows and every action on them, and in the
 [quick launcher](quick-launcher.md): ++ctrl+k++ and a session name opens it.
+
+## Names
+
+Everything in Rex can be named, by you or by a program that runs in a terminal, and
+Muxus shows those names wherever it lists a session:
+
+- **A session** has the name it was started with, or one Rex made up for it. A program
+  can rename the session it runs in with `rex session rename 'fix-login-redirect'`, and
+  tools that were set up with `rex skill setup --session-naming` do that by themselves
+  once they know what they are working on.
+- **A window** is named with `rex window new Tests` or `rex window rename`. A terminal
+  that has such a window to itself is listed under the window's name.
+- **A terminal** is named with `rex split --label Logs` or `rex block rename`.
+
+A name comes before anything the program in the terminal says about itself: the row and
+the tab of a terminal named **Logs** say Logs, whatever runs in it. What Rex calls a
+window or a terminal nobody named (`Window ddea9ec8`, `shell`) is not shown as a name.
+The Workloads panel numbers such windows in the order the session has them, and the
+terminal goes by its program.
+
+**Rename…** in the menu of a session, a window or a terminal names it from Muxus, for
+every client. An empty name takes a window's or a terminal's name away again.
+
+### Titles
+
+A program that sets the title of its terminal says what it is doing, the way it does for
+the tab of any terminal program: an editor its file, a tool the task it is working on.
+Muxus shows that title where the terminal has no name of its own: on its row, and in its
+tab after the session's name, as in **polished-forest · Fix the login redirect**. A tool
+that was not set up to rename its session is still told apart by what it works on.
+
+- The Rex server says who set a title. One a shell wrote at its prompt, `user@host:
+  directory` or the directory alone, only says where the shell is and is left out, and
+  the row shows the program and the directory. The same words from another program are
+  kept: in a terminal where you ran `ssh`, `alice@db-01: ~` is where that terminal is
+  now.
+- A mark a program puts ahead of its title to show how it stands, such as a star while
+  it rests and a spinner while it works, is left out. What the program reports about
+  itself is on the row [as its state](#in-the-sidebar).
+- A title that says the same as the session's name is not repeated after it.
+
+**A program is called by the name it was started by.** Many tools are a link in a `bin`
+directory to a file kept under its version number, and `vim` is often `vim.basic`. The
+row says `vim` and the tool's name, not `vim.basic` or `2.1.340`, and for a script an
+interpreter runs it names the script.
+
+**A rename shows at once.** While a tab is attached to a session, the Rex server tells
+Muxus what changes in it as it happens: a new name for the session, a window or a
+terminal, a program that starts or ends, a title, what a program reports. The tab's
+title, the rows beneath the host and the hosts tab follow within a moment, also while the
+sidebar is hidden or the window is in the background. A tab you gave a title of your own
+keeps it. Sessions that have no tab open are read every few seconds while a list shows
+them.
 
 ## Adding a host
 
@@ -170,9 +225,16 @@ A session that is already open in this window comes to the front instead of open
 second time. When only some of its terminals are open, a click on the session opens the
 rest beside them.
 
-A tab is titled after its session, and after the program in its terminal too when the
-session has several. The title follows the session when it is renamed and the program
-when another one runs, until you give the tab a title of your own.
+A tab is titled after its session, and after what its terminal is called: the
+[name](#names) the terminal or its window was given, or else the [title](#titles) its
+program set. A terminal that is called nothing is told from the others of its session by
+its program, and one that has the session to itself needs no telling. The title follows
+the session when it is renamed, by you or by a program in it, and the program's title
+and the program as they change, until you give the tab a title of your own.
+
+What the programs in a terminal [report about themselves](terminal.md) is on the tab
+from the moment it attaches: a tab opened on a terminal whose program has been waiting
+for you for an hour says so, without the program having to report again.
 
 **From a list that is not current.** When nothing is connected to the host, Muxus
 connects and reads it before it opens anything. A session that has ended since is said
@@ -185,6 +247,40 @@ another client sees the same two terminals side by side. **Duplicate** opens a n
 terminal in a window of its own in the same session. With
 [Settings → Keyboard](settings.md#keyboard) → **New splits continue the current session**
 off, a split opens an empty pane as it does for any other tab.
+
+## Links a program asks to open
+
+A terminal on a far host has no browser to open. Rex gives the programs in its terminals
+one: `rex open https://example.com` asks the client that shows the terminal to open the
+link, and every Rex terminal has `rex-open` set as its `$BROWSER`, so a command-line tool
+that opens a page to sign you in asks the same way without knowing about Rex.
+
+Muxus opens such a link in the browser of this computer, after asking:
+
+- The question names the tab, the site the link leads to and the whole link. **Open**
+  opens it. Tick **Open links from Rex terminals without asking** to skip the question
+  from then on.
+- **A link to the host itself**, such as `http://localhost:3000`, would lead nowhere on
+  this computer. Muxus first [forwards](tunnels.md) that port of the host over
+  the tab's SSH connection, under the same number where it is free here, and opens the
+  link where the forward answers. It does the same for the port a sign-in page is told to
+  come back to (`redirect_uri=http://localhost:8976/callback`), so signing in to a tool
+  on a far host ends where the tool waits for it. When that number is taken on this
+  computer the page still opens, and Muxus says that the way back may not work. The
+  forwards are listed with the others and stop with the connection.
+- Only `http` and `https` links are opened. A file of the host (`rex open report.html`)
+  and links of other kinds are refused, and the program is told so in its terminal.
+- The program does not wait for your answer to the question: it is told that the link was
+  handed over. With **Open in the browser** it is told once the page was opened, and why
+  not when a port could not be forwarded.
+
+[Settings → Behavior](settings.md#behavior) → **Links programs ask to open** chooses
+between **Ask first** (the default), **Open in the browser** and **Never**, which tells
+the program that links are turned off, so it can print the link instead.
+
+The link goes to the client that holds the terminal, which is the window you typed in
+last. A terminal no tab is attached to has nobody to open a link for it, and Rex tells
+the program so.
 
 ## Closing tabs
 
@@ -277,8 +373,12 @@ These act on the server, so the changes are there for every client:
 | --- | --- |
 | Host | **New Rex session…** in the host's context menu starts a session with one shell and opens it. A name is optional. The :material-plus: on the host's row offers it too, beside **New session** (**New terminal** on this computer), unless [new terminals](#new-terminals-as-rex-sessions) are set to one kind: then it opens that kind without asking |
 | Session | **New terminal**, **Rename…**, **End session…** |
-| Window, in the Workloads panel | **Close window…** |
-| Terminal | **Close terminal…**, and in the Workloads panel **New terminal to the right** and **New terminal below** |
+| Window, in the Workloads panel | **Rename…**, **Close window…** |
+| Terminal | **Rename…**, **Close terminal…**, and in the Workloads panel **New terminal to the right** and **New terminal below** |
+
+**Rename…** on a terminal that has its window to itself names the window, which is what
+Rex's own clients show for it. A terminal that shares its window gets the name itself.
+See [Names](#names).
 
 A new terminal split off from one that is open in a tab opens in a pane beside that tab.
 Ending a session, closing a window and closing a terminal end the programs in them, so
@@ -314,6 +414,9 @@ theme picks the right one.
 - **Send BREAK** is not available.
 - A status a program reported stays until the program reports another. A program that
   ends while it said it was waiting leaves its terminal marked as waiting.
+- Rex can also ask its client to do other things for a program, such as to answer a
+  question in a dialog of its own. Muxus opens links and declines the rest at once, so
+  the program is told instead of left waiting.
 - Reading the sessions takes a channel of the SSH connection beside the terminals. A host
   that allows very few (`MaxSessions`) may show its sessions as last read while tabs are
   open, and says so.
@@ -328,3 +431,6 @@ server. One is started with **Start Rex**, with **Connect in Rex session**, and 
 Rex tab connects and finds none running. The list of sessions is kept on this computer with
 the rest of the window's state: names, titles, programs and directories, never what a
 terminal printed. Nothing is sent anywhere but to the host.
+
+A link a program asks to open is opened in your browser only after you agreed, unless
+you turned the question off, and a port of the host is forwarded for it only then.
