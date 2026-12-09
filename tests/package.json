@@ -10,6 +10,7 @@
     "test": "vitest run",
     "test:openssh": "vitest run --config vitest.openssh.config.ts",
     "test:rex": "vitest run --config vitest.rex.config.ts",
+    "test:tmux": "vitest run --config vitest.tmux.config.ts",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage"
   },

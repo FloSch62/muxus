@@ -65,6 +65,10 @@ jobs:
       - name: Test against OpenSSH
         run: pnpm test:openssh
 
+      # tmux sessions against a real tmux behind a real sshd in a container.
+      - name: Test against tmux
+        run: pnpm test:tmux
+
       - name: Test release submission safeguards
         run: pnpm test:release
 
