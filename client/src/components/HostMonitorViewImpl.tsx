@@ -70,6 +70,7 @@ import { useTabsStore } from '../state/tabs.js';
 import { layout, statusTextColor } from '../theme.js';
 import { AuthPromptDialog, type AuthPromptRequest, type AuthPromptResult } from './AuthPromptDialog.js';
 import { LineAction, LineMenu, MONO, type MenuEntry } from './environments/EnvironmentTree.js';
+import { ENVIRONMENTS_PANEL_LABEL } from '../panel-names.js';
 import { useSessionHostIcon } from './host-icon.js';
 import { HostKeyDialog, type HostKeyRequest } from './HostKeyDialog.js';
 
@@ -692,7 +693,7 @@ const HostRow = memo(function HostRow({ row, columns, onReadAnyway, onKeep, onCo
     : tabs.find((candidate) => !!candidate.connId && connIds.includes(candidate.connId));
   const profile = row.source?.profile;
   const openTerminal = row.local
-    ? () => void openLocalTerminal()
+    ? () => void openLocalTerminal(undefined, { plain: true })
     : profile
       ? () => void openSessionProfile(profile, row.label, row.color)
       : undefined;
@@ -712,7 +713,7 @@ const HostRow = memo(function HostRow({ row, columns, onReadAnyway, onKeep, onCo
   const menu: MenuEntry[] = [
     ...(tab ? [{ label: 'Go to its tab', onClick: () => activate(tab.id) }] : []),
     ...(openTerminal ? [{ label: 'New terminal', onClick: openTerminal, divider: true }] : []),
-    ...(row.source ? [{ label: 'Containers & VMs', onClick: () => showHostEnvironments(row.source!) }] : []),
+    ...(row.source ? [{ label: ENVIRONMENTS_PANEL_LABEL, onClick: () => showHostEnvironments(row.source!) }] : []),
     ...(row.address ? [{ label: 'Copy address', onClick: () => void copyToClipboard(row.address!) }] : []),
   ];
 

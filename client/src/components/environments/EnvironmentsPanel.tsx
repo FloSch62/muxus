@@ -28,6 +28,7 @@ import {
   releaseEnvironmentDials,
   setEnvironmentDialHandlers,
 } from '../../environments.js';
+import { ENVIRONMENTS_PANEL_LABEL } from '../../panel-names.js';
 import { confirmAction } from '../../state/dialogs.js';
 import {
   LOCAL_ENVIRONMENT_KEY,
@@ -52,6 +53,7 @@ import {
 import { LineAction, LineMenu, NoteLine, TreeLine, useExpansion, type Expansion } from './EnvironmentTree.js';
 import { KubernetesSection } from './KubernetesSection.js';
 import { PortsSection } from './PortsSection.js';
+import { RexSection } from './RexSection.js';
 import { PanelHeader } from '../sidebar/PanelHeader.js';
 
 const PROVIDER_LABELS = {
@@ -60,6 +62,7 @@ const PROVIDER_LABELS = {
   kubernetes: 'Kubernetes',
   proxmox: 'Proxmox VE',
   libvirt: 'libvirt',
+  rex: 'Rex',
 } as const;
 
 function age(sampledAt: number | undefined, now: number): string | undefined {
@@ -174,7 +177,7 @@ export function EnvironmentsPanel({
   return (
     <Box
       component="section"
-      aria-label="Containers and VMs"
+      aria-label={ENVIRONMENTS_PANEL_LABEL}
       sx={{
         position: 'relative',
         flex: 1,
@@ -202,7 +205,7 @@ export function EnvironmentsPanel({
               </Button>
             </>
           ) : (
-            'Containers & VMs'
+            ENVIRONMENTS_PANEL_LABEL
           )
         }
       >
@@ -243,7 +246,7 @@ export function EnvironmentsPanel({
             }
           }}
           slotProps={{
-            htmlInput: { 'aria-label': 'Filter containers and VMs' },
+            htmlInput: { 'aria-label': 'Filter workloads' },
             input: {
               startAdornment: (
                 <InputAdornment position="start">
@@ -266,8 +269,8 @@ export function EnvironmentsPanel({
         {hosts.length === 0 ? (
           <Typography variant="body2" color="textSecondary" sx={{ px: 1.5, py: 2 }}>
             Nothing found yet. Hosts appear here once Muxus connects to them and finds Docker, Podman,
-            Containerlab, Kubernetes, Proxmox or libvirt. To look at a host now, right-click it in the
-            sidebar and choose Containers &amp; VMs.
+            Containerlab, Kubernetes, Proxmox, libvirt or Rex. To look at a host now, right-click it in the
+            sidebar and choose {ENVIRONMENTS_PANEL_LABEL}.
           </Typography>
         ) : null}
         {hosts.map((host) => (
@@ -424,7 +427,7 @@ function HostCard({
           ) : null}
           {host.status === 'ready' && host.environments.length === 0 ? (
             <NoteLine depth={0}>
-              No Docker, Podman, Kubernetes, Proxmox or libvirt found{local ? ' on this computer' : ''}.
+              No Docker, Podman, Kubernetes, Proxmox, libvirt or Rex found{local ? ' on this computer' : ''}.
             </NoteLine>
           ) : null}
           {host.environments.map((environment) => {
@@ -449,6 +452,8 @@ function HostCard({
                 return <ProxmoxSection key="proxmox" {...sectionProps} depth={1} environment={environment} />;
               case 'libvirt':
                 return <LibvirtSection key="libvirt" {...sectionProps} depth={1} environment={environment} />;
+              case 'rex':
+                return <RexSection key="rex" {...sectionProps} depth={1} environment={environment} />;
             }
           })}
           {/* Any host that runs commands has ports worth a look, with or without containers. */}

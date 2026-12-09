@@ -8,6 +8,8 @@ import kubernetesLogo from './logos/kubernetes.svg';
 import libvirtLogo from './logos/libvirt.svg';
 import podmanLogo from './logos/podman.svg';
 import proxmoxLogo from './logos/proxmox.svg';
+import rexDarkLogo from './logos/rex-dark.svg';
+import rexLogo from './logos/rex.svg';
 
 export interface EnvironmentKindStyle {
   /** The project's own mark. */
@@ -24,6 +26,7 @@ export const ENVIRONMENT_KINDS: Record<EnvironmentBadgeKind, EnvironmentKindStyl
   kubernetes: { logo: kubernetesLogo, label: 'Kubernetes' },
   proxmox: { logo: proxmoxLogo, label: 'Proxmox VE' },
   libvirt: { logo: libvirtLogo, label: 'libvirt' },
+  rex: { logo: rexLogo, logoDark: rexDarkLogo, label: 'Rex' },
 };
 
 /** A tool's logo, decorative: the line or tooltip beside it names the tool. */

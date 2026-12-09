@@ -43,6 +43,12 @@ export type DropTarget =
  * beside it, which is what makes folders manually orderable.
  */
 export function dropTargetForRow(row: VisibleNode, ratio: number): DropTarget | undefined {
+  // What a host lists beneath itself belongs to the host: below it is after the host.
+  if (row.node.kind === 'session') {
+    return row.host
+      ? { kind: 'host-edge', hostKey: row.host.key, parentKey: row.host.parentKey, edge: 'after' }
+      : undefined;
+  }
   if (row.node.kind === 'host') {
     return {
       kind: 'host-edge',

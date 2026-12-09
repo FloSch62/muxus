@@ -6,6 +6,7 @@ import { HostSessionsMenu } from './HostSessionsMenu.js';
 import { LaunchGroupDialog } from './LaunchGroupDialog.js';
 import { LocalShellContextMenu } from './LocalShellContextMenu.js';
 import { PanelContextMenu } from './PanelContextMenu.js';
+import { RexHostMenu, SessionRowMenu } from './SessionRowMenu.js';
 
 /**
  * The sidebar's on-demand surfaces in one lazy chunk.
@@ -23,6 +24,8 @@ export function SidebarMenus({
   shell,
   launch,
   add,
+  session,
+  rexHost,
 }: {
   host: ComponentProps<typeof HostContextMenu>;
   sessions: ComponentProps<typeof HostSessionsMenu>;
@@ -31,6 +34,8 @@ export function SidebarMenus({
   shell: ComponentProps<typeof LocalShellContextMenu>;
   launch: ComponentProps<typeof LaunchGroupDialog>;
   add: ComponentProps<typeof AddMenu>;
+  session: ComponentProps<typeof SessionRowMenu>;
+  rexHost: ComponentProps<typeof RexHostMenu>;
 }) {
   return (
     <>
@@ -41,6 +46,8 @@ export function SidebarMenus({
       <LocalShellContextMenu {...shell} />
       <LaunchGroupDialog {...launch} />
       <AddMenu {...add} />
+      <SessionRowMenu {...session} />
+      <RexHostMenu {...rexHost} />
     </>
   );
 }

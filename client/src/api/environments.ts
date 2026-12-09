@@ -11,6 +11,7 @@ import type {
   LibvirtDisplayResponse,
   LibvirtUri,
   ListeningPortsResponse,
+  RexReadingResponse,
 } from '@muxus/shared';
 import { apiFetch } from './http.js';
 
@@ -95,6 +96,11 @@ export function runEnvironmentAction(
     headers: JSON_HEADERS,
     body: JSON.stringify(action),
   });
+}
+
+/** Only the host's Rex server: cheap enough to ask every few seconds while its sessions are on screen. */
+export function fetchRex(source: EnvironmentSource): Promise<RexReadingResponse> {
+  return apiFetch(`${base(source)}/rex`);
 }
 
 /** The TCP ports the host listens on, with the program behind each where the host tells. */

@@ -40,6 +40,7 @@ import '@xterm/xterm/css/xterm.css';
 import type { AppInfo, PastePacing, TerminalServerMessage } from '@muxus/shared';
 import {
   isPacedPaste,
+  isRexTarget,
   listedHostFor,
   MAX_PACED_PASTE_LENGTH,
   pastePacingFor,
@@ -62,6 +63,8 @@ import { openCompare, terminalCompareText } from '../compare-sources.js';
 import { loadCompareDialog, loadMonacoTextEditor, loadRemoteEditorWorkspace } from '../lazy-features.js';
 import { IS_MAC } from '../platform.js';
 import { requestCloseTabs } from '../session-actions.js';
+import { openRexLink } from '../rex-open.js';
+import { rexTabAttached, rexTabNews } from '../rex-sessions.js';
 import { showToast } from '../state/toast.js';
 import {
   broadcastTerminalInput,
@@ -96,6 +99,8 @@ import { attachProgramStatus } from '../terminal/program-status.js';
 import { useProgramStatusStore } from '../state/program-status.js';
 import { usePaneSurfaceStore } from '../state/pane-surface.js';
 import { attachOsc52Clipboard } from '../terminal/osc52-clipboard.js';
+import { isGraphicsReply, muteTerminalReplies } from '../terminal/rex-replies.js';
+import { themeColors } from '../terminal/terminal-colors.js';
 import {
   attachKeywordHighlighter,
   resolveKeywordHighlights,
@@ -117,6 +122,7 @@ import {
   altClickMovesCursorForFileLinkActivation,
   terminalFileLinkActivationForPlatform,
 } from '../terminal/file-link-activation.js';
+import { linkConnectionOf } from '../terminal/host-links.js';
 import { openTerminalWebLink } from '../terminal/web-links.js';
 import { flagPasteCharacters, requiresPasteConfirmation } from '../terminal/paste-safety.js';
 import { hostPastePacing } from '../terminal/paste-pacing.js';
@@ -329,6 +335,8 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
   const fitRef = useRef<FitAddon | null>(null);
   const termRef = useRef<Terminal | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
+  /** Set once a Rex terminal is attached: its server is told this window's colors. */
+  const rexColorsRef = useRef(false);
   const searchRef = useRef<SearchAddon | null>(null);
   const terminalInputReadyRef = useRef(false);
   const imageRef = useRef<ImageAddon | null>(null);
@@ -681,6 +689,7 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
     if (!el) return;
     terminalInputReadyRef.current = false;
     const shouldConnect = generation > 0;
+    const unattended = tab.reconnectRequest === 0 ? tab.restored === true : tab.reconnectUnattended === true;
     // A tmux/screen reattach brings back its own directory instead.
     const reconnectCwd =
       tab.profile.kind === 'ssh' && tab.reconnectRequest > 0 && !tab.reconnectMode
@@ -761,6 +770,8 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
               IS_MAC,
             ),
           () => term.clearSelection(),
+          // As the tab is connected when the link is clicked, not when the terminal was made.
+          () => linkConnectionOf(useTabsStore.getState().tabs.find((candidate) => candidate.id === tab.id)),
         ),
       ),
     );
@@ -1079,6 +1090,12 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
             if (current?.terminalCwd !== terminalCwd) updateTab(tab.id, { terminalCwd });
           })
         : undefined;
+    // A Rex server answers what programs ask of the terminal. Registered after
+    // every other handler, so the questions reach neither xterm nor them.
+    const mutedReplies =
+      (tab.profile.kind === 'ssh' || tab.profile.kind === 'local') && isRexTarget(tab.profile.environment)
+        ? muteTerminalReplies(term.parser)
+        : undefined;
     const fileLinks =
       tab.profile.kind === 'ssh' || tab.profile.kind === 'local'
         ? attachTerminalFileLinks(
@@ -1245,6 +1262,7 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
       diagnosable = false;
       ws = socket;
       wsRef.current = socket;
+      rexColorsRef.current = false;
       socket.binaryType = 'arraybuffer';
       socket.onopen = () => {
         // The pane is usually laid out by the time the socket opens, even when
@@ -1272,6 +1290,9 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
                 title: titleRef.current,
                 // Restored by the remote shell's startup files, not typed in.
                 cwd: reconnectCwd,
+                // Back by itself, with its workspace or after a drop: a Rex
+                // terminal is then attached to as it is, and nothing is started.
+                ...(unattended ? { unattended: true } : {}),
                 cols: term.cols,
                 rows: term.rows,
               },
@@ -1437,13 +1458,22 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
               completeTabTransfer(pendingTransferId);
               pendingTransferId = undefined;
             }
+            if (ctl.rex) {
+              // Reconnecting or restoring the tab returns to this very terminal.
+              rexTabAttached(tab.id, ctl.rex);
+              // The server answers programs that ask for the colors; they are this window's.
+              rexColorsRef.current = true;
+              socket.send(JSON.stringify({ op: 'colors', ...themeColors(term.options.theme ?? {}) }));
+            }
             const current = useTabsStore
               .getState()
               .tabs.find((candidate) => candidate.id === tab.id);
             if (
               !attachingExistingSession &&
               current?.profile?.kind === 'ssh' &&
-              current.reconnectMode
+              current.reconnectMode &&
+              // A Rex terminal is back as it was; there is no shell to type a reattach into.
+              !isRexTarget(current.profile.environment)
             ) {
               // The server announces a login sequence before `ready`; the
               // multiplexer reattaches once the sequence has logged in.
@@ -1505,6 +1535,28 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
               term.write(term.buffer.active.cursorX > 0 ? `\r\n${notice}` : notice);
             }
             break;
+          case 'rex-session':
+            // The server said so itself: the tab and the lists follow now, not at the next look.
+            rexTabNews(tab.id, ctl.name);
+            break;
+          case 'rex-open': {
+            const { id } = ctl;
+            const current = useTabsStore.getState().tabs.find((candidate) => candidate.id === tab.id);
+            void openRexLink(
+              ctl.url,
+              {
+                tabId: tab.id,
+                title: current?.title ?? tab.title,
+                remote: tab.profile.kind === 'ssh',
+                connId: tab.profile.kind === 'ssh' ? current?.connId : undefined,
+              },
+              (result) => {
+                if (socket.readyState !== WebSocket.OPEN) return;
+                socket.send(JSON.stringify({ op: 'rex-open-result', id, ...result }));
+              },
+            );
+            break;
+          }
           case 'exit':
             exitMessage = ctl;
             programStatus.sessionEnded();
@@ -1609,10 +1661,10 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
               const state = useTabsStore.getState();
               const current = state.tabs.find((candidate) => candidate.id === tab.id);
               if (current?.status !== 'closed') return;
-              state.reconnect(
-                [tab.id],
-                current.reconnectMode ? { reattach: current.reconnectMode } : undefined,
-              );
+              state.reconnect([tab.id], {
+                ...(current.reconnectMode ? { reattach: current.reconnectMode } : {}),
+                unattended: true,
+              });
             }, redialDelay);
           }
           updateTab(tab.id, {
@@ -1751,6 +1803,8 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
       inputKeyEvent = domEvent;
     });
     const onData = term.onData((data) => {
+      // The server has answered the picture already.
+      if (mutedReplies && isGraphicsReply(data)) return;
       const normalized = normalizeTerminalKeyboardInput(data, inputKeyEvent, IS_MAC);
       inputKeyEvent = undefined;
       // xterm's own paste of an unpaced paste, which mirrored terminals paste themselves.
@@ -1835,6 +1889,7 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
       onSelection.dispose();
       el.removeEventListener('copy', onNativeCopy, { capture: true });
       onSearchResults.dispose();
+      mutedReplies?.dispose();
       commandTracker.dispose();
       programStatus.dispose();
       cwdTracker?.dispose();
@@ -1888,6 +1943,10 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
     term.options.cursorStyle = cursorStyle;
     term.options.scrollback = scrollback;
     term.options.theme = terminalTheme;
+    const colorsSocket = wsRef.current;
+    if (rexColorsRef.current && colorsSocket?.readyState === WebSocket.OPEN) {
+      colorsSocket.send(JSON.stringify({ op: 'colors', ...themeColors(terminalTheme) }));
+    }
     fitTerminal();
     void document.fonts
       .load(`${nextFontSize}px ${nextFontStack}`, '[15:58:10] root@rocker1:~')

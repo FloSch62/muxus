@@ -694,6 +694,11 @@ export class SshTransport {
     return new SshChannel(await coded(this.client.openDirectTcpip(host, port, origin.host, origin.port)));
   }
 
+  /** A channel to a Unix socket on the server, as `ssh -L local:/remote/socket` opens one. */
+  async openUnix(socketPath: string): Promise<SshChannel> {
+    return new SshChannel(await coded(this.client.openDirectStreamlocal(socketPath)));
+  }
+
   /** A channel to `host:port` for another connection to run over (`ssh -W`). */
   openTunnel(host: string, port: number): Promise<SshTunnel> {
     return coded(this.client.openTunnel(host, port));

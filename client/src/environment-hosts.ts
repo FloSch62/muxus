@@ -2,7 +2,7 @@ import {
   environmentArgv,
   environmentCommandLine,
   savedHostHop,
-  type EnvironmentTarget,
+  type CommandEnvironmentTarget,
   type SavedHostProfile,
   type SshHostEntry,
 } from '@muxus/shared';
@@ -54,7 +54,7 @@ export function enterHostDraft(
   host: EnvironmentHost,
   hosts: HostDirectory,
   name: string,
-  target: EnvironmentTarget,
+  target: CommandEnvironmentTarget,
 ): HostDraft | undefined {
   const parent = parentOf(host, hosts);
   if (!parent) return undefined;
@@ -113,7 +113,7 @@ export function jumpHostDraft(
 }
 
 /** A local terminal profile that runs `target` on this computer. */
-export function localEnterProfile(name: string, target: EnvironmentTarget): Omit<LocalShellProfileConfig, 'id'> {
+export function localEnterProfile(name: string, target: CommandEnvironmentTarget): Omit<LocalShellProfileConfig, 'id'> {
   const [shell = '', ...args] = environmentArgv(target);
   return { name, shell, args, cwd: '', startupCommand: '' };
 }
@@ -127,7 +127,7 @@ export function addEnvironmentToHosts(
   host: EnvironmentHost,
   hosts: HostDirectory,
   name: string,
-  target: EnvironmentTarget,
+  target: CommandEnvironmentTarget,
 ): void {
   if (!host.profile) {
     const { localShellProfiles, set } = usePrefsStore.getState();

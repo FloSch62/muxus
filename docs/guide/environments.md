@@ -2,7 +2,7 @@
 icon: lucide/box
 ---
 
-# Containers & VMs
+# Workloads
 
 Muxus finds the containers, Kubernetes clusters, Containerlab labs and virtual machines
 your hosts run, and opens a terminal into any of them: a shell in a container or pod, a
@@ -11,8 +11,8 @@ lab node over SSH, a VM's serial console or VNC display. It asks the host's own 
 open. Nothing is installed on the host and no port is exposed.
 
 <figure markdown="span">
-  ![The Containers & VMs panel with a Compose project and the listening ports of web-01](../assets/screenshots/environments.png#only-light){ .shadow }
-  ![The Containers & VMs panel with a Compose project and the listening ports of web-01](../assets/screenshots/environments-dark.png#only-dark){ .shadow }
+  ![The Workloads panel with a Compose project and the listening ports of web-01](../assets/screenshots/environments.png#only-light){ .shadow }
+  ![The Workloads panel with a Compose project and the listening ports of web-01](../assets/screenshots/environments-dark.png#only-dark){ .shadow }
   <figcaption>A host's Compose project and its listening ports; port 8080 is forwarded to this computer.</figcaption>
 </figure>
 
@@ -23,6 +23,7 @@ open. Nothing is installed on the host and no port is exposed.
 | `kubectl` | Contexts, then the pods of a namespace grouped by workload | Shell (`kubectl exec`), logs, the previous run's logs, Kubus |
 | Proxmox VE (`pvesh`) | VMs and containers with their state, CPU and memory | `pct enter`, serial console (`qm terminal`), SSH, start, shut down, reboot, stop |
 | libvirt (`virsh`) | Domains of `qemu:///system`, followed by those of the user's `qemu:///session` | Serial console (`virsh console`), VNC display, SSH, start, shut down, reboot, force off |
+| Rex (`rex`) | Sessions with their terminals, and what the programs in them report | The terminal itself, still running: see [Rex sessions](rex.md) |
 
 ## Where they show up
 
@@ -44,7 +45,7 @@ addresses. Each host also lists its [listening ports](#listening-ports).
 context name. A name that matches one is opened, not treated as an SSH target.
 
 To look at a host that is not connected, right-click it in the sidebar and choose
-**Containers & VMs**. Muxus connects without opening a terminal, asking for passwords
+**Workloads**. Muxus connects without opening a terminal, asking for passwords
 the way a session would, and lets go of that connection when the panel closes.
 
 ## When Muxus looks

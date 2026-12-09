@@ -10,6 +10,7 @@ import SensorsOutlinedIcon from '@mui/icons-material/SensorsOutlined';
 import UsbOutlinedIcon from '@mui/icons-material/UsbOutlined';
 import ComputerOutlinedIcon from '@mui/icons-material/ComputerOutlined';
 import SubjectOutlinedIcon from '@mui/icons-material/SubjectOutlined';
+import TerminalOutlinedIcon from '@mui/icons-material/TerminalOutlined';
 import ViewInArOutlinedIcon from '@mui/icons-material/ViewInArOutlined';
 import WidgetsOutlinedIcon from '@mui/icons-material/WidgetsOutlined';
 import type { SavedHostProfile, SessionProfile } from '@muxus/shared';
@@ -37,6 +38,8 @@ export function environmentTabIcon(profile: SessionProfile): ComponentType<SvgIc
     case 'container-logs':
     case 'pod-logs':
       return SubjectOutlinedIcon;
+    case 'rex':
+      return TerminalOutlinedIcon;
     default:
       return ComputerOutlinedIcon;
   }

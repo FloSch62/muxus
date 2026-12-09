@@ -38,6 +38,11 @@ export const LIBVIRT_DOMAIN_PATTERN = /^(?![-\s])[^\u0000-\u001f\u007f]{1,200}$/
 /** Proxmox guest IDs. */
 export const PROXMOX_MIN_VMID = 100;
 export const PROXMOX_MAX_VMID = 999_999_999;
+/** The ids a Rex server gives its sessions, windows and terminals, such as `session:01a2…`. */
+export const REX_ID_PATTERN = /^[a-z][a-z0-9_]{0,31}:[A-Za-z0-9._-]{1,96}$/;
+/** Names of Rex sessions, windows and terminals: one printable line. */
+// oxlint-disable-next-line no-control-regex
+export const REX_LABEL_PATTERN = /^[^\u0000-\u001f\u007f]{1,120}$/;
 
 /** Something inside a host that a terminal session can enter or watch. */
 export type EnvironmentTarget =
@@ -55,7 +60,41 @@ export type EnvironmentTarget =
     }
   | { kind: 'proxmox-lxc'; vmid: number }
   | { kind: 'proxmox-serial'; vmid: number }
-  | { kind: 'libvirt-console'; domain: string; uri?: LibvirtUri };
+  | { kind: 'libvirt-console'; domain: string; uri?: LibvirtUri }
+  | {
+      /** A terminal a Rex server keeps running on the host; see rex.ts. */
+      kind: 'rex';
+      /**
+       * The session's id on the server. Absent: the session named `name`, or
+       * without a name the server's first session; either is started when
+       * there is none, and the server with it.
+       */
+      session?: string;
+      /** The terminal to attach to. Absent: the one the session last had in focus. */
+      block?: string;
+      /** The session's name: what a target without an id looks for, and what its tab is called. */
+      name?: string;
+      /**
+       * A target without an id starts a session of its own instead of looking
+       * for one: a new terminal that Rex keeps. It is named `name`, or as the
+       * server picks. The tab drops this once it has attached, so that coming
+       * back returns to the session it made.
+       */
+      startNew?: boolean;
+    };
+
+/** A terminal on a Rex server. */
+export type RexTarget = Extract<EnvironmentTarget, { kind: 'rex' }>;
+/** A target entered by running a command on its host. */
+export type CommandEnvironmentTarget = Exclude<EnvironmentTarget, RexTarget>;
+
+/**
+ * Whether a target is a terminal on a Rex server. It is attached over the
+ * server's own protocol, where every other target runs a command.
+ */
+export function isRexTarget(target: EnvironmentTarget | undefined): target is RexTarget {
+  return target?.kind === 'rex';
+}
 
 /** How many log lines a log session starts with before following. */
 export const LOG_TAIL_LINES = 1000;
@@ -99,6 +138,12 @@ export function isValidEnvironmentTarget(target: EnvironmentTarget): boolean {
       return (
         LIBVIRT_DOMAIN_PATTERN.test(target.domain) &&
         (target.uri === undefined || (LIBVIRT_URIS as readonly string[]).includes(target.uri))
+      );
+    case 'rex':
+      return (
+        (target.session === undefined || REX_ID_PATTERN.test(target.session)) &&
+        (target.block === undefined || (target.session !== undefined && REX_ID_PATTERN.test(target.block))) &&
+        (target.name === undefined || REX_LABEL_PATTERN.test(target.name))
       );
   }
 }
@@ -154,6 +199,8 @@ export function environmentArgv(target: EnvironmentTarget): string[] {
       // --force takes over a console another client still holds (an earlier tab,
       // virt-manager); without it virsh refuses and the tab closes at once.
       return ['virsh', ...(target.uri ? ['-c', target.uri] : []), 'console', '--force', target.domain];
+    case 'rex':
+      throw new Error('a Rex terminal is attached over the server\'s protocol, not entered with a command');
   }
 }
 
@@ -190,6 +237,8 @@ export function environmentTitle(target: EnvironmentTarget): string {
       return `VM ${target.vmid} · serial`;
     case 'libvirt-console':
       return `${target.domain} · console`;
+    case 'rex':
+      return target.name ?? 'Rex';
   }
 }
 
@@ -312,14 +361,101 @@ export interface LibvirtEnvironment {
   domains: LibvirtDomain[];
 }
 
+/** What a program in a Rex terminal reports about itself, such as a build that is still running. */
+export interface RexProgramStatus {
+  /** idle, working, done, blocked, error. */
+  state: string;
+  /** What a blocked program waits for, when it said: permission, question or auth. */
+  kind?: string;
+  /** The program that reported it, when it said. */
+  app?: string;
+  title?: string;
+  message?: string;
+  /** 0 to 100, when the program reports progress. */
+  progress?: number;
+}
+
+export interface RexTerminal {
+  id: string;
+  /** The name Rex has for it: one it was given, such as "Logs", or Rex's own, such as "shell". */
+  label: string;
+  /** The label was given by a person or a program. Rex's own says nothing about the terminal. */
+  named?: boolean;
+  /** The title a program set, without a mark ahead of it that only says how the program stands. */
+  title?: string;
+  /**
+   * A program run in the terminal set the title, not a shell at its prompt:
+   * it says what the program is doing, where a shell's says where the shell is.
+   */
+  titled?: boolean;
+  /** The program in the foreground by the name it was started by, such as "vim". */
+  process?: string;
+  cwd?: string;
+  columns?: number;
+  rows?: number;
+  /** The most urgent thing a program in it reports. */
+  status?: RexProgramStatus;
+}
+
+/** How a Rex window divides its space: one terminal, or two parts side by side or stacked. */
+export type RexLayout =
+  | { terminal: string }
+  | {
+      /** horizontal: the parts sit left and right; vertical: top and bottom. */
+      direction: 'horizontal' | 'vertical';
+      /** The first part's share, between 0 and 1. */
+      ratio: number;
+      first: RexLayout;
+      second: RexLayout;
+    };
+
+export interface RexWindow {
+  id: string;
+  /** The name it was given, such as "Tests", or Rex's own, made from its id. */
+  label: string;
+  /** The label was given by a person or a program. */
+  named?: boolean;
+  /** The terminal that had the focus last. */
+  focused?: string;
+  terminals: RexTerminal[];
+  /** Absent for a window without terminals. */
+  layout?: RexLayout;
+}
+
+export interface RexSession {
+  id: string;
+  label: string;
+  /** The window shown last. */
+  activeWindow?: string;
+  windows: RexWindow[];
+}
+
+/** A Rex server: the sessions it keeps running, each with windows of terminals. */
+export interface RexEnvironment {
+  kind: 'rex';
+  version?: string;
+  /** False when Rex is installed but no server is running for this user. */
+  running: boolean;
+  sessions: RexSession[];
+}
+
+/** What reading only a host's Rex server gives. */
+export interface RexReadingResponse {
+  /** Absent when the host has no Rex. */
+  environment?: RexEnvironment;
+  /** Why a server that is there could not be read. */
+  problem?: string;
+}
+
 export type HostEnvironment =
   | ContainerRuntimeEnvironment
   | ContainerlabEnvironment
   | KubernetesEnvironment
   | ProxmoxEnvironment
-  | LibvirtEnvironment;
+  | LibvirtEnvironment
+  | RexEnvironment;
 
-export type EnvironmentProvider = 'docker' | 'podman' | 'kubernetes' | 'proxmox' | 'libvirt';
+export type EnvironmentProvider = 'docker' | 'podman' | 'kubernetes' | 'proxmox' | 'libvirt' | 'rex';
 
 /** A tool that is installed but did not answer, such as docker without access to its socket. */
 export interface EnvironmentProblem {
@@ -404,12 +540,33 @@ export type EnvironmentAction =
       uri?: LibvirtUri;
       domain: string;
       action: 'start' | 'shutdown' | 'reboot' | 'destroy';
-    };
+    }
+  | RexAction;
+
+/** What Muxus can ask of a Rex server besides attaching to a terminal. */
+export type RexAction =
+  /** Start the user's server; it keeps running after Muxus disconnects. */
+  | { kind: 'rex'; action: 'start-server' }
+  | { kind: 'rex'; action: 'new-session'; name?: string }
+  | { kind: 'rex'; action: 'new-window'; session: string }
+  /** A new terminal on that side of an existing one, in a split of the existing one's space. */
+  | { kind: 'rex'; action: 'split'; session: string; block: string; direction: 'left' | 'right' | 'up' | 'down' }
+  | { kind: 'rex'; action: 'rename-session'; session: string; name: string }
+  /** An empty name gives the window, or the terminal, Rex's own name back. */
+  | { kind: 'rex'; action: 'rename-window'; session: string; window: string; name: string }
+  | { kind: 'rex'; action: 'rename-terminal'; session: string; block: string; name: string }
+  /** Ends the terminal's program. */
+  | { kind: 'rex'; action: 'close-terminal'; session: string; block: string }
+  | { kind: 'rex'; action: 'close-window'; session: string; window: string }
+  /** Ends every program in the session. */
+  | { kind: 'rex'; action: 'end-session'; session: string };
 
 export interface EnvironmentActionResponse {
   ok: boolean;
   /** What the tool printed, trimmed; shown when it failed. */
   output: string;
+  /** The terminal a Rex action made, ready to open. */
+  rex?: { session: string; block?: string; name?: string };
 }
 
 /** A port on the far side of an SSH host, opened as a local listener. */

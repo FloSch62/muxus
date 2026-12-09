@@ -51,7 +51,7 @@ The meters turn amber at 80% and red at 95%. Latency turns amber from 400 ms and
 Clicking a host's name goes to its tab, or opens a terminal on it when it has none.
 Double-clicking the row does the same. At the end of each row, :material-console: opens
 another terminal on the host, :material-pin-outline: keeps it connected, and
-:material-dots-horizontal: has **Containers & VMs**, which opens the
+:material-dots-horizontal: has **Workloads**, which opens the
 [panel](environments.md) on that host, and **Copy address**.
 
 ## Which hosts are read

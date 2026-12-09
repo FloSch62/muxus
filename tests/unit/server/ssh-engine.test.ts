@@ -160,6 +160,40 @@ describe('the SSH engine', () => {
     expect(await opening).toMatchObject({ code: 'DISCONNECTED' });
   });
 
+  it('opens a channel to a Unix socket on the server, and says when the server will not', async () => {
+    const asked: string[] = [];
+    const server = new Server({ hostKeys: [HOST_KEY] }, (connection) => {
+      connection.on('error', () => undefined);
+      connection.on('authentication', (ctx) => ctx.accept());
+      connection.on('ready', () => {
+        connection.on('openssh.streamlocal', (accept, reject, info) => {
+          asked.push(info.socketPath);
+          if (info.socketPath !== '/run/app.sock') {
+            reject();
+            return;
+          }
+          const channel = accept();
+          channel.on('data', (chunk: Buffer) => channel.write(chunk.toString().toUpperCase()));
+          channel.on('end', () => channel.end());
+        });
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    closers.push(() => server.close());
+    const transport = await connect((server.address() as AddressInfo).port);
+
+    const channel = await transport.openUnix('/run/app.sock');
+    const answer = new Promise<string>((resolve) => channel.once('data', (chunk: Buffer) => resolve(chunk.toString())));
+    channel.write('over the socket');
+    expect(await answer).toBe('OVER THE SOCKET');
+    const done = finished(channel);
+    channel.end();
+    expect((await done).events).toEqual(['end', 'close']);
+
+    await expect(transport.openUnix('/run/none.sock')).rejects.toMatchObject({ code: 'CHANNEL_OPEN_FAILED' });
+    expect(asked).toEqual(['/run/app.sock', '/run/none.sock']);
+  });
+
   it('gives up an attempt to connect when it is closed meanwhile', async () => {
     // Takes the connection and never says a word.
     const silent = net.createServer(() => undefined);

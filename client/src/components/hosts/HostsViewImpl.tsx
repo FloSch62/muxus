@@ -15,11 +15,12 @@ import Button from '@mui/material/Button';
 import ButtonBase from '@mui/material/ButtonBase';
 import IconButton from '@mui/material/IconButton';
 import InputAdornment from '@mui/material/InputAdornment';
+import List from '@mui/material/List';
 import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
-import { alpha } from '@mui/material/styles';
+import { alpha, type Theme } from '@mui/material/styles';
 import AddIcon from '@mui/icons-material/Add';
 import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
 import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
@@ -29,10 +30,11 @@ import GridViewOutlinedIcon from '@mui/icons-material/GridViewOutlined';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import SearchIcon from '@mui/icons-material/Search';
 import TableRowsOutlinedIcon from '@mui/icons-material/TableRowsOutlined';
+import TerminalIcon from '@mui/icons-material/Terminal';
 import { useSavedHostProfiles, useSshConfig } from '../../api/queries.js';
 import { hostSections, type HostSection } from '../../host-sections.js';
 import { tabHostKey } from '../../host-sessions.js';
-import { buildHostTree } from '../../host-tree.js';
+import { buildHostTree, flattenSessionRows, type VisibleNode } from '../../host-tree.js';
 import {
   HOST_KIND_LABELS,
   formatLastUsed,
@@ -53,8 +55,18 @@ import {
   type ManagedHost,
 } from '../../managed-hosts.js';
 import { openScriptsFor } from '../../scripts/script-jobs.js';
-import { connectManagedHost, connectTarget, isQuickConnectTarget } from '../../session-actions.js';
+import {
+  connectManagedHost,
+  connectTarget,
+  isQuickConnectTarget,
+  openLocalTerminal,
+  requestCloseTabs,
+} from '../../session-actions.js';
+import { canMoveSessionRow, closeSessionRow, moveSessionRow, openSessionRow } from '../../session-row-actions.js';
+import { localRowMatches, type RexListing, type SessionNode } from '../../sidebar-sessions.js';
+import { LOCAL_ENVIRONMENT_KEY, type EnvironmentHost } from '../../state/environments.js';
 import { usePrefsStore, type HostsTabView } from '../../state/prefs.js';
+import { useRexHostsStore } from '../../state/rex-hosts.js';
 import { useTabsStore } from '../../state/tabs.js';
 import { useUiStore } from '../../state/ui.js';
 import { EnvironmentBadges } from '../environments/EnvironmentBadges.js';
@@ -62,17 +74,42 @@ import { managedHostIcon } from '../host-icon.js';
 import { folderIcon } from '../sidebar/folder-icons.js';
 import { HostContextMenu, type HostMenuState } from '../sidebar/HostContextMenu.js';
 import { HostSessionsMenu, type HostSessionsMenuState } from '../sidebar/HostSessionsMenu.js';
+import { LocalShellContextMenu, type LocalShellMenuState } from '../sidebar/LocalShellContextMenu.js';
+import { MarkLink, rexHostMarkSpeaks } from '../sidebar/RexHostMark.js';
 import { hostClickOutcome, type HostActivation } from '../sidebar/row-clicks.js';
 import { SelectionBar } from '../sidebar/SelectionBar.js';
+import { revealRowActionsSx } from '../sidebar/session-row-parts.js';
+import {
+  RexHostMenu,
+  SessionRowMenu,
+  type RexHostMenuState,
+  type SessionRowMenuState,
+} from '../sidebar/SessionRowMenu.js';
+import { SessionRows, type SessionRowHandlers } from '../sidebar/SidebarPinnedRows.js';
 import { useAllManagedHosts } from '../sidebar/useAllManagedHosts.js';
 import { useFolderPrefs } from '../sidebar/useFolderPrefs.js';
 import { useHostActions } from '../sidebar/useHostActions.js';
 import { useLiveHostCounts, type LiveCounts } from '../sidebar/useLiveHostCounts.js';
-import { HostCard } from './HostCard.js';
+import { useSaveRexHost } from '../sidebar/useSaveRexHost.js';
+import { useSessionFolds } from '../sidebar/useSessionFolds.js';
+import { useSidebarSessions } from '../sidebar/useSidebarSessions.js';
+import {
+  HostCard,
+  RunCard,
+  RunningActions,
+  RunningLine,
+  type CardRunning,
+  type RunItemProps,
+} from './HostCard.js';
 import { useHostsDnd } from './useHostsDnd.js';
 
 const EMPTY_KEYS: ReadonlySet<string> = new Set();
+const NO_ROWS: readonly VisibleNode[] = [];
+const NO_UNSAVED: readonly string[] = [];
 const TABLE_ROW_HEIGHT = 32;
+/** Where a table lists what runs on a host: a step in from the host's icon, as the sidebar's tree does. */
+const TABLE_RUNNING_INSET = 26;
+const CARD_GRID = 'repeat(auto-fill, minmax(212px, 1fr))';
 const TABLE_COLUMNS =
   '36px minmax(160px, 1.3fr) minmax(200px, 2fr) minmax(120px, 1fr) minmax(90px, 0.8fr) 84px 112px';
 const COLUMN_LABELS: Record<HostsTableColumn, string> = {
@@ -91,6 +128,11 @@ const COLUMNS = Object.keys(COLUMN_LABELS) as HostsTableColumn[];
  * — the same hosts, the same clicks, the same menus — and the place to
  * arrange them: drag a host to another folder or another spot, alone or as a
  * selection, here or across to the sidebar.
+ *
+ * Like the sidebar it lists what runs on each of them beneath it: the Rex
+ * sessions its server keeps and the tabs of this window open to it. This
+ * computer and the Rex hosts that were only typed come first, since they have
+ * no folder to be filed under.
  */
 export function HostsViewImpl({ visible }: { visible: boolean }) {
   const { data: config, isSuccess: sshConfigReady } = useSshConfig();
@@ -114,6 +156,9 @@ export function HostsViewImpl({ visible }: { visible: boolean }) {
   const [focusedKey, setFocusedKey] = useState<string | undefined>();
   const [menu, setMenu] = useState<HostMenuState | null>(null);
   const [sessionsMenu, setSessionsMenu] = useState<HostSessionsMenuState | null>(null);
+  const [sessionMenu, setSessionMenu] = useState<SessionRowMenuState | null>(null);
+  const [rexHostMenu, setRexHostMenu] = useState<RexHostMenuState | null>(null);
+  const [shellMenu, setShellMenu] = useState<LocalShellMenuState | null>(null);
   // "Today" in the last-used column is settled once per look at the tab.
   const now = useMemo(() => (visible ? Date.now() : 0), [visible]);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -149,11 +194,23 @@ export function HostsViewImpl({ visible }: { visible: boolean }) {
       ),
     );
   }, [hosts, profiles, files, configPath, needle]);
+  // What runs on the hosts. Behind another tab the list keeps what it had.
+  const sessions = useSidebarSessions({ managed: allHosts, needle, hostMatches: matching, paused: !visible });
+  // A search also finds a host by what runs on it, which is then all it lists.
+  const foundBySessions = useMemo(
+    () =>
+      matching
+        ? new Set([...sessions.byKey].flatMap(([key, entry]) => (entry.rows.length > 0 ? [key] : [])))
+        : undefined,
+    [matching, sessions],
+  );
   const shows = useCallback(
-    (host: ManagedHost) =>
-      (kind === 'all' || managedHostKind(host) === kind) &&
-      (!matching || matching.has(managedHostKey(host))),
-    [kind, matching],
+    (host: ManagedHost) => {
+      if (kind !== 'all' && managedHostKind(host) !== kind) return false;
+      const key = managedHostKey(host);
+      return !matching || matching.has(key) || !!foundBySessions?.has(key);
+    },
+    [kind, matching, foundBySessions],
   );
   const kindCounts = useMemo(() => {
     const counts = new Map<HostKind, number>();
@@ -246,6 +303,77 @@ export function HostsViewImpl({ visible }: { visible: boolean }) {
     [],
   );
 
+  // What a host lists beneath itself. The tab has the room to show it all,
+  // so only a session with several terminals folds.
+  const { isExpanded: sessionExpanded, setExpanded: setSessionExpanded } = useSessionFolds(!!needle, needle);
+  const openSessionMenu = useCallback(
+    (node: SessionNode, position: { top: number; left: number }) => setSessionMenu({ node, position }),
+    [],
+  );
+  // Read when a row moves, so the rows keep one handler however the list changes.
+  const sessionsRef = useRef(sessions);
+  sessionsRef.current = sessions;
+  const moveSession = useCallback(
+    (node: SessionNode, delta: -1 | 1) => moveSessionRow(sessionsRef.current, node, delta),
+    [],
+  );
+  const rowHandlers = useMemo<SessionRowHandlers>(
+    () => ({
+      onOpen: openSessionRow,
+      onToggle: (row) => setSessionExpanded(row.key, !row.expanded),
+      onClose: closeSessionRow,
+      onMenu: openSessionMenu,
+      onMove: moveSession,
+    }),
+    [setSessionExpanded, openSessionMenu, moveSession],
+  );
+  // A host whose rows did not change keeps the object it had, and its card is left alone.
+  const runningBefore = useRef<ReadonlyMap<string, CardRunning>>(new Map());
+  const running = useMemo(() => {
+    const next = new Map<string, CardRunning>();
+    for (const [key, entry] of sessions.byKey) {
+      const rows = flattenSessionRows(entry.rows, sessionExpanded, { depth: 0 });
+      const before = runningBefore.current.get(key);
+      const same =
+        before &&
+        before.sessions === entry &&
+        before.openGesture === openGesture &&
+        before.handlers === rowHandlers &&
+        before.rows.length === rows.length &&
+        before.rows.every((row, index) => row.key === rows[index]!.key && row.expanded === rows[index]!.expanded);
+      next.set(key, same ? before : { sessions: entry, rows, openGesture, handlers: rowHandlers });
+    }
+    runningBefore.current = next;
+    return next;
+  }, [sessions, sessionExpanded, openGesture, rowHandlers]);
+  /** For what nothing runs on: it lists nothing, and still opens by the same clicks. */
+  const idle = useMemo<CardRunning>(
+    () => ({ rows: NO_ROWS, openGesture, handlers: rowHandlers }),
+    [openGesture, rowHandlers],
+  );
+
+  // This computer and the Rex hosts that are no saved host: no kind of saved
+  // host, so they show while every kind does.
+  const localEntry = sessions.byKey.get(LOCAL_ENVIRONMENT_KEY);
+  const localRexHidden = useRexHostsStore((state) => !!state.hosts[LOCAL_ENVIRONMENT_KEY]?.hidden);
+  const localShown =
+    kind === 'all' && (!needle || localRowMatches(needle) || (localEntry?.rows.length ?? 0) > 0);
+  const unsavedKeys = kind === 'all' ? sessions.unsaved : NO_UNSAVED;
+  const openLocalMenu = useCallback(
+    (position: { top: number; left: number }) => setShellMenu({ position, profile: null, wsl: false }),
+    [],
+  );
+  const openLocal = useCallback(() => void openLocalTerminal(), []);
+  const openLocalPlain = useCallback(() => void openLocalTerminal(undefined, { plain: true }), []);
+  const connectUnsaved = useCallback((host: EnvironmentHost, plain = false) => {
+    if (host.profile?.kind === 'ssh') connectTarget(host.profile.target, undefined, undefined, { plain });
+  }, []);
+  const openRexHostMenu = useCallback(
+    (host: EnvironmentHost, position: { top: number; left: number }) => setRexHostMenu({ host, position }),
+    [],
+  );
+  const saveRexHost = useSaveRexHost(allHosts);
+
   /**
    * The sidebar's click rules: Ctrl/Cmd-click toggles, Shift-click selects a
    * range, and a plain click connects — or selects, where hosts open on a
@@ -278,7 +406,8 @@ export function HostsViewImpl({ visible }: { visible: boolean }) {
             .getState()
             .tabs.some((tab) => tabHostKey(tab) === key);
           const repeat = gestureRef.current === 'click' && gesture.repeat;
-          if (!anchor || !hasSessions || gesture.newSession || repeat) connectManagedHost(host);
+          if (gesture.plain) connectManagedHost(host, undefined, { plain: true });
+          else if (!anchor || !hasSessions || gesture.newSession || repeat) connectManagedHost(host);
           else setSessionsMenu({ anchor, host, openedAt: performance.now() });
           return;
         }
@@ -330,6 +459,9 @@ export function HostsViewImpl({ visible }: { visible: boolean }) {
       clearSelection();
       return;
     }
+    // What a host lists has keys of its own, and what is no saved host is
+    // neither deleted nor part of the walk through them.
+    if ((event.target as HTMLElement).closest('[data-running-rows], [data-run-head]')) return;
     if (event.key === 'Delete' && !modifier) {
       const targets = selectedHosts.length > 0 ? selectedHosts : hostsOf(hostByKey, tabStop);
       if (targets.length === 0) return;
@@ -387,7 +519,12 @@ export function HostsViewImpl({ visible }: { visible: boolean }) {
     onDragStart: dnd.onDragStart,
     onDragEnd: dnd.onDragEnd,
     registerRef: registerRef(key),
+    running: running.get(key),
   });
+  const cards = mode === 'cards';
+  const sectionSx = { pt: cards ? 1 : 0, pb: cards ? 0.5 : 0 };
+  const gridSx = { display: 'grid', gridTemplateColumns: CARD_GRID, gap: 1 };
+  const RunItem = cards ? RunCard : RunTableRow;
 
   return (
     <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column', bgcolor: 'background.default' }}>
@@ -503,6 +640,55 @@ export function HostsViewImpl({ visible }: { visible: boolean }) {
             />
           ) : null}
 
+          {localShown ? (
+            <Box sx={sectionSx}>
+              {arranged ? <Heading icon={TerminalIcon} label="This computer" table={!cards} /> : null}
+              <Box sx={cards ? gridSx : undefined}>
+                <RunItem
+                  environmentKey={LOCAL_ENVIRONMENT_KEY}
+                  title="Local terminal"
+                  subtitle="Shell on this computer"
+                  icon={<TerminalIcon sx={{ fontSize: cards ? 17 : 16, color: 'text.secondary' }} />}
+                  plainLabel="New terminal"
+                  onOpen={openLocal}
+                  onPlain={openLocalPlain}
+                  onMenu={openLocalMenu}
+                  running={running.get(LOCAL_ENVIRONMENT_KEY) ?? idle}
+                />
+              </Box>
+            </Box>
+          ) : null}
+          {unsavedKeys.length > 0 ? (
+            <Box sx={sectionSx}>
+              {arranged ? (
+                <Heading
+                  icon={DnsOutlinedIcon}
+                  label="Rex hosts not saved"
+                  count={unsavedKeys.length}
+                  tooltip="Rex was found on them, but they are no saved hosts. Save one to file it in a folder."
+                  table={!cards}
+                />
+              ) : null}
+              <Box sx={cards ? gridSx : undefined}>
+                {unsavedKeys.map((key) => {
+                  const entry = running.get(key);
+                  const rex = entry?.sessions?.rex;
+                  return entry && rex ? (
+                    <UnsavedRexHost
+                      key={key}
+                      rex={rex}
+                      running={entry}
+                      cards={cards}
+                      onConnect={connectUnsaved}
+                      onSave={saveRexHost}
+                      onMenu={openRexHostMenu}
+                    />
+                  ) : null;
+                })}
+              </Box>
+            </Box>
+          ) : null}
+
           {arranged
             ? renderedSections.map(({ section, hosts: list }) => {
                 const style = sectionStyle(section);
@@ -511,7 +697,7 @@ export function HostsViewImpl({ visible }: { visible: boolean }) {
                   <Box
                     key={section.key}
                     data-section-key={section.key}
-                    sx={{ pt: mode === 'cards' ? 1 : 0, pb: mode === 'cards' ? 0.5 : 0 }}
+                    sx={sectionSx}
                   >
                     <SectionHeading
                       section={section}
@@ -522,14 +708,7 @@ export function HostsViewImpl({ visible }: { visible: boolean }) {
                       table={mode === 'table'}
                     />
                     {mode === 'cards' ? (
-                      <Box
-                        sx={{
-                          display: 'grid',
-                          gridTemplateColumns: 'repeat(auto-fill, minmax(212px, 1fr))',
-                          gap: 1,
-                          minHeight: list.length === 0 ? 36 : undefined,
-                        }}
-                      >
+                      <Box sx={{ ...gridSx, minHeight: list.length === 0 ? 36 : undefined }}>
                         {list.map((host) => {
                           const key = managedHostKey(host);
                           return <HostCard key={key} {...itemProps(host, key)} />;
@@ -586,7 +765,7 @@ export function HostsViewImpl({ visible }: { visible: boolean }) {
               action="Add your first host"
               onAction={() => setHostEditor({ mode: 'new' })}
             />
-          ) : shown === 0 ? (
+          ) : shown === 0 && !localShown && unsavedKeys.length === 0 ? (
             <EmptyState
               title="No hosts match."
               action={query.trim() ? `Add “${query.trim()}”` : undefined}
@@ -635,6 +814,28 @@ export function HostsViewImpl({ visible }: { visible: boolean }) {
         }}
       />
       <HostSessionsMenu menu={sessionsMenu} placement="right" onClose={() => setSessionsMenu(null)} />
+      <SessionRowMenu
+        menu={sessionMenu}
+        onClose={() => setSessionMenu(null)}
+        onOpen={openSessionRow}
+        onCloseTabs={closeSessionRow}
+        canMove={(node, delta) => canMoveSessionRow(sessions, node, delta)}
+        onMove={moveSession}
+      />
+      <RexHostMenu
+        menu={rexHostMenu}
+        sessions={rexHostMenu ? sessions.byKey.get(rexHostMenu.host.key) : undefined}
+        onClose={() => setRexHostMenu(null)}
+        onSave={saveRexHost}
+        onCloseTabs={(ids) => void requestCloseTabs(ids)}
+      />
+      <LocalShellContextMenu
+        menu={shellMenu}
+        onClose={() => setShellMenu(null)}
+        sessions={localEntry}
+        rexHidden={localRexHidden}
+        onShowRex={() => useRexHostsStore.getState().setHidden(LOCAL_ENVIRONMENT_KEY, false)}
+      />
     </Box>
   );
 }
@@ -783,9 +984,39 @@ function SectionHeading({
   accepting: boolean;
   table: boolean;
 }) {
-  const Icon = section.kind === 'folder' ? folderIcon(iconId, true) : DnsOutlinedIcon;
   return (
-    <Tooltip title={section.tooltip ?? ''} placement="top-start" enterDelay={600} disableInteractive>
+    <Heading
+      icon={section.kind === 'folder' ? folderIcon(iconId, true) : DnsOutlinedIcon}
+      label={section.label}
+      count={count}
+      tooltip={section.tooltip}
+      color={color}
+      accepting={accepting}
+      table={table}
+    />
+  );
+}
+
+/** What heads a group of the list: an icon, a name, and how many it shows. */
+function Heading({
+  icon: Icon,
+  label,
+  count,
+  tooltip,
+  color,
+  accepting = false,
+  table,
+}: {
+  icon: typeof DnsOutlinedIcon;
+  label: string;
+  count?: number;
+  tooltip?: string;
+  color?: string;
+  accepting?: boolean;
+  table: boolean;
+}) {
+  return (
+    <Tooltip title={tooltip ?? ''} placement="top-start" enterDelay={600} disableInteractive>
       <Box
         sx={(theme) => ({
           display: 'flex',
@@ -813,11 +1044,13 @@ function SectionHeading({
             whiteSpace: 'nowrap',
           }}
         >
-          {section.label}
+          {label}
         </Box>
-        <Box component="span" sx={{ fontSize: 11, color: 'text.secondary', fontVariantNumeric: 'tabular-nums' }}>
-          {count}
-        </Box>
+        {count === undefined ? null : (
+          <Box component="span" sx={{ fontSize: 11, color: 'text.secondary', fontVariantNumeric: 'tabular-nums' }}>
+            {count}
+          </Box>
+        )}
       </Box>
     </Tooltip>
   );
@@ -1011,7 +1244,205 @@ interface HostTableRowProps {
   onDragStart: (event: DragEvent<HTMLElement>, hostKey: string) => void;
   onDragEnd: () => void;
   registerRef: (element: HTMLElement | null) => void;
+  /** What runs on the host, listed beneath its row. */
+  running?: CardRunning;
 }
+
+/** A row of the table: a host's, or that of something else that opens like one. */
+function tableRowSx(selected: boolean) {
+  return [
+    (theme: Theme) => ({
+      display: 'grid',
+      gridTemplateColumns: TABLE_COLUMNS,
+      alignItems: 'center',
+      justifyContent: 'stretch',
+      justifyItems: 'stretch',
+      textAlign: 'left',
+      width: '100%',
+      height: TABLE_ROW_HEIGHT,
+      borderBottom: `1px solid ${theme.palette.divider}`,
+      bgcolor: selected ? alpha(theme.palette.primary.main, 0.1) : 'transparent',
+      cursor: 'pointer',
+      userSelect: 'none',
+      contentVisibility: 'auto',
+      containIntrinsicSize: `auto ${TABLE_ROW_HEIGHT}px`,
+      '&:hover': { bgcolor: selected ? alpha(theme.palette.primary.main, 0.14) : 'action.hover' },
+      '&.Mui-focusVisible': { outline: `2px solid ${theme.palette.primary.main}`, outlineOffset: -2 },
+      '&:hover .host-row-menu, & .host-row-menu:focus-visible': { opacity: 1 },
+    }),
+    revealRowActionsSx,
+  ] as const;
+}
+
+/** What runs on the host of a table row, beneath the host's name. */
+function TableRunningRows({ running }: { running: CardRunning | undefined }) {
+  if (!running || running.rows.length === 0) return null;
+  return (
+    <List
+      dense
+      disablePadding
+      data-running-rows
+      aria-label="What runs on it"
+      sx={(theme) => ({
+        pl: `${TABLE_RUNNING_INSET}px`,
+        pr: 0.5,
+        py: 0.25,
+        borderBottom: `1px solid ${theme.palette.divider}`,
+      })}
+    >
+      <SessionRows rows={running.rows} openGesture={running.openGesture} handlers={running.handlers} />
+    </List>
+  );
+}
+
+/** The icon of a table row, with the dot of a host that tabs are open to. */
+function TableIcon({ live, children }: { live?: 'connected' | 'connecting'; children: ReactNode }) {
+  return (
+    <Box sx={{ position: 'relative', display: 'flex', flexShrink: 0 }}>
+      {children}
+      {live ? (
+        <Box
+          sx={(theme) => ({
+            position: 'absolute',
+            right: -3,
+            bottom: -2,
+            width: 7,
+            height: 7,
+            borderRadius: '50%',
+            bgcolor: live === 'connected' ? 'success.main' : 'warning.main',
+            boxShadow: `0 0 0 2px ${theme.palette.background.default}`,
+          })}
+        />
+      ) : null}
+    </Box>
+  );
+}
+
+/**
+ * A table row for what is no saved host but has things running all the same:
+ * this computer, and a Rex host that was only typed. It opens and lists like
+ * a host's row; it is not selected, dragged or filed.
+ */
+const RunTableRow = memo(function RunTableRow({
+  environmentKey,
+  title,
+  subtitle,
+  icon,
+  plainLabel,
+  onOpen,
+  onPlain,
+  onMenu,
+  running,
+  note,
+}: RunItemProps) {
+  const liveTabs = running.sessions?.liveTabs ?? 0;
+  return (
+    <>
+      <ButtonBase
+        component="div"
+        data-run-head
+        aria-label={title}
+        onMouseEnter={() => void loadTerminalViewImpl()}
+        onFocus={() => void loadTerminalViewImpl()}
+        onClick={(event) => {
+          const clicks = event.detail;
+          if (running.openGesture === 'click' || clicks === 0 || clicks === 2) onOpen();
+        }}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          onMenu({ top: event.clientY, left: event.clientX });
+        }}
+        sx={tableRowSx(false)}
+      >
+        <span />
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0, pr: 1.5 }}>
+          <TableIcon live={liveTabs > 0 ? 'connected' : undefined}>{icon}</TableIcon>
+          <Box component="span" sx={{ ...cellSx, pr: 0, fontWeight: 450, color: 'sidebarInk' }}>
+            {title}
+          </Box>
+          <EnvironmentBadges hostKey={environmentKey} />
+        </Box>
+        <Box sx={{ ...cellSx, gridColumn: '3 / 7' }}>
+          <RunningLine text={subtitle} rex={running.sessions?.rex}>
+            {note}
+          </RunningLine>
+        </Box>
+        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 0.75, minWidth: 0 }}>
+          <RunningActions running={running} plainLabel={plainLabel} onNew={onOpen} onPlain={onPlain ?? onOpen} />
+          <IconButton
+            className="host-row-menu"
+            size="small"
+            tabIndex={-1}
+            aria-label={`Options for ${title}`}
+            onMouseDown={(event) => event.stopPropagation()}
+            onClick={(event) => {
+              event.stopPropagation();
+              const box = event.currentTarget.getBoundingClientRect();
+              onMenu({ top: box.bottom, left: box.left });
+            }}
+            sx={{ flexShrink: 0, p: 0.25, mr: 0.5, opacity: 0, transition: 'opacity 120ms ease' }}
+          >
+            <MoreVertIcon sx={{ fontSize: 15 }} />
+          </IconButton>
+        </Box>
+      </ButtonBase>
+      <TableRunningRows running={running} />
+    </>
+  );
+});
+
+/**
+ * A Rex host that is no saved host, as a card or as a row of the table. It
+ * has no folder to be listed in; saving it makes a host of it that has.
+ */
+const UnsavedRexHost = memo(function UnsavedRexHost({
+  rex,
+  running,
+  cards,
+  onConnect,
+  onSave,
+  onMenu,
+}: {
+  rex: RexListing;
+  running: CardRunning;
+  cards: boolean;
+  /** Click or Enter: open a tab to it. `plain` is an ordinary session, whatever new terminals are. */
+  onConnect: (host: EnvironmentHost, plain?: boolean) => void;
+  /** Save the destination as a host. */
+  onSave: (host: EnvironmentHost) => void;
+  onMenu: (host: EnvironmentHost, position: { top: number; left: number }) => void;
+}) {
+  const host = rex.host;
+  const Item = cards ? RunCard : RunTableRow;
+  return (
+    <Item
+      environmentKey={host.key}
+      title={host.label}
+      subtitle="Not saved"
+      icon={<DnsOutlinedIcon sx={{ fontSize: cards ? 17 : 16, color: host.color ?? 'text.secondary' }} />}
+      plainLabel="New session"
+      onOpen={() => onConnect(host)}
+      onPlain={() => onConnect(host, true)}
+      onMenu={(position) => onMenu(host, position)}
+      running={running}
+      note={
+        // Beside a mark that is spelled out there is no room for a second one: the menu saves too.
+        rexHostMarkSpeaks(rex) ? null : (
+          <span style={{ display: 'flex', flexShrink: 0 }} onMouseEnter={() => void loadHostEditorDialog()}>
+            <MarkLink
+              label={`Save ${host.label} as a host`}
+              tooltip="Save it as a host, so it can go in a folder"
+              onClick={() => onSave(host)}
+            >
+              Save as host
+            </MarkLink>
+          </span>
+        )
+      }
+    />
+  );
+});
 
 /** One host as a table row; the same clicks, menu and drag as a card. */
 const HostTableRow = memo(function HostTableRow({
@@ -1029,126 +1460,106 @@ const HostTableRow = memo(function HostTableRow({
   onDragStart,
   onDragEnd,
   registerRef,
+  running,
 }: HostTableRowProps) {
   const Icon = managedHostIcon(host);
   const color = host.entry.metadata?.color;
   const connected = live?.connected ?? 0;
   const connecting = live?.connecting ?? 0;
   const open = connected + connecting > 0;
+  const rex = running?.sessions?.rex;
   return (
-    <ButtonBase
-      component="div"
-      ref={registerRef}
-      data-host-key={hostKey}
-      aria-label={row.name}
-      aria-pressed={selected}
-      tabIndex={focused ? 0 : -1}
-      draggable
-      onDragStart={(event: DragEvent<HTMLElement>) => onDragStart(event, hostKey)}
-      onDragEnd={onDragEnd}
-      onClick={(event) =>
-        onActivate(host, event.currentTarget, {
-          newSession: event.shiftKey && event.detail === 0,
-          repeat: event.detail > 1,
-          clicks: event.detail,
-          toggleSelection: event.ctrlKey || event.metaKey,
-          extendSelection: event.shiftKey,
-        })
-      }
-      onMouseDown={(event) => {
-        if (event.button === 1) event.preventDefault();
-      }}
-      onAuxClick={(event) => {
-        if (event.button !== 1) return;
-        event.preventDefault();
-        onActivate(host, event.currentTarget, { newSession: true, repeat: false });
-      }}
-      onContextMenu={(event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        onMenu(host, event.currentTarget, { top: event.clientY, left: event.clientX });
-      }}
-      sx={(theme) => ({
-        display: 'grid',
-        gridTemplateColumns: TABLE_COLUMNS,
-        alignItems: 'center',
-        justifyContent: 'stretch',
-        justifyItems: 'stretch',
-        textAlign: 'left',
-        width: '100%',
-        height: TABLE_ROW_HEIGHT,
-        borderBottom: `1px solid ${theme.palette.divider}`,
-        bgcolor: selected ? alpha(theme.palette.primary.main, 0.1) : 'transparent',
-        opacity: dragging ? 0.4 : 1,
-        cursor: 'pointer',
-        userSelect: 'none',
-        contentVisibility: 'auto',
-        containIntrinsicSize: `auto ${TABLE_ROW_HEIGHT}px`,
-        '&:hover': { bgcolor: selected ? alpha(theme.palette.primary.main, 0.14) : 'action.hover' },
-        '&.Mui-focusVisible': { outline: `2px solid ${theme.palette.primary.main}`, outlineOffset: -2 },
-        '&:hover .host-row-menu, & .host-row-menu:focus-visible': { opacity: 1 },
-      })}
-    >
-      <Checkbox checked={selected} label={`Select ${row.name}`} onToggle={() => onToggleSelected(hostKey)} />
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0, pr: 1.5 }}>
-        <Box sx={{ position: 'relative', display: 'flex', flexShrink: 0 }}>
-          <Icon sx={{ fontSize: 16, color: color ?? 'text.secondary' }} />
-          {open ? (
-            <Box
-              sx={(theme) => ({
-                position: 'absolute',
-                right: -3,
-                bottom: -2,
-                width: 7,
-                height: 7,
-                borderRadius: '50%',
-                bgcolor: connected > 0 ? 'success.main' : 'warning.main',
-                boxShadow: `0 0 0 2px ${theme.palette.background.default}`,
-              })}
-            />
-          ) : null}
+    <Box data-host-key={hostKey} sx={{ opacity: dragging ? 0.4 : 1 }}>
+      <ButtonBase
+        component="div"
+        ref={registerRef}
+        aria-label={row.name}
+        aria-pressed={selected}
+        tabIndex={focused ? 0 : -1}
+        draggable
+        onDragStart={(event: DragEvent<HTMLElement>) => onDragStart(event, hostKey)}
+        onDragEnd={onDragEnd}
+        onClick={(event) =>
+          onActivate(host, event.currentTarget, {
+            newSession: event.shiftKey && event.detail === 0,
+            repeat: event.detail > 1,
+            clicks: event.detail,
+            toggleSelection: event.ctrlKey || event.metaKey,
+            extendSelection: event.shiftKey,
+          })
+        }
+        onMouseDown={(event) => {
+          if (event.button === 1) event.preventDefault();
+        }}
+        onAuxClick={(event) => {
+          if (event.button !== 1) return;
+          event.preventDefault();
+          onActivate(host, event.currentTarget, { newSession: true, repeat: false });
+        }}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          onMenu(host, event.currentTarget, { top: event.clientY, left: event.clientX });
+        }}
+        sx={tableRowSx(selected)}
+      >
+        <Checkbox checked={selected} label={`Select ${row.name}`} onToggle={() => onToggleSelected(hostKey)} />
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0, pr: 1.5 }}>
+          <TableIcon live={connected > 0 ? 'connected' : open ? 'connecting' : undefined}>
+            <Icon sx={{ fontSize: 16, color: color ?? 'text.secondary' }} />
+          </TableIcon>
+          <Box component="span" sx={{ ...cellSx, pr: 0, fontWeight: 450, color: 'sidebarInk' }}>
+            {row.name}
+          </Box>
+          <EnvironmentBadges hostKey={hostKey} />
         </Box>
-        <Box
-          component="span"
-          sx={{ ...cellSx, pr: 0, fontWeight: 450, color: 'sidebarInk' }}
-        >
-          {row.name}
+        {rex ? (
+          <Box sx={cellSx}>
+            <RunningLine text={row.address} rex={rex} />
+          </Box>
+        ) : (
+          <Box component="span" sx={cellSx}>{row.address}</Box>
+        )}
+        <Box component="span" sx={cellSx}>{row.folder}</Box>
+        <Box component="span" sx={cellSx}>{row.via}</Box>
+        <Box component="span" sx={cellSx}>{HOST_KIND_LABELS[row.kind]}</Box>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0 }}>
+          <Box
+            component="span"
+            sx={(theme) => ({
+              ...cellSx,
+              flex: 1,
+              pr: 0,
+              ...(open
+                ? { color: theme.palette.mode === 'dark' ? theme.palette.success.main : theme.palette.success.dark }
+                : {}),
+            })}
+          >
+            {open ? 'Open' : formatLastUsed(row.lastUsed, now)}
+          </Box>
+          <RunningActions
+            running={running}
+            plainLabel="New session"
+            onNew={() => onActivate(host, undefined, { newSession: true, repeat: false })}
+            onPlain={() => onActivate(host, undefined, { newSession: true, repeat: false, plain: true })}
+          />
+          <IconButton
+            className="host-row-menu"
+            size="small"
+            tabIndex={-1}
+            aria-label={`Options for ${row.name}`}
+            onMouseDown={(event) => event.stopPropagation()}
+            onClick={(event) => {
+              event.stopPropagation();
+              onMenu(host, event.currentTarget);
+            }}
+            sx={{ flexShrink: 0, p: 0.25, mr: 0.5, opacity: 0, transition: 'opacity 120ms ease' }}
+          >
+            <MoreVertIcon sx={{ fontSize: 15 }} />
+          </IconButton>
         </Box>
-        <EnvironmentBadges hostKey={hostKey} />
-      </Box>
-      <Box component="span" sx={cellSx}>{row.address}</Box>
-      <Box component="span" sx={cellSx}>{row.folder}</Box>
-      <Box component="span" sx={cellSx}>{row.via}</Box>
-      <Box component="span" sx={cellSx}>{HOST_KIND_LABELS[row.kind]}</Box>
-      <Box sx={{ display: 'flex', alignItems: 'center', minWidth: 0 }}>
-        <Box
-          component="span"
-          sx={(theme) => ({
-            ...cellSx,
-            flex: 1,
-            pr: 0.5,
-            ...(open
-              ? { color: theme.palette.mode === 'dark' ? theme.palette.success.main : theme.palette.success.dark }
-              : {}),
-          })}
-        >
-          {open ? 'Open' : formatLastUsed(row.lastUsed, now)}
-        </Box>
-        <IconButton
-          className="host-row-menu"
-          size="small"
-          tabIndex={-1}
-          aria-label={`Options for ${row.name}`}
-          onMouseDown={(event) => event.stopPropagation()}
-          onClick={(event) => {
-            event.stopPropagation();
-            onMenu(host, event.currentTarget);
-          }}
-          sx={{ flexShrink: 0, p: 0.25, mr: 0.5, opacity: 0, transition: 'opacity 120ms ease' }}
-        >
-          <MoreVertIcon sx={{ fontSize: 15 }} />
-        </IconButton>
-      </Box>
-    </ButtonBase>
+      </ButtonBase>
+      <TableRunningRows running={running} />
+    </Box>
   );
 });

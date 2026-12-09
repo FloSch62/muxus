@@ -26,6 +26,7 @@ import {
   withOptionValue,
 } from './advanced-options.js';
 import type { EnvironmentDiscoveryDraft, HostDraft } from './draft.js';
+import { ENVIRONMENTS_PANEL_LABEL } from '../../panel-names.js';
 import { usePrefsStore } from '../../state/prefs.js';
 
 /**
@@ -136,7 +137,7 @@ export function AdvancedSection({
       </Stack>
 
       <Stack spacing={1}>
-        <Typography variant="subtitle2">Containers & VMs</Typography>
+        <Typography variant="subtitle2">{ENVIRONMENTS_PANEL_LABEL}</Typography>
         <TextField
           select
           size="small"

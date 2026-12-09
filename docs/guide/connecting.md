@@ -266,8 +266,8 @@ other tabs still hold it. Once the replacement is up, new sessions to that host 
 instead of the old transport.
 
 The [workspace](workspaces.md) dialog reconnects selected ended sessions, all ended
-sessions, or force-reconnects every remote tab. Force reconnect ends live shells; use tmux
-or screen when remote programs must survive. Saved tunnels keep their existing
+sessions, or force-reconnects every remote tab. Force reconnect ends live shells; use tmux,
+screen or a [Rex session](rex.md) when remote programs must survive. Saved tunnels keep their existing
 connections: the replaced transport carries them until they stop, while new sessions and
 new tunnels use the replacement.
 

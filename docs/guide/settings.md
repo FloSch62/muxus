@@ -72,6 +72,8 @@ policy should not change under a running recorder.
   or a context menu.
 - **Open terminal links**: choose Alt or direct left click on every platform, plus Ctrl on
   Linux and Windows or Cmd on macOS. The gesture applies to both file paths and web URLs.
+  A web link to a far host's own port, such as `http://localhost:3000`, has that port
+  [forwarded first](tunnels.md#links-a-server-prints).
   Alt + left click is the default so ordinary clicks and double-clicks remain available for
   terminal text selection.
 - **Copy on select**, **OSC 52 clipboard writes** from terminal programs such as tmux and
@@ -183,7 +185,45 @@ an SSH host when a session to it connects, and marks it beside the host in the s
 Hosts that cannot run commands are never asked, and a host's own editor can switch it on
 or off for that host. **Refresh containers, clusters and VMs** asks again while sessions
 stay connected: every 30 seconds by default, from every 15 seconds to every 5 minutes, or
-**Only when connecting**. See [Containers & VMs](environments.md).
+**Only when connecting**. See [Workloads](environments.md).
+
+**Keep Rex sessions up to date** is on by default. Muxus connects in the background to the
+hosts whose [Rex sessions](rex.md) are in the sidebar, so the list shows what runs there
+now and a session opens at once. It never asks for a password or a host key that way: a
+host that would ask is connected when you open one of its sessions or click **Sign in**
+on its row.
+See [Staying up to date](rex.md#staying-up-to-date).
+
+**New terminals** chooses what opening a terminal starts, on this computer and on a host:
+
+- **Ask** (the default) opens a normal terminal, and the :material-plus: on a row asks
+  whether it should be a normal one or a Rex session. It asks only where the host can
+  start a Rex session; everywhere else it opens a normal terminal.
+- **Normal** opens a normal terminal, from the :material-plus: too.
+- **Rex sessions, where available** makes a terminal opened on a host Muxus has found Rex
+  on a Rex session of its own, which keeps running when its tab closes. The
+  :material-plus: starts one without asking. Everywhere else it is a normal terminal.
+
+See [New terminals as Rex sessions](rex.md#new-terminals-as-rex-sessions).
+
+**Links programs ask to open** chooses what happens when a program in a Rex terminal asks
+for a link to be opened on this computer, with `rex open` or by starting the terminal's
+`$BROWSER`, as command-line tools do to sign you in:
+
+- **Ask first** (the default) shows the link and the site it leads to, and opens it in
+  your browser when you agree. The question can be turned off from itself.
+- **Open in the browser** opens it without a question.
+- **Never** opens nothing and tells the program so.
+
+A port of a far host the link needs is forwarded to this computer for it. Only `http`
+and `https` links are ever opened. See
+[Links a program asks to open](rex.md#links-a-program-asks-to-open).
+
+**Confirm before ending a Rex session or terminal** is on by default. Ending a session,
+closing one of its windows and closing a terminal end the programs in them on the server,
+for every client, so Muxus asks first. **Don't ask again** in that question turns the
+setting off, and this switch turns it back on. Closing a tab never asks: it only
+detaches. See [Managing sessions](rex.md#managing-sessions).
 
 **Save new SSH hosts in** chooses where the host editor starts a new SSH host: **OpenSSH
 config** (the default) or **Muxus app data only**. The editor's **Save host in** field can

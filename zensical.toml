@@ -48,7 +48,8 @@ nav = [
     { "File browser (SFTP)" = "guide/files.md" },
     { "Remote editor" = "guide/editor.md" },
     { "Tunnels & port forwarding" = "guide/tunnels.md" },
-    { "Containers & VMs" = "guide/environments.md" },
+    { "Workloads" = "guide/environments.md" },
+    { "Rex sessions" = "guide/rex.md" },
     { "Host monitor" = "guide/host-monitor.md" },
     { "Graphical apps (X11)" = "guide/x11.md" },
     { "Command buttons & multi-exec" = "guide/commands.md" },
@@ -66,6 +67,7 @@ nav = [
     { "Privacy policy" = "privacy.md" },
   ] },
   { "Release notes" = [
+    { "0.17" = "release-notes/0.17.md" },
     { "0.16" = "release-notes/0.16.md" },
     { "0.15" = "release-notes/0.15.md" },
     { "0.14" = "release-notes/0.14.md" },

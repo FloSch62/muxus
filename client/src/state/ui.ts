@@ -16,7 +16,8 @@ export type HostEditorState =
       /** SSH gateway for a new gNMI or NETCONF host, e.g. the jump host of the SSH one it is for. */
       prefillGateway?: SshGateway;
       group?: string;
-      kind?: SavedHostProfile['kind'];
+      /** The kind of host to add, or `rex` for the Rex sessions of a host. */
+      kind?: SavedHostProfile['kind'] | 'rex';
       /** A new SSH host already filled in, e.g. a container found on a host. */
       draft?: HostDraft;
     }

@@ -76,6 +76,7 @@ import {
   requestLogSessionToFile,
   splitActivePane,
 } from '../session-actions.js';
+import { closeRexSessionTabs, rexSessionTabs } from '../rex-sessions.js';
 import { openDraggedHosts } from '../host-drop.js';
 import { useHostDragStore } from '../state/host-drag.js';
 import { useAllManagedHosts } from './sidebar/useAllManagedHosts.js';
@@ -405,6 +406,8 @@ export function TabStrip({
 
   const openMenu = (tab: TerminalTab, position: { top: number; left: number }) => setMenu({ position, tab });
   const menuTab = menu ? allTabs.find((t) => t.id === menu.tab.id) : undefined;
+  /** How many tabs of the window show the Rex session the menu's tab shows. */
+  const menuRexTabs = menuTab ? rexSessionTabs(allTabs, menuTab).length : 0;
   const editableMenuHost = menuTab?.profile
     ? editableManagedHostForProfile(
         menuTab.profile,
@@ -1641,6 +1644,21 @@ export function TabStrip({
           </ListItemIcon>
           <ListItemText>Close tabs to the right</ListItemText>
         </MenuItem>
+        {menuRexTabs > 1 ? (
+          <MenuItem
+            onClick={() => {
+              if (menuTab) void closeRexSessionTabs(menuTab.id);
+              setMenu(null);
+            }}
+          >
+            <ListItemIcon>
+              <CloseIcon fontSize="small" />
+            </ListItemIcon>
+            <ListItemText secondary="The session keeps running">
+              Close the {menuRexTabs} tabs of this Rex session
+            </ListItemText>
+          </MenuItem>
+        ) : null}
       </Menu>
 
       <Dialog open={!!renaming} onClose={() => setRenaming(null)} maxWidth="xs" fullWidth>

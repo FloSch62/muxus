@@ -361,6 +361,17 @@ describe('workspace restoration', () => {
     ]);
   });
 
+  it('remembers whether a reconnect was the tab’s own doing or asked for', () => {
+    const id = useTabsStore.getState().open({ kind: 'ssh', target: 'web-01', useConfig: true }, 'web-01');
+    const tab = () => useTabsStore.getState().tabs.find((candidate) => candidate.id === id)!;
+    useTabsStore.getState().update(id, { status: 'closed' });
+    useTabsStore.getState().reconnect([id], { unattended: true });
+    expect(tab()).toMatchObject({ status: 'connecting', reconnectRequest: 1, reconnectUnattended: true });
+    useTabsStore.getState().update(id, { status: 'closed' });
+    useTabsStore.getState().reconnect([id]);
+    expect(tab()).toMatchObject({ reconnectRequest: 2, reconnectUnattended: false });
+  });
+
   it('reconnects only selected ended sessions', () => {
     useTabsStore.getState().restore({
       version: 1,
@@ -1777,7 +1788,7 @@ describe('the host monitor tab', () => {
     const state = useTabsStore.getState();
     expect(state.activeId).toBe(hostsId);
     expect(state.tabs.map((tab) => tab.view)).toEqual(['monitor', 'hosts']);
-    expect(state.tabs[1]).toMatchObject({ title: 'Hosts', profile: null, status: 'idle' });
+    expect(state.tabs[1]).toMatchObject({ title: 'Sessions', profile: null, status: 'idle' });
     expect(isEmptyTab(state.tabs[1]!)).toBe(false);
   });
 

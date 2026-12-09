@@ -24,7 +24,6 @@ import AddIcon from '@mui/icons-material/Add';
 import BoltIcon from '@mui/icons-material/Bolt';
 import DnsOutlinedIcon from '@mui/icons-material/DnsOutlined';
 import SearchIcon from '@mui/icons-material/Search';
-import TerminalIcon from '@mui/icons-material/Terminal';
 import { useQueryClient } from '@tanstack/react-query';
 import type { SavedHostProfile, SshHostEntry } from '@muxus/shared';
 import {
@@ -47,6 +46,7 @@ import { tabHostKey } from '../host-sessions.js';
 import { hostOrderAfterDrop } from '../host-organization.js';
 import {
   buildHostTree,
+  flattenSessionRows,
   folderKey,
   folderParentPath,
   folderSegments,
@@ -70,20 +70,23 @@ import {
 } from '../host-views.js';
 import { hostFolderLabel } from '../hosts-table.js';
 import { useWslShellProfiles } from '../local-shell-launchers.js';
+import { canMoveSessionRow, closeSessionRow, moveSessionRow, openSessionRow } from '../session-row-actions.js';
 import {
   connectManagedHost,
   connectTarget,
   isQuickConnectTarget,
-  openLocalShellProfile,
-  openLocalTerminal,
+  requestCloseTabs,
 } from '../session-actions.js';
+import { narrowHostGroups, type SessionNode } from '../sidebar-sessions.js';
 import {
   loadHostEditorDialog,
   loadSidebarMenus,
   loadTerminalViewImpl,
 } from '../lazy-features.js';
 import { confirmAction } from '../state/dialogs.js';
-import { usePrefsStore } from '../state/prefs.js';
+import { LOCAL_ENVIRONMENT_KEY, type EnvironmentHost } from '../state/environments.js';
+import { usePrefsStore, type LocalShellProfileConfig } from '../state/prefs.js';
+import { useRexHostsStore } from '../state/rex-hosts.js';
 import { useTabsStore } from '../state/tabs.js';
 import { openScriptsFor } from '../scripts/script-jobs.js';
 import { useUiStore } from '../state/ui.js';
@@ -94,17 +97,24 @@ import type { FolderMenuState } from './sidebar/FolderContextMenu.js';
 import type { HostMenuState } from './sidebar/HostContextMenu.js';
 import type { HostSessionsMenuState } from './sidebar/HostSessionsMenu.js';
 import type { LocalShellMenuState } from './sidebar/LocalShellContextMenu.js';
-import { LocalShellIcon } from './LocalShellIcon.js';
-import { EnvironmentBadges } from './environments/EnvironmentBadges.js';
-import { LOCAL_ENVIRONMENT_KEY } from '../state/environments.js';
-import { HostTree, type HostTreeHandle } from './sidebar/HostTree.js';
+import { HostTree, type HostTreeHandle, type TreeSessionsBinding } from './sidebar/HostTree.js';
 import { HostViewBar } from './sidebar/HostViewBar.js';
 import { SelectionBar } from './sidebar/SelectionBar.js';
+import type { RexHostMenuState, SessionRowMenuState } from './sidebar/SessionRowMenu.js';
+import {
+  LocalTerminalRows,
+  UnsavedRexHosts,
+  type SessionRowHandlers,
+  type UnsavedRexHost,
+} from './sidebar/SidebarPinnedRows.js';
 import type { LaunchTarget } from './sidebar/LaunchGroupDialog.js';
 import { useAllManagedHosts } from './sidebar/useAllManagedHosts.js';
 import { useFolderPrefs } from './sidebar/useFolderPrefs.js';
 import { useLiveHostCounts } from './sidebar/useLiveHostCounts.js';
 import { useHostActions } from './sidebar/useHostActions.js';
+import { useSaveRexHost } from './sidebar/useSaveRexHost.js';
+import { useSessionFolds } from './sidebar/useSessionFolds.js';
+import { useSidebarSessions } from './sidebar/useSidebarSessions.js';
 import { useTreeDnd, type FolderPlacement } from './sidebar/useTreeDnd.js';
 import { layout } from '../theme.js';
 
@@ -114,7 +124,14 @@ const SidebarMenus = lazy(() =>
 
 const EMPTY_HOSTS: SshHostEntry[] = [];
 const EMPTY_PROFILES: SavedHostProfile[] = [];
+const EMPTY_SHELLS: LocalShellProfileConfig[] = [];
 const EMPTY_KEYS: ReadonlySet<string> = new Set();
+const NO_ROWS: readonly VisibleNode[] = [];
+
+/** The fold of the group of Rex hosts that are no sidebar hosts, kept where the hosts' folds are. */
+const UNSAVED_REX_KEY = 'section:rex-unsaved';
+
+/** How long a host that was being saved may take to show up among the hosts. */
 
 /** The fixed rows above the tree share the tree rows' exact geometry. */
 const fixedRowSx = [treeRowSx(0, undefined), { gap: 0.75 }] as const;
@@ -152,8 +169,15 @@ export const SessionSidebar = memo(function SessionSidebar() {
   const [panelMenu, setPanelMenu] = useState<{ top: number; left: number } | null>(null);
   const [addMenu, setAddMenu] = useState<HTMLElement | null>(null);
   const [shellMenu, setShellMenu] = useState<LocalShellMenuState | null>(null);
+  const [sessionMenu, setSessionMenu] = useState<SessionRowMenuState | null>(null);
+  const [rexHostMenu, setRexHostMenu] = useState<RexHostMenuState | null>(null);
   const [launchTarget, setLaunchTarget] = useState<LaunchTarget | null>(null);
-  /** Folders collapsed during a search; discarded when the query changes. */
+  /** Only the rows something runs on: a Rex session, or a tab of this window. */
+  const [activeOnly, setActiveOnly] = useState(false);
+  /**
+   * Rows folded while the list is narrowed, by a search or to what runs;
+   * discarded when what it is narrowed to changes.
+   */
   const [searchCollapsed, setSearchCollapsed] = useState<ReadonlySet<string>>(EMPTY_KEYS);
   /** Sections of the flat list folded away; they start open. */
   const [collapsedSections, setCollapsedSections] = useState<ReadonlySet<string>>(EMPTY_KEYS);
@@ -189,10 +213,46 @@ export const SessionSidebar = memo(function SessionSidebar() {
     [localShellProfiles, wslShellProfiles, needle],
   );
 
-  const groups = useMemo(
-    () => groupManagedHosts(hosts, profiles, config?.files ?? [], config?.path, needle),
-    [hosts, profiles, config?.files, config?.path, needle],
+  const allGroups = useMemo(
+    () => groupManagedHosts(hosts, profiles, config?.files ?? [], config?.path),
+    [hosts, profiles, config?.files, config?.path],
   );
+  const matchedGroups = useMemo(
+    () =>
+      needle
+        ? groupManagedHosts(hosts, profiles, config?.files ?? [], config?.path, needle)
+        : allGroups,
+    [allGroups, hosts, profiles, config?.files, config?.path, needle],
+  );
+  // The hosts the search finds by themselves; what runs on them is all listed.
+  const hostMatches = useMemo(
+    () =>
+      needle
+        ? new Set(matchedGroups.flatMap((group) => group.hosts.map(managedHostKey)))
+        : undefined,
+    [needle, matchedGroups],
+  );
+  const sessions = useSidebarSessions({ managed: allHosts, needle, hostMatches });
+  /**
+   * A search also finds a host by what runs on it, a session's name or the
+   * program in one of its terminals, and the list can be narrowed to the hosts
+   * something runs on at all.
+   */
+  const groups = useMemo(() => {
+    let keep: Set<string> | undefined;
+    if (hostMatches) {
+      const found = [...sessions.byKey]
+        .filter(([key, entry]) => entry.rows.length > 0 && !hostMatches.has(key))
+        .map(([key]) => key);
+      // Nothing more than the hosts themselves: the search's own grouping stands.
+      if (found.length === 0 && !activeOnly) return matchedGroups;
+      keep = new Set([...hostMatches, ...found]);
+    }
+    if (activeOnly) {
+      keep = new Set([...sessions.active].filter((key) => !keep || keep.has(key)));
+    }
+    return keep ? narrowHostGroups(allGroups, keep) : allGroups;
+  }, [activeOnly, allGroups, hostMatches, matchedGroups, sessions]);
   const tree = useMemo(
     () =>
       buildHostTree(groups, {
@@ -262,16 +322,18 @@ export const SessionSidebar = memo(function SessionSidebar() {
   } = useHostActions(hostByKey, clearSelection);
 
   const filtering = !!needle;
+  // Either way the tree holds only some of the hosts.
+  const narrowed = filtering || activeOnly;
   // Both catalogs must be complete before an order can be persisted: writing
   // a partial list would leave the omitted source carrying conflicting ranks.
   const hostCatalogsReady = sshConfigReady && savedProfilesReady;
-  const reorderEnabled = hostCatalogsReady && !filtering && !mutating;
+  const reorderEnabled = hostCatalogsReady && !narrowed && !mutating;
   useEffect(() => {
     setSearchCollapsed(EMPTY_KEYS);
-  }, [needle]);
+  }, [needle, activeOnly]);
   // Folder edits rewrite paths across hosts the filter may be hiding, so they
   // are only offered against the full list.
-  const folderEditsEnabled = hostCatalogsReady && !filtering && !mutating;
+  const folderEditsEnabled = hostCatalogsReady && !narrowed && !mutating;
 
   const alphabetizeHosts = useCallback(
     (items: readonly ManagedHost[]) => {
@@ -345,9 +407,9 @@ export const SessionSidebar = memo(function SessionSidebar() {
   // A folder in scope that is gone — deleted, renamed, emptied — leaves the
   // list at the top; say so, or the bar would name a folder that no longer is.
   useEffect(() => {
-    if (!hostCatalogsReady || filtering || hostView !== 'scope') return;
+    if (!hostCatalogsReady || narrowed || hostView !== 'scope') return;
     if (scope.path !== scopePath) setScopePath(scope.path);
-  }, [hostCatalogsReady, filtering, hostView, scope.path, scopePath, setScopePath]);
+  }, [hostCatalogsReady, narrowed, hostView, scope.path, scopePath, setScopePath]);
 
   const dnd = useTreeDnd({
     tree,
@@ -423,6 +485,10 @@ export const SessionSidebar = memo(function SessionSidebar() {
       // The second click of a double-click on a host that had nothing open
       // finds the tab the first click just made; connecting again lets the
       // launch guard swallow it rather than answering with a menu.
+      if (gesture.plain) {
+        connectManagedHost(host, undefined, { plain: true });
+        return;
+      }
       if (!anchor || !hasSessions || gesture.newSession || gesture.repeat) {
         connectManagedHost(host);
         return;
@@ -453,15 +519,16 @@ export const SessionSidebar = memo(function SessionSidebar() {
    * non-matching hosts, so "expand what contains a hit" is just "expand all" —
    * and collapses made during the search live in a scratch set. The persisted
    * layer is never written to while filtering, so clearing the box restores
-   * exactly the shape the sidebar had before.
+   * exactly the shape the sidebar had before. Narrowing to what runs opens the
+   * folders the same way.
    */
   const isExpanded = useCallback(
-    (key: string) => (filtering ? !searchCollapsed.has(key) : folders.isExpanded(key)),
-    [filtering, searchCollapsed, folders],
+    (key: string) => (narrowed ? !searchCollapsed.has(key) : folders.isExpanded(key)),
+    [narrowed, searchCollapsed, folders],
   );
   const setCollapsedKeys = useCallback(
     (keys: readonly string[], collapsed: boolean) => {
-      if (filtering) {
+      if (narrowed) {
         setSearchCollapsed((current) => {
           const next = new Set(current);
           for (const key of keys) {
@@ -479,12 +546,110 @@ export const SessionSidebar = memo(function SessionSidebar() {
       }
       setPrefs({ sidebarCollapsedFolders: [...next] });
     },
-    [filtering, setPrefs],
+    [narrowed, setPrefs],
   );
   const setExpanded = useCallback(
     (key: string, expanded: boolean) => setCollapsedKeys([key], !expanded),
     [setCollapsedKeys],
   );
+
+  // What a host lists beneath itself folds apart from the folders.
+  const { isExpanded: sessionsExpanded, setExpanded: setSessionsExpanded } = useSessionFolds(
+    filtering,
+    `${needle}\n${activeOnly}`,
+  );
+
+  const openSessionMenu = useCallback(
+    (node: SessionNode, position: { top: number; left: number }) => setSessionMenu({ node, position }),
+    [],
+  );
+  // Read when a row moves, so the rows keep one handler however the list changes.
+  const sessionsRef = useRef(sessions);
+  sessionsRef.current = sessions;
+  const moveSession = useCallback(
+    (node: SessionNode, delta: -1 | 1) => moveSessionRow(sessionsRef.current, node, delta),
+    [],
+  );
+  const treeSessions = useMemo<TreeSessionsBinding>(
+    () => ({
+      byKey: sessions.byKey,
+      isExpanded: sessionsExpanded,
+      setExpanded: setSessionsExpanded,
+      onOpen: openSessionRow,
+      onClose: closeSessionRow,
+      onMenu: openSessionMenu,
+      onMove: moveSession,
+    }),
+    [sessions.byKey, sessionsExpanded, setSessionsExpanded, openSessionMenu, moveSession],
+  );
+  const toggleSessionRow = useCallback(
+    (row: VisibleNode) => setSessionsExpanded(row.key, !row.expanded),
+    [setSessionsExpanded],
+  );
+  const pinnedRowHandlers = useMemo<SessionRowHandlers>(
+    () => ({
+      onOpen: openSessionRow,
+      onToggle: toggleSessionRow,
+      onClose: closeSessionRow,
+      onMenu: openSessionMenu,
+      onMove: moveSession,
+    }),
+    [toggleSessionRow, openSessionMenu, moveSession],
+  );
+
+  // This computer, above the tree: the shells it starts and what runs here.
+  const localSessions = sessions.byKey.get(LOCAL_ENVIRONMENT_KEY);
+  const localRexHidden = useRexHostsStore((state) => !!state.hosts[LOCAL_ENVIRONMENT_KEY]?.hidden);
+  const localExpanded = sessionsExpanded(LOCAL_ENVIRONMENT_KEY);
+  const localRows = useMemo(
+    () =>
+      localSessions && localExpanded
+        ? flattenSessionRows(localSessions.rows, sessionsExpanded, { depth: 1 })
+        : NO_ROWS,
+    [localSessions, localExpanded, sessionsExpanded],
+  );
+  const toggleLocal = useCallback(
+    () => setSessionsExpanded(LOCAL_ENVIRONMENT_KEY, !localExpanded),
+    [setSessionsExpanded, localExpanded],
+  );
+  // Narrowed to what runs, the shells that could be started are not it.
+  const shownLocalShellProfiles = activeOnly ? EMPTY_SHELLS : visibleLocalShellProfiles;
+  const localShown = !activeOnly || sessions.active.has(LOCAL_ENVIRONMENT_KEY);
+
+  // Rex hosts that are no hosts of the sidebar, in a group of their own.
+  const unsavedHosts = useMemo<UnsavedRexHost[]>(
+    () =>
+      sessions.unsaved.flatMap((key): UnsavedRexHost[] => {
+        const entry = sessions.byKey.get(key);
+        if (!entry?.rex) return [];
+        if (activeOnly && !sessions.active.has(key)) return [];
+        const expanded = entry.rows.length > 0 ? sessionsExpanded(key) : undefined;
+        return [
+          {
+            key,
+            sessions: entry,
+            expanded,
+            rows: expanded ? flattenSessionRows(entry.rows, sessionsExpanded, { depth: 1 }) : NO_ROWS,
+          },
+        ];
+      }),
+    [sessions, activeOnly, sessionsExpanded],
+  );
+  const unsavedOpen = sessionsExpanded(UNSAVED_REX_KEY);
+  const toggleUnsaved = useCallback(
+    () => setSessionsExpanded(UNSAVED_REX_KEY, !unsavedOpen),
+    [setSessionsExpanded, unsavedOpen],
+  );
+  const connectUnsaved = useCallback((host: EnvironmentHost, plain = false) => {
+    if (host.profile?.kind === 'ssh') connectTarget(host.profile.target, undefined, undefined, { plain });
+  }, []);
+  const openRexHostMenu = useCallback(
+    (host: EnvironmentHost, position: { top: number; left: number }) =>
+      setRexHostMenu({ host, position }),
+    [],
+  );
+
+  const saveRexHost = useSaveRexHost(allHosts);
 
   // Sections of the flat list fold in place and are never persisted. The
   // folders of the scope view do not unfold at all: opening one steps into it.
@@ -591,7 +756,11 @@ export const SessionSidebar = memo(function SessionSidebar() {
     ? siblingHostKeys(folderMenu.node).length
     : 0;
 
+  const toggleActiveOnly = useCallback(() => setActiveOnly((only) => !only), []);
   const empty = hosts.length === 0 && profiles.length === 0;
+  // What a search or the narrowing to what runs found above the tree.
+  const pinnedFound =
+    unsavedHosts.length > 0 || (localShown && (localSessions?.rows.length ?? 0) > 0);
   // Hover cards open toward the panes, wherever the sidebar docks.
   const onRight = sidebarPosition === 'right';
   const hoverPlacement = onRight ? 'left' : 'right';
@@ -680,7 +849,8 @@ export const SessionSidebar = memo(function SessionSidebar() {
         onGroupingChange={(sidebarHostGrouping) => setPrefs({ sidebarHostGrouping })}
         scopePath={filtering ? '' : scope.path}
         onScopeChange={setScopePath}
-        summary={hostSummary(allHosts.length, liveKeys.size)}
+        summary={hostSummary(allHosts.length)}
+        active={{ count: sessions.active.size, only: activeOnly, onToggle: toggleActiveOnly }}
         onOpenHostsTab={() => useTabsStore.getState().openHosts()}
       />
 
@@ -701,68 +871,20 @@ export const SessionSidebar = memo(function SessionSidebar() {
         }}
       >
         <List dense disablePadding>
-          <ListItemButton
-            component="li"
-            aria-label="Local terminal"
-            sx={fixedRowSx}
-            onMouseEnter={() => void loadTerminalViewImpl()}
-            onFocus={() => void loadTerminalViewImpl()}
-            onClick={(event) => {
-              if (clickOpensRow(event.detail, openGesture)) openLocalTerminal();
-            }}
-            onContextMenu={(event) => {
-              event.preventDefault();
-              event.stopPropagation();
-              setShellMenu({
-                position: { top: event.clientY, left: event.clientX },
-                profile: null,
-                wsl: false,
-              });
-            }}
-          >
-            <TerminalIcon sx={{ fontSize: 16, flexShrink: 0, color: 'text.secondary' }} />
-            <Box component="span" sx={{ ...treeLabelSx, minWidth: 0, flex: 1 }}>
-              Local terminal
-            </Box>
-            <EnvironmentBadges hostKey={LOCAL_ENVIRONMENT_KEY} />
-          </ListItemButton>
-          {visibleLocalShellProfiles.map((profile) => (
-            <Tooltip
-              key={profile.id}
-              title={[profile.shell || 'Automatic shell', ...profile.args].join(' ')}
-              placement={hoverPlacement}
-            >
-              <ListItemButton
-                component="li"
-                sx={[...fixedRowSx, { pl: 3 }]}
-                onMouseEnter={() => void loadTerminalViewImpl()}
-                onFocus={() => void loadTerminalViewImpl()}
-                onClick={(event) => {
-                  if (clickOpensRow(event.detail, openGesture)) openLocalShellProfile(profile);
-                }}
-                onContextMenu={(event) => {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  setShellMenu({
-                    position: { top: event.clientY, left: event.clientX },
-                    profile,
-                    wsl: wslShellProfiles.includes(profile),
-                  });
-                }}
-              >
-                <LocalShellIcon
-                  launch={profile}
-                  size={15}
-                  fallback={
-                    <TerminalIcon sx={{ fontSize: 15, flexShrink: 0, color: 'text.secondary' }} />
-                  }
-                />
-                <Box component="span" sx={{ ...treeLabelSx, minWidth: 0 }}>
-                  {profile.name.trim() || 'Unnamed shell'}
-                </Box>
-              </ListItemButton>
-            </Tooltip>
-          ))}
+          {localShown ? (
+            <LocalTerminalRows
+              openGesture={openGesture}
+              hoverPlacement={hoverPlacement}
+              launchers={shownLocalShellProfiles}
+              wslLaunchers={wslShellProfiles}
+              sessions={localSessions}
+              expanded={localExpanded}
+              onToggle={toggleLocal}
+              rows={localRows}
+              handlers={pinnedRowHandlers}
+              onShellMenu={setShellMenu}
+            />
+          ) : null}
           {quickConnectable && (
             <ListItemButton
               component="li"
@@ -782,6 +904,18 @@ export const SessionSidebar = memo(function SessionSidebar() {
             </ListItemButton>
           )}
         </List>
+
+        <UnsavedRexHosts
+          hosts={unsavedHosts}
+          open={unsavedOpen}
+          onToggleOpen={toggleUnsaved}
+          onToggleHost={setSessionsExpanded}
+          openGesture={openGesture}
+          handlers={pinnedRowHandlers}
+          onConnect={connectUnsaved}
+          onSave={saveRexHost}
+          onMenu={openRexHostMenu}
+        />
 
         {config?.error && (
           <Alert severity="warning" sx={{ mx: 1, my: 0.5, py: 0, fontSize: 12 }}>
@@ -825,6 +959,7 @@ export const SessionSidebar = memo(function SessionSidebar() {
           }
           hoverPlacement={hoverPlacement}
           dnd={dnd.binding}
+          sessions={treeSessions}
         />
 
         {empty && (
@@ -845,7 +980,17 @@ export const SessionSidebar = memo(function SessionSidebar() {
             </Button>
           </Stack>
         )}
-        {!empty && tree.hosts.length === 0 ? (
+        {!empty && tree.hosts.length === 0 && !filtering && activeOnly && !pinnedFound ? (
+          <Stack spacing={1.5} sx={{ alignItems: 'center', p: 2, textAlign: 'center' }}>
+            <Typography variant="body2" color="textSecondary">
+              Nothing is running.
+            </Typography>
+            <Button size="small" variant="outlined" onClick={toggleActiveOnly}>
+              Show every host
+            </Button>
+          </Stack>
+        ) : null}
+        {!empty && tree.hosts.length === 0 && (filtering || !activeOnly) && !pinnedFound ? (
           // Nothing matched is the moment you are most likely to want the host
           // you just typed, so offer to save it rather than only saying no.
           <Stack spacing={1.5} sx={{ alignItems: 'center', p: 2, textAlign: 'center' }}>
@@ -878,7 +1023,15 @@ export const SessionSidebar = memo(function SessionSidebar() {
         />
       ) : null}
 
-      {(menu || sessionsMenu || folderMenu || panelMenu || shellMenu || launchTarget || addMenu) && (
+      {(menu ||
+        sessionsMenu ||
+        folderMenu ||
+        panelMenu ||
+        shellMenu ||
+        launchTarget ||
+        addMenu ||
+        sessionMenu ||
+        rexHostMenu) && (
         <Suspense fallback={null}>
           <SidebarMenus
             host={{
@@ -958,7 +1111,28 @@ export const SessionSidebar = memo(function SessionSidebar() {
               onMoveSidebar: () =>
                 setPrefs({ sidebarPosition: onRight ? 'left' : 'right' }),
             }}
-            shell={{ menu: shellMenu, onClose: () => setShellMenu(null) }}
+            shell={{
+              menu: shellMenu,
+              onClose: () => setShellMenu(null),
+              sessions: localSessions,
+              rexHidden: localRexHidden,
+              onShowRex: () => useRexHostsStore.getState().setHidden(LOCAL_ENVIRONMENT_KEY, false),
+            }}
+            session={{
+              menu: sessionMenu,
+              onClose: () => setSessionMenu(null),
+              onOpen: openSessionRow,
+              onCloseTabs: closeSessionRow,
+              canMove: (node, delta) => canMoveSessionRow(sessions, node, delta),
+              onMove: moveSession,
+            }}
+            rexHost={{
+              menu: rexHostMenu,
+              sessions: rexHostMenu ? sessions.byKey.get(rexHostMenu.host.key) : undefined,
+              onClose: () => setRexHostMenu(null),
+              onSave: saveRexHost,
+              onCloseTabs: (ids) => void requestCloseTabs(ids),
+            }}
             launch={{ target: launchTarget, onClose: () => setLaunchTarget(null) }}
             add={{
               anchor: addMenu,
@@ -975,10 +1149,9 @@ export const SessionSidebar = memo(function SessionSidebar() {
   );
 });
 
-/** "13 hosts · 3 open": what the bar above the tree says. */
-function hostSummary(total: number, open: number): string {
-  const hosts = `${total} host${total === 1 ? '' : 's'}`;
-  return open > 0 ? `${hosts} · ${open} open` : hosts;
+/** "13 hosts": what the bar above the tree says. */
+function hostSummary(total: number): string {
+  return `${total} host${total === 1 ? '' : 's'}`;
 }
 
 /** Depth-first walk of every container, so sibling lookups can scan once. */

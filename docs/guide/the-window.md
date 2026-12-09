@@ -42,9 +42,9 @@ rail. ++ctrl+b++ and the menu button in the top bar hide the whole sidebar.
 
 | Rail | What it does |
 | --- | --- |
-| :material-server-outline: **Hosts** | The saved hosts, described below |
+| :material-server-outline: **Sessions** | The saved hosts, described below, and the [Rex sessions](rex.md) that run on them |
 | :material-folder-outline: **File browser** | The [file browser](files.md) of the active SSH session, which can also [fill the window](files.md#full-size) |
-| :material-cube-outline: **Containers & VMs** | The [containers and VMs](environments.md) of this computer and every connected host, with each host's listening ports |
+| :material-cube-outline: **Workloads** | The [containers, clusters and VMs](environments.md) of this computer and every connected host, with each host's listening ports |
 | :material-swap-horizontal: **Port forwarding** | Saved [tunnels](tunnels.md) and the forwards on live connections; the badge counts forwards and turns amber while a tunnel [reconnects or could not start](tunnels.md#starting-with-muxus-and-reconnecting) |
 | :material-pulse: **Host monitor** | The [host monitor](host-monitor.md): statistics of every connected host in one tab |
 | :material-history: **Session history** | [Session history](session-history.md) |
@@ -56,11 +56,14 @@ rail. ++ctrl+b++ and the menu button in the top bar hide the whole sidebar.
 While the rail is not pinned, pointing at an icon shows its label. The arrow keys move
 between the four panels once one of their icons has focus.
 
-The hosts panel presents saved hosts as a tree: OpenSSH `Host` blocks grouped by the file
+The sessions panel presents saved hosts as a tree: OpenSSH `Host` blocks grouped by the file
 they came from, plus user-defined folders, colours and icons. A green dot marks a host with
 a live session, and a hover card shows the address, jump chain, key and auto-started
-forwards. Clicking a host that already has tabs open lists them so you can jump back to
-one or start another ([host rows](hosts.md#host-rows)). Hosts can also
+forwards. A host with tabs open lists them beneath itself, with its
+[Rex sessions](rex.md), and **_n_ active** narrows the tree to the hosts something runs on
+([what runs on a host](hosts.md#what-runs-on-a-host)). Clicking a host that already has
+tabs open lists them too, so you can jump back to one or start another
+([host rows](hosts.md#host-rows)). Hosts can also
 [open with a double-click](hosts.md#opening-with-a-double-click), leaving a single click to
 select them. The strip under the search box switches the tree for a
 [flat list or one folder at a time](hosts.md#other-layouts), and opens the hosts as a
@@ -70,13 +73,13 @@ The box at the top both filters and connects. Type an alias to filter, or `user@
 to dial a target that is not saved.
 
 The sidebar docks on the left by default. To dock it on the right, right-click empty space
-in the hosts panel and choose **Move sidebar to the right**, or use **Settings → Appearance
+in the sessions panel and choose **Move sidebar to the right**, or use **Settings → Appearance
 → Layout**. The widths and the hidden state carry over, and ++ctrl+b++ toggles it on either
 side.
 
 The hosts and the [file browser](files.md#in-the-sidebar) share one
 width, so switching between them never resizes the terminals; drag the panel's edge to
-change it. Containers & VMs keeps a width of its own, and port forwarding is never narrower
+change it. Workloads keeps a width of its own, and port forwarding is never narrower
 than its rules need. Each panel keeps its place while another is in front.
 
 [More on hosts :octicons-arrow-right-24:](hosts.md)

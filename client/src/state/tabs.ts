@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import type { SessionProfile, WorkspaceLayoutV1 } from '@muxus/shared';
 import { isTerminalProfile } from '@muxus/shared';
 import type { ReattachMode } from '../connection-recovery.js';
+import { SESSIONS_PANEL_LABEL } from '../panel-names.js';
 import {
   equalizeSplits,
   findPane,
@@ -78,6 +79,8 @@ interface TabBase {
   disconnectReason?: 'completed' | 'failed' | 'disconnected';
   /** Tab came from a persisted workspace layout, so stored scrollback may exist. */
   restored?: boolean;
+  /** The reconnect under way was started by the tab itself after a drop, not by a person. */
+  reconnectUnattended?: boolean;
   /** The host's login sequence while it runs: the current step and what it does. */
   loginSequence?: LoginSequenceProgress;
   /** The last stopped paste of the session this tab noted; it moves with the tab to another window. */
@@ -128,7 +131,7 @@ export function isEmptyTab(tab: TerminalTab): tab is EmptyTab {
 }
 
 export const HOST_MONITOR_TAB_TITLE = 'Host monitor';
-export const HOSTS_TAB_TITLE = 'Hosts';
+export const HOSTS_TAB_TITLE = SESSIONS_PANEL_LABEL;
 
 const VIEW_TAB_TITLES: Record<TabView, string> = {
   monitor: HOST_MONITOR_TAB_TITLE,
@@ -161,6 +164,8 @@ type TabUpdate = Partial<{
 
 export interface ReconnectOptions {
   reattach?: ReattachMode;
+  /** The tab redials by itself after a drop; nobody asked for it just now. */
+  unattended?: boolean;
 }
 
 export interface SessionSetEntry {
@@ -255,6 +260,11 @@ interface TabsState {
   /** Record terminal output, notifying only while the tab is hidden. */
   notifyOutput: (id: string) => void;
   update: (id: string, patch: TabUpdate) => void;
+  /**
+   * Remember which terminal of a Rex server a tab attached to, so that
+   * reconnecting or restoring the tab returns to that terminal.
+   */
+  setRexTerminal: (id: string, terminal: { session: string; block: string; name?: string }) => void;
 }
 
 let nextId = 1;
@@ -288,10 +298,11 @@ export function tabLostConnection(tabs: readonly TerminalTab[], tabId: string): 
  */
 function reconnectPatch(
   tab: SessionTab,
-  options?: { reattach?: ReattachMode; freshTransport?: string },
+  options?: { reattach?: ReattachMode; freshTransport?: string; unattended?: boolean },
 ) {
   return {
     status: 'connecting' as const,
+    reconnectUnattended: options?.unattended === true,
     connectOnMount: true,
     connId: undefined,
     terminalId: undefined,
@@ -1148,6 +1159,28 @@ export const useTabsStore = create<TabsState>()((set, get) => {
       if (visible) unreadOutputIds.delete(id);
       else unreadOutputIds.add(id);
       return { unreadOutputIds };
+    }),
+  setRexTerminal: (id, terminal) =>
+    set((state) => {
+      const tab = state.tabs.find((candidate) => candidate.id === id);
+      const profile = tab?.profile;
+      if (!profile || (profile.kind !== 'ssh' && profile.kind !== 'local')) return state;
+      const target = profile.environment;
+      if (target?.kind !== 'rex') return state;
+      const name = terminal.name ?? target.name;
+      if (target.session === terminal.session && target.block === terminal.block && target.name === name) return state;
+      // A tab that asked for a session of its own has it now, and comes back to it.
+      const { startNew: _started, ...known } = target;
+      const next: SessionProfile = {
+        ...profile,
+        environment: { ...known, session: terminal.session, block: terminal.block, ...(name ? { name } : {}) },
+      };
+      return {
+        tabs: state.tabs.map(
+          (candidate): TerminalTab =>
+            candidate.id === id && candidate.profile ? { ...candidate, profile: next } : candidate,
+        ),
+      };
     }),
   update: (id, patch) =>
     set((state) => ({

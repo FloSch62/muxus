@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events';
 import type { FastifyInstance } from 'fastify';
 import type { WebSocket } from 'ws';
 import { nanoid } from 'nanoid';
-import type { ConfigForward, TerminalServerMessage } from '@muxus/shared';
+import { isRexTarget, type ConfigForward, type TerminalServerMessage } from '@muxus/shared';
 import {
   TERMINAL_SESSION_CLOSE_REASON,
   terminalClientMessageSchema,
@@ -25,6 +25,11 @@ import {
 } from '../session-logging/session-recorder.js';
 import { resolveLoginSequence, type LoginSequenceHost } from '../login-sequence/resolve.js';
 import { LoginSequenceSession } from '../login-sequence/session.js';
+import { localProbeRunner, remoteProbeRunner } from '../environments/probe-runner.js';
+import type { RexHost } from '../rex/hosts.js';
+import { isRexError } from '../rex/protocol.js';
+import { localRexDial, sshRexDial } from '../rex/server.js';
+import { RexGone, RexTerminal } from '../rex/terminal.js';
 import { AntiIdleTimer } from './anti-idle.js';
 import { PastePacer } from './paste-pacer.js';
 
@@ -468,7 +473,45 @@ async function handleSession(
     // client can start forwards on the connId; once those hold their own
     // leases the socket closes and the transport lives on with them.
     const profile = ctx.connections.resolveProfile(connectMsg.profile);
-    const dialLease = await ctx.connections.connect(profile, io, 'dial');
+    // A quiet dial is made for something on screen, not for a person waiting
+    // at a prompt: whatever the login would ask ends it, and the client is
+    // told that an answer was wanted, not that the host cannot be reached.
+    let unanswered = false;
+    const decline = (): boolean => (unanswered = true);
+    const dialIo: ConnectIo = connectMsg.quiet
+      ? {
+          status: (message, options) => io.status(message, options),
+          prompt: () => {
+            decline();
+            return Promise.reject(new Error('authentication cancelled'));
+          },
+          hostKey: () => Promise.resolve(!decline()),
+          unattended: decline,
+        }
+      : io;
+    let dialLease: Awaited<ReturnType<typeof ctx.connections.connect>>;
+    try {
+      dialLease = await ctx.connections.connect(profile, dialIo, 'dial', { unattended: connectMsg.quiet === true });
+    } catch (err) {
+      // What a person asked for fails the way every session does. A quiet
+      // dial is tried again and again while a host is out of reach: it tells
+      // its client and stays out of the warnings.
+      if (!connectMsg.quiet) throw err;
+      app.log.debug({ err, target: profile.target, unanswered }, 'quiet dial did not get through');
+      sendControl(socket, {
+        op: 'exit',
+        code: 1,
+        message: unanswered
+          ? 'The login asks for something only you can give.'
+          : err instanceof Error
+            ? err.message
+            : String(err),
+        reason: 'failed',
+        ...(unanswered ? { unanswered: true } : {}),
+      });
+      socket.close();
+      return;
+    }
     if (!socketOpen) {
       dialLease.release();
       return;
@@ -664,6 +707,144 @@ async function handleSession(
       app.log.warn({ err }, 'could not load the anti-idle setting');
     }
   };
+
+  // A terminal a Rex server keeps running: attached over the server's own
+  // protocol, on this computer or through the host's SSH connection, instead
+  // of a shell started for this tab. Closing the tab leaves it running.
+  if ((profile.kind === 'local' || profile.kind === 'ssh') && isRexTarget(profile.environment)) {
+    const target = profile.environment;
+    const lease =
+      profile.kind === 'ssh'
+        ? await ctx.connections.connect(profile, io, 'terminal', { freshTransport: connectMsg.freshTransport })
+        : undefined;
+    const conn = lease?.connection;
+    const release = () => {
+      if (!lease || !conn) return;
+      lease.release();
+      if (ctx.connections.leaseCount(conn.id, ['terminal', 'dial']) === 0) {
+        ctx.forwards.stopSessionForConnection(conn.id);
+      }
+    };
+    if (!socketOpen) {
+      release();
+      return;
+    }
+    socket.once('close', release);
+    const host: RexHost = conn
+      ? {
+          key: conn.id,
+          run: remoteProbeRunner(conn.transport),
+          dial: (rexSocket) => sshRexDial(conn.transport, rexSocket),
+        }
+      : { key: 'local', run: localProbeRunner(), dial: localRexDial };
+    io.status('Attaching to the Rex terminal …', { transient: true });
+    // A tab that asked for a session of its own: one key for both tries, so they make one.
+    const startKey = target.startNew && !target.session ? nanoid() : undefined;
+    const attach = async (fresh: boolean) =>
+      RexTerminal.attach({
+        // A tab that wants a terminal there starts a server that is not running.
+        dial: await ctx.rex.dial(host, { start: true, fresh }),
+        client: ctx.rex.client,
+        sessionId: target.session,
+        sessionName: target.name,
+        ...(startKey ? { startKey } : {}),
+        blockId: target.block,
+        // A tab nobody asked for just now attaches to what is there and starts nothing.
+        create: !connectMsg.unattended,
+        cols,
+        rows,
+        exclusive: (work) => ctx.rex.exclusive(host, work),
+      });
+    let terminal: RexTerminal;
+    try {
+      try {
+        terminal = await attach(false);
+      } catch (error) {
+        // What was remembered about the server may be out of date: ask the host again.
+        if (!isRexError(error, 'connection') || !socketOpen) throw error;
+        terminal = await attach(true);
+      }
+    } catch (error) {
+      if (!(error instanceof RexGone)) throw error;
+      // Not a failed connection: the session ended while nothing showed it.
+      recorder.end('completed');
+      sendControl(socket, { op: 'exit', message: error.message, reason: 'completed' });
+      socket.close();
+      return;
+    }
+    if (!socketOpen) {
+      terminal.close();
+      return;
+    }
+    if (conn) {
+      // Reaching Rex took a command on the host, so its other tools may be asked too.
+      conn.noteRanCommand();
+      const unsubscribeHealth = conn.onHealth((state) =>
+        sendControl(socket, { op: 'connection-health', state }),
+      );
+      const unsubscribeClose = conn.onClose((reason) =>
+        terminal.lost(reason ?? 'The SSH transport closed unexpectedly.'),
+      );
+      socket.once('close', () => {
+        unsubscribeHealth();
+        unsubscribeClose();
+      });
+    }
+    attachTerminalTransport(
+      socket,
+      control,
+      terminal,
+      (writer) => {
+        writeInput = writer;
+      },
+      conn?.id ?? `local-${process.pid}`,
+      recorder,
+      handleLoggingControl,
+      undefined,
+      {
+        ...(conn ? { host: conn.host, user: conn.user, sftpAvailable: conn.sftpAvailable } : {}),
+        rex: {
+          session: terminal.sessionId,
+          block: terminal.blockId,
+          ...(terminal.sessionName ? { name: terminal.sessionName } : {}),
+        },
+      },
+    );
+    socket.once('close', terminal.onData((data) => pastePacer.output(data)));
+    // What the server says of the session meanwhile: a new name, a change the
+    // lists show, a link a program wants opened where the person sits.
+    socket.once(
+      'close',
+      terminal.onNotice((notice) => {
+        if (notice.type === 'renamed') sendControl(socket, { op: 'rex-session', name: notice.name });
+        else if (notice.type === 'changed') sendControl(socket, { op: 'rex-session' });
+        else if (socket.readyState === socket.OPEN) sendControl(socket, { op: 'rex-open', id: notice.id, url: notice.url });
+        else terminal.answerOpen(notice.id, { ok: false, message: 'No Muxus window shows this terminal.' });
+      }),
+    );
+    const handleControl = control.onMessage;
+    control.onMessage = (msg) => {
+      if (msg.op !== 'rex-open-result') {
+        handleControl?.(msg);
+        return;
+      }
+      terminal.answerOpen(msg.id, msg.ok ? { ok: true } : { ok: false, ...(msg.message ? { message: msg.message } : {}) });
+    };
+    writePastedInput = drainedWriter(terminal);
+    app.log.info(
+      { host: conn?.host ?? 'local', session: terminal.sessionId, block: terminal.blockId },
+      'rex terminal attached',
+    );
+    try {
+      if (profile.kind === 'ssh') {
+        if (profile.profileId) ctx.database.recordSavedHostConnection(profile.profileId);
+        else if (conn?.metadataAlias) ctx.database.recordOpenSshConnection(conn.metadataAlias);
+      }
+    } catch (err) {
+      app.log.warn({ err }, 'could not record recent connection');
+    }
+    return;
+  }
 
   if (profile.kind === 'local') {
     const { pty } = spawnLocalPty(profile, cols, rows);
@@ -1035,13 +1216,16 @@ function attachTerminalTransport(
   recorder: SessionRecorder,
   handleLoggingControl: (msg: TerminalClientMessage) => boolean,
   loginSequence: LoginSequenceSession | undefined,
-  readyFields: { sftpAvailable?: boolean; systemOpenSsh?: boolean } = {},
+  readyFields: Partial<Omit<Extract<TerminalServerMessage, { op: 'ready' }>, 'op' | 'connId'>> = {},
 ): void {
   setWriteInput((data) => transport.write(data));
   control.onMessage = (msg) => {
     if (handleLoggingControl(msg)) return;
     if (msg.op === 'resize') transport.resize(msg.cols, msg.rows);
-    else if (msg.op === 'send-break') {
+    else if (msg.op === 'colors') {
+      const { op: _op, ...colors } = msg;
+      transport.setColors?.(colors);
+    } else if (msg.op === 'send-break') {
       answerBreak(socket, () => transport.sendBreak().then(() => undefined));
     }
   };
@@ -1071,15 +1255,19 @@ function attachTerminalTransport(
   const finish = (
     reason: 'completed' | 'failed' | 'disconnected',
     message?: string,
+    code?: number,
   ) => {
     if (finished) return;
     finished = true;
     recorder.end(reason === 'failed' ? 'failed' : reason === 'disconnected' ? 'disconnected' : 'completed');
-    sendControl(socket, { op: 'exit', message, reason });
+    sendControl(socket, { op: 'exit', ...(code === undefined ? {} : { code }), message, reason });
     socket.close();
   };
   const unsubscribeError = transport.onError((error) => finish('failed', error.message));
-  const unsubscribeClose = transport.onClose(() => finish('completed'));
+  const unsubscribeClose = transport.onClose(() => {
+    const ending = transport.ending?.();
+    finish(ending?.reason ?? 'completed', ending?.message, ending?.code);
+  });
 
   socket.once('close', () => {
     if (closed) return;

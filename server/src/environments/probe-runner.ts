@@ -41,7 +41,8 @@ export function probeScript(probes: readonly Probe[]): string {
   return [
     'LC_ALL=C',
     'export LC_ALL',
-    'PATH="$PATH:/usr/local/bin:/usr/bin:/bin:/usr/local/sbin:/usr/sbin:/sbin:/snap/bin"',
+    // ~/.local/bin is where tools a user installed for themselves live, Rex among them.
+    'PATH="$PATH:/usr/local/bin:/usr/bin:/bin:/usr/local/sbin:/usr/sbin:/sbin:/snap/bin:$HOME/.local/bin"',
     'export PATH',
     'muxus_limit=""',
     `if command -v timeout >/dev/null 2>&1; then muxus_limit="timeout ${PROBE_TIMEOUT_SECONDS}"; fi`,

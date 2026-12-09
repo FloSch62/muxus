@@ -246,6 +246,127 @@ describe('terminal socket dial mode', () => {
   });
 });
 
+describe('a quiet dial', () => {
+  type Io = {
+    status(message: string, options?: { transient?: boolean }): void;
+    prompt(info: unknown): Promise<unknown>;
+    hostKey(challenge: unknown): Promise<boolean>;
+    unattended?(): boolean;
+  };
+  const PROMPT = { name: 'Password', instructions: '', prompts: [{ prompt: 'Password:', echo: false }] };
+
+  /** One dial over a socket, with the login played by `login`. */
+  async function dial(login: (io: Io) => Promise<unknown>, quiet = true) {
+    let route!: (socket: TestSocket) => void;
+    const connect = vi.fn((_profile: unknown, io: Io, _owner: string, _opts: unknown) => login(io));
+    const log = { info: vi.fn(), warn: vi.fn(), debug: vi.fn(), error: vi.fn() };
+    const app = {
+      get: (_path: string, _options: unknown, handler: (socket: TestSocket) => void) => {
+        route = handler;
+      },
+      log,
+    };
+    const ctx = {
+      connections: { connect, resolveProfile: (profile: unknown) => profile },
+      database: { recordOpenSshConnection: vi.fn() },
+    };
+    registerTerminalSocket(app as never, ctx as never);
+    const socket = new TestSocket();
+    route(socket);
+    socket.emit(
+      'message',
+      Buffer.from(JSON.stringify({ op: 'dial', profile: { kind: 'ssh', target: 'router.example' }, ...(quiet ? { quiet: true } : {}) })),
+      false,
+    );
+    await vi.waitFor(() => expect(connect).toHaveBeenCalledOnce());
+    const frames = () =>
+      socket.send.mock.calls.map(([frame]) => JSON.parse(String(frame)) as { op: string; [key: string]: unknown });
+    return { socket, connect, log, frames };
+  }
+  const established = () => ({
+    connection: {
+      id: 'connection-1',
+      host: 'router.example',
+      user: 'alice',
+      onClose: () => () => undefined,
+      waitForPostAuth: () => Promise.resolve(),
+    },
+    release: vi.fn(),
+    reused: false,
+  });
+
+  it('is told apart for the connection manager, and gets through where nothing is asked', async () => {
+    const { connect, frames } = await dial(() => Promise.resolve(established()));
+    expect(connect.mock.calls[0]![2]).toBe('dial');
+    expect(connect.mock.calls[0]![3]).toEqual({ unattended: true });
+    expect(connect.mock.calls[0]![1].unattended?.()).toBe(true);
+    await vi.waitFor(() => expect(frames().some((frame) => frame.op === 'ready')).toBe(true));
+    expect(frames().find((frame) => frame.op === 'ready')).toMatchObject({ connId: 'connection-1' });
+  });
+
+  it('puts no question to anybody and says that an answer was wanted', async () => {
+    const { socket, log, frames } = await dial(async (io) => {
+      await io.prompt(PROMPT);
+      return established();
+    });
+    await vi.waitFor(() => expect(socket.readyState).toBe(3));
+    expect(frames().some((frame) => frame.op === 'auth-prompt')).toBe(false);
+    expect(frames().at(-1)).toEqual({
+      op: 'exit',
+      code: 1,
+      message: 'The login asks for something only you can give.',
+      reason: 'failed',
+      unanswered: true,
+    });
+    // Tried again and again for a host on screen: not a warning each time.
+    expect(log.warn).not.toHaveBeenCalled();
+    expect(log.error).not.toHaveBeenCalled();
+  });
+
+  it('trusts no host key by itself', async () => {
+    const { socket, frames } = await dial(async (io) => {
+      if (!(await io.hostKey({ host: 'router.example', port: 22 }))) throw new Error('Host key verification failed.');
+      return established();
+    });
+    await vi.waitFor(() => expect(socket.readyState).toBe(3));
+    expect(frames().some((frame) => frame.op === 'host-key')).toBe(false);
+    expect(frames().at(-1)).toMatchObject({ op: 'exit', reason: 'failed', unanswered: true });
+  });
+
+  it('counts a security key that wants a touch as a question', async () => {
+    const { socket, frames } = await dial(async (io) => {
+      if (io.unattended?.()) throw new Error('A security key is not used for a background connection.');
+      return established();
+    });
+    await vi.waitFor(() => expect(socket.readyState).toBe(3));
+    expect(frames().at(-1)).toMatchObject({ op: 'exit', unanswered: true });
+  });
+
+  it('says why a host could not be reached, which is not a question of answers', async () => {
+    const { socket, log, frames } = await dial(() => Promise.reject(new Error('Timed out connecting to router.example:22.')));
+    await vi.waitFor(() => expect(socket.readyState).toBe(3));
+    expect(frames().at(-1)).toEqual({
+      op: 'exit',
+      code: 1,
+      message: 'Timed out connecting to router.example:22.',
+      reason: 'failed',
+    });
+    expect(log.warn).not.toHaveBeenCalled();
+  });
+
+  it('is not what a person’s dial is: that one is asked', async () => {
+    const { socket, connect, frames } = await dial(async (io) => {
+      await io.prompt(PROMPT);
+      return established();
+    }, false);
+    expect(connect.mock.calls[0]![3]).toEqual({ unattended: false });
+    expect('unattended' in connect.mock.calls[0]![1]).toBe(false);
+    await vi.waitFor(() => expect(frames().some((frame) => frame.op === 'auth-prompt')).toBe(true));
+    socket.emit('message', Buffer.from(JSON.stringify({ op: 'auth-response', answers: ['secret'] })), false);
+    await vi.waitFor(() => expect(frames().some((frame) => frame.op === 'ready')).toBe(true));
+  });
+});
+
 describe('terminal socket connect mode', () => {
   it('sends the SSH session summary with the config forwards that started', async () => {
     let route!: (socket: TestSocket) => void;

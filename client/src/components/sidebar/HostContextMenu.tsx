@@ -19,6 +19,9 @@ import PlayArrowOutlinedIcon from '@mui/icons-material/PlayArrowOutlined';
 import AccountTreeOutlinedIcon from '@mui/icons-material/AccountTreeOutlined';
 import SensorsOutlinedIcon from '@mui/icons-material/SensorsOutlined';
 import ViewInArOutlinedIcon from '@mui/icons-material/ViewInArOutlined';
+import PushPinOutlinedIcon from '@mui/icons-material/PushPinOutlined';
+import RestoreOutlinedIcon from '@mui/icons-material/RestoreOutlined';
+import TabUnselectedOutlinedIcon from '@mui/icons-material/TabUnselectedOutlined';
 import { useAppInfo } from '../../api/queries.js';
 import {
   environmentHostForManaged,
@@ -33,14 +36,22 @@ import {
 import { useSavedHostProfiles } from '../../api/queries.js';
 import { managementHostPrefill } from '../host-editor/management-draft.js';
 import { copyToClipboard } from '../../clipboard.js';
+import { tabHostKey } from '../../host-sessions.js';
 import {
   managedHostCopyCommand,
+  managedHostKey,
   type ManagedHost,
 } from '../../managed-hosts.js';
 import {
   connectManagedHost,
   openManagedHostInNewWindow,
+  requestCloseTabs,
 } from '../../session-actions.js';
+import { ENVIRONMENTS_PANEL_LABEL } from '../../panel-names.js';
+import { addRexHost, connectInRex } from '../../rex-sessions.js';
+import { usePrefsStore } from '../../state/prefs.js';
+import { rexLinkOf, useRexHostsStore } from '../../state/rex-hosts.js';
+import { useTabsStore } from '../../state/tabs.js';
 import {
   loadEnvironmentsPanel,
   loadFolderDialog,
@@ -56,6 +67,7 @@ import {
   managedHostSupportsSftp,
   openManagedHostSftp,
 } from './host-sftp-action.js';
+import { rexHostMenuItems } from './SessionRowMenu.js';
 
 export interface HostMenuState {
   anchor: HTMLElement;
@@ -109,6 +121,30 @@ export function HostContextMenu({
   // a file manager. Editing keeps both, since one host has a fuller editor.
   const forSelection = selectedCount > 1;
 
+  // Offered where Rex has been found before: what a host runs is not known until it is connected.
+  const rexHost = menu ? environmentHostForManaged(menu.host) : undefined;
+  const rexRecord = useRexHostsStore((state) => (rexHost ? state.hosts[rexHost.key] : undefined));
+  const rexLinks = useRexHostsStore((state) => state.links);
+  const hasRex = !!rexRecord;
+  /** Its Rex sessions were taken out of the sidebar: the menu puts them back. */
+  const rexHidden = !!rexRecord?.hidden;
+  /**
+   * Connecting starts a Rex session here, as new terminals are set to: the
+   * menu then names the way to an ordinary session, which nothing else does.
+   */
+  const newTerminals = usePrefsStore((state) => state.newTerminals);
+  const connectsInRex =
+    newTerminals === 'rex' &&
+    hasRex &&
+    !rexHidden &&
+    !!menu &&
+    (menu.host.kind === 'ssh' || (menu.host.entry.profile.kind === 'ssh' && !menu.host.entry.profile.environment));
+  /** The tabs of this window open to the host, which the menu closes together. */
+  const hostKey = menu ? managedHostKey(menu.host) : undefined;
+  const openTabs = useTabsStore((state) =>
+    hostKey ? state.tabs.reduce((count, tab) => count + (tabHostKey(tab) === hostKey ? 1 : 0), 0) : 0,
+  );
+
   const systemHost = !!menu && managedHostUsesSystemOpenSsh(menu.host);
   const systemOnWindows = systemHost && platform === 'win32';
   const systemEnvironmentHost = systemHost ? environmentHostForManaged(menu.host) : undefined;
@@ -137,6 +173,18 @@ export function HostContextMenu({
         </ListItemIcon>
         Connect
       </MenuItem>
+      {connectsInRex ? (
+        <MenuItem
+          onMouseEnter={() => void loadTerminalViewImpl()}
+          onFocus={() => void loadTerminalViewImpl()}
+          onClick={run((host) => connectManagedHost(host, undefined, { plain: true }))}
+        >
+          <ListItemIcon>
+            <TerminalOutlinedIcon fontSize="small" />
+          </ListItemIcon>
+          Connect without Rex
+        </MenuItem>
+      ) : null}
       <MenuItem
         onMouseEnter={() => void loadTerminalViewImpl()}
         onFocus={() => void loadTerminalViewImpl()}
@@ -147,6 +195,75 @@ export function HostContextMenu({
         </ListItemIcon>
         Open in new window
       </MenuItem>
+      {hasRex ? (
+        <MenuItem
+          onMouseEnter={() => void loadTerminalViewImpl()}
+          onFocus={() => void loadTerminalViewImpl()}
+          disabled={systemHost}
+          onClick={run(() => {
+            if (rexHost) connectInRex(rexHost);
+          })}
+        >
+          <ListItemIcon>
+            <RestoreOutlinedIcon fontSize="small" />
+          </ListItemIcon>
+          <ListItemText
+            primary="Connect in Rex session"
+            secondary={systemHost ? SYSTEM_OPENSSH_UNAVAILABLE : 'A shell that keeps running'}
+          />
+        </MenuItem>
+      ) : null}
+      {rexHost && !hasRex && !systemHost && !forSelection ? (
+        <MenuItem
+          onClick={run(() => {
+            // Connects, which asks what the login needs, and reads the host's Rex server.
+            void addRexHost(rexHost).then((result) => {
+              if (!result.added && result.problem) showToast('info', result.problem);
+            });
+          })}
+        >
+          <ListItemIcon>
+            <RestoreOutlinedIcon fontSize="small" />
+          </ListItemIcon>
+          Look for Rex sessions
+        </MenuItem>
+      ) : null}
+      {rexHost && rexRecord && !rexHidden && !systemHost && !forSelection
+        ? rexHostMenuItems({
+            rex: { host: rexHost, record: rexRecord, link: rexLinkOf(rexLinks, rexHost) },
+            run: (action) => run(() => void action()),
+            icons: true,
+            compact: true,
+          })
+        : null}
+      {rexHidden && !forSelection ? (
+        <MenuItem
+          onClick={run(() => {
+            if (rexHost) useRexHostsStore.getState().setHidden(rexHost.key, false);
+          })}
+        >
+          <ListItemIcon>
+            <PushPinOutlinedIcon fontSize="small" />
+          </ListItemIcon>
+          Show its Rex sessions
+        </MenuItem>
+      ) : null}
+      {openTabs > 0 && !forSelection ? (
+        <MenuItem
+          onClick={run(() => {
+            const ids = useTabsStore
+              .getState()
+              .tabs.filter((tab) => tabHostKey(tab) === hostKey)
+              .map((tab) => tab.id);
+            void requestCloseTabs(ids);
+          })}
+        >
+          <ListItemIcon>
+            <TabUnselectedOutlinedIcon fontSize="small" />
+          </ListItemIcon>
+          {openTabs > 1 ? `Close its ${openTabs} tabs` : 'Close its tab'}
+        </MenuItem>
+      ) : null}
       {menu && isScriptHost(menu.host) ? (
         <MenuItem disabled={systemHost && !forSelection} onClick={run(onRunScript)}>
           <ListItemIcon>
@@ -201,9 +318,9 @@ export function HostContextMenu({
             <ViewInArOutlinedIcon fontSize="small" />
           </ListItemIcon>
           {environmentsUnavailable ? (
-            <ListItemText primary="Containers & VMs" secondary={environmentsUnavailable} />
+            <ListItemText primary={ENVIRONMENTS_PANEL_LABEL} secondary={environmentsUnavailable} />
           ) : (
-            <>Containers &amp; VMs</>
+            ENVIRONMENTS_PANEL_LABEL
           )}
         </MenuItem>
       ) : null}

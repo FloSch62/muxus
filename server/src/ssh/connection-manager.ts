@@ -122,6 +122,12 @@ export interface ConnectIo {
   prompt(info: AuthPromptInfo): Promise<AuthPromptResponse>;
   /** Ask the user to accept a new or changed host key. */
   hostKey(challenge: HostKeyChallenge): Promise<boolean>;
+  /**
+   * Set by a connection nobody asked for. Called where the login would need
+   * the person without a prompt to answer (a security key to touch);
+   * returning true leaves that step out.
+   */
+  unattended?(): boolean;
 }
 
 /**
@@ -211,6 +217,8 @@ export interface ManagedConnection {
    * drop the whole connection when a second channel asks for one.
    */
   ranCommand(): boolean;
+  /** Record that the server ran a command for Muxus outside a shell of its own. */
+  noteRanCommand(): void;
   /**
    * Whether the server is known not to run commands for Muxus: a shell here
    * asked and got no answer, or the host is set to console compatibility.
@@ -364,7 +372,7 @@ export class SshConnectionManager {
    */
   private readonly pendingDials = new Map<
     string,
-    Array<{ promise: Promise<ManagedConnection>; freshToken?: string }>
+    Array<{ promise: Promise<ManagedConnection>; freshToken?: string; unattended?: boolean }>
   >();
   /** Dial plans whose optional integration setup killed the remote transport; reset on app restart. */
   private readonly automaticPlainShellKeys = new Set<string>();
@@ -506,6 +514,9 @@ export class SshConnectionManager {
        *  an own transport without joining or retiring anyone else's. */
       dedicatedTransport?: boolean;
       forcePlainShell?: boolean;
+      /** A dial nobody waits for at a prompt: a request somebody does wait
+       *  for never joins it, so its giving up cannot fail their login. */
+      unattended?: boolean;
     } = {},
   ): Promise<MuxedConnectionLease> {
     profile = this.resolveProfile(profile);
@@ -687,6 +698,7 @@ export class SshConnectionManager {
       freshTransport?: string;
       dedicatedTransport?: boolean;
       forcePlainShell?: boolean;
+      unattended?: boolean;
     },
     plan: RoutePlan = this.routePlan(doc, profile, opts),
   ): Promise<MuxedConnectionLease> {
@@ -713,10 +725,13 @@ export class SshConnectionManager {
       // errors surface on the session that started the dial. A fresh request
       // never waits on the dial it is trying to escape: it joins an in-flight
       // dial only when that dial belongs to its own force-reconnect group.
-      // Regular requests join the newest dial.
+      // Regular requests join the newest dial. Nobody who may be asked
+      // something joins an unattended dial, which gives up at the first
+      // question: they dial for themselves and are asked.
+      const joinable = opts.unattended ? pendingList : pendingList.filter((entry) => !entry.unattended);
       const pending = freshToken
-        ? pendingList.find((entry) => entry.freshToken === freshToken)
-        : pendingList.at(-1);
+        ? joinable.find((entry) => entry.freshToken === freshToken)
+        : joinable.at(-1);
       if (pending) {
         io.status(`Waiting for the SSH connection to ${label} …`, { transient: true });
         const conn = await pending.promise;
@@ -751,9 +766,10 @@ export class SshConnectionManager {
     const tracked = dial.then((lease) => lease.connection);
     tracked.catch(() => undefined); // waiters observe the rejection through their own await
     if (!opts.dedicatedTransport) {
+      const entry = { promise: tracked, freshToken, ...(opts.unattended ? { unattended: true } : {}) };
       const list = this.pendingDials.get(key);
-      if (list) list.push({ promise: tracked, freshToken });
-      else this.pendingDials.set(key, [{ promise: tracked, freshToken }]);
+      if (list) list.push(entry);
+      else this.pendingDials.set(key, [entry]);
     }
     try {
       const lease = await dial;
@@ -1234,6 +1250,9 @@ export class SshConnectionManager {
       metadataAlias,
       sftpAvailable: !disableSftp,
       ranCommand: () => shellProbe.ranCommand,
+      noteRanCommand: () => {
+        shellProbe.ranCommand = true;
+      },
       commandsDeclined: () =>
         consoleCompatibility || (probeUnanswered && !shellProbe.ranCommand),
       health: () => transportHealth,
@@ -1367,6 +1386,9 @@ export class SshConnectionManager {
       pauseDeadline: () => readyDeadline?.pause(),
       resumeDeadline: () => readyDeadline?.resume(),
       onSecurityKey: (key) => {
+        // Nobody is there to touch it, and a key that blinks for a
+        // connection nobody asked for would be a puzzle.
+        if (io.unattended?.()) throw new Error('A security key is not used for a background connection.');
         const label = securityKeyLabel(key);
         this.log.info({ host: hop.resolved.hostname, key: label }, 'waiting for a security key touch');
         io.status(`Touch your security key to log in to ${hopName} (${label})…`, { transient: true });
@@ -1475,7 +1497,8 @@ export class SshConnectionManager {
             : new Error(String(err));
       // The raw error, before friendlyConnectError() rewrites it — an agent
       // stall and a network timeout look identical to the user otherwise.
-      this.log.warn(
+      // A background attempt is repeated while a host is out of reach: not a warning each time.
+      this.log[io.unattended ? 'debug' : 'warn'](
         { err: failure, host: hop.resolved.hostname, port: hop.port, user: hop.user },
         'ssh dial failed',
       );

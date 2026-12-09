@@ -91,6 +91,8 @@ import {
   type MacOptionAsMeta,
   type NewSshHostStorage,
   type RightClickAction,
+  type NewTerminalKind,
+  type RexOpenLinks,
   type SidebarOpenGesture,
   type SidebarPosition,
   type TabNumberVisibility,
@@ -1244,6 +1246,18 @@ const SIDEBAR_OPEN_GESTURE_OPTIONS = [
   ['double-click', 'Double-click'],
 ] as const satisfies ReadonlyArray<readonly [SidebarOpenGesture, string]>;
 
+const NEW_TERMINAL_OPTIONS = [
+  ['normal', 'Normal'],
+  ['rex', 'Rex sessions, where available'],
+  ['ask', 'Ask'],
+] as const satisfies ReadonlyArray<readonly [NewTerminalKind, string]>;
+
+const REX_OPEN_LINK_OPTIONS = [
+  ['ask', 'Ask first'],
+  ['open', 'Open in the browser'],
+  ['never', 'Never'],
+] as const satisfies ReadonlyArray<readonly [RexOpenLinks, string]>;
+
 function BehaviorSection() {
   const prefs = usePrefsStore();
   const keepaliveOptions: Array<readonly [number, string]> = [
@@ -1310,7 +1324,7 @@ function BehaviorSection() {
           }
         />
       </SettingsGroup>
-      <SettingsGroup title="Hosts sidebar">
+      <SettingsGroup title="Sessions sidebar">
         <SettingRow
           label="Open hosts with"
           description="With double-click, a single click selects a host, as in a file manager. Local terminals open the same way, and Enter opens either way."
@@ -1347,6 +1361,60 @@ function BehaviorSection() {
               value={prefs.environmentRefreshSeconds}
               onChange={(environmentRefreshSeconds) => prefs.set({ environmentRefreshSeconds })}
               options={ENVIRONMENT_REFRESH_OPTIONS}
+            />
+          }
+        />
+      </SettingsGroup>
+      <SettingsGroup title="Rex sessions">
+        <SettingRow
+          label="Keep Rex sessions up to date"
+          labelFor="settings-rex-stay-connected"
+          description="Connects in the background to the hosts whose Rex sessions are in the sidebar, so the list shows what runs there now and a session opens at once. It never asks for a password or a host key: a host that would ask is connected when you open one of its sessions or choose Connect."
+          control={
+            <Switch
+              id="settings-rex-stay-connected"
+              size="small"
+              checked={prefs.rexStayConnected}
+              onChange={(e) => prefs.set({ rexStayConnected: e.target.checked })}
+            />
+          }
+        />
+        <SettingRow
+          label="New terminals"
+          description="What opening a terminal starts, on this computer and on a host. As Rex sessions, each is a session of its own that keeps running when its tab closes, wherever Muxus has found Rex; everywhere else it is a normal terminal. Ask opens a normal terminal, and the + on a row asks which kind it should be where Rex is available."
+          control={
+            <RowSelect<NewTerminalKind>
+              id="settings-new-terminals"
+              label="New terminals"
+              value={prefs.newTerminals}
+              onChange={(newTerminals) => prefs.set({ newTerminals })}
+              options={NEW_TERMINAL_OPTIONS}
+            />
+          }
+        />
+        <SettingRow
+          label="Links programs ask to open"
+          description="A program in a Rex terminal can ask for a link to be opened on this computer, with rex open or as its browser: the sign-in page of a command-line tool, the address of a server it started. Ask first shows the link and where it leads before the browser opens. A port of a far host the link needs is forwarded to this computer for it. Never tells the program that it was not opened."
+          control={
+            <RowSelect<RexOpenLinks>
+              id="settings-rex-open-links"
+              label="Links programs ask to open"
+              value={prefs.rexOpenLinks}
+              onChange={(rexOpenLinks) => prefs.set({ rexOpenLinks })}
+              options={REX_OPEN_LINK_OPTIONS}
+            />
+          }
+        />
+        <SettingRow
+          label="Confirm before ending a Rex session or terminal"
+          labelFor="settings-confirm-rex-end"
+          description="Ending a session, closing one of its windows or closing a terminal ends the programs in it, on the server and for every client. Closing a tab never asks: it only detaches."
+          control={
+            <Switch
+              id="settings-confirm-rex-end"
+              size="small"
+              checked={prefs.confirmRexEnd}
+              onChange={(e) => prefs.set({ confirmRexEnd: e.target.checked })}
             />
           }
         />

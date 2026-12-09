@@ -10,6 +10,7 @@ import { ApiError, initAuthToken } from './api/http.js';
 import { showErrorToast } from './state/toast.js';
 import { installShortcuts } from './shortcuts.js';
 import { followPrefsFromOtherWindows } from './state/prefs.js';
+import { followRexHostsFromOtherWindows } from './state/rex-hosts.js';
 import { useTabsStore } from './state/tabs.js';
 import { shareQueryChanges } from './query-sync.js';
 import { consumeAppWindowLaunch } from './window-management.js';
@@ -17,6 +18,7 @@ import App from './App.js';
 
 initAuthToken();
 followPrefsFromOtherWindows();
+followRexHostsFromOtherWindows();
 const windowLaunch = consumeAppWindowLaunch();
 if (windowLaunch?.kind === 'session') {
   const id = useTabsStore.getState().open(windowLaunch.profile, windowLaunch.title);

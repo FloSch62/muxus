@@ -75,6 +75,7 @@ import {
   maxSidebarWidth,
   MIN_SIDEBAR_WIDTH,
 } from '../sidebar-width.js';
+import { ENVIRONMENTS_PANEL_LABEL, SESSIONS_PANEL_LABEL } from '../panel-names.js';
 import { usePrefsStore, type ThemeMode } from '../state/prefs.js';
 import { useTabsStore } from '../state/tabs.js';
 import { useUiStore, type SidebarView } from '../state/ui.js';
@@ -103,10 +104,10 @@ const FULL_PANEL_Z_INDEX = 10;
 const VIEW_ORDER: readonly SidebarView[] = ['hosts', 'files', 'environments', 'forwarding'];
 
 const VIEW_META: Record<SidebarView, { label: string; icon: ReactNode; preload?: () => void }> = {
-  hosts: { label: 'Hosts', icon: <DnsOutlinedIcon /> },
+  hosts: { label: SESSIONS_PANEL_LABEL, icon: <DnsOutlinedIcon /> },
   files: { label: 'File browser', icon: <FolderOutlinedIcon />, preload: () => void loadSftpPanel() },
   environments: {
-    label: 'Containers & VMs',
+    label: ENVIRONMENTS_PANEL_LABEL,
     icon: <ViewInArOutlinedIcon />,
     preload: () => void loadEnvironmentsPanel(),
   },
@@ -263,7 +264,7 @@ export const Sidebar = memo(function Sidebar() {
             </SidebarPanel>
             {panelOpen && view === 'environments' ? (
               <SidebarPanel view="environments" shown>
-                <ErrorBoundary label="The containers and VMs panel">
+                <ErrorBoundary label="The workloads panel">
                   <Suspense fallback={null}>
                     <EnvironmentsPanel wide={environmentsWide} onWideChange={setEnvironmentsWide} />
                   </Suspense>
@@ -304,7 +305,7 @@ export const Sidebar = memo(function Sidebar() {
           maxWidth={maxEnvironmentsPanelWidth}
           clampWidth={clampEnvironmentsPanelWidth}
           onWidthChange={(environmentsPanelWidth) => setPrefs({ environmentsPanelWidth })}
-          label="Resize containers and VMs panel"
+          label="Resize workloads panel"
         />
       ) : null}
     </Box>
