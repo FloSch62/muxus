@@ -3,7 +3,7 @@ import type { RexEnvironment, RexSession } from '@muxus/shared';
 import { remoteProbeRunner } from '../../server/src/environments/probe-runner.js';
 import { RexHosts, type RexHost } from '../../server/src/rex/hosts.js';
 import { sshRexDial } from '../../server/src/rex/server.js';
-import { RexGone, RexTerminal } from '../../server/src/rex/terminal.js';
+import { RexGone, RexTerminal, type RexTerminalNotice } from '../../server/src/rex/terminal.js';
 import { SshTransport } from '../../server/src/ssh/engine.js';
 
 const server = inject('rex');
@@ -304,6 +304,189 @@ describe('a user’s Rex server', () => {
     for (const session of [terminal.sessionId, other.sessionId]) {
       expect(await rex.act(host, { kind: 'rex', action: 'end-session', session })).toMatchObject({ ok: true });
     }
+  });
+
+  it('tells a tab at once when a program renames its session, and reads the names windows and terminals were given', async () => {
+    const { rex, host } = await login('alice');
+    const made = await rex.act(host, { kind: 'rex', action: 'new-session', name: 'naming' });
+    const { session, block } = made.rex as { session: string; block: string };
+    const terminal = await RexTerminal.attach({
+      dial: await rex.dial(host),
+      client: rex.client,
+      sessionId: session,
+      sessionName: 'naming',
+      blockId: block,
+      cols: 100,
+      rows: 30,
+    });
+    const output = watch(terminal);
+    const notices: RexTerminalNotice[] = [];
+    terminal.onNotice((notice) => notices.push(notice));
+    const current = async () => (await environment(rex, host)).sessions.find((candidate) => candidate.id === session)!;
+
+    // Nobody named anything yet: what Rex calls a window and a terminal is no name.
+    const fresh = await current();
+    expect(fresh.windows).toHaveLength(1);
+    expect(fresh.windows[0]!.named).toBeUndefined();
+    expect(fresh.windows[0]!.terminals[0]!.named).toBeUndefined();
+
+    // A program in the terminal names the session after what it is doing.
+    type(terminal, "rex session rename 'fix-login-redirect'; echo renamed-$?");
+    await output.seen(/renamed-0/);
+    await vi.waitFor(() => expect(notices).toContainEqual({ type: 'renamed', name: 'fix-login-redirect' }), { timeout: 15_000 });
+    expect(terminal.sessionName).toBe('fix-login-redirect');
+    // Changes that come together are told together, a moment later at most.
+    await vi.waitFor(() => expect(notices).toContainEqual({ type: 'changed' }), { timeout: 5_000 });
+    expect((await current()).label).toBe('fix-login-redirect');
+
+    // Reading the host is no news to the tab, or every reading would ask for the next.
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    const heard = notices.length;
+    for (let reading = 0; reading < 3; reading += 1) await current();
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    expect(notices.slice(heard)).toEqual([]);
+
+    // A window made with a name, and a terminal split off with one.
+    type(terminal, 'rex window new Tests; rex split --label Logs; echo made-$?');
+    await output.seen(/made-0/);
+    await vi.waitFor(
+      async () => {
+        const now = await current();
+        expect(now.windows.find((window) => window.named)?.label).toBe('Tests');
+        expect(now.windows.flatMap((window) => window.terminals).find((entry) => entry.named)?.label).toBe('Logs');
+      },
+      { timeout: 15_000, interval: 250 },
+    );
+    const named = await current();
+    const first = named.windows.find((window) => window.terminals.some((entry) => entry.id === block))!;
+    expect(first.named).toBeUndefined();
+    expect(first.terminals.find((entry) => entry.id === block)!.named).toBeUndefined();
+
+    // Named from here, and the names taken away again: both read as Rex's own afterwards.
+    expect(
+      await rex.act(host, { kind: 'rex', action: 'rename-window', session, window: first.id, name: 'api' }),
+    ).toMatchObject({ ok: true });
+    expect(await rex.act(host, { kind: 'rex', action: 'rename-terminal', session, block, name: 'server' })).toMatchObject({
+      ok: true,
+    });
+    const renamed = (await current()).windows.find((window) => window.id === first.id)!;
+    expect(renamed).toMatchObject({ label: 'api', named: true });
+    expect(renamed.terminals.find((entry) => entry.id === block)).toMatchObject({ label: 'server', named: true });
+    await rex.act(host, { kind: 'rex', action: 'rename-window', session, window: first.id, name: '' });
+    await rex.act(host, { kind: 'rex', action: 'rename-terminal', session, block, name: '' });
+    const cleared = (await current()).windows.find((window) => window.id === first.id)!;
+    expect(cleared.named, cleared.label).toBeUndefined();
+    const plainTerminal = cleared.terminals.find((entry) => entry.id === block)!;
+    expect(plainTerminal.named, plainTerminal.label).toBeUndefined();
+
+    expect(await rex.act(host, { kind: 'rex', action: 'end-session', session })).toMatchObject({ ok: true });
+  });
+
+  it('calls a program by the name it was started by, and shows the title it set, not its shell’s', async () => {
+    const { rex, host } = await login('alice');
+    const made = await rex.act(host, { kind: 'rex', action: 'new-session', name: 'titles' });
+    const { session, block } = made.rex as { session: string; block: string };
+    const terminal = await RexTerminal.attach({
+      dial: await rex.dial(host),
+      client: rex.client,
+      sessionId: session,
+      blockId: block,
+      cols: 100,
+      rows: 30,
+    });
+    const output = watch(terminal);
+    const notices: RexTerminalNotice[] = [];
+    terminal.onNotice((notice) => notices.push(notice));
+    const only = async () =>
+      (await environment(rex, host)).sessions.find((candidate) => candidate.id === session)!.windows[0]!.terminals[0]!;
+
+    // At its prompt the shell is the program, and its title says only where it is.
+    await vi.waitFor(async () => expect(await only()).toMatchObject({ process: 'bash' }), { timeout: 15_000, interval: 250 });
+    expect((await only()).titled).toBeUndefined();
+
+    // A tool kept under its version number and started through a link: by the file's name it
+    // would be called 2.1.340. It titles the terminal after its work, with a star ahead that
+    // turns into a spinner while it is busy.
+    type(
+      terminal,
+      'mkdir -p ~/tool/versions ~/tool/bin && cp /usr/bin/perl ~/tool/versions/2.1.340 && ' +
+        'ln -sf ~/tool/versions/2.1.340 ~/tool/bin/deployer && echo made-$?',
+    );
+    await output.seen(/made-0/);
+    type(
+      terminal,
+      String.raw`~/tool/bin/deployer -e '$|=1; print "\e]2;\xe2\x9c\xb3 Roll out the edge\a"; my @f=("\xe2\xa0\x82","\xe2\xa0\x90"); for my $i (1..3000) { select(undef,undef,undef,0.2); print "\e]2;", $f[$i % 2], " Roll out the edge\a" }'`,
+    );
+    await vi.waitFor(
+      async () =>
+        expect(await only()).toMatchObject({ process: 'deployer', title: 'Roll out the edge', titled: true }),
+      { timeout: 15_000, interval: 250 },
+    );
+    expect(notices).toContainEqual({ type: 'changed' });
+
+    // The spinner turns five times a second: the same title, and no news for the window.
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    const heard = notices.length;
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    expect(notices.slice(heard)).toEqual([]);
+    expect(await only()).toMatchObject({ title: 'Roll out the edge', titled: true });
+
+    // It ends, the shell writes its prompt's title again, and the list goes back to the shell.
+    terminal.write(Buffer.from('\x03'));
+    await vi.waitFor(async () => expect(await only()).toMatchObject({ process: 'bash' }), { timeout: 15_000, interval: 250 });
+    const after = await only();
+    expect(after.titled).toBeUndefined();
+    expect(after.title).toMatch(/^alice@/);
+
+    expect(await rex.act(host, { kind: 'rex', action: 'end-session', session })).toMatchObject({ ok: true });
+  });
+
+  it('opens a link a program asks for where the window is, and tells the program how that went', async () => {
+    const { rex, host } = await login('alice');
+    const made = await rex.act(host, { kind: 'rex', action: 'new-session', name: 'links' });
+    const { session, block } = made.rex as { session: string; block: string };
+    const attach = async () =>
+      RexTerminal.attach({ dial: await rex.dial(host), client: rex.client, sessionId: session, blockId: block, cols: 100, rows: 30 });
+    const terminal = await attach();
+    const output = watch(terminal);
+    const links: Array<Extract<RexTerminalNotice, { type: 'open' }>> = [];
+    terminal.onNotice((notice) => {
+      if (notice.type === 'open') links.push(notice);
+    });
+
+    type(terminal, 'rex open "https://example.test/device?code=ABCD"; echo opened-$?');
+    await vi.waitFor(() => expect(links).toHaveLength(1), { timeout: 15_000 });
+    expect(links[0]!.url).toBe('https://example.test/device?code=ABCD');
+    terminal.answerOpen(links[0]!.id, { ok: true });
+    await output.seen(/opened-0/);
+
+    // What a command-line tool starts as its browser ends up here too.
+    type(terminal, '"$BROWSER" "http://localhost:8976/callback"; echo browser-$?');
+    await vi.waitFor(() => expect(links).toHaveLength(2), { timeout: 15_000 });
+    expect(links[1]!.url).toBe('http://localhost:8976/callback');
+    terminal.answerOpen(links[1]!.id, { ok: false, message: 'Opening links is turned off here.' });
+    await output.seen(/browser-[1-9]/);
+    expect(plain(output.text())).toContain('Opening links is turned off here.');
+
+    // A window that attaches while a program waits for the person hears of it with the screen.
+    type(terminal, "printf '\\033]7501;state=blocked:id=job:kind=permission:app=deploy\\033\\\\'; sleep 30");
+    await vi.waitFor(
+      async () => {
+        const now = (await environment(rex, host)).sessions.find((candidate) => candidate.id === session)!;
+        expect(now.windows[0]!.terminals[0]!.status).toMatchObject({ state: 'blocked', kind: 'permission', app: 'deploy' });
+      },
+      { timeout: 15_000, interval: 250 },
+    );
+    const late = await attach();
+    const drawn = watch(late);
+    await vi.waitFor(
+      () => expect(drawn.text()).toContain('\x1b]7501;state=blocked:id=job:kind=permission:app=deploy\x1b\\'),
+      { timeout: 15_000, interval: 50 },
+    );
+    // After the screen, which starts from a reset: a window forgets what it knew at a reset.
+    expect(drawn.text().indexOf('\x1b]7501;state=blocked')).toBeGreaterThan(drawn.text().indexOf('\x1bc'));
+
+    expect(await rex.act(host, { kind: 'rex', action: 'end-session', session })).toMatchObject({ ok: true });
   });
 });
 
