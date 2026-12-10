@@ -87,6 +87,7 @@ import {
   usePrefsStore,
 } from '../state/prefs.js';
 import { useTabsStore, type SessionTab } from '../state/tabs.js';
+import { takesProgramTitle, tabTitle } from '../tab-titles.js';
 import {
   terminalColorForHost,
   terminalSchemeIdForHost,
@@ -96,6 +97,7 @@ import {
 } from '../terminal/palette.js';
 import { attachCommandTracker, attachCwdTracker } from '../terminal/shell-integration.js';
 import { attachProgramStatus } from '../terminal/program-status.js';
+import { attachProgramTitle, nameFromTitle } from '../terminal/program-title.js';
 import { useProgramStatusStore } from '../state/program-status.js';
 import { usePaneSurfaceStore } from '../state/pane-surface.js';
 import { attachOsc52Clipboard } from '../terminal/osc52-clipboard.js';
@@ -454,6 +456,11 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
   useEffect(() => {
     hostMetadataRef.current = hostMetadata;
   }, [hostMetadata]);
+  // A title the far end sets is checked against the hosts listed by then.
+  const sshHostsRef = useRef(sshConfig?.hosts);
+  useEffect(() => {
+    sshHostsRef.current = sshConfig?.hosts;
+  }, [sshConfig]);
   const currentPastePacing = (): PastePacing =>
     hostPastePacing(usePrefsStore.getState(), hostMetadataRef.current);
   // Keys and echo follow the host's setting live, like its pacing.
@@ -1125,6 +1132,18 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
       },
       update: (change) => useProgramStatusStore.getState().update(tab.id, change),
     });
+    const showProgramTitle = (programTitle: string | undefined) => {
+      const current = useTabsStore.getState().tabs.find((candidate) => candidate.id === tab.id);
+      if (current && current.programTitle !== programTitle) updateTab(tab.id, { programTitle });
+    };
+    const programTitles = attachProgramTitle(term, (title) => {
+      const current = useTabsStore.getState().tabs.find((candidate) => candidate.id === tab.id);
+      const kind = current?.profile?.kind;
+      if (!current || (kind !== 'ssh' && kind !== 'telnet')) return;
+      if (!takesProgramTitle(current, sshHostsRef.current)) return;
+      const name = nameFromTitle(kind, title);
+      if (name !== undefined) showProgramTitle(name || undefined);
+    });
     const cwdTracker =
       tab.profile.kind === 'ssh' || tab.profile.kind === 'local'
         ? attachCwdTracker(term, (terminalCwd) => {
@@ -1299,6 +1318,8 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
       let socketFailed = false;
       /** A tmux/screen reattach held back until the host's login sequence is done. */
       let pendingReattach: string | undefined;
+      /** What the far end called itself is from this very session. */
+      let programTitleCurrent = attachingExistingSession;
       if (!attachingExistingSession) {
         updateTab(tab.id, { loginSequence: undefined, pasteStopNoted: undefined });
         // A new shell: what programs reported in the old one no longer applies.
@@ -1356,6 +1377,12 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
           clearTransientStatus();
           notifyOutput(tab.id);
           receivedTerminalOutput = true;
+          if (!programTitleCurrent) {
+            // Only now: while a host cannot be reached, its tab keeps its name.
+            programTitleCurrent = true;
+            programTitles.reset();
+            showProgramTitle(undefined);
+          }
           snapshotChanges.output();
           if (waitingForTerminalOutput) {
             waitingForTerminalOutput = false;
@@ -1605,7 +1632,7 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
               ctl.url,
               {
                 tabId: tab.id,
-                title: current?.title ?? tab.title,
+                title: tabTitle(current ?? tab),
                 remote: tab.profile.kind === 'ssh',
                 connId: tab.profile.kind === 'ssh' ? current?.connId : undefined,
               },
@@ -1950,6 +1977,7 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
       mutedReplies?.dispose();
       commandTracker.dispose();
       programStatus.dispose();
+      programTitles.dispose();
       cwdTracker?.dispose();
       fileLinks?.dispose();
       keywordHighlighterRef.current?.dispose();
@@ -2432,7 +2460,7 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
             const term = termRef.current;
             const selection = ctxMenu?.selection;
             if (term) {
-              openCompare(() => terminalCompareText(tab.title, selection || bufferText(term.buffer.active), !!selection));
+              openCompare(() => terminalCompareText(tabTitle(tab), selection || bufferText(term.buffer.active), !!selection));
             }
             setCtxMenu(null);
           }}

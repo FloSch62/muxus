@@ -42,7 +42,7 @@ function currentSnapshot(): WorkspaceSnapshot {
     tab.profile !== null
       ? [tab]
       : tab.view
-        ? [{ id: tab.id, paneId: tab.paneId, title: tab.title, view: tab.view, color: tab.color, pinned: tab.pinned }]
+        ? [{ id: tab.id, paneId: tab.paneId, title: tab.title, autoTitle: tab.autoTitle, view: tab.view, color: tab.color, pinned: tab.pinned }]
         : [],
   );
   const layout = serializeWorkspace(root, kept, activePaneId, tiling);

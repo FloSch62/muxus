@@ -16,6 +16,7 @@ import {
 } from '../../managed-hosts.js';
 import { connectManagedHost } from '../../session-actions.js';
 import { tabsInOrder, useTabsStore, type SessionTab } from '../../state/tabs.js';
+import { tabTitle } from '../../tab-titles.js';
 import { terminalHandle } from '../../terminal/terminal-registry.js';
 import { useSessionHostIcon } from '../host-icon.js';
 
@@ -176,7 +177,7 @@ export function HostSessionsMenu({
                   noWrap
                   sx={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: 450 }}
                 >
-                  {tab.title}
+                  {tabTitle(tab)}
                 </Typography>
                 <Typography
                   component="span"

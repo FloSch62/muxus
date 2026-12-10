@@ -32,6 +32,7 @@ import {
 import { exportFilename, saveTextFile } from '../save-file.js';
 import { promptForText } from '../state/dialogs.js';
 import { useTabsStore } from '../state/tabs.js';
+import { tabTitle } from '../tab-titles.js';
 import { showErrorToast } from '../state/toast.js';
 import { useUiStore } from '../state/ui.js';
 import { terminalHandle } from '../terminal/terminal-registry.js';
@@ -105,7 +106,7 @@ export function CompareDialog({ source }: { source: CompareText }) {
   const remoteHosts = new Map<string, string>();
   if (source.remote) remoteHosts.set(source.remote.connId, source.remote.host);
   for (const tab of tabs) {
-    if (tab.connId && tab.sftpAvailable !== false) remoteHosts.set(tab.connId, tab.title);
+    if (tab.connId && tab.sftpAvailable !== false) remoteHosts.set(tab.connId, tabTitle(tab));
   }
   const pickRemoteFile = (connId: string, host: string) => {
     setMenuAnchor(null);
@@ -210,12 +211,12 @@ export function CompareDialog({ source }: { source: CompareText }) {
         {terminals.flatMap((tab) => {
           const handle = terminalHandle(tab.id)!;
           return [
-            <MenuItem key={`${tab.id}-output`} onClick={() => pick(() => terminalCompareText(tab.title, handle.bufferText(), false))}>
-              {tab.title}
+            <MenuItem key={`${tab.id}-output`} onClick={() => pick(() => terminalCompareText(tabTitle(tab), handle.bufferText(), false))}>
+              {tabTitle(tab)}
             </MenuItem>,
             handle.hasSelection() ? (
-              <MenuItem key={`${tab.id}-selection`} onClick={() => pick(() => terminalCompareText(tab.title, handle.getSelection(), true))}>
-                {tab.title} (selection)
+              <MenuItem key={`${tab.id}-selection`} onClick={() => pick(() => terminalCompareText(tabTitle(tab), handle.getSelection(), true))}>
+                {tabTitle(tab)} (selection)
               </MenuItem>
             ) : null,
           ];

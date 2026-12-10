@@ -21,6 +21,7 @@ import { alpha } from '@mui/material/styles';
 import { useChordLabel } from '../keymap/hints.js';
 import { useMultiExecStore } from '../state/multi-exec.js';
 import { isMultiExecTarget, useTabsStore } from '../state/tabs.js';
+import { tabTitle } from '../tab-titles.js';
 import { visibleTabIds } from '../state/workspace-layout.js';
 import { withChord } from './ChordHint.js';
 
@@ -208,7 +209,7 @@ export function MultiExecControl() {
                 }}
               />
               <ListItemText
-                primary={tab.title}
+                primary={tabTitle(tab)}
                 secondary={tab.paneId === activePaneId ? 'Current split' : 'Live session'}
                 slotProps={{ primary: { noWrap: true }, secondary: { noWrap: true } }}
               />

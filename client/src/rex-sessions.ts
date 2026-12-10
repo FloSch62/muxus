@@ -41,6 +41,7 @@ import {
 } from './state/rex-hosts.js';
 import { useTabsStore, type TerminalTab } from './state/tabs.js';
 import { showToast } from './state/toast.js';
+import { automaticTitle, automaticTitlePatch } from './tab-titles.js';
 import { parentSplit } from './state/workspace-layout.js';
 
 /*
@@ -560,7 +561,8 @@ export function rexTabAttached(tabId: string, terminal: { session: string; block
     !!profile.environment.startNew;
   store.setRexTerminal(tabId, terminal);
   if (!tab || !profile || !started || !terminal.name) return;
-  store.update(tabId, { title: profile.kind === 'local' ? terminal.name : `${terminal.name} · ${tab.title}` });
+  const title = profile.kind === 'local' ? terminal.name : `${terminal.name} · ${automaticTitle(tab)}`;
+  store.update(tabId, automaticTitlePatch(tab, title));
 }
 
 /** The saved Rex host a tab's terminal runs on, when its sessions are listed. */
@@ -615,8 +617,9 @@ export function rexTabNews(tabId: string, name?: string): void {
     store.setRexTerminal(tabId, { session: target.session, block: target.block, name });
     // Where the host's sessions are listed the reading below renames the tab,
     // as it knows the session's terminals. Without one the name is all there is.
-    if (!host && target.name && (tab.title === target.name || tab.title.startsWith(`${target.name} · `))) {
-      store.update(tabId, { title: `${name}${tab.title.slice(target.name.length)}` });
+    const title = automaticTitle(tab);
+    if (!host && target.name && (title === target.name || title.startsWith(`${target.name} · `))) {
+      store.update(tabId, automaticTitlePatch(tab, `${name}${title.slice(target.name.length)}`));
     }
   }
   if (host) readForNews(host);
@@ -1233,12 +1236,10 @@ export async function splitRexTerminal(
  * Keep the tabs of a host's sessions in step with a new reading. A session
  * renamed on the server is asked for by its new name from then on, and a
  * title Muxus gave a tab follows the session's name and the program in its
- * terminal. A title the person typed is theirs: it no longer matches what
- * Muxus would have written, and is left alone.
+ * terminal. A title the person typed is theirs and stays.
  */
-export function followRexReading(previous: RexHostRecord, record: RexHostRecord): void {
+export function followRexReading(record: RexHostRecord): void {
   const host = rexRecordHost(record);
-  const before = rexRecordHost(previous);
   const store = useTabsStore.getState();
   for (const tab of rexTabs(store.tabs, host)) {
     const target = rexTargetOn(tab, host);
@@ -1249,15 +1250,9 @@ export function followRexReading(previous: RexHostRecord, record: RexHostRecord)
       store.setRexTerminal(tab.id, { session: target.session, block: target.block, name: session.label });
     }
     const terminal = rexTerminals(session).find((candidate) => candidate.id === target.block);
-    const earlier = previous.sessions.find((candidate) => candidate.id === target.session);
-    const earlierTerminal = earlier && rexTerminals(earlier).find((candidate) => candidate.id === target.block);
-    if (!terminal || !earlier || !earlierTerminal) continue;
+    if (!terminal) continue;
     const title = rexTitleOn(host, session, terminal);
-    if (title === tab.title) continue;
-    // Muxus's own: what it would have written then, or the session's name alone.
-    const own =
-      tab.title === rexTitleOn(before, earlier, earlierTerminal) || tab.title === `${earlier.label}${hostSuffix(before)}`;
-    if (own) store.update(tab.id, { title });
+    if (title !== automaticTitle(tab)) store.update(tab.id, automaticTitlePatch(tab, title));
   }
 }
 
@@ -1265,6 +1260,6 @@ useRexHostsStore.subscribe((state, earlier) => {
   if (state.hosts === earlier.hosts) return;
   for (const [key, record] of Object.entries(state.hosts)) {
     const previous = earlier.hosts[key];
-    if (previous && previous !== record && previous.sessions !== record.sessions) followRexReading(previous, record);
+    if (previous && previous !== record && previous.sessions !== record.sessions) followRexReading(record);
   }
 });

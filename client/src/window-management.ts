@@ -36,6 +36,7 @@ export function isAppWindowLaunch(value: unknown): value is AppWindowLaunch {
     if (typeof launch.title !== 'string' || !launch.profile || typeof launch.profile !== 'object') {
       return false;
     }
+    if (launch.autoTitle !== undefined && typeof launch.autoTitle !== 'string') return false;
     const profile = launch.profile as Record<string, unknown>;
     return isSessionProfile(profile);
   }

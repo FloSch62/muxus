@@ -83,6 +83,7 @@ import {
 import { ENVIRONMENTS_PANEL_LABEL, SESSIONS_PANEL_LABEL } from '../panel-names.js';
 import { usePrefsStore, type ThemeMode } from '../state/prefs.js';
 import { useTabsStore } from '../state/tabs.js';
+import { tabTitle } from '../tab-titles.js';
 import { useUiStore, type SidebarView } from '../state/ui.js';
 import { layout, sheetTheme } from '../theme.js';
 import { openAppWindow } from '../window-management.js';
@@ -782,7 +783,7 @@ function SidebarFileBrowser({
           tabId={tab.id}
           inSidebar
           shown={shown}
-          hostLabel={tab.title}
+          hostLabel={tabTitle(tab)}
           terminalPath={terminalPath}
           followTerminalFolder={tab.sftpFollowTerminal !== false && !tab.systemOpenSsh}
           followTerminalFolderUnavailable={tab.systemOpenSsh === true}
@@ -797,7 +798,7 @@ function SidebarFileBrowser({
             openEditor(tab.id, local ? (localNativePath(path, windowsFiles) ?? path) : path);
           }}
           onOpenInNewWindow={(path) =>
-            openAppWindow({ kind: 'sftp', connId, title: tab.title, path })
+            openAppWindow({ kind: 'sftp', connId, title: tabTitle(tab), path })
           }
         />
       </Suspense>
