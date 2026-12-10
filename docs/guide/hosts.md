@@ -528,7 +528,9 @@ names a host you already have, that host's settings are used:
 
 Anything else connects like [quick connect](#search-and-quick-connect): `ssh://` dials
 `[user@]host[:port]` through the OpenSSH configuration, and `telnet://` opens a Telnet
-session to the host, on port 23 unless the link says otherwise.
+session to the host, on port 23 unless the link says otherwise. The tab is called
+[what the far end calls itself](tabs-and-panes.md#names-of-tabs-opened-by-address), where it
+says so.
 
 | Link | Opens |
 | --- | --- |

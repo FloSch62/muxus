@@ -102,13 +102,31 @@ serial, a remote desktop, or a remote editor.
   window. A cross-window drop hands off the live terminal and restores its scrollback.
 - **Pin**: choose **Pin tab** from the right-click menu. Pinned tabs stay at the left of the
   strip, keep their own drag order, and are preserved by **Close other tabs**.
-- **Rename**: double-click the title.
+- **Rename**: double-click the title. An empty name gives the tab back the one Muxus has
+  for it.
 - **Duplicate**: ++ctrl+shift+d++ opens a second session on the same host.
 - **Colour flags**: assigned from the right-click menu.
 - **Open in new window**: opens the same profile as a fresh session in its own window.
 
 Each tab shows a status dot: amber while connecting, green when connected, red when the
 transport is gone.
+
+### Names of tabs opened by address
+
+A tab of a saved host or an OpenSSH alias is called what the host is called. One opened by
+its address, from a [link](hosts.md#opening-ssh-and-telnet-links) or by
+[quick connect](hosts.md#search-and-quick-connect), has only the address, until the far end
+says what it is called:
+
+- **Telnet**: the title the far end sets for the terminal. The consoles of network labs
+  such as PNETLab and EVE-NG set it to the name of the node, so the tab says **R3** in place
+  of `192.168.1.10:30013`.
+- **SSH**: the host in the title a shell sets at its prompt, `web01` for
+  `alice@web01: ~/src`. Titles other programs set are left out.
+
+Hover the tab for the address. Session history, log files and saved workspaces keep the
+address, and a name you give the tab comes before all of this. A console that sends no title
+keeps its address.
 
 ### Program status
 

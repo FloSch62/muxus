@@ -235,7 +235,8 @@ A tab is titled after its session, and after what its terminal is called: the
 program set. A terminal that is called nothing is told from the others of its session by
 its program, and one that has the session to itself needs no telling. The title follows
 the session when it is renamed, by you or by a program in it, and the program's title
-and the program as they change, until you give the tab a title of your own.
+and the program as they change, until you give the tab a title of your own; renaming the
+tab to nothing takes yours away again.
 
 What the programs in a terminal [report about themselves](terminal.md) is on the tab
 from the moment it attaches: a tab opened on a terminal whose program has been waiting
