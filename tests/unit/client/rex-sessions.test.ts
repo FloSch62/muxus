@@ -40,6 +40,7 @@ import {
 import { duplicateTab, splitActivePane } from '../../../client/src/session-actions.js';
 import { usePrefsStore } from '../../../client/src/state/prefs.js';
 import { useRexHostsStore } from '../../../client/src/state/rex-hosts.js';
+import { renamePatch } from '../../../client/src/tab-titles.js';
 import { useTabsStore } from '../../../client/src/state/tabs.js';
 import { useToastStore } from '../../../client/src/state/toast.js';
 import type { PaneNode } from '../../../client/src/state/workspace-layout.js';
@@ -59,6 +60,12 @@ const BUILD: EnvironmentHost = {
 };
 
 const terminal = (id: string, extra: Partial<RexTerminal> = {}): RexTerminal => ({ id: `block:${id}`, label: 'shell', ...extra });
+
+/** What the rename dialog of a tab does. */
+function rename(id: string, name: string): void {
+  const patch = renamePatch(tabs().find((tab) => tab.id === id)!, name);
+  if (patch) useTabsStore.getState().update(id, patch);
+}
 
 /** A session with two windows: three terminals tiled in the first, one in the second. */
 function work(): RexSession {
@@ -727,10 +734,21 @@ describe('tabs that follow what is read', () => {
   it('keep a title the person gave them, and still learn the new name', () => {
     read([single()]);
     openRexSession(BUILD, single());
-    useTabsStore.getState().update(tabs()[0]!.id, { title: 'my deploys' });
+    rename(tabs()[0]!.id, 'my deploys');
     read([{ ...single(), label: 'rollouts' }]);
     expect(tabs()[0]!.title).toBe('my deploys');
     expect(targetOf(tabs()[0]!.id)).toMatchObject({ name: 'rollouts' });
+    rename(tabs()[0]!.id, '');
+    expect(tabs()[0]!.title).toBe('rollouts · build-01');
+  });
+
+  it('keep a title the person gave them, also one that Muxus would have given', () => {
+    read([single()]);
+    openRexSession(BUILD, single());
+    rename(tabs()[0]!.id, 'prod');
+    rename(tabs()[0]!.id, 'deploys · build-01');
+    read([{ ...single(), label: 'rollouts' }]);
+    expect(tabs()[0]!.title).toBe('deploys · build-01');
   });
 
   it('leave the tabs of other hosts and of sessions that are gone alone', () => {
@@ -777,7 +795,7 @@ describe('what a session’s server says while a tab shows it', () => {
     useRexHostsStore.getState().remember(LOCAL, { rex: rexOf([single()]) });
     openRexSession(LOCAL, single());
     const id = tabs()[0]!.id;
-    useTabsStore.getState().update(id, { title: 'my deploys' });
+    rename(id, 'my deploys');
     apiFetchMock.mockResolvedValue({ rex: { environment: rexOf([{ ...single(), label: 'rollouts' }]) }, tmux: {} });
     rexTabNews(id, 'rollouts');
     await settled();
@@ -810,9 +828,12 @@ describe('what a session’s server says while a tab shows it', () => {
     expect(targetOf(id)).toMatchObject({ name: 'rollouts' });
     expect(apiFetchMock).not.toHaveBeenCalled();
     // A title of the person's own stays.
-    useTabsStore.getState().update(id, { title: 'prod' });
+    rename(id, 'prod');
     rexTabNews(id, 'releases');
     expect(tabs()[0]!.title).toBe('prod');
+    // Taken away again, the tab is called what the session is called by now.
+    rename(id, '');
+    expect(tabs()[0]!.title).toBe('releases · build-01');
   });
 
   it('leaves tabs that show no Rex terminal alone', () => {

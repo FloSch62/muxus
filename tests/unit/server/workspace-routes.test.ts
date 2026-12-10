@@ -44,6 +44,7 @@ const layout = {
             title: 'Production',
             profile: { kind: 'ssh', target: 'production' },
             cwdHint: '/srv/app',
+            autoTitle: 'production',
             pinned: true,
             offerReconnect: true,
           },
@@ -54,7 +55,7 @@ const layout = {
         type: 'pane',
         activeTabId: 'sftp-1',
         tabs: [
-          { id: 'monitor-1', kind: 'monitor', title: 'Host monitor', pinned: true },
+          { id: 'monitor-1', kind: 'monitor', title: 'Graphs', autoTitle: 'Host monitor', pinned: true },
           { id: 'hosts-1', kind: 'hosts', title: 'Hosts' },
           {
             id: 'sftp-1',
