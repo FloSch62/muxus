@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import { DEFAULT_SIDEBAR_WIDTH } from '../sidebar-width.js';
+import { isFileBrowserView, type FileBrowserView } from '../sftp-view.js';
 import {
   DEFAULT_HOSTS_TABLE_SORT,
   isHostsTableSort,
@@ -370,6 +371,10 @@ export interface PrefsState {
   sidebarEmptyFolders: string[];
   /** List names starting with a dot in every file browser. */
   showHiddenFiles: boolean;
+  /** How every file browser lays a folder out. */
+  fileBrowserView: FileBrowserView;
+  /** Show this computer's files beside a session's, to copy between the two. */
+  fileBrowserLocalSide: boolean;
   /** Width of the containers and VMs panel. */
   environmentsPanelWidth: number;
   /** Verbose diagnostic logging plus access to the log viewer and export. */
@@ -551,6 +556,8 @@ export function migratePrefsState(persisted: unknown, version: number): unknown 
   if (typeof state.webglRenderer !== 'boolean') delete state.webglRenderer;
   if (typeof state.showWslDistributions !== 'boolean') delete state.showWslDistributions;
   if (typeof state.showHiddenFiles !== 'boolean') delete state.showHiddenFiles;
+  if (!isFileBrowserView(state.fileBrowserView)) delete state.fileBrowserView;
+  if (typeof state.fileBrowserLocalSide !== 'boolean') delete state.fileBrowserLocalSide;
   if (
     typeof state.inactivePaneDimStrength !== 'number' ||
     !Number.isFinite(state.inactivePaneDimStrength) ||
@@ -808,6 +815,8 @@ export const usePrefsStore = create<PrefsState>()(
       sidebarFolderOrder: {},
       sidebarEmptyFolders: [],
       showHiddenFiles: true,
+      fileBrowserView: 'details',
+      fileBrowserLocalSide: false,
       environmentsPanelWidth: DEFAULT_ENVIRONMENTS_PANEL_WIDTH,
       debugMode: false,
       set: (patch) => set(patch),

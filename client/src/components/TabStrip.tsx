@@ -416,10 +416,12 @@ export function TabStrip({
       )
     : undefined;
   const menuTabIdsToRight = menuTab ? closableTabIdsToRight(tabs, menuTab.id) : [];
+  const menuTabLocal = menuTab?.profile?.kind === 'local';
   const menuTabSupportsSftp =
-    menuTab?.profile?.kind === 'ssh' &&
-    (menuTab.status === 'connecting' || menuTab.status === 'connected') &&
-    menuTab.sftpAvailable !== false;
+    menuTabLocal ||
+    (menuTab?.profile?.kind === 'ssh' &&
+      (menuTab.status === 'connecting' || menuTab.status === 'connected') &&
+      menuTab.sftpAvailable !== false);
   const canSplitMenuTab = !!menuTab && allTabs.some(
     (tab) => tab.paneId === menuTab.paneId && tab.id !== menuTab.id,
   );
@@ -1335,7 +1337,7 @@ export function TabStrip({
             <ListItemIcon>
               <FolderOutlinedIcon fontSize="small" />
             </ListItemIcon>
-            Open SFTP file browser
+            {menuTabLocal ? 'Open file browser' : 'Open SFTP file browser'}
           </MenuItem>
         ) : menuTab?.systemOpenSsh ? (
           <MenuItem disabled>

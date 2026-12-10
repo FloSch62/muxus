@@ -1,8 +1,9 @@
 import type { SftpEntry } from '@muxus/shared';
+import { isFolderEntry } from './sftp-panel-state.js';
 
 export type SftpSortKey = 'name' | 'size' | 'modified';
 
-/** The column the file browser sorts by. Folders stay above everything else either way. */
+/** The column the file browser sorts by. Folders, and links to them, stay above everything else either way. */
 export interface SftpSort {
   key: SftpSortKey;
   descending: boolean;
@@ -24,7 +25,8 @@ function shownSize(entry: SftpEntry): number {
 export function sortedSftpEntries(entries: readonly SftpEntry[], sort: SftpSort): SftpEntry[] {
   const direction = sort.descending ? -1 : 1;
   return entries.toSorted((a, b) => {
-    if ((a.type === 'dir') !== (b.type === 'dir')) return a.type === 'dir' ? -1 : 1;
+    const folder = isFolderEntry(a);
+    if (folder !== isFolderEntry(b)) return folder ? -1 : 1;
     if (sort.key === 'name') return direction * a.name.localeCompare(b.name);
     const byColumn =
       sort.key === 'size' ? shownSize(a) - shownSize(b) : (a.mtimeMs ?? 0) - (b.mtimeMs ?? 0);

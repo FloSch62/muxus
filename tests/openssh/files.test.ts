@@ -1,7 +1,12 @@
 import { createHash, randomBytes } from 'node:crypto';
+import { mkdtemp, readFile, readdir, stat, writeFile } from 'node:fs/promises';
+import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import type { SftpCopyEvent, SftpListResponse } from '@muxus/shared';
+import { buildApp } from '../../server/src/app.js';
+import { resolveConfig } from '../../server/src/config.js';
 import { SFTP_NO_SUCH_FILE, SshError, type SftpClient } from '../../server/src/ssh/engine.js';
 import { fixture, inContainer, recordingIo, ssh, useScratchHome } from './harness.js';
 
@@ -116,6 +121,78 @@ describe('files over SFTP on OpenSSH', () => {
     await expect(sftp.open('/home/alice/modes.txt', 'wx')).rejects.toMatchObject({ code: 'SFTP_STATUS' });
     lease.release();
   });
+
+  it('copies between this computer and the server through the file routes, and says where a link leads', async () => {
+    const lease = await home.manager({ box: ALICE }).connect(ssh('box'), recordingIo().io, 'sftp');
+    const token = 'openssh-copy-test';
+    const { app, ctx } = await buildApp(
+      resolveConfig({
+        token,
+        databasePath: ':memory:',
+        openBrowser: false,
+        prettyLogs: false,
+        staticRoot: '/path/that/does/not/exist',
+      }),
+    );
+    // The routes find the session as they find any other that is open.
+    vi.spyOn(ctx.systemOpenSsh, 'acquire').mockImplementation((connId: string) =>
+      connId === 'box' ? ({ connection: lease.connection, release: () => undefined } as never) : undefined,
+    );
+    const headers = { authorization: `Bearer ${token}` };
+    const copy = async (connId: string, body: object) => {
+      const response = await app.inject({ method: 'POST', url: `/api/sftp/${connId}/copy`, headers, payload: body });
+      const events = response.body
+        .split('\n')
+        .filter(Boolean)
+        .map((line) => JSON.parse(line) as SftpCopyEvent);
+      return { status: response.statusCode, events, json: () => response.json<{ code?: string }>() };
+    };
+    const here = await mkdtemp(path.join(home.home, 'copy-'));
+    const content = randomBytes(9 * 1024 * 1024 + 321);
+    await writeFile(path.join(here, 'up.bin'), content, { mode: 0o640 });
+    try {
+      const up = await copy('box', { from: { connId: 'local', path: `${here}/up.bin` }, path: '/home/alice/up.bin' });
+      expect(up.events.at(-1)).toEqual({ done: true });
+      expect(up.events.at(-2)).toEqual({ loaded: content.length, total: content.length });
+      expect(inContainer('sha256sum', '/home/alice/up.bin').split(' ')[0]).toBe(sha256(content));
+      // The source's permissions, which the server's umask did not have to narrow.
+      expect(inContainer('stat', '-c', '%a', '/home/alice/up.bin').trim()).toBe('640');
+      // Written under another name first, and nothing of that is left.
+      expect(inContainer('sh', '-c', 'ls -A /home/alice | grep -c "\\.upload$" || true').trim()).toBe('0');
+
+      const down = await copy('local', {
+        from: { connId: 'box', path: '/home/alice/up.bin' },
+        path: `${here}/down.bin`,
+      });
+      expect(down.events.at(-1)).toEqual({ done: true });
+      expect(sha256(await readFile(path.join(here, 'down.bin')))).toBe(sha256(content));
+      expect((await stat(path.join(here, 'down.bin'))).mode & 0o777).toBe(0o640 & ~process.umask());
+      expect((await readdir(here)).toSorted()).toEqual(['down.bin', 'up.bin']);
+
+      // What is there stays until the copy is told to replace it.
+      await writeFile(path.join(here, 'small.txt'), 'replaced\n');
+      const request = { from: { connId: 'local', path: `${here}/small.txt` }, path: '/home/alice/up.bin' };
+      const refused = await copy('box', request);
+      expect([refused.status, refused.json().code]).toEqual([409, 'SFTP_DESTINATION_EXISTS']);
+      expect((await copy('box', { ...request, overwrite: true })).events.at(-1)).toEqual({ done: true });
+      expect(inContainer('cat', '/home/alice/up.bin')).toBe('replaced\n');
+      // A replaced file keeps the permissions it had.
+      expect(inContainer('stat', '-c', '%a', '/home/alice/up.bin').trim()).toBe('640');
+
+      inContainer('mkdir', '-p', '/home/alice/releases/v2');
+      inContainer('ln', '-sfn', 'releases/v2', '/home/alice/current');
+      inContainer('ln', '-sfn', 'nowhere', '/home/alice/dangling');
+      const listed = await app.inject({ method: 'GET', url: '/api/sftp/box/list?path=%2Fhome%2Falice', headers });
+      const byName = new Map(listed.json<SftpListResponse>().entries.map((entry) => [entry.name, entry]));
+      expect(byName.get('current')).toMatchObject({ type: 'link', target: 'dir' });
+      expect(byName.get('dangling')).toMatchObject({ type: 'link' });
+      expect(byName.get('dangling')!.target).toBeUndefined();
+      expect(byName.get('up.bin')).toMatchObject({ type: 'file', size: 9 });
+    } finally {
+      await app.close();
+      lease.release();
+    }
+  }, 60_000);
 
   it('fails what is waiting when the connection goes, and starts a new session on the next connection', async () => {
     const manager = home.manager({ box: ['User kbd'] });

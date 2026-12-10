@@ -336,6 +336,31 @@ describe('file browser hidden files preference', () => {
   });
 });
 
+describe('file browser layout preferences', () => {
+  it('starts as one list of details, also for preferences saved before the views existed', () => {
+    const initial = usePrefsStore.getInitialState();
+    expect(initial.fileBrowserView).toBe('details');
+    expect(initial.fileBrowserLocalSide).toBe(false);
+    expect(mergePersistedPrefs({ sftpPanelWidth: 420 }, initial)).toMatchObject({
+      fileBrowserView: 'details',
+      fileBrowserLocalSide: false,
+    });
+  });
+
+  it.each(['details', 'tree', 'icons', 'large-icons'] as const)('keeps the %s view', (fileBrowserView) => {
+    expect(migratePrefsState({ fileBrowserView, fileBrowserLocalSide: true }, 18)).toEqual({
+      fileBrowserView,
+      fileBrowserLocalSide: true,
+    });
+  });
+
+  it('drops a view it does not know and a side that is not a boolean', () => {
+    expect(migratePrefsState({ fileBrowserView: 'columns', fileBrowserLocalSide: 'yes', monoFontSize: 16 }, 18)).toEqual({
+      monoFontSize: 16,
+    });
+  });
+});
+
 describe('status bar preferences', () => {
   it('starts shown, with every item chosen in bar order', () => {
     const initial = usePrefsStore.getInitialState();

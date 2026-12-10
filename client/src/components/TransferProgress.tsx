@@ -5,6 +5,7 @@ import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { alpha, type SxProps, type Theme } from '@mui/material/styles';
 import DownloadOutlinedIcon from '@mui/icons-material/DownloadOutlined';
+import FileCopyOutlinedIcon from '@mui/icons-material/FileCopyOutlined';
 import UploadFileOutlinedIcon from '@mui/icons-material/UploadFileOutlined';
 import type { TransferProgressState } from '../transfer-progress.js';
 
@@ -29,17 +30,16 @@ function formatSpeed(bytesPerSecond: number): string {
 function transferLabel(transfer: TransferProgressState, host: string | undefined): string {
   const { name, direction, phase } = transfer;
   const onHost = host ? ` on ${host}` : ' on remote';
+  const toHost = host ? ` to ${host}` : '';
   if (phase === 'complete') {
-    return direction === 'upload'
-      ? `Uploaded ${name}${host ? ` to ${host}` : ''}`
-      : `Downloaded ${name}`;
+    if (direction === 'copy') return `Copied ${name}${toHost}`;
+    return direction === 'upload' ? `Uploaded ${name}${toHost}` : `Downloaded ${name}`;
   }
   if (phase === 'cancelling') return `Cancelling ${name}…`;
   if (phase === 'finalizing') return `Finishing ${name}${onHost}…`;
   if (phase === 'preparing') return `Preparing ${name}…`;
-  return direction === 'upload'
-    ? `Uploading ${name}${host ? ` to ${host}` : ''}`
-    : `Downloading ${name}`;
+  if (direction === 'copy') return `Copying ${name}${toHost}`;
+  return direction === 'upload' ? `Uploading ${name}${toHost}` : `Downloading ${name}`;
 }
 
 /** One transfer's name, progress bar, bytes and speed, with Cancel while it can still stop. */
@@ -62,7 +62,12 @@ export function TransferProgress({
       ? Math.min(100, (transfer.loaded / transfer.total) * 100)
       : undefined;
   const label = transferLabel(transfer, host);
-  const Icon = transfer.direction === 'upload' ? UploadFileOutlinedIcon : DownloadOutlinedIcon;
+  const Icon =
+    transfer.direction === 'upload'
+      ? UploadFileOutlinedIcon
+      : transfer.direction === 'copy'
+        ? FileCopyOutlinedIcon
+        : DownloadOutlinedIcon;
   return (
     <Box
       sx={[

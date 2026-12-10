@@ -1,4 +1,4 @@
-import type { ApiErrorBody } from '@muxus/shared';
+import type { ApiErrorBody, SftpCopyEvent, SftpCopyRequest } from '@muxus/shared';
 import { reportAuthInvalid, reportBackendDown, reportBackendUp } from '../state/backend.js';
 import { ApiError, apiFetchRaw, authToken } from './http.js';
 
@@ -165,4 +165,48 @@ export async function downloadBlobWithProgress(
   return new Blob(chunks, {
     type: response.headers.get('content-type') ?? 'application/octet-stream',
   });
+}
+
+/**
+ * Have the server copy one file to the connection `connId` from another, and
+ * follow the lines it answers with. A refusal up front and one that ends the
+ * stream both reject with the server's code, so the caller treats them alike.
+ */
+export async function copyWithProgress(
+  connId: string,
+  request: SftpCopyRequest,
+  onProgress: (progress: ByteProgress) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  const response = await apiFetchRaw(`/api/sftp/${encodeURIComponent(connId)}/copy`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(request),
+    signal,
+  });
+  const report = progressReporter(onProgress);
+  report(0, undefined, true);
+  const reader = response.body?.pipeThrough(new TextDecoderStream()).getReader();
+  if (!reader) throw new ApiError(0, 'The copy gave no answer');
+  let pending = '';
+  let total: number | undefined;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    pending += value;
+    const lines = pending.split('\n');
+    pending = lines.pop() ?? '';
+    for (const line of lines) {
+      if (!line) continue;
+      const event = JSON.parse(line) as SftpCopyEvent;
+      if ('error' in event) throw new ApiError(event.error.code ? 409 : 500, event.error.message, event.error);
+      if ('done' in event) {
+        if (total !== undefined) report(total, total, true);
+        return;
+      }
+      total = event.total ?? total;
+      report(event.loaded, total);
+    }
+  }
+  throw new ApiError(0, 'The copy stopped before it finished');
 }

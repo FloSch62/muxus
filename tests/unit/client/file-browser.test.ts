@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
+  fileBrowserConnection,
   fileBrowserUnavailableReason,
   isFileBrowserShown,
   showFileBrowser,
@@ -85,14 +86,14 @@ describe('toggling the file browser', () => {
 describe('the browser with nothing to show', () => {
   it('says why for each kind of tab', () => {
     expect(fileBrowserUnavailableReason(undefined)).toBe(
-      'Open an SSH session to browse its files.',
+      'Open an SSH or local session to browse its files.',
     );
     expect(
       fileBrowserUnavailableReason({ profile: null, status: 'idle' }),
-    ).toBe('Open an SSH session to browse its files.');
+    ).toBe('Open an SSH or local session to browse its files.');
     expect(
-      fileBrowserUnavailableReason({ profile: { kind: 'local' }, status: 'connected' }),
-    ).toBe('Only SSH sessions have a file browser.');
+      fileBrowserUnavailableReason({ profile: { kind: 'telnet', host: 'switch-01', port: 23 }, status: 'connected' }),
+    ).toBe('Only SSH and local sessions have a file browser.');
     expect(
       fileBrowserUnavailableReason({
         profile: { kind: 'ssh', target: 'router' },
@@ -106,5 +107,27 @@ describe('the browser with nothing to show', () => {
     expect(
       fileBrowserUnavailableReason({ profile: { kind: 'ssh', target: 'router' }, status: 'closed' }),
     ).toBe('The session is not connected.');
+  });
+});
+
+describe('whose files the browser shows', () => {
+  it("are this computer's for a local session, whether or not its shell still runs", () => {
+    expect(fileBrowserConnection({ profile: { kind: 'local' } })).toBe('local');
+    expect(fileBrowserConnection({ profile: { kind: 'local' }, connId: undefined, sftpAvailable: undefined })).toBe(
+      'local',
+    );
+  });
+
+  it("are the host's for an SSH session with a connection", () => {
+    const profile = { kind: 'ssh', target: 'web-01' } as const;
+    expect(fileBrowserConnection({ profile, connId: 'k3J9xLm2Qa' })).toBe('k3J9xLm2Qa');
+    expect(fileBrowserConnection({ profile })).toBeUndefined();
+    expect(fileBrowserConnection({ profile, connId: 'k3J9xLm2Qa', sftpAvailable: false })).toBeUndefined();
+  });
+
+  it('are nobody\'s for a tab without a session or of another kind', () => {
+    expect(fileBrowserConnection(undefined)).toBeUndefined();
+    expect(fileBrowserConnection({ profile: null })).toBeUndefined();
+    expect(fileBrowserConnection({ profile: { kind: 'telnet', host: 'switch-01', port: 23 } })).toBeUndefined();
   });
 });

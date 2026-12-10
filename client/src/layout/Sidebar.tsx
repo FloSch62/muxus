@@ -31,9 +31,14 @@ import PushPinOutlinedIcon from '@mui/icons-material/PushPinOutlined';
 import SettingsOutlinedIcon from '@mui/icons-material/SettingsOutlined';
 import SwapHorizOutlinedIcon from '@mui/icons-material/SwapHorizOutlined';
 import ViewInArOutlinedIcon from '@mui/icons-material/ViewInArOutlined';
-import type { ForwardInfo } from '@muxus/shared';
+import {
+  LOCAL_FILES_CONNECTION,
+  localBrowserPath,
+  localNativePath,
+  type ForwardInfo,
+} from '@muxus/shared';
 import { useQueryClient } from '@tanstack/react-query';
-import { connectionsQuery, tunnelsQuery, useForwards } from '../api/queries.js';
+import { connectionsQuery, tunnelsQuery, useAppInfo, useForwards } from '../api/queries.js';
 import { ErrorBoundary } from '../components/ErrorBoundary.js';
 import { PanelResizeHandle } from '../components/PanelResizeHandle.js';
 import { SessionSidebar } from '../components/SessionSidebar.js';
@@ -59,7 +64,7 @@ import {
   maxEnvironmentsPanelWidth,
   MIN_ENVIRONMENTS_PANEL_WIDTH,
 } from '../environments-panel-width.js';
-import { fileBrowserUnavailableReason } from '../file-browser.js';
+import { fileBrowserConnection, fileBrowserUnavailableReason } from '../file-browser.js';
 import {
   loadEnvironmentsPanel,
   loadForwardingPanel,
@@ -742,7 +747,9 @@ function SidebarFileBrowser({
   const tab = useTabsStore((state) => state.tabs.find((candidate) => candidate.id === tabId));
   const updateTab = useTabsStore((state) => state.update);
   const openEditor = useTabsStore((state) => state.openEditor);
-  const available = !!tab?.connId && tab.sftpAvailable !== false;
+  const windowsFiles = useAppInfo().data?.platform === 'win32';
+  const connId = fileBrowserConnection(tab);
+  const available = connId !== undefined;
   // A tab without files has nothing to fill the window with, and its
   // placeholder would only hide the tab that is in front.
   useEffect(() => {
@@ -750,7 +757,7 @@ function SidebarFileBrowser({
   }, [full, available, onFullChange]);
 
   if (heldId === undefined) return null;
-  if (!tab?.connId || tab.sftpAvailable === false) {
+  if (!tab || connId === undefined) {
     return (
       <Stack sx={{ flex: 1, minHeight: 0 }}>
         <PanelHeader icon={<FolderOpenOutlinedIcon />} title="File browser" />
@@ -763,18 +770,20 @@ function SidebarFileBrowser({
       </Stack>
     );
   }
-  const connId = tab.connId;
+  // A local session's files are this computer's, which names its paths its own way.
+  const local = connId === LOCAL_FILES_CONNECTION;
+  const terminalPath =
+    local && tab.terminalCwd ? localBrowserPath(tab.terminalCwd, windowsFiles) : tab.terminalCwd;
   return (
     <ErrorBoundary label="The file browser">
       <Suspense fallback={null}>
         <SftpPanel
-          key={connId}
           connId={connId}
           tabId={tab.id}
           inSidebar
           shown={shown}
           hostLabel={tab.title}
-          terminalPath={tab.terminalCwd}
+          terminalPath={terminalPath}
           followTerminalFolder={tab.sftpFollowTerminal !== false && !tab.systemOpenSsh}
           followTerminalFolderUnavailable={tab.systemOpenSsh === true}
           onFollowTerminalFolderChange={(sftpFollowTerminal) =>
@@ -785,7 +794,7 @@ function SidebarFileBrowser({
           onOpenFile={(path) => {
             // The file opens in the session's tab, which the files would cover.
             onFullChange(false);
-            openEditor(tab.id, path);
+            openEditor(tab.id, local ? (localNativePath(path, windowsFiles) ?? path) : path);
           }}
           onOpenInNewWindow={(path) =>
             openAppWindow({ kind: 'sftp', connId, title: tab.title, path })

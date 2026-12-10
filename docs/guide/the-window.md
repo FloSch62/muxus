@@ -43,7 +43,7 @@ rail. ++ctrl+b++ and the menu button in the top bar hide the whole sidebar.
 | Rail | What it does |
 | --- | --- |
 | :material-server-outline: **Sessions** | The saved hosts, described below, and the [Rex sessions](rex.md) that run on them |
-| :material-folder-outline: **File browser** | The [file browser](files.md) of the active SSH session, which can also [fill the window](files.md#full-size) |
+| :material-folder-outline: **File browser** | The [file browser](files.md) of the active SSH or local session, which can also [fill the window](files.md#full-size) |
 | :material-cube-outline: **Workloads** | The [containers, clusters and VMs](environments.md) of this computer and every connected host, with each host's listening ports |
 | :material-swap-horizontal: **Port forwarding** | Saved [tunnels](tunnels.md) and the forwards on live connections; the badge counts forwards and turns amber while a tunnel [reconnects or could not start](tunnels.md#starting-with-muxus-and-reconnecting) |
 | :material-pulse: **Host monitor** | The [host monitor](host-monitor.md): statistics of every connected host in one tab |

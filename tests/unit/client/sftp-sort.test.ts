@@ -108,3 +108,17 @@ describe('nextSftpSort', () => {
     });
   });
 });
+
+describe('links among the folders', () => {
+  it('sorts a link to a folder with the folders, and any other link with the files', () => {
+    const listing: SftpEntry[] = [
+      entry('zeta.txt', 'file'),
+      { name: 'current', type: 'link', target: 'dir' },
+      { name: 'alias.txt', type: 'link', target: 'file' },
+      entry('releases', 'dir'),
+      { name: 'broken', type: 'link' },
+    ];
+
+    expect(names(DEFAULT_SFTP_SORT, listing)).toEqual(['current', 'releases', 'alias.txt', 'broken', 'zeta.txt']);
+  });
+});

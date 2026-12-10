@@ -9,6 +9,26 @@ export function initialSftpPath(
   return followTerminalFolder && terminalPath ? terminalPath : initialPath;
 }
 
+/** `name` in the folder `dir`, as every file browser path is written: with `/`, whatever the system. */
+export function joinRemotePath(dir: string, name: string): string {
+  return dir === '/' ? `/${name}` : `${dir}/${name}`;
+}
+
+/** A folder, or a symbolic link that leads to one: what a double-click opens as a folder. */
+export function isFolderEntry(entry: Pick<SftpEntry, 'type' | 'target'>): boolean {
+  return entry.type === 'dir' || (entry.type === 'link' && entry.target === 'dir');
+}
+
+/** A file, or a symbolic link that leads to one. */
+export function isFileEntry(entry: Pick<SftpEntry, 'type' | 'target'>): boolean {
+  return entry.type === 'file' || (entry.type === 'link' && entry.target === 'file');
+}
+
+/** What a listing is called, for whoever cannot see which side it is on. */
+export function filesListLabel(local: boolean): string {
+  return local ? 'Local files' : 'Remote files';
+}
+
 /** The rows on show: dotfiles only when asked for, and names containing `filter`, ignoring case. */
 export function visibleSftpEntries(
   entries: readonly SftpEntry[],

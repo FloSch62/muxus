@@ -1,23 +1,27 @@
 import path from 'node:path/posix';
 import { createHash, randomBytes } from 'node:crypto';
-import { Readable, type Writable } from 'node:stream';
+import { PassThrough, Readable, type Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import type {
-  SftpEntry,
-  SftpEntryType,
-  SftpFileResponse,
-  SftpFileSaveRequest,
-  SftpFileSaveResponse,
-  SftpListResponse,
-  SftpUploadResponse,
+import {
+  LOCAL_FILES_CONNECTION,
+  type SftpCopyEvent,
+  type SftpCopyRequest,
+  type SftpEntry,
+  type SftpEntryType,
+  type SftpFileResponse,
+  type SftpFileSaveRequest,
+  type SftpFileSaveResponse,
+  type SftpListResponse,
+  type SftpUploadResponse,
 } from '@muxus/shared';
 import type { AppContext } from '../app.js';
+import { localFilesConnection } from '../local/local-files.js';
 import {
   isSshError,
   SFTP_NO_SUCH_FILE,
   SFTP_OP_UNSUPPORTED,
-  type SftpClient,
+  type FileClient as SftpClient,
   type SftpStats,
 } from '../ssh/engine.js';
 import type { SftpConnection } from '../ssh/system-openssh.js';
@@ -33,6 +37,10 @@ const CLIPBOARD_IMAGE_MODE = 0o600;
 const CLIPBOARD_IMAGE_TEMP_DIR = '/tmp';
 /** How many bytes just before where an upload continues must match the staged file. */
 const RESUME_CHECK_BYTES = 64 * 1024;
+/** How many links of a listing are followed at once to see what they lead to. */
+const LINK_TARGET_CONCURRENCY = 16;
+/** How often a copy between two connections says how far it is. */
+const COPY_PROGRESS_INTERVAL_MS = 100;
 
 interface ConnParams {
   connId: string;
@@ -42,8 +50,15 @@ interface ConnParams {
  * SFTP file operations on a live SSH connection. The connId comes from the
  * terminal's `ready` message, so the file panel shares the session's single
  * SSH connection (MobaXterm-style) instead of dialing a second one.
+ *
+ * The connection `local` is this computer's own files, served by the same
+ * routes: a local session's browser, and the local side of a transfer.
  */
-export function registerSftpRoutes(app: FastifyInstance, ctx: AppContext): void {
+export function registerSftpRoutes(
+  app: FastifyInstance,
+  ctx: AppContext,
+  localFiles: SftpConnection = localFilesConnection(),
+): void {
   // A listing can stay on screen long before a file is dragged out of it, and
   // a drag whose download fails leaves the file manager with an empty file.
   // So a ticket lasts as long as its connection: each remote file keeps one
@@ -70,14 +85,16 @@ export function registerSftpRoutes(app: FastifyInstance, ctx: AppContext): void 
     return ticket;
   };
 
-  const acquireSftp = async (req: FastifyRequest) => {
-    const { connId } = req.params as ConnParams;
+  const acquireConnection = async (connId: string) => {
+    if (connId === LOCAL_FILES_CONNECTION) {
+      return { sftp: await localFiles.sftp(), connection: localFiles, release: () => undefined };
+    }
     const lease = ctx.systemOpenSsh.acquire(connId) ?? ctx.connections.acquire(connId, 'sftp');
     if (!lease) throw new HttpProblem(404, 'connection not found');
     try {
       return {
         sftp: await lease.connection.sftp(),
-        connection: lease.connection,
+        connection: lease.connection as SftpConnection,
         release: () => lease.release(),
       };
     } catch (err) {
@@ -85,6 +102,8 @@ export function registerSftpRoutes(app: FastifyInstance, ctx: AppContext): void 
       throw err;
     }
   };
+
+  const acquireSftp = (req: FastifyRequest) => acquireConnection((req.params as ConnParams).connId);
 
   const withSftp = async <T>(
     req: FastifyRequest,
@@ -117,6 +136,8 @@ export function registerSftpRoutes(app: FastifyInstance, ctx: AppContext): void 
         const dir = requirePath(req);
         const resolved = await sftp.realpath(dir);
         const listing = await sftp.readdir(resolved);
+        // A file of this computer is not dragged out of the window to download it.
+        const tickets = connection.id !== LOCAL_FILES_CONNECTION;
         const entries: SftpEntry[] = listing
           .map((item) => ({
             name: item.filename,
@@ -125,11 +146,12 @@ export function registerSftpRoutes(app: FastifyInstance, ctx: AppContext): void 
             mtimeMs: item.attrs.mtime ? item.attrs.mtime * 1000 : undefined,
             mode: (item.attrs.mode ?? 0) & 0o7777,
             ...ownerFromLongname(item.longname),
-            ...(entryType(item.attrs.mode ?? 0) === 'file'
+            ...(tickets && entryType(item.attrs.mode ?? 0) === 'file'
               ? { downloadTicket: issueDownloadTicket(connection, path.join(resolved, item.filename)) }
               : {}),
           }))
           .filter((entry) => entry.name !== '.' && entry.name !== '..');
+        await resolveLinkTargets(sftp, resolved, entries);
         const response: SftpListResponse = { path: resolved, entries };
         return response;
       });
@@ -427,6 +449,132 @@ export function registerSftpRoutes(app: FastifyInstance, ctx: AppContext): void 
       return sendError(reply, err);
     }
   });
+
+  /**
+   * Bring one file to this connection from another, or from another folder
+   * of this one: from this computer to a host, back, or from host to host. The
+   * bytes go from one to the other here, not through the window. What can be
+   * refused up front is, as any other route refuses; after that the answer is
+   * a stream of {@link SftpCopyEvent} lines. Closing the request stops the
+   * copy and removes its temporary file.
+   */
+  app.post('/api/sftp/:connId/copy', async (req, reply) => {
+    const releases: Array<() => void> = [];
+    const releaseAll = once(() => {
+      for (const release of releases) release();
+    });
+    try {
+      const body = (req.body ?? {}) as Partial<SftpCopyRequest>;
+      const from = body.from;
+      const file = body.path;
+      if (
+        typeof from?.connId !== 'string' ||
+        typeof from.path !== 'string' ||
+        !from.path ||
+        typeof file !== 'string' ||
+        !file
+      ) {
+        throw new HttpProblem(400, 'from and path are required');
+      }
+      const overwrite = body.overwrite === true;
+      const target = await acquireSftp(req);
+      releases.push(target.release);
+      const source = await acquireConnection(from.connId);
+      releases.push(source.release);
+
+      const found = await source.sftp.stat(from.path);
+      if (!found.isFile()) throw new HttpProblem(400, 'only files can be copied', 'SFTP_NOT_A_FILE');
+      const existing = await lstatIfPresent(target.sftp, file);
+      if (existing?.isDirectory()) {
+        throw new HttpProblem(409, 'a directory already exists at the destination', 'SFTP_DESTINATION_IS_DIRECTORY');
+      }
+      if (existing?.isSymbolicLink()) {
+        throw new HttpProblem(409, 'refusing to overwrite a symbolic link', 'SFTP_DESTINATION_IS_SYMLINK');
+      }
+      if (existing && !overwrite) {
+        throw new HttpProblem(409, 'a file already exists at the destination', 'SFTP_DESTINATION_EXISTS');
+      }
+      if (
+        existing &&
+        source.connection.id === target.connection.id &&
+        (await source.sftp.realpath(from.path)) === (await target.sftp.realpath(file))
+      ) {
+        throw new HttpProblem(409, 'a file cannot be copied onto itself', 'SFTP_SAME_FILE');
+      }
+
+      const stream = source.sftp.createReadStream(await source.sftp.open(from.path, 'r'));
+      const events = new PassThrough();
+      const say = (event: SftpCopyEvent) => events.write(`${JSON.stringify(event)}\n`);
+      let loaded = 0;
+      let saidAt = 0;
+      async function* counted() {
+        for await (const chunk of stream) {
+          loaded += (chunk as Buffer).length;
+          const now = Date.now();
+          if (now - saidAt >= COPY_PROGRESS_INTERVAL_MS) {
+            saidAt = now;
+            say({ loaded, ...(found.size === undefined ? {} : { total: found.size }) });
+          }
+          yield chunk as Buffer;
+        }
+      }
+      let finished = false;
+      reply.raw.once('close', () => {
+        if (!finished) stream.destroy(new Error('the copy was cancelled'));
+      });
+      // An existing file keeps its permissions. A new one asks for the
+      // source's, which the receiving side's umask may narrow, as `sftp put` does.
+      const sourceBits = found.mode === undefined ? undefined : found.mode & 0o777;
+      const portableBits =
+        source.connection.id === LOCAL_FILES_CONNECTION && process.platform === 'win32' ? undefined : sourceBits;
+      void (async () => {
+        try {
+          await atomicStreamUpload(
+            target.sftp,
+            file,
+            Readable.from(counted()),
+            overwrite,
+            existing?.mode ?? portableBits,
+            existing !== undefined,
+          );
+          say({ loaded, total: loaded });
+          say({ done: true });
+        } catch (err) {
+          const message = err instanceof Error ? err.message : String(err);
+          say({ error: { message, ...(err instanceof HttpProblem && err.code ? { code: err.code } : {}) } });
+        } finally {
+          finished = true;
+          stream.destroy();
+          events.end();
+          releaseAll();
+        }
+      })();
+      return reply
+        .type('application/x-ndjson')
+        .header('cache-control', 'no-store')
+        .send(events);
+    } catch (err) {
+      releaseAll();
+      return sendError(reply, err);
+    }
+  });
+}
+
+/** Say what each symbolic link of a listing leads to, so a link to a folder opens like one. */
+async function resolveLinkTargets(sftp: SftpClient, directory: string, entries: SftpEntry[]): Promise<void> {
+  const links = entries.filter((entry) => entry.type === 'link');
+  let next = 0;
+  const follow = async () => {
+    while (next < links.length) {
+      const entry = links[next++]!;
+      try {
+        entry.target = entryType((await sftp.stat(path.join(directory, entry.name))).mode ?? 0);
+      } catch {
+        // It leads nowhere, or somewhere this user may not look.
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(LINK_TARGET_CONCURRENCY, links.length) }, follow));
 }
 
 async function readBounded(sftp: SftpClient, file: string, maxBytes: number): Promise<Buffer> {
@@ -469,18 +617,20 @@ async function atomicTextSave(
  * A write stream into a new temporary file. It gets `mode`, the mode of the
  * file it replaces, exactly: the server's umask narrows the mode a file is
  * opened with, so it is set again on the open file. A new file is opened with
- * NEW_FILE_MODE and keeps what the umask leaves of it.
+ * NEW_FILE_MODE and keeps what the umask leaves of it; so does a mode that is
+ * only asked for, not `exact`.
  */
 async function createTempFile(
   sftp: SftpClient,
   temp: string,
   mode: number | undefined,
+  exact = true,
 ): Promise<Writable> {
   if (mode === undefined) return sftp.createWriteStream(await sftp.open(temp, 'wx', NEW_FILE_MODE));
-  const exact = mode & 0o7777;
-  const handle = await sftp.open(temp, 'wx', exact);
+  const bits = mode & 0o7777;
+  const handle = await sftp.open(temp, 'wx', bits);
   // Not every server lets a client change modes; the file is still written.
-  await sftp.fchmod(handle, exact).catch(() => undefined);
+  if (exact) await sftp.fchmod(handle, bits).catch(() => undefined);
   return sftp.createWriteStream(handle);
 }
 
@@ -495,10 +645,11 @@ async function atomicStreamUpload(
   body: NodeJS.ReadableStream,
   overwrite: boolean,
   mode: number | undefined,
+  exactMode = true,
 ): Promise<void> {
   const temp = `${file}.muxus-${randomBytes(6).toString('hex')}.upload`;
   try {
-    await pipeline(body, await createTempFile(sftp, temp, mode));
+    await pipeline(body, await createTempFile(sftp, temp, mode, exactMode));
     await commitTempFile(sftp, temp, file, overwrite);
   } catch (error) {
     await unlinkIfPresent(sftp, temp);

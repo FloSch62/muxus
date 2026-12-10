@@ -4,7 +4,7 @@ import Box from '@mui/material/Box';
 import Stack from '@mui/material/Stack';
 import Toolbar from '@mui/material/Toolbar';
 import Typography from '@mui/material/Typography';
-import type { AppWindowLaunch } from '@muxus/shared';
+import { LOCAL_FILES_CONNECTION, type AppWindowLaunch } from '@muxus/shared';
 import { wsProtocols, wsUrl } from '../api/http.js';
 import { requestCloseRemoteEditor } from '../editor/remote-editor-registry.js';
 import { PanelResizeHandle } from '../components/PanelResizeHandle.js';
@@ -34,14 +34,19 @@ export function SftpWindow({ launch }: { launch: SftpLaunch }) {
   const [listWidth, setListWidth] = useState(DEFAULT_SFTP_PANEL_WIDTH);
   const listRef = useRef<HTMLDivElement>(null);
 
+  // A local session's files are this computer's: no connection to hold on to.
+  const local = launch.connId === LOCAL_FILES_CONNECTION;
+  const kind = local ? 'Files' : 'SFTP';
+
   useEffect(() => {
-    document.title = `${launch.title} — SFTP — Muxus`;
+    document.title = `${launch.title} — ${kind} — Muxus`;
+    if (local) return undefined;
     const socket = new WebSocket(
       wsUrl(`/ws/sftp/${encodeURIComponent(launch.connId)}/lease`),
       wsProtocols(),
     );
     return () => socket.close();
-  }, [launch.connId, launch.title]);
+  }, [launch.connId, launch.title, local, kind]);
 
   useEffect(
     () =>
@@ -86,7 +91,7 @@ export function SftpWindow({ launch }: { launch: SftpLaunch }) {
               {launch.title}
             </Typography>
             <Typography variant="caption" color="textSecondary">
-              SFTP
+              {kind}
             </Typography>
           </Stack>
         </Toolbar>

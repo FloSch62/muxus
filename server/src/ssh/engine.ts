@@ -490,6 +490,35 @@ export class SftpClient {
 }
 
 /**
+ * What the file routes use of an SFTP session, so that another file system,
+ * such as this computer's own, can stand in for one.
+ */
+export type FileClient = Pick<
+  SftpClient,
+  | 'realpath'
+  | 'stat'
+  | 'lstat'
+  | 'fstat'
+  | 'open'
+  | 'closeHandle'
+  | 'fchmod'
+  | 'read'
+  | 'readdir'
+  | 'mkdir'
+  | 'rmdir'
+  | 'unlink'
+  | 'rename'
+  | 'posixRename'
+  | 'createReadStream'
+  | 'createWriteStream'
+>;
+
+/** The type tests of {@link SftpStats} for attributes from anywhere. */
+export function fileStats(attrs: SftpAttrs): SftpStats {
+  return stats(attrs);
+}
+
+/**
  * Run a program and speak SFTP over its standard streams, as `ssh -s host
  * sftp` offers. The program is ended with the session; when it ends before
  * the session is ready, what it said on stderr is the error.

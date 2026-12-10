@@ -60,6 +60,7 @@ import { isMonitorColumnList, isMonitorInterval, isMonitorSort } from './host-mo
 import { isStatusBarItemList } from './host-stats.js';
 import { isHostsTableSort } from './hosts-table-sort.js';
 import { isLoginSequence } from './login-sequence.js';
+import { isFileBrowserView } from './sftp-view.js';
 import { mergeImportedLocalShellProfiles } from './local-shell-profile.js';
 import { isCustomTerminalSchemeArray } from './terminal/custom-schemes.js';
 import {
@@ -191,6 +192,8 @@ const PREFERENCE_PLACEMENT = {
   sidebarFolderOrder: 'backup',
   sidebarEmptyFolders: 'backup',
   showHiddenFiles: 'backup',
+  fileBrowserView: 'backup',
+  fileBrowserLocalSide: 'backup',
   environmentsPanelWidth: 'backup',
   // Follows the screen in front of this computer.
   interfaceZoom: 'local',
@@ -1537,6 +1540,10 @@ export function sanitizePreferences(
   }
   if (typeof input.showHiddenFiles === 'boolean') {
     output.showHiddenFiles = input.showHiddenFiles;
+  }
+  if (isFileBrowserView(input.fileBrowserView)) output.fileBrowserView = input.fileBrowserView;
+  if (typeof input.fileBrowserLocalSide === 'boolean') {
+    output.fileBrowserLocalSide = input.fileBrowserLocalSide;
   }
   // The panel fits itself to the window it is shown in, so only nonsense is refused.
   if (finiteRange(input.environmentsPanelWidth, MIN_ENVIRONMENTS_PANEL_WIDTH, 10_000)) {
