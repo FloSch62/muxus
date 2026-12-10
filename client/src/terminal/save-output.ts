@@ -1,5 +1,6 @@
 import { exportFilename, saveTextFile } from '../save-file.js';
 import { useTabsStore } from '../state/tabs.js';
+import { tabTitle } from '../tab-titles.js';
 import { terminalHandle } from './terminal-registry.js';
 
 export type TerminalOutputFormat = 'text' | 'html';
@@ -18,9 +19,9 @@ export function saveTerminalOutput(
   const terminal = terminalHandle(tabId);
   if (!tab || !terminal) return false;
   if (format === 'html') {
-    saveTextFile(exportFilename(tab.title, 'html'), terminal.bufferHtml(), 'text/html');
+    saveTextFile(exportFilename(tabTitle(tab), 'html'), terminal.bufferHtml(), 'text/html');
   } else {
-    saveTextFile(exportFilename(tab.title, 'txt'), terminal.bufferText());
+    saveTextFile(exportFilename(tabTitle(tab), 'txt'), terminal.bufferText());
   }
   return true;
 }

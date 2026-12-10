@@ -4,8 +4,11 @@ import {
   type SavedHostProfile,
   type SessionProfile,
   type SshHostEntry,
+  type SshProfile,
+  type TelnetProfile,
   type WorkspaceSummary,
 } from '@muxus/shared';
+import { addressTitle } from './tab-titles.js';
 import { buildHostTree, type ContainerNode } from './host-tree.js';
 import {
   groupManagedHosts,
@@ -199,12 +202,6 @@ function linkCandidates(
   return candidates;
 }
 
-function linkTitle(link: ConnectionLink): string {
-  if (link.scheme === 'ssh') return connectionLinkTarget(link);
-  const host = link.host.includes(':') ? `[${link.host}]` : link.host;
-  return link.port === undefined || link.port === DEFAULT_PORTS.telnet ? host : `${host}:${link.port}`;
-}
-
 /**
  * Open a link with a saved host when it names one: by ssh_config alias or
  * saved-host name first, else by host name and port. Several matches are
@@ -241,16 +238,9 @@ export function resolveConnectionLink(
     });
     return { kind: 'host', host: match, profile: { kind: 'ssh', target, ...pin } };
   }
-  if (link.scheme === 'telnet') {
-    return {
-      kind: 'ad-hoc',
-      profile: { kind: 'telnet', host: link.host, port: link.port ?? DEFAULT_PORTS.telnet },
-      title: linkTitle(link),
-    };
-  }
-  return {
-    kind: 'ad-hoc',
-    profile: { kind: 'ssh', target: connectionLinkTarget(link), ...pin },
-    title: linkTitle(link),
-  };
+  const profile: SshProfile | TelnetProfile =
+    link.scheme === 'telnet'
+      ? { kind: 'telnet', host: link.host, port: link.port ?? DEFAULT_PORTS.telnet }
+      : { kind: 'ssh', target: connectionLinkTarget(link), ...pin };
+  return { kind: 'ad-hoc', profile, title: addressTitle(profile) };
 }

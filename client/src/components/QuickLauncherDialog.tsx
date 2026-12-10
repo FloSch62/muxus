@@ -99,6 +99,7 @@ import type {
 } from '../state/prefs.js';
 import { usePrefsStore } from '../state/prefs.js';
 import { useTabsStore, type TabStatus } from '../state/tabs.js';
+import { tabTitle } from '../tab-titles.js';
 import { showErrorToast, showToast } from '../state/toast.js';
 import { useUiStore } from '../state/ui.js';
 import { useEnvironmentsStore } from '../state/environments.js';
@@ -879,7 +880,7 @@ function buildCatalogResults({
       kind: 'tab',
       tabId: tab.id,
       reconnect,
-      label: tab.title,
+      label: tabTitle(tab),
       detail: `${tabStatusLabel(tab.status)} · ${profileSummary(tab.profile)}`,
       keywords: [tab.profile.kind, ...tab.editorPaths],
       priority:
@@ -894,7 +895,7 @@ function buildCatalogResults({
         tabId: tab.id,
         path,
         label: basename(path),
-        detail: `${tab.title} · ${path}`,
+        detail: `${tabTitle(tab)} · ${path}`,
         keywords: ['editor', tab.profile.kind === 'local' ? 'local file' : 'remote file', path],
         priority: tab.id === activeId ? 420 : 300,
         showWhenEmpty: path === tab.activeEditorPath,

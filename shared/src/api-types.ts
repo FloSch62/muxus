@@ -828,6 +828,8 @@ export type AppWindowLaunch =
       kind: 'session';
       profile: import('./ws-protocol.js').SessionProfile;
       title: string;
+      /** The name Muxus gives the tab, where `title` is one the person gave it. */
+      autoTitle?: string;
       color?: string;
     }
   | {
@@ -1201,6 +1203,8 @@ export type WorkspaceTabLayout =
       id: string;
       kind: 'terminal';
       title: string;
+      /** The name Muxus gives the tab, while `title` is one the person gave it. */
+      autoTitle?: string;
       profile: import('./ws-protocol.js').SessionProfile;
       cwdHint?: string;
       /** User-set color flag marking the tab. */
@@ -1215,6 +1219,7 @@ export type WorkspaceTabLayout =
       id: string;
       kind: 'monitor' | 'hosts';
       title: string;
+      autoTitle?: string;
       color?: string;
       pinned?: boolean;
     }

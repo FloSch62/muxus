@@ -28,7 +28,9 @@ import type {
   SessionSetEntry,
   SessionSetLayout,
   TabArrangement,
+  TerminalTab,
 } from './state/tabs.js';
+import { tabTitle } from './tab-titles.js';
 import { confirmAction, promptForText } from './state/dialogs.js';
 import { showErrorToast, showToast } from './state/toast.js';
 import { apiFetch } from './api/http.js';
@@ -333,7 +335,7 @@ export async function requestForceReconnect(tabId: string): Promise<boolean> {
   if (!tab || !isRemoteSessionTab(tab)) return false;
   if (tab.status !== 'closed') {
     const confirmed = await confirmAction({
-      title: `Force reconnect ${tab.title}?`,
+      title: `Force reconnect ${tabTitle(tab)}?`,
       description:
         'This ends the current session and starts a fresh connection in the same tab. Remote programs survive only when they run in tmux or screen.',
       confirmLabel: 'Force reconnect',
@@ -393,6 +395,13 @@ function isAbsolutePath(value: string): boolean {
   return /^(\/|\\\\|[a-zA-Z]:[\\/])/.test(value);
 }
 
+/** Open a tab that is called and colored like another one. */
+function openLike(tab: TerminalTab, profile: SessionProfile): void {
+  const { open, update } = useTabsStore.getState();
+  const id = open(profile, tab.title);
+  if (tab.color || tab.autoTitle !== undefined) update(id, { color: tab.color, autoTitle: tab.autoTitle });
+}
+
 /** Duplicate an open tab (same profile, fresh session). */
 export function duplicateTab(tabId: string): boolean {
   const tab = useTabsStore.getState().tabs.find((t) => t.id === tabId);
@@ -401,13 +410,11 @@ export function duplicateTab(tabId: string): boolean {
     // The same terminal twice would only mirror itself: a new one in its session.
     void rexSiblingProfile(tab).then((profile) => {
       if (!profile) return;
-      const id = useTabsStore.getState().open(profile, tab.title);
-      if (tab.color) useTabsStore.getState().update(id, { color: tab.color });
+      openLike(tab, profile);
     });
     return true;
   }
-  const id = useTabsStore.getState().open(tab.profile, tab.title);
-  if (tab.color) useTabsStore.getState().update(id, { color: tab.color });
+  openLike(tab, tab.profile);
   return true;
 }
 
@@ -441,13 +448,11 @@ export function splitActivePane(direction: PaneDirection): boolean {
         const store = useTabsStore.getState();
         if (!profile || !findPane(store.root, pane)) return;
         store.focusPane(pane);
-        const id = store.open(profile, source.title);
-        if (source.color) store.update(id, { color: source.color });
+        openLike(source, profile);
       });
       return true;
     }
-    const id = useTabsStore.getState().open(source.profile, source.title);
-    if (source.color) useTabsStore.getState().update(id, { color: source.color });
+    openLike(source, source.profile);
   }
   return true;
 }
@@ -483,6 +488,7 @@ export function openTabInNewWindow(tabId: string): void {
     kind: 'session',
     profile: tab.profile,
     title: tab.title,
+    ...(tab.autoTitle !== undefined ? { autoTitle: tab.autoTitle } : {}),
     ...(tab.color ? { color: tab.color } : {}),
   });
 }
@@ -497,7 +503,7 @@ export function moveTabToNewWindow(tabId: string): void {
   );
   // Keep the native/web window open inside the original user gesture. The
   // destination retries its claim while the lazily loaded source registers.
-  openTabTransferInNewWindow(transferId, tab.title);
+  openTabTransferInNewWindow(transferId, tabTitle(tab));
 }
 
 /** Finish a drag outside this renderer by opening a destination for its token. */
@@ -564,7 +570,7 @@ async function confirmEndingLiveSessions(
     title,
     description:
       live.length === 1
-        ? `“${live[0]!.title}” has a live session — closing ends it.`
+        ? `“${tabTitle(live[0]!)}” has a live session — closing ends it.`
         : `${live.length} tabs have live sessions — closing ends them.`,
     confirmLabel: 'Close',
     destructive: true,

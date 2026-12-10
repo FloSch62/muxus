@@ -22,7 +22,8 @@ followRexHostsFromOtherWindows();
 const windowLaunch = consumeAppWindowLaunch();
 if (windowLaunch?.kind === 'session') {
   const id = useTabsStore.getState().open(windowLaunch.profile, windowLaunch.title);
-  if (windowLaunch.color) useTabsStore.getState().update(id, { color: windowLaunch.color });
+  const { color, autoTitle } = windowLaunch;
+  if (color || autoTitle !== undefined) useTabsStore.getState().update(id, { color, autoTitle });
 }
 if (windowLaunch?.kind === 'tab-transfer') {
   const paneId = useTabsStore.getState().activePaneId;

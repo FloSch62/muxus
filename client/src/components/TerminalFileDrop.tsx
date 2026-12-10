@@ -11,6 +11,7 @@ import type { AppInfo } from '@muxus/shared';
 import { apiFetch } from '../api/http.js';
 import { collectDrop } from '../sftp-upload.js';
 import type { SessionTab } from '../state/tabs.js';
+import { tabTitle } from '../tab-titles.js';
 import { showErrorToast, showToast } from '../state/toast.js';
 import { startTerminalUpload } from '../terminal-upload.js';
 import { droppedPathsText, localShellPathStyle, type DroppedPathStyle } from '../terminal/drop-paths.js';
@@ -154,7 +155,7 @@ export function useTerminalFileDrop(
     focus();
     void startTerminalUpload({
       connId,
-      host: tab.title,
+      host: tabTitle(tab),
       prepare: async () => {
         const [payload, target] = await Promise.all([
           collecting,

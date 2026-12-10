@@ -89,6 +89,7 @@ import {
   type TabStatus,
   type TerminalTab,
 } from '../state/tabs.js';
+import { automaticTitle, renamePatch, tabTitle, tabTitleHint } from '../tab-titles.js';
 import { findPane } from '../state/workspace-layout.js';
 import { layout, statusTextColor } from '../theme.js';
 import { useMultiExecStore } from '../state/multi-exec.js';
@@ -437,7 +438,10 @@ export function TabStrip({
   const menuTabWithoutTerminal = !!menuTab?.profile && !isTerminalProfile(menuTab.profile);
 
   const commitRename = () => {
-    if (renaming && renameValue.trim()) update(renaming.id, { title: renameValue.trim() });
+    // Its name may have changed while the dialog was open.
+    const tab = allTabs.find((candidate) => candidate.id === renaming?.id);
+    const patch = tab && renamePatch(tab, renameValue);
+    if (tab && patch) update(tab.id, patch);
     setRenaming(null);
   };
 
@@ -596,7 +600,7 @@ export function TabStrip({
             role="tab"
             aria-selected={active}
             aria-label={[
-              tab.title,
+              tabTitle(tab),
               tab.pinned ? 'pinned' : '',
               hasUnreadOutput ? 'new terminal output' : '',
             ].filter(Boolean).join(', ')}
@@ -660,7 +664,7 @@ export function TabStrip({
               setDropIndicator(null);
               const current = activeTabTransfer();
               if (current?.tabId !== tab.id) return;
-              detachTabToNewWindow(current.transferId, tab.title, event);
+              detachTabToNewWindow(current.transferId, tabTitle(tab), event);
               endTabDrag(current.transferId);
             }}
             onClick={() => activate(tab.id)}
@@ -676,7 +680,7 @@ export function TabStrip({
               openMenu(tab, { top: e.clientY, left: e.clientX });
             }}
             onDoubleClick={() => {
-              setRenameValue(tab.title);
+              setRenameValue(tabTitle(tab));
               setRenaming(tab);
             }}
             sx={(theme) => ({
@@ -828,7 +832,7 @@ export function TabStrip({
                 ) : null}
               </Box>
             </Tooltip>
-            <Tooltip title={tab.title} enterDelay={650} placement="bottom">
+            <Tooltip title={tabTitleHint(tab)} enterDelay={650} placement="bottom">
               <Typography
                 variant="body2"
                 noWrap
@@ -844,7 +848,7 @@ export function TabStrip({
                   minWidth: 0,
                 }}
               >
-                {tab.title}
+                {tabTitle(tab)}
               </Typography>
             </Tooltip>
             {tab.pinned ? (
@@ -888,7 +892,7 @@ export function TabStrip({
             <IconButton
               className="muxus-tab-close"
               size="small"
-              aria-label={`Close ${tab.title}`}
+              aria-label={`Close ${tabTitle(tab)}`}
               onClick={(e) => {
                 e.stopPropagation();
                 void requestCloseTabs([tab.id]);
@@ -1114,7 +1118,7 @@ export function TabStrip({
                 />
               </ListItemIcon>
               <ListItemText
-                primary={tab.title}
+                primary={tabTitle(tab)}
                 secondary={tabStatusLabel(tab)}
                 slotProps={{ primary: { noWrap: true }, secondary: { noWrap: true } }}
               />
@@ -1244,7 +1248,7 @@ export function TabStrip({
         <MenuItem
           onClick={() => {
             if (menuTab) {
-              setRenameValue(menuTab.title);
+              setRenameValue(tabTitle(menuTab));
               setRenaming(menuTab);
             }
             setMenu(null);
@@ -1670,6 +1674,10 @@ export function TabStrip({
             inputRef={renameInputRef}
             fullWidth
             value={renameValue}
+            placeholder={renaming ? automaticTitle(renaming) : undefined}
+            helperText={
+              renaming?.autoTitle !== undefined ? 'Leave empty to go back to the name Muxus gives the tab.' : undefined
+            }
             onChange={(e) => setRenameValue(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter') commitRename();
@@ -1679,7 +1687,7 @@ export function TabStrip({
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setRenaming(null)}>Cancel</Button>
-          <Button variant="contained" disabled={!renameValue.trim()} onClick={commitRename}>
+          <Button variant="contained" disabled={!renameValue.trim() && renaming?.autoTitle === undefined} onClick={commitRename}>
             Rename
           </Button>
         </DialogActions>

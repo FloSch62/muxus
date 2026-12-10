@@ -6,6 +6,7 @@ import { rexTerminalName, rexTerminals, rexWindowOf } from './rex-sessions.js';
 import { LOCAL_ENVIRONMENT_KEY, type EnvironmentHost } from './state/environments.js';
 import { orderRexSessions, recordListed, type RexHostRecord, type RexLink } from './state/rex-hosts.js';
 import type { TabStatus, TerminalTab } from './state/tabs.js';
+import { tabTitle } from './tab-titles.js';
 
 /**
  * What the sidebar lists beneath a host: everything that runs there. The
@@ -49,7 +50,7 @@ export function sidebarTabs(tabs: readonly TerminalTab[]): SidebarTab[] {
     listed.push({
       id: tab.id,
       hostKey,
-      title: tab.title,
+      title: tabTitle(tab),
       status: tab.status,
       ...(tab.terminalCwd ? { cwd: tab.terminalCwd } : {}),
       ...(tab.failureReason ? { failure: tab.failureReason } : {}),

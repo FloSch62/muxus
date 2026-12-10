@@ -30,6 +30,10 @@ interface TabBase {
   id: string;
   paneId: string;
   title: string;
+  /** The name Muxus gives the tab, while `title` is one the person gave it. */
+  autoTitle?: string;
+  /** What the far end calls a session that was opened by its address; `tabTitle` shows it. */
+  programTitle?: string;
   /** Live SSH connection id from `ready`; absent for local, Telnet, and serial tabs. */
   connId?: string;
   /** Stable server-side identity for renderer reattachment, including during setup. */
@@ -140,6 +144,8 @@ const VIEW_TAB_TITLES: Record<TabView, string> = {
 
 type TabUpdate = Partial<{
   title: string;
+  autoTitle: string | undefined;
+  programTitle: string | undefined;
   status: TabStatus;
   connId: string | undefined;
   terminalId: string | undefined;
@@ -587,6 +593,8 @@ export const useTabsStore = create<TabsState>()((set, get) => {
         return {
           ...tab,
           title,
+          autoTitle: undefined,
+          programTitle: undefined,
           profile,
           status: 'connecting' as const,
           connectOnMount: true as const,

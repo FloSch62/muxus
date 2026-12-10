@@ -39,6 +39,7 @@ export interface PersistableTerminalTab {
   id: string;
   paneId: string;
   title: string;
+  autoTitle?: string;
   profile: SessionProfile;
   color?: string;
   pinned?: boolean;
@@ -49,6 +50,7 @@ export interface PersistableViewTab {
   id: string;
   paneId: string;
   title: string;
+  autoTitle?: string;
   view: 'monitor' | 'hosts';
   profile?: undefined;
   color?: string;
@@ -294,11 +296,12 @@ export function serializeWorkspace(
       type: 'pane',
       tabs: paneTabs.map((tab) =>
         'view' in tab
-          ? { id: tab.id, kind: tab.view, title: tab.title, color: tab.color, pinned: tab.pinned }
+          ? { id: tab.id, kind: tab.view, title: tab.title, autoTitle: tab.autoTitle, color: tab.color, pinned: tab.pinned }
           : {
               id: tab.id,
               kind: 'terminal',
               title: tab.title,
+              autoTitle: tab.autoTitle,
               profile: tab.profile,
               cwdHint: tab.profile.kind === 'local' ? tab.profile.cwd : undefined,
               color: tab.color,
@@ -343,6 +346,7 @@ export function restoreWorkspace(
           id: tab.id,
           paneId: node.id,
           title: tab.title,
+          autoTitle: tab.autoTitle,
           view: tab.kind,
           color: tab.color,
           pinned: tab.pinned,
@@ -358,6 +362,7 @@ export function restoreWorkspace(
         id: tab.id,
         paneId: node.id,
         title: tab.title,
+        autoTitle: tab.autoTitle,
         profile,
         color: tab.color,
         pinned: tab.pinned,
