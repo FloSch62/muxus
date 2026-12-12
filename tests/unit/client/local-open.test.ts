@@ -2,9 +2,11 @@ import type {} from '../../../client/src/desktop.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { LocalOpenTarget } from '@muxus/shared';
 import {
+  canOpenLocalFiles,
   canOpenLocally,
   chooseLocalProgram,
   openDownloadedFile,
+  openLocalFile,
   openWithChooser,
   type LocalCopyBridge,
 } from '../../../client/src/local-open.js';
@@ -53,6 +55,24 @@ describe('opening remote files locally', () => {
     expect(openWithChooser(desktop('darwin'))).toBeUndefined();
     vi.stubGlobal('window', {});
     expect(openWithChooser()).toBeUndefined();
+  });
+
+  it('offers the same choosers for a file of this computer, from a bridge that opens those', () => {
+    const openLocalFile = vi.fn();
+    const chooseLocalProgram = vi.fn();
+    const listLocalApplications = vi.fn();
+    const local = (platform: string, extra: Partial<Desktop> = {}) =>
+      ({ platform, openLocalFile, ...extra }) as unknown as Desktop;
+
+    expect(openWithChooser(local('win32'), 'local')).toBe('system');
+    expect(openWithChooser(local('darwin', { chooseLocalProgram }), 'local')).toBe('program-picker');
+    expect(openWithChooser(local('linux', { chooseLocalProgram, listLocalApplications }), 'local')).toBe(
+      'application-list',
+    );
+    // An older desktop app stages copies of remote files but opens none of this computer's.
+    expect(openWithChooser(desktop('win32'), 'local')).toBeUndefined();
+    // And one that only opens this computer's files offers nothing for remote ones.
+    expect(openWithChooser(local('win32'))).toBeUndefined();
   });
 
   it('sends a large download in slices before opening it', async () => {
@@ -105,5 +125,43 @@ describe('opening remote files locally', () => {
         desktop('linux', { chooseLocalProgram: async () => ({ message: 'notes.txt is not an executable program.' }) }),
       ),
     ).rejects.toThrow('notes.txt is not an executable program.');
+  });
+});
+
+describe("opening this computer's files in their programs", () => {
+  it('is offered only by a desktop bridge that opens a file where it is', () => {
+    vi.stubGlobal('window', {});
+    expect(canOpenLocalFiles()).toBe(false);
+    // Staging copies of remote files is not enough.
+    expect(canOpenLocalFiles(desktop('linux'))).toBe(false);
+    expect(canOpenLocalFiles(desktop('linux', { openLocalFile: vi.fn() }))).toBe(true);
+  });
+
+  it('hands the file over by its path, with no copy made', async () => {
+    const openFile = vi.fn(async () => ({ ok: true as const }));
+    const beginLocalCopy = vi.fn(async () => 'copy-1');
+    const bridged = desktop('linux', { openLocalFile: openFile, beginLocalCopy });
+    const target: LocalOpenTarget = { kind: 'default' };
+
+    await openLocalFile('/tmp/shots/j4-mid.png', target, bridged);
+
+    expect(openFile).toHaveBeenCalledWith('/tmp/shots/j4-mid.png', target);
+    expect(beginLocalCopy).not.toHaveBeenCalled();
+  });
+
+  it("reports the desktop app's reason when the file does not open", async () => {
+    const bridged = desktop('linux', {
+      openLocalFile: vi.fn(async () => ({ ok: false as const, message: 'j4-mid.png is no longer there.' })),
+    });
+
+    await expect(openLocalFile('/tmp/shots/j4-mid.png', { kind: 'default' }, bridged)).rejects.toThrow(
+      'j4-mid.png is no longer there.',
+    );
+  });
+
+  it('says what is missing outside the desktop app', async () => {
+    await expect(
+      openLocalFile('/tmp/notes.txt', { kind: 'default' }, { platform: 'linux' } as Desktop),
+    ).rejects.toThrow('needs the Muxus desktop app');
   });
 });

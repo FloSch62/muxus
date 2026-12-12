@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, symlink, truncate, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -205,6 +205,131 @@ describe("the file routes on this computer's files", () => {
     } finally {
       await server.close();
     }
+  });
+
+  describe('for the editor and the previews', () => {
+    const file = (server: Awaited<ReturnType<typeof app>>['app'], route: 'file' | 'download', name: string) =>
+      server.inject({
+        method: 'GET',
+        url: `/api/sftp/local/${route}?path=${encodeURIComponent(`${here}/${name}`)}`,
+        headers: authorization,
+      });
+
+    /** The files the routes open: every one of them has to be closed again. */
+    function handles() {
+      const opened = vi.spyOn(LocalFileClient.prototype, 'open');
+      const leftOpen = async () => {
+        let open = 0;
+        for (const [index, result] of opened.mock.results.entries()) {
+          const handle = await (result.value as Promise<Buffer>).catch(() => undefined);
+          const client = opened.mock.contexts[index] as unknown as { handles: Map<number, unknown> };
+          if (handle && client.handles.has(handle.readUInt32BE())) open += 1;
+        }
+        return open;
+      };
+      return {
+        opened,
+        /** Closing is not waited for by the answer, so it may still be on its way. */
+        allClosed: () => vi.waitFor(async () => expect(await leftOpen()).toBe(0)),
+      };
+    }
+
+    it('read a text file with what a save needs to know about it', async () => {
+      await writeFile(path.join(root, 'notes.txt'), 'héllo\n', { mode: 0o640 });
+      const { app: server } = await app();
+      const { opened, allClosed } = handles();
+      try {
+        const response = await file(server, 'file', 'notes.txt');
+
+        expect(response.statusCode).toBe(200);
+        expect(response.json()).toMatchObject({ path: `${here}/notes.txt`, content: 'héllo\n', size: 7 });
+        expect(response.json().mtimeMs).toBeGreaterThan(1_700_000_000_000);
+        if (!WINDOWS) expect(response.json().mode).toBe(0o640);
+        expect(opened).toHaveBeenCalledTimes(1);
+        await allClosed();
+      } finally {
+        await server.close();
+      }
+    });
+
+    it('say with a code why a file is not one for the editor', async () => {
+      await writeFile(path.join(root, 'shot.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x01]));
+      await writeFile(path.join(root, 'latin1.txt'), Buffer.from([0x63, 0x61, 0x66, 0xe9]));
+      // Sparse: just over the most the editor opens.
+      await writeFile(path.join(root, 'big.log'), '');
+      await truncate(path.join(root, 'big.log'), 8 * 1024 * 1024 + 1);
+      const { app: server } = await app();
+      const { allClosed } = handles();
+      try {
+        const binary = await file(server, 'file', 'shot.png');
+        const encoding = await file(server, 'file', 'latin1.txt');
+        const large = await file(server, 'file', 'big.log');
+
+        expect([binary.statusCode, binary.json().code]).toEqual([415, 'EDITOR_BINARY_FILE']);
+        expect([encoding.statusCode, encoding.json().code]).toEqual([415, 'EDITOR_NOT_UTF8']);
+        expect([large.statusCode, large.json().code]).toEqual([413, 'EDITOR_FILE_TOO_LARGE']);
+        expect(large.json().message).toBe('files larger than 8 MiB cannot be opened in the editor');
+        await allClosed();
+      } finally {
+        await server.close();
+      }
+    });
+
+    it('turn down a folder, a link and a file that is not there, leaving nothing open', async () => {
+      await mkdir(path.join(root, 'logs'));
+      await writeFile(path.join(root, 'notes.txt'), 'hello');
+      if (!WINDOWS) await symlink(path.join(root, 'notes.txt'), path.join(root, 'link.txt'));
+      const { app: server } = await app();
+      const { allClosed } = handles();
+      try {
+        const folder = await file(server, 'file', 'logs');
+        const missing = await file(server, 'file', 'missing.txt');
+
+        expect(folder.statusCode).toBe(400);
+        expect(folder.json()).toMatchObject({ message: 'cannot edit a directory' });
+        expect(missing.statusCode).toBeGreaterThanOrEqual(400);
+        expect(missing.json()).toMatchObject({ message: 'No such file' });
+        if (!WINDOWS) {
+          const link = await file(server, 'file', 'link.txt');
+          expect([link.statusCode, link.json().code]).toEqual([409, 'SFTP_EDITOR_SYMLINK']);
+        }
+        await allClosed();
+      } finally {
+        await server.close();
+      }
+    });
+
+    it('hand over the bytes of any file, with its size and time', async () => {
+      const bytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x01, 0x02]);
+      await writeFile(path.join(root, 'shot.png'), bytes);
+      const { app: server } = await app();
+      const { allClosed } = handles();
+      try {
+        const response = await file(server, 'download', 'shot.png');
+
+        expect(response.statusCode).toBe(200);
+        expect(response.rawPayload.equals(bytes)).toBe(true);
+        expect(response.headers['content-length']).toBe('7');
+        expect(Date.parse(String(response.headers['last-modified']))).toBeGreaterThan(1_700_000_000_000);
+        await allClosed();
+      } finally {
+        await server.close();
+      }
+    });
+
+    it('answer a download of a file that is not there with the error, leaving nothing open', async () => {
+      const { app: server } = await app();
+      const { allClosed } = handles();
+      try {
+        const response = await file(server, 'download', 'missing.png');
+
+        expect(response.statusCode).toBeGreaterThanOrEqual(400);
+        expect(response.json()).toMatchObject({ message: 'No such file' });
+        await allClosed();
+      } finally {
+        await server.close();
+      }
+    });
   });
 
   it('create, rename and delete', async () => {

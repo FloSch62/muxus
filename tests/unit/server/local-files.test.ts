@@ -1,4 +1,4 @@
-import { chmod, mkdtemp, readFile, readdir, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, readFile, readdir, rm, stat, symlink, truncate, utimes, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
@@ -152,6 +152,30 @@ describe('local file editor routes', () => {
     expect(binaryResponse.status).toBe(415);
     expect(directoryResponse.status).toBe(400);
     expect(relativeResponse.status).toBe(400);
+  });
+
+  it('says with a code why a file is not one for the editor', async () => {
+    const binary = path.join(root, 'shot.png');
+    const latin1 = path.join(root, 'latin1.txt');
+    const large = path.join(root, 'big.log');
+    await writeFile(binary, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00]));
+    await writeFile(latin1, Buffer.from([0x63, 0x61, 0x66, 0xe9]));
+    // Sparse: just over the most the editor opens.
+    await writeFile(large, '');
+    await truncate(large, 8 * 1024 * 1024 + 1);
+    const { read } = captureHandlers();
+
+    expect(await invoke(read, { path: binary })).toMatchObject({
+      status: 415,
+      body: { code: 'EDITOR_BINARY_FILE', message: 'this appears to be a binary file and cannot be opened as text' },
+    });
+    expect(await invoke(read, { path: latin1 })).toMatchObject({ status: 415, body: { code: 'EDITOR_NOT_UTF8' } });
+    expect(await invoke(read, { path: large })).toMatchObject({
+      status: 413,
+      body: { code: 'EDITOR_FILE_TOO_LARGE' },
+    });
+    // A folder is not such a refusal: it carries no code of them.
+    expect((await invoke(read, { path: root })).body).not.toHaveProperty('code');
   });
 
   it('stores a pasted clipboard image as an owner-only temporary file', async () => {

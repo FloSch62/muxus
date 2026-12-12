@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { SftpEntry } from '@muxus/shared';
 import {
+  doubleClickOpensFile,
   EMPTY_SFTP_SELECTION,
+  fileClickOutcome,
   selectAllSftpEntries,
   selectedSftpEntries,
   selectSftpEntry,
@@ -110,6 +112,42 @@ describe('visibleSftpSelection', () => {
     const visible = visibleSftpSelection(anchored, SHOWN);
     expect(names(visible)).toEqual(['a.txt']);
     expect(names(selectSftpEntry(visible, 'b.txt', 'extend', SHOWN))).toEqual(['a.txt', 'b.txt']);
+  });
+});
+
+describe('where a single click opens', () => {
+  it('opens a folder, or a file the editor takes, on a plain click', () => {
+    expect(fileClickOutcome(1, 'only', true)).toBe('open');
+  });
+
+  it('only selects what a click does not open', () => {
+    expect(fileClickOutcome(1, 'only', false)).toBe('select');
+    expect(fileClickOutcome(2, 'only', false)).toBe('select');
+  });
+
+  it('selects with Ctrl/Cmd and Shift, as where a double-click opens', () => {
+    expect(fileClickOutcome(1, 'toggle', true)).toBe('select');
+    expect(fileClickOutcome(1, 'extend', true)).toBe('select');
+    expect(fileClickOutcome(2, 'toggle', true)).toBe('select');
+  });
+
+  it('does nothing on the rest of a double-click: the pointer may be over another entry by then', () => {
+    expect(fileClickOutcome(2, 'only', true)).toBe('ignore');
+    expect(fileClickOutcome(3, 'only', true)).toBe('ignore');
+  });
+
+  it('opens a file for good on a double-click, which keeps the one the first click showed', () => {
+    expect(doubleClickOpensFile(false, true)).toBe(true);
+  });
+
+  it('opens nothing more on a double-click on a folder: its first click opened it', () => {
+    expect(doubleClickOpensFile(true, true)).toBe(false);
+  });
+
+  it('leaves alone a file that only the second click landed on', () => {
+    // The first click opened a folder, and this file is where the pointer then was.
+    expect(doubleClickOpensFile(false, false)).toBe(false);
+    expect(doubleClickOpensFile(true, false)).toBe(false);
   });
 });
 

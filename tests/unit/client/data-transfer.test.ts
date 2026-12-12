@@ -2228,6 +2228,15 @@ describe('restoring the layout preferences', () => {
     ).toBeUndefined();
   });
 
+  it('restores how files and folders open in the file browser, and drops a gesture it does not know', () => {
+    expect(sanitizePreferences(prefs({ fileBrowserOpenGesture: 'double-click' }))).toMatchObject({
+      fileBrowserOpenGesture: 'double-click',
+    });
+    expect(
+      sanitizePreferences(prefs({ fileBrowserOpenGesture: 'hover' })).fileBrowserOpenGesture,
+    ).toBeUndefined();
+  });
+
   it('restores the sidebar and hosts tab layout, and drops what it does not know', () => {
     const layout = {
       sidebarRailPinned: true,

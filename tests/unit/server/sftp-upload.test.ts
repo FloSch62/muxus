@@ -50,7 +50,10 @@ function captureUploadHandler(
   return posts.get(route)!;
 }
 
-function captureDownloadHandler(stream: PassThrough): {
+function captureDownloadHandler(
+  stream: PassThrough,
+  sftp: object = {},
+): {
   handler: RouteHandler;
   release: ReturnType<typeof vi.fn>;
 } {
@@ -70,6 +73,7 @@ function captureDownloadHandler(stream: PassThrough): {
             stat: async () => ({ size: 7, mtime: 1_760_000_000 }),
             open: async () => Buffer.from('handle'),
             createReadStream: () => stream,
+            ...sftp,
           }),
         },
         owner: 'sftp',
@@ -81,9 +85,14 @@ function captureDownloadHandler(stream: PassThrough): {
   return { handler: gets.get('/api/sftp/:connId/download')!, release };
 }
 
-function captureEditorHandlers(sftp: object): { read: RouteHandler; save: RouteHandler } {
+function captureEditorHandlers(sftp: object): {
+  read: RouteHandler;
+  save: RouteHandler;
+  release: ReturnType<typeof vi.fn>;
+} {
   const gets = new Map<string, RouteHandler>();
   const puts = new Map<string, RouteHandler>();
+  const release = vi.fn();
   const app = {
     get: (route: string, handler: RouteHandler) => gets.set(route, handler),
     post: vi.fn(),
@@ -95,7 +104,7 @@ function captureEditorHandlers(sftp: object): { read: RouteHandler; save: RouteH
       acquire: () => ({
         connection: { sftp: async () => sftp },
         owner: 'sftp',
-        release: vi.fn(),
+        release,
       }),
     },
   };
@@ -103,6 +112,7 @@ function captureEditorHandlers(sftp: object): { read: RouteHandler; save: RouteH
   return {
     read: gets.get('/api/sftp/:connId/file')!,
     save: puts.get('/api/sftp/:connId/file')!,
+    release,
   };
 }
 
@@ -768,6 +778,61 @@ describe('SFTP upload resume', () => {
   });
 });
 
+describe('SFTP download of a file that cannot be had', () => {
+  const request = { params: { connId: 'connection-1' }, query: { path: '/remote/report.txt' }, headers: {} };
+  function answer() {
+    const response: { status?: number; body?: unknown } = {};
+    const reply = {
+      raw: new EventEmitter(),
+      header() {
+        return this;
+      },
+      code(status: number) {
+        response.status = status;
+        return this;
+      },
+      async send(body: unknown) {
+        response.body = body;
+      },
+    };
+    return { reply, response };
+  }
+
+  it('closes the file again when asking about it failed, and lets the session go', async () => {
+    const closeHandle = vi.fn(async (_handle: Buffer) => undefined);
+    const createReadStream = vi.fn();
+    const { handler, release } = captureDownloadHandler(new PassThrough(), {
+      stat: async () => Promise.reject(new Error('No such file')),
+      createReadStream,
+      closeHandle,
+    });
+    const { reply, response } = answer();
+
+    await handler(request, reply);
+
+    expect(response.body).toMatchObject({ message: 'No such file' });
+    expect(closeHandle).toHaveBeenCalledWith(Buffer.from('handle'));
+    expect(createReadStream).not.toHaveBeenCalled();
+    // Kept until the file is closed again.
+    await vi.waitFor(() => expect(release).toHaveBeenCalledTimes(1));
+  });
+
+  it('answers a file that may not be read with that, before anything is sent', async () => {
+    const closeHandle = vi.fn(async (_handle: Buffer) => undefined);
+    const { handler, release } = captureDownloadHandler(new PassThrough(), {
+      open: async () => Promise.reject(new Error('Permission denied')),
+      closeHandle,
+    });
+    const { reply, response } = answer();
+
+    await handler(request, reply);
+
+    expect(response.body).toMatchObject({ message: 'Permission denied' });
+    expect(closeHandle).not.toHaveBeenCalled();
+    expect(release).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('SFTP download transport ownership', () => {
   it('holds its connection lease until the stream or HTTP response closes', async () => {
     const stream = new PassThrough();
@@ -1152,17 +1217,40 @@ describe('SFTP file modes', () => {
 });
 
 describe('SFTP remote editor', () => {
+  const textFile = { isDirectory: () => false, isSymbolicLink: () => false, size: 12, mtime: 123, mode: 0o100640 };
+  /** A session that answers each question when the test lets it, to see what is asked before what. */
+  function slowSession(overrides: object = {}) {
+    const asked: string[] = [];
+    const answers = new Map<string, () => void>();
+    const answer = <Value,>(question: string, value: Value) =>
+      new Promise<Value>((resolve) => {
+        asked.push(question);
+        answers.set(question, () => resolve(value));
+      });
+    const closeHandle = vi.fn((_handle: Buffer) => answer('close', undefined));
+    const createReadStream = vi.fn((_handle: Buffer, _options?: { autoClose?: boolean }) =>
+      Readable.from([Buffer.from('hello remote')]),
+    );
+    const sftp = {
+      lstat: () => answer('lstat', textFile),
+      open: () => answer('open', Buffer.from('handle')),
+      createReadStream,
+      closeHandle,
+      ...overrides,
+    };
+    return { sftp, asked, closeHandle, createReadStream, let: (question: string) => answers.get(question)!() };
+  }
+
   it('reads bounded UTF-8 text with its optimistic concurrency metadata', async () => {
+    const closeHandle = vi.fn(async (_handle: Buffer) => undefined);
+    const createReadStream = vi.fn((_handle: Buffer, _options?: { autoClose?: boolean }) =>
+      Readable.from([Buffer.from('hello remote')]),
+    );
     const { read } = captureEditorHandlers({
-      lstat: async () => ({
-        isDirectory: () => false,
-        isSymbolicLink: () => false,
-        size: 12,
-        mtime: 123,
-        mode: 0o100640,
-      }),
+      lstat: async () => textFile,
       open: async () => Buffer.from('handle'),
-      createReadStream: () => Readable.from([Buffer.from('hello remote')]),
+      createReadStream,
+      closeHandle,
     });
 
     const response = await invoke(read, { path: '/etc/example.conf' });
@@ -1174,6 +1262,143 @@ describe('SFTP remote editor', () => {
       mtimeMs: 123_000,
       mode: 0o640,
     });
+    // The route closes the file itself, once, whatever became of the read.
+    expect(createReadStream).toHaveBeenCalledWith(Buffer.from('handle'), { autoClose: false });
+    expect(closeHandle).toHaveBeenCalledTimes(1);
+    expect(closeHandle).toHaveBeenCalledWith(Buffer.from('handle'));
+  });
+
+  it('asks what the file is and opens it in one go, not one after the other', async () => {
+    const session = slowSession();
+    const { read } = captureEditorHandlers(session.sftp);
+
+    const response = invoke(read, { path: '/etc/example.conf' });
+    await vi.waitFor(() => expect(session.asked).toEqual(['lstat', 'open']));
+    session.let('lstat');
+    session.let('open');
+    await vi.waitFor(() => expect(session.asked).toContain('close'));
+    session.let('close');
+
+    expect((await response).result).toMatchObject({ content: 'hello remote' });
+  });
+
+  it('answers without waiting for the file to be closed, and keeps the session until it is', async () => {
+    const session = slowSession();
+    const { read, release } = captureEditorHandlers(session.sftp);
+
+    const response = invoke(read, { path: '/etc/example.conf' });
+    await vi.waitFor(() => expect(session.asked).toEqual(['lstat', 'open']));
+    session.let('lstat');
+    session.let('open');
+
+    // The close is still unanswered, and the editor has its text.
+    expect((await response).result).toMatchObject({ content: 'hello remote' });
+    expect(session.asked).toEqual(['lstat', 'open', 'close']);
+    expect(release).not.toHaveBeenCalled();
+
+    session.let('close');
+    await vi.waitFor(() => expect(release).toHaveBeenCalledTimes(1));
+  });
+
+  it('lets the session go when closing the file fails', async () => {
+    const closeHandle = vi.fn(async (_handle: Buffer) => {
+      throw new Error('connection lost');
+    });
+    const { read, release } = captureEditorHandlers({
+      lstat: async () => textFile,
+      open: async () => Buffer.from('handle'),
+      createReadStream: () => Readable.from([Buffer.from('hello remote')]),
+      closeHandle,
+    });
+
+    const response = await invoke(read, { path: '/etc/example.conf' });
+
+    expect(response.result).toMatchObject({ content: 'hello remote' });
+    await vi.waitFor(() => expect(release).toHaveBeenCalledTimes(1));
+  });
+
+  it('says with a code why a file is not one for the editor, and closes it', async () => {
+    const refusal = async (bytes: Buffer, attrs: object = textFile) => {
+      const closeHandle = vi.fn(async (_handle: Buffer) => undefined);
+      const createReadStream = vi.fn(() => Readable.from([bytes]));
+      const { read, release } = captureEditorHandlers({
+        lstat: async () => attrs,
+        open: async () => Buffer.from('handle'),
+        createReadStream,
+        closeHandle,
+      });
+      const response = await invoke(read, { path: '/srv/file' });
+      await vi.waitFor(() => expect(release).toHaveBeenCalledTimes(1));
+      return { status: response.status, body: response.body, closed: closeHandle.mock.calls.length, createReadStream };
+    };
+
+    expect(await refusal(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00]))).toMatchObject({
+      status: 415,
+      body: { code: 'EDITOR_BINARY_FILE', message: 'this appears to be a binary file and cannot be opened as text' },
+      closed: 1,
+    });
+    expect(await refusal(Buffer.from([0x63, 0x61, 0x66, 0xe9]))).toMatchObject({
+      status: 415,
+      body: { code: 'EDITOR_NOT_UTF8' },
+      closed: 1,
+    });
+    // Too large by what the server says of it: closed without a byte read.
+    const large = await refusal(Buffer.from('x'), { ...textFile, size: 8 * 1024 * 1024 + 1 });
+    expect(large).toMatchObject({ status: 413, body: { code: 'EDITOR_FILE_TOO_LARGE' }, closed: 1 });
+    expect(large.createReadStream).not.toHaveBeenCalled();
+    // Too large although the server said otherwise, as a file that is still growing.
+    const grown = await refusal(Buffer.alloc(8 * 1024 * 1024 + 1, 0x61));
+    expect(grown).toMatchObject({ status: 413, body: { code: 'EDITOR_FILE_TOO_LARGE' }, closed: 1 });
+  });
+
+  it('closes a folder or a link that opened like a file, and reads neither', async () => {
+    for (const [attrs, status] of [
+      [{ ...textFile, isDirectory: () => true }, 400],
+      [{ ...textFile, isSymbolicLink: () => true }, 409],
+    ] as const) {
+      const closeHandle = vi.fn(async (_handle: Buffer) => undefined);
+      const createReadStream = vi.fn();
+      const { read } = captureEditorHandlers({
+        lstat: async () => attrs,
+        open: async () => Buffer.from('handle'),
+        createReadStream,
+        closeHandle,
+      });
+
+      const response = await invoke(read, { path: '/srv/entry' });
+
+      expect(response.status).toBe(status);
+      expect(createReadStream).not.toHaveBeenCalled();
+      expect(closeHandle).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('answers with what went wrong first: what the file is, then opening it', async () => {
+    const gone = Object.assign(new Error('No such file'), { code: 'SFTP_STATUS', detail: 2 });
+    const denied = Object.assign(new Error('Permission denied'), { code: 'SFTP_STATUS', detail: 3 });
+    const closeHandle = vi.fn(async (_handle: Buffer) => undefined);
+
+    // Asking failed though the open went through: the file is closed again.
+    const missing = captureEditorHandlers({
+      lstat: async () => Promise.reject(gone),
+      open: async () => Buffer.from('handle'),
+      closeHandle,
+    });
+    expect((await invoke(missing.read, { path: '/srv/gone' })).body).toMatchObject({ message: 'No such file' });
+    expect(closeHandle).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(missing.release).toHaveBeenCalledTimes(1));
+
+    // A file that may not be read: nothing was opened, so nothing is closed.
+    const unreadable = captureEditorHandlers({
+      lstat: async () => textFile,
+      open: async () => Promise.reject(denied),
+      closeHandle,
+    });
+    expect((await invoke(unreadable.read, { path: '/srv/secret' })).body).toMatchObject({
+      message: 'Permission denied',
+    });
+    expect(closeHandle).toHaveBeenCalledTimes(1);
+    expect(unreadable.release).toHaveBeenCalledTimes(1);
   });
 
   it('rejects a save when the remote file changed', async () => {
