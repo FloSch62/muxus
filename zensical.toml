@@ -47,6 +47,7 @@ nav = [
     { "Quick launcher" = "guide/quick-launcher.md" },
     { "File browser (SFTP)" = "guide/files.md" },
     { "Remote editor" = "guide/editor.md" },
+    { "Source control" = "guide/source-control.md" },
     { "Tunnels & port forwarding" = "guide/tunnels.md" },
     { "Workloads" = "guide/environments.md" },
     { "Rex sessions" = "guide/rex.md" },

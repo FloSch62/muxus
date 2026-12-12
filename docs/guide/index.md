@@ -85,6 +85,7 @@ behaviour. The pages are independent and can be read in any order.
 
 -   :material-folder-network-outline: **[File browser (SFTP)](files.md)**: browse, copy between this computer and a host, upload, download, rename, delete
 -   :material-file-document-edit-outline: **[Remote editor](editor.md)**: Monaco over the live SSH transport
+-   :material-source-branch: **[Source control](source-control.md)**: the git repositories your local and SSH sessions are in, their changes and commits, compared side by side
 -   :material-swap-horizontal: **[Tunnels & port forwarding](tunnels.md)**: saved `-L`, `-R`, `-D` without a terminal
 -   :material-cube-outline: **[Workloads](environments.md)**: Docker, Podman, Containerlab, Kubernetes, Proxmox and libvirt on your hosts, and the ports they listen on
 -   :material-console: **[Rex sessions](rex.md)**: the terminals a Rex server keeps running, on a host or on this computer, listed in the sidebar and opened as tabs

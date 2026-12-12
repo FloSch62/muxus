@@ -187,6 +187,13 @@ or off for that host. **Refresh containers, clusters and VMs** asks again while 
 stay connected: every 30 seconds by default, from every 15 seconds to every 5 minutes, or
 **Only when connecting**. See [Workloads](environments.md).
 
+**Show source control** is on by default and puts the [source control](source-control.md)
+view on the rail; off, git is never run. **Read repositories on SSH hosts** lets it run
+git on the hosts sessions are connected to, and **Refresh source control** reads again
+every 10 seconds while the view is on screen and the window has focus, from every 5
+seconds to every minute, or **Only when asked**. **Hosts without source control** lists
+the hosts turned off from the view; remove one to turn it on again.
+
 **Keep Rex and tmux sessions up to date** is on by default. Muxus connects in the
 background to the hosts whose [Rex](rex.md) and [tmux](tmux.md) sessions are in the
 sidebar, so the list shows what runs there now and a session opens at once. It never asks
