@@ -77,6 +77,8 @@ import {
 } from './sidebar-width.js';
 import {
   ENVIRONMENT_REFRESH_SECONDS,
+  SOURCE_CONTROL_REFRESH_SECONDS,
+  isSourceControlHostList,
   MAX_INACTIVE_PANE_DIM_STRENGTH,
   MIN_INACTIVE_PANE_DIM_STRENGTH,
   isCommandBarPosition,
@@ -147,6 +149,10 @@ const PREFERENCE_PLACEMENT = {
   showProgramStatus: 'backup',
   discoverEnvironments: 'backup',
   environmentRefreshSeconds: 'backup',
+  sourceControlEnabled: 'backup',
+  sourceControlRemote: 'backup',
+  sourceControlRefreshSeconds: 'backup',
+  sourceControlOffHosts: 'backup',
   rexStayConnected: 'backup',
   confirmRexEnd: 'backup',
   newTerminals: 'backup',
@@ -845,6 +851,7 @@ function portableMetadata(
     consoleCompatibility: metadata.consoleCompatibility,
     systemOpenSsh: metadata.systemOpenSsh,
     discoverEnvironments: metadata.discoverEnvironments,
+    sourceControl: metadata.sourceControl,
     loginSequence: metadata.loginSequence,
     // Null says the host has no link, so a restore that replaces takes one away.
     passwordRef: metadata.passwordRef ?? null,
@@ -1061,6 +1068,7 @@ function metadataPatch(metadata: PortableHostMetadata): OpenSshMetadataPatch {
     consoleCompatibility: metadata.consoleCompatibility ?? false,
     systemOpenSsh: metadata.systemOpenSsh ?? false,
     discoverEnvironments: typeof metadata.discoverEnvironments === 'boolean' ? metadata.discoverEnvironments : null,
+    sourceControl: typeof metadata.sourceControl === 'boolean' ? metadata.sourceControl : null,
     loginSequence: isLoginSequence(metadata.loginSequence) ? metadata.loginSequence : null,
     proxyJumpFallbacks: isJumpRoutes(metadata.proxyJumpFallbacks) ? metadata.proxyJumpFallbacks : null,
     // A backup from before these links were kept, and a session imported from
@@ -1403,6 +1411,18 @@ export function sanitizePreferences(
   }
   if ((ENVIRONMENT_REFRESH_SECONDS as readonly unknown[]).includes(input.environmentRefreshSeconds)) {
     output.environmentRefreshSeconds = input.environmentRefreshSeconds;
+  }
+  if (typeof input.sourceControlEnabled === 'boolean') {
+    output.sourceControlEnabled = input.sourceControlEnabled;
+  }
+  if (typeof input.sourceControlRemote === 'boolean') {
+    output.sourceControlRemote = input.sourceControlRemote;
+  }
+  if ((SOURCE_CONTROL_REFRESH_SECONDS as readonly unknown[]).includes(input.sourceControlRefreshSeconds)) {
+    output.sourceControlRefreshSeconds = input.sourceControlRefreshSeconds;
+  }
+  if (isSourceControlHostList(input.sourceControlOffHosts)) {
+    output.sourceControlOffHosts = input.sourceControlOffHosts.map(({ key, label }) => ({ key, label }));
   }
   if (typeof input.autoReconnectRemote === 'boolean') {
     output.autoReconnectRemote = input.autoReconnectRemote;

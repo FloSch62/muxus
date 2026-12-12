@@ -82,6 +82,7 @@ import {
   DEFAULT_SSH_KEEPALIVE_INTERVAL_SECONDS,
   MAX_INACTIVE_PANE_DIM_STRENGTH,
   ENVIRONMENT_REFRESH_SECONDS,
+  SOURCE_CONTROL_REFRESH_SECONDS,
   MIN_INACTIVE_PANE_DIM_STRENGTH,
   clampInactivePaneDimStrength,
   terminalSchemeIdForMode,
@@ -132,6 +133,7 @@ import {
 } from './SettingsLayout.js';
 import { SettingsSearch, type SettingsSectionInfo } from './SettingsSearch.js';
 import { TerminalSchemeSelect } from './TerminalSchemeSelect.js';
+import { SourceControlOffHosts } from './source-control-hosts.js';
 import { DataTransferSection } from './DataTransferSection.js';
 import { MobaXtermImportDialog } from './MobaXtermImportDialog.js';
 import { PasswordVaultSection } from './PasswordVaultSection.js';
@@ -1241,6 +1243,14 @@ const ENVIRONMENT_REFRESH_OPTIONS = ENVIRONMENT_REFRESH_SECONDS.map(
     ] as const,
 );
 
+const SOURCE_CONTROL_REFRESH_OPTIONS = SOURCE_CONTROL_REFRESH_SECONDS.map(
+  (seconds) =>
+    [
+      seconds,
+      seconds === 0 ? 'Only when asked' : seconds < 60 ? `Every ${seconds} seconds` : 'Every minute',
+    ] as const,
+);
+
 const SIDEBAR_OPEN_GESTURE_OPTIONS = [
   ['click', 'Single click'],
   ['double-click', 'Double-click'],
@@ -1364,6 +1374,57 @@ function BehaviorSection() {
               options={ENVIRONMENT_REFRESH_OPTIONS}
             />
           }
+        />
+      </SettingsGroup>
+      <SettingsGroup title="Source control">
+        <SettingRow
+          label="Show source control"
+          labelFor="settings-source-control"
+          description="A sidebar view of the git repositories the open sessions are in: where each terminal is, and where its file browser was left. It only reads, and only while it is on screen. Turned off, git is never run."
+          control={
+            <Switch
+              id="settings-source-control"
+              size="small"
+              checked={prefs.sourceControlEnabled}
+              onChange={(e) => prefs.set({ sourceControlEnabled: e.target.checked })}
+            />
+          }
+        />
+        <SettingRow
+          label="Read repositories on SSH hosts"
+          labelFor="settings-source-control-remote"
+          disabled={!prefs.sourceControlEnabled}
+          description="Run git on the hosts SSH sessions are connected to, over the session's own connection. Off, only this computer's folders are read. Hosts that cannot run commands, such as routers, are never asked."
+          control={
+            <Switch
+              id="settings-source-control-remote"
+              size="small"
+              disabled={!prefs.sourceControlEnabled}
+              checked={prefs.sourceControlRemote}
+              onChange={(e) => prefs.set({ sourceControlRemote: e.target.checked })}
+            />
+          }
+        />
+        <SettingRow
+          label="Refresh source control"
+          disabled={!prefs.sourceControlEnabled}
+          description="How often git is read again while the view is on screen and the window has focus. It is always read when the view opens, when a session changes folder and when the window gets focus back."
+          control={
+            <RowSelect<number>
+              id="settings-source-control-refresh"
+              label="Refresh source control"
+              value={prefs.sourceControlRefreshSeconds}
+              onChange={(sourceControlRefreshSeconds) => prefs.set({ sourceControlRefreshSeconds })}
+              options={SOURCE_CONTROL_REFRESH_OPTIONS}
+            />
+          }
+        />
+        <SettingRow
+          label="Hosts without source control"
+          disabled={!prefs.sourceControlEnabled}
+          description="Hosts git is never run on. Turn one off from its menu in the source control view or in its editor, under Advanced; remove it here to follow this page again."
+          stacked
+          control={<SourceControlOffHosts disabled={!prefs.sourceControlEnabled} />}
         />
       </SettingsGroup>
       <SettingsGroup title="Rex and tmux sessions">

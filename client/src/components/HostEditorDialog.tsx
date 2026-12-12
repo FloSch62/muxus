@@ -584,7 +584,8 @@ function SshHostEditorContent({
         (draft.disableSftp ? 1 : 0) +
         (draft.consoleCompatibility ? 1 : 0) +
         (draft.systemOpenSsh ? 1 : 0) +
-        (draft.discoverEnvironments === 'default' ? 0 : 1),
+        (draft.discoverEnvironments === 'default' ? 0 : 1) +
+        (draft.sourceControl === 'default' ? 0 : 1),
     },
   ];
 
@@ -729,6 +730,7 @@ function metadataPatch(draft: HostDraft): OpenSshMetadataPatch {
     consoleCompatibility: draft.consoleCompatibility,
     systemOpenSsh: draft.systemOpenSsh,
     discoverEnvironments: environmentDiscoveryFromDraft(draft.discoverEnvironments),
+    sourceControl: environmentDiscoveryFromDraft(draft.sourceControl),
     keywordHighlights:
       highlights.inheritGlobal && !highlights.profileId && highlights.rules.length === 0
         ? null

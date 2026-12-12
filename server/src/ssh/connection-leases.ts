@@ -8,7 +8,8 @@ export type ConnectionLeaseOwner =
   | 'management'
   | 'stats'
   | 'environments'
-  | 'script';
+  | 'script'
+  | 'source-control';
 
 export interface LeaseableConnection {
   readonly id: string;

@@ -6,11 +6,14 @@ import CircularProgress from '@mui/material/CircularProgress';
 import IconButton from '@mui/material/IconButton';
 import LinearProgress from '@mui/material/LinearProgress';
 import Stack from '@mui/material/Stack';
+import ToggleButton from '@mui/material/ToggleButton';
+import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
 import { alpha, useTheme, type Theme } from '@mui/material/styles';
 import CloseIcon from '@mui/icons-material/Close';
 import DownloadOutlinedIcon from '@mui/icons-material/DownloadOutlined';
+import InsertDriveFileOutlinedIcon from '@mui/icons-material/InsertDriveFileOutlined';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import SaveAsOutlinedIcon from '@mui/icons-material/SaveAsOutlined';
 import SaveOutlinedIcon from '@mui/icons-material/SaveOutlined';
@@ -20,19 +23,29 @@ import type {
   EditorFileSaveResponse,
 } from '@muxus/shared';
 import { ApiError, apiFetch, apiFetchRaw } from '../api/http.js';
+import { useAppInfo } from '../api/queries.js';
 import {
   GENERAL_TEXT_LANGUAGE_ID,
   languageForPath,
 } from '../editor/language-detection.js';
 import { registerRemoteEditor } from '../editor/remote-editor-registry.js';
 import { useChordLabel } from '../keymap/hints.js';
+import {
+  diffTabFile,
+  isDiffTabPath,
+  parseDiffTabPath,
+  repositoryFilePath,
+  type DiffTab,
+} from '../source-control.js';
 import { confirmAction } from '../state/dialogs.js';
+import { useTabsStore } from '../state/tabs.js';
 import { showErrorToast, showToast } from '../state/toast.js';
-import { loadMonacoTextEditor } from '../lazy-features.js';
+import { loadGitDiffView, loadMonacoTextEditor } from '../lazy-features.js';
 import { withChord } from './ChordHint.js';
 import { FileTypeIcon } from './FileTypeIcon.js';
 
 const MonacoTextEditor = lazy(loadMonacoTextEditor);
+const GitDiffView = lazy(() => loadGitDiffView().then((module) => ({ default: module.GitDiffView })));
 
 interface EditorDocument {
   content: string;
@@ -46,6 +59,11 @@ interface EditorDocument {
 
 function baseName(path: string): string {
   return path.slice(path.lastIndexOf('/') + 1) || path;
+}
+
+/** What a strip entry is called and shows: a file's name, or a comparison's title. */
+function entryName(path: string, diff: DiffTab | undefined): string {
+  return diff ? diff.request.title : baseName(path);
 }
 
 function downloadBlob(name: string, blob: Blob): void {
@@ -176,7 +194,8 @@ export function RemoteEditorWorkspace({
 
   // Typing rewrites `documents`; only whether the active file has been opened
   // at all decides whether it still needs loading.
-  const activeDocumentOpened = !activePath || documents[activePath] !== undefined;
+  const activeDiff = activePath ? parseDiffTabPath(activePath) : undefined;
+  const activeDocumentOpened = !activePath || !!activeDiff || documents[activePath] !== undefined;
   useEffect(() => {
     if (activePath && !activeDocumentOpened) void load(activePath);
   }, [activeDocumentOpened, activePath, load]);
@@ -292,9 +311,20 @@ export function RemoteEditorWorkspace({
     [tabId],
   );
 
-  const document = activePath ? documents[activePath] : undefined;
-  const language = activePath
-    ? languageOverrides[activePath] ?? languageForPath(activePath, document?.content)
+  // The text editor stays mounted behind a comparison, on the file last in
+  // front, so the open files keep their undo history.
+  const lastFileRef = useRef<string | undefined>(undefined);
+  if (activePath && !activeDiff) lastFileRef.current = activePath;
+  if (lastFileRef.current && !paths.includes(lastFileRef.current)) {
+    lastFileRef.current = paths.find((path) => !isDiffTabPath(path));
+  }
+  const filePath = activeDiff ? lastFileRef.current : activePath;
+  const filePaths = useMemo(() => paths.filter((path) => !isDiffTabPath(path)), [paths]);
+  const [inlineDiff, setInlineDiff] = useState(false);
+  const windows = useAppInfo().data?.platform === 'win32';
+  const document = filePath ? documents[filePath] : undefined;
+  const language = filePath
+    ? languageOverrides[filePath] ?? languageForPath(filePath, document?.content)
     : 'plaintext';
   const savingCount = Object.values(documents).filter((candidate) => candidate.saving).length;
 
@@ -367,6 +397,8 @@ export function RemoteEditorWorkspace({
         {paths.map((path) => {
           const active = path === selectedEntry;
           const dirty = dirtyPaths.has(path);
+          const diff = parseDiffTabPath(path);
+          const name = entryName(path, diff);
           return (
             <Stack
               key={path}
@@ -374,7 +406,7 @@ export function RemoteEditorWorkspace({
               role="tab"
               aria-selected={active}
               tabIndex={active ? 0 : -1}
-              title={path}
+              title={diff ? diff.request.modified?.label ?? diff.request.original?.label : path}
               onClick={() => onActivate(path)}
               onAuxClick={(event) => {
                 if (event.button === 1) void close(path);
@@ -389,13 +421,17 @@ export function RemoteEditorWorkspace({
               }}
               sx={stripTabSx(active)}
             >
-              <FileTypeIcon name={baseName(path)} />
-              <Typography variant="body2" noWrap sx={{ flex: 1, fontSize: 12.5 }}>
-                {baseName(path)}
+              <FileTypeIcon name={baseName(diff ? diffTabFile(diff) : path)} />
+              <Typography
+                variant="body2"
+                noWrap
+                sx={{ flex: 1, fontSize: 12.5, fontStyle: diff ? 'italic' : undefined }}
+              >
+                {name}
               </Typography>
               <IconButton
                 size="small"
-                aria-label={`Close ${baseName(path)}${dirty ? ', discard unsaved changes' : ''}`}
+                aria-label={`Close ${name}${dirty ? ', discard unsaved changes' : ''}`}
                 onClick={(event) => {
                   event.stopPropagation();
                   void close(path);
@@ -426,7 +462,55 @@ export function RemoteEditorWorkspace({
           );
         })}
       </Stack>
-      {activePath && !terminalShown && (
+      {activePath && activeDiff && !terminalShown && (
+        <Stack
+          direction="row"
+          sx={{ minHeight: 38, px: 1.25, gap: 0.5, alignItems: 'center', borderBottom: 1, borderColor: 'divider' }}
+        >
+          <FileTypeIcon name={baseName(diffTabFile(activeDiff))} />
+          <Typography
+            variant="caption"
+            color="textSecondary"
+            noWrap
+            title={[activeDiff.request.original?.label ?? 'Not there before', activeDiff.request.modified?.label ?? 'Deleted'].join(' ↔ ')}
+            sx={{ flex: 1, minWidth: 0, fontFamily: '"JetBrains Mono", monospace' }}
+          >
+            {activeDiff.request.original?.label ?? 'Not there before'} ↔ {activeDiff.request.modified?.label ?? 'Deleted'}
+          </Typography>
+          <ToggleButtonGroup
+            size="small"
+            exclusive
+            value={inlineDiff ? 'inline' : 'side-by-side'}
+            onChange={(_event, value: string | null) => {
+              if (value) setInlineDiff(value === 'inline');
+            }}
+            sx={{ flexShrink: 0, mr: 0.5, '& .MuiToggleButton-root': { py: 0, px: 1, fontSize: 12, textTransform: 'none' } }}
+          >
+            <ToggleButton value="side-by-side">Side by side</ToggleButton>
+            <ToggleButton value="inline">Inline</ToggleButton>
+          </ToggleButtonGroup>
+          {activeDiff.request.modified?.version.kind === 'worktree' ? (
+            <Tooltip title="Open file">
+              <IconButton
+                size="small"
+                aria-label="Open file"
+                onClick={() => {
+                  const file = activeDiff.request.modified!.path;
+                  useTabsStore
+                    .getState()
+                    .openEditor(tabId, repositoryFilePath(activeDiff.root, file, local && windows));
+                }}
+              >
+                <InsertDriveFileOutlinedIcon fontSize="small" />
+              </IconButton>
+            </Tooltip>
+          ) : null}
+          <IconButton size="small" aria-label="Close comparison" onClick={() => void close(activePath)}>
+            <CloseIcon fontSize="small" />
+          </IconButton>
+        </Stack>
+      )}
+      {activePath && !activeDiff && !terminalShown && (
         <Stack
           direction="row"
           sx={{ minHeight: 38, px: 1.25, gap: 0.5, alignItems: 'center', borderBottom: 1, borderColor: 'divider' }}
@@ -522,7 +606,7 @@ export function RemoteEditorWorkspace({
           </IconButton>
         </Stack>
       )}
-      {document?.conflict && activePath && !terminalShown && (
+      {document?.conflict && activePath && !activeDiff && !terminalShown && (
         <Alert
           severity="warning"
           sx={{ borderRadius: 0, py: 0.25 }}
@@ -554,62 +638,75 @@ export function RemoteEditorWorkspace({
             : 'The remote file changed after you opened it.'}
         </Alert>
       )}
-      {document?.loading && !terminalShown && <LinearProgress />}
+      {document?.loading && !activeDiff && !terminalShown && <LinearProgress />}
       {/* Hidden rather than unmounted behind the terminal: unmounting Monaco
           disposes every open file's model, and with it the undo history. */}
       <Box sx={{ flex: 1, minHeight: 0, position: 'relative', display: terminalShown ? 'none' : 'block' }}>
-        {document?.error ? (
-          <Stack sx={{ height: '100%', alignItems: 'center', justifyContent: 'center', p: 3 }} spacing={1.5}>
-            <Typography variant="body2" color="error">
-              {document.error}
-            </Typography>
-            <Button startIcon={<RefreshIcon />} disabled={!available} onClick={() => activePath && void load(activePath)}>
-              Try again
-            </Button>
-          </Stack>
-        ) : document && !document.loading && activePath ? (
+        {activeDiff ? (
           <Suspense fallback={<LinearProgress />}>
-            <MonacoTextEditor
-              workspaceId={tabId}
-              openPaths={paths}
-              path={activePath}
-              active={active && !terminalShown}
-              language={language}
-              value={document.content}
+            <GitDiffView
+              key={activePath}
+              diff={activeDiff}
+              inline={inlineDiff}
               dark={theme.palette.mode === 'dark'}
-              readOnly={!available}
-              onChange={(content) =>
-                setDocuments((current) => ({
-                  ...current,
-                  [activePath]: { ...current[activePath]!, content, conflict: false },
-                }))
-              }
-              onLanguageChange={(nextLanguage) =>
-                setLanguageOverrides((current) => ({
-                  ...current,
-                  [activePath]: nextLanguage,
-                }))
-              }
-              onSave={() => void save(activePath)}
-              onSaveAll={() => void saveAll()}
-              onClose={() => void close(activePath)}
-              onNextTab={() => activateRelative(1)}
-              onPreviousTab={() => activateRelative(-1)}
+              active={active && !terminalShown}
             />
           </Suspense>
-        ) : (
-          <Box
-            sx={{
-              height: '100%',
-              display: 'grid',
-              placeItems: 'center',
-              color: 'text.secondary',
-              bgcolor: alpha(theme.palette.background.paper, 0.35),
-            }}
-          >
-            {document?.loading ? <CircularProgress size={22} /> : null}
-          </Box>
-        )}
+        ) : null}
+        <Box sx={{ height: '100%', display: activeDiff ? 'none' : 'block' }}>
+          {document?.error ? (
+            <Stack sx={{ height: '100%', alignItems: 'center', justifyContent: 'center', p: 3 }} spacing={1.5}>
+              <Typography variant="body2" color="error">
+                {document.error}
+              </Typography>
+              <Button startIcon={<RefreshIcon />} disabled={!available} onClick={() => filePath && void load(filePath)}>
+                Try again
+              </Button>
+            </Stack>
+          ) : document && !document.loading && filePath ? (
+            <Suspense fallback={<LinearProgress />}>
+              <MonacoTextEditor
+                workspaceId={tabId}
+                openPaths={filePaths}
+                path={filePath}
+                active={active && !terminalShown && !activeDiff}
+                language={language}
+                value={document.content}
+                dark={theme.palette.mode === 'dark'}
+                readOnly={!available}
+                onChange={(content) =>
+                  setDocuments((current) => ({
+                    ...current,
+                    [filePath]: { ...current[filePath]!, content, conflict: false },
+                  }))
+                }
+                onLanguageChange={(nextLanguage) =>
+                  setLanguageOverrides((current) => ({
+                    ...current,
+                    [filePath]: nextLanguage,
+                  }))
+                }
+                onSave={() => void save(filePath)}
+                onSaveAll={() => void saveAll()}
+                onClose={() => void close(filePath)}
+                onNextTab={() => activateRelative(1)}
+                onPreviousTab={() => activateRelative(-1)}
+              />
+            </Suspense>
+          ) : (
+            <Box
+              sx={{
+                height: '100%',
+                display: 'grid',
+                placeItems: 'center',
+                color: 'text.secondary',
+                bgcolor: alpha(theme.palette.background.paper, 0.35),
+              }}
+            >
+              {document?.loading ? <CircularProgress size={22} /> : null}
+            </Box>
+          )}
+        </Box>
       </Box>
     </Box>
   );

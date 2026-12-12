@@ -1104,6 +1104,8 @@ export interface OpenSshProfileMetadata {
   systemOpenSsh?: boolean;
   /** Look for containers, clusters and VMs when a session connects; absent follows Settings. */
   discoverEnvironments?: boolean;
+  /** Show this host's repositories in source control; absent follows Settings. */
+  sourceControl?: boolean;
   /** The host's own login sequence; absent inherits the folder's. */
   loginSequence?: LoginSequence;
   /** Password-manager entry this host logs in with; absent uses saved or folder passwords. */
@@ -1145,6 +1147,8 @@ export interface OpenSshMetadataPatch {
   systemOpenSsh?: boolean;
   /** Null follows the global setting. */
   discoverEnvironments?: boolean | null;
+  /** Null follows the global setting. */
+  sourceControl?: boolean | null;
   /** Null goes back to the folder's sequence. */
   loginSequence?: LoginSequence | null;
   /** Null unlinks the password-manager entry. */

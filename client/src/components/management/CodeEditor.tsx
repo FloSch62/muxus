@@ -224,7 +224,8 @@ export function DiffViewer({
 }: {
   original: string;
   modified: string;
-  language: CodeLanguage;
+  /** One of the languages above, or any language Monaco knows, such as a file's. */
+  language: CodeLanguage | (string & {});
   height?: number | string;
   /** One column with removed lines above added ones, instead of two side by side. */
   inline?: boolean;

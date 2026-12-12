@@ -15,12 +15,14 @@ export const loadLogViewerDialog = () => import('./components/LogViewerDialog.js
 export const loadCompareDialog = () => import('./components/CompareDialog.js');
 export const loadQuickLauncherDialog = () => import('./components/QuickLauncherDialog.js');
 export const loadWorkspaceDialog = () => import('./components/WorkspaceDialog.js');
+export const loadSourceControlPanel = () => import('./components/SourceControlPanel.js');
 export const loadForwardingPanel = () => import('./components/ForwardingPanel.js');
 export const loadEnvironmentsPanel = () => import('./components/environments/EnvironmentsPanel.js');
 export const loadSftpPanel = () => import('./components/SftpPanel.js');
 export const loadRemoteEditorWorkspace = () => import('./components/RemoteEditorWorkspace.js');
 export const loadTerminalViewImpl = () => import('./components/TerminalViewImpl.js');
 export const loadMonacoTextEditor = () => import('./components/MonacoTextEditor.js');
+export const loadGitDiffView = () => import('./components/GitDiffView.js');
 export const loadRemoteDesktopViewImpl = () => import('./components/RemoteDesktopViewImpl.js');
 export const loadManagementViewImpl = () => import('./components/ManagementViewImpl.js');
 export const loadHostMonitorViewImpl = () => import('./components/HostMonitorViewImpl.js');

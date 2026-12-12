@@ -158,6 +158,7 @@ export const metadataPatchSchema = z
     systemOpenSsh: z.boolean().optional(),
     // Null follows the global setting.
     discoverEnvironments: z.boolean().nullable().optional(),
+    sourceControl: z.boolean().nullable().optional(),
     loginSequence: loginSequenceSchema.nullable().optional(),
     // Null unlinks the password-manager entry.
     passwordRef: passwordRefSchema.nullable().optional(),

@@ -44,6 +44,7 @@ rail. ++ctrl+b++ and the menu button in the top bar hide the whole sidebar.
 | --- | --- |
 | :material-server-outline: **Sessions** | The saved hosts, described below, and the [Rex sessions](rex.md) that run on them |
 | :material-folder-outline: **File browser** | The [file browser](files.md) of the active SSH or local session, which can also [fill the window](files.md#full-size) |
+| :material-source-branch: **Source control** | The [git repositories](source-control.md) your sessions are in, with their changes, stashes and commits |
 | :material-cube-outline: **Workloads** | The [containers, clusters and VMs](environments.md) of this computer and every connected host, with each host's listening ports |
 | :material-swap-horizontal: **Port forwarding** | Saved [tunnels](tunnels.md) and the forwards on live connections; the badge counts forwards and turns amber while a tunnel [reconnects or could not start](tunnels.md#starting-with-muxus-and-reconnecting) |
 | :material-pulse: **Host monitor** | The [host monitor](host-monitor.md): statistics of every connected host in one tab |
@@ -77,7 +78,7 @@ in the sessions panel and choose **Move sidebar to the right**, or use **Setting
 → Layout**. The widths and the hidden state carry over, and ++ctrl+b++ toggles it on either
 side.
 
-The hosts and the [file browser](files.md#in-the-sidebar) share one
+The hosts, the [file browser](files.md#in-the-sidebar) and source control share one
 width, so switching between them never resizes the terminals; drag the panel's edge to
 change it. Workloads keeps a width of its own, and port forwarding is never narrower
 than its rules need. Each panel keeps its place while another is in front.

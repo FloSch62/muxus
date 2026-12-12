@@ -56,6 +56,28 @@ import {
 
 /** How often connected hosts are read again; 0 reads them only when they connect. */
 export const ENVIRONMENT_REFRESH_SECONDS = [0, 15, 30, 60, 120, 300] as const;
+/** How often the source control view reads git again while it is on screen; 0 only when asked. */
+export const SOURCE_CONTROL_REFRESH_SECONDS = [0, 5, 10, 30, 60] as const;
+
+/** A host source control leaves alone, with the name it had when that was chosen. */
+export interface SourceControlHostChoice {
+  key: string;
+  label: string;
+}
+
+export function isSourceControlHostList(value: unknown): value is SourceControlHostChoice[] {
+  return (
+    Array.isArray(value) &&
+    value.length <= 500 &&
+    value.every(
+      (entry) =>
+        !!entry &&
+        typeof entry === 'object' &&
+        typeof (entry as SourceControlHostChoice).key === 'string' &&
+        typeof (entry as SourceControlHostChoice).label === 'string',
+    )
+  );
+}
 
 export type ThemeMode = 'light' | 'dark' | 'os';
 export type EffectiveThemeMode = Exclude<ThemeMode, 'os'>;
@@ -248,6 +270,14 @@ export interface PrefsState {
   discoverEnvironments: boolean;
   /** Read connected hosts' containers, clusters and VMs again this often; 0 only on connect. */
   environmentRefreshSeconds: number;
+  /** The source control view: git status of the folders open in sessions. Off, git is never run. */
+  sourceControlEnabled: boolean;
+  /** Source control also reads the folders of SSH sessions, not only local ones. */
+  sourceControlRemote: boolean;
+  /** Read git again this often while the view is on screen and the window has focus; 0 only when asked. */
+  sourceControlRefreshSeconds: number;
+  /** SSH hosts source control never runs git on. */
+  sourceControlOffHosts: SourceControlHostChoice[];
   /**
    * Connect in the background to the hosts whose Rex and tmux sessions the
    * sidebar lists, where the login asks nothing, so the list shows them as
@@ -513,6 +543,15 @@ export function migratePrefsState(persisted: unknown, version: number): unknown 
   if (typeof state.closeTabOnCleanExit !== 'boolean') delete state.closeTabOnCleanExit;
   if (typeof state.showProgramStatus !== 'boolean') delete state.showProgramStatus;
   if (typeof state.discoverEnvironments !== 'boolean') delete state.discoverEnvironments;
+  if (typeof state.sourceControlEnabled !== 'boolean') delete state.sourceControlEnabled;
+  if (typeof state.sourceControlRemote !== 'boolean') delete state.sourceControlRemote;
+  if (
+    typeof state.sourceControlRefreshSeconds !== 'number' ||
+    !(SOURCE_CONTROL_REFRESH_SECONDS as readonly number[]).includes(state.sourceControlRefreshSeconds)
+  ) {
+    delete state.sourceControlRefreshSeconds;
+  }
+  if (!isSourceControlHostList(state.sourceControlOffHosts)) delete state.sourceControlOffHosts;
   if (typeof state.rexStayConnected !== 'boolean') delete state.rexStayConnected;
   if (typeof state.confirmRexEnd !== 'boolean') delete state.confirmRexEnd;
   if (!isNewTerminalKind(state.newTerminals)) delete state.newTerminals;
@@ -766,6 +805,10 @@ export const usePrefsStore = create<PrefsState>()(
       showProgramStatus: true,
       discoverEnvironments: true,
       environmentRefreshSeconds: 30,
+      sourceControlEnabled: true,
+      sourceControlRemote: true,
+      sourceControlRefreshSeconds: 10,
+      sourceControlOffHosts: [],
       rexStayConnected: true,
       confirmRexEnd: true,
       newTerminals: 'ask',
