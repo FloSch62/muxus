@@ -15,7 +15,7 @@ ssh-keygen -y -P key-passphrase -f id_rsa_des3 >id_rsa_des3.pub
 # Certified, but not in authorized_keys: only the certificate lets these in.
 ssh-keygen -q -t ed25519 -N '' -C certified -f id_certified
 ssh-keygen -q -t rsa -b 3072 -N '' -C certified-rsa -f id_certified_rsa
-ssh-keygen -q -s ca -I muxus-test -n alice -V +1d id_certified.pub
+ssh-keygen -q -s ca -I muxus-test -n alice,fewtries -V +1d id_certified.pub
 ssh-keygen -q -s ca -I muxus-test-rsa -n alice -V +1d id_certified_rsa.pub
 cp ca.pub /etc/ssh/muxus-ca.pub
 chmod 644 /fixtures/*

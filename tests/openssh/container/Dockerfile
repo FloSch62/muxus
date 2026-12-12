@@ -6,6 +6,7 @@
 #   twostep      public key, then password
 #   nofwd        no TCP forwarding
 #   twosessions  two sessions per connection
+#   fewtries     certificate only, two tries
 FROM ubuntu:24.04
 RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
@@ -15,7 +16,7 @@ RUN apt-get update \
 COPY sshd.conf /etc/ssh/sshd_config.d/00-muxus.conf
 COPY entrypoint.sh x11-client.py /opt/muxus/
 RUN chmod +x /opt/muxus/entrypoint.sh \
- && for user in alice kbd twostep nofwd twosessions; do \
+ && for user in alice kbd twostep nofwd twosessions fewtries; do \
       useradd -m -s /bin/bash "$user" && echo "$user:$user-pass" | chpasswd; \
     done \
  && mkdir -p /srv/www && echo 'muxus-openssh-web-ok' > /srv/www/index.html
