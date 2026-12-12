@@ -5,7 +5,6 @@ import Stack from '@mui/material/Stack';
 import Toolbar from '@mui/material/Toolbar';
 import Typography from '@mui/material/Typography';
 import { LOCAL_FILES_CONNECTION, type AppWindowLaunch } from '@muxus/shared';
-import { wsProtocols, wsUrl } from '../api/http.js';
 import { requestCloseRemoteEditor } from '../editor/remote-editor-registry.js';
 import { PanelResizeHandle } from '../components/PanelResizeHandle.js';
 import { loadRemoteEditorWorkspace, loadSftpPanel } from '../lazy-features.js';
@@ -15,6 +14,7 @@ import {
   maxSftpPanelWidth,
   MIN_SFTP_PANEL_WIDTH,
 } from '../sftp-panel-width.js';
+import { holdConnection } from '../sftp-lease.js';
 import { layout } from '../theme.js';
 
 const SftpPanel = lazy(() =>
@@ -41,11 +41,7 @@ export function SftpWindow({ launch }: { launch: SftpLaunch }) {
   useEffect(() => {
     document.title = `${launch.title} — ${kind} — Muxus`;
     if (local) return undefined;
-    const socket = new WebSocket(
-      wsUrl(`/ws/sftp/${encodeURIComponent(launch.connId)}/lease`),
-      wsProtocols(),
-    );
-    return () => socket.close();
+    return holdConnection(launch.connId);
   }, [launch.connId, launch.title, local, kind]);
 
   useEffect(

@@ -97,17 +97,34 @@ Everything in this guide that is not a transfer works the same way: the views, t
 
 ## Two sides
 
-:material-view-split-vertical: **Show this computer's files beside**, in the browser's
-header, adds a second listing with this computer's files next to the session's, as in a
-classic two-pane file transfer program. The button is a setting: Muxus remembers it, and
-every file browser follows it.
+:material-view-split-vertical: **Show other files beside**, in the browser's header, adds a
+second listing next to the session's, as in a classic two-pane file transfer program. It
+asks what to show there:
+
+- **This computer**, to copy between it and the host.
+- **The same server**, listed by the session's name, to copy between two folders of it. The
+  second listing starts at the folder the first one shows.
+- **An open session**, to copy from one server straight to the other.
+- **Any saved SSH host.** Muxus connects to it for its files, without opening a tab, and
+  asks for a sign-in where one is needed. Hosts that use
+  [system OpenSSH](../reference/ssh-config.md#system-openssh) are offered while they have a session open.
+
+Type to search the list; ++enter++ takes the first match. The name above the second listing
+opens the same list, to show something else there.
 
 - Turning it on in the sidebar also [fills the window](#full-size), where the two sides
-  stand side by side, this computer on the left. In a narrow sidebar they are stacked, this
-  computer on top.
+  stand side by side, the second one on the left. In a narrow sidebar they are stacked, the
+  second one on top.
 - Each side has its own path, filter, selection and **New folder**, and shares the
   [view](#views). The session's side keeps following the terminal folder.
-- For a local session both sides show this computer, each its own folder.
+- The second side stays as it is while you switch tabs, so the files of one session can be
+  copied to the next, and it keeps the folder it was left in. It also keeps its connection
+  when the session's tab closes, until you hide it or show something else. If the connection
+  is lost, **Reconnect** brings it back; a session that reconnects brings it back by itself.
+- For a local session **This computer** is the same files a second time, for another folder.
+
+The button itself is a setting that every file browser follows. Muxus remembers it, and
+starts again with this computer's files.
 
 ### Copying between the sides
 
@@ -116,7 +133,7 @@ every file browser follows it.
 | :material-arrow-right: or :material-arrow-left: in a side's toolbar | Copy the selected files and folders to the folder the other side shows |
 | **Copy to …** in the row menu | The same, for the row or the selection |
 | Drag rows to the other side | Copy them into the folder shown there, or into the folder they are dropped on |
-| Double-click a file on this computer's side | Copy it to the host. The editor in the tab edits the host's files, so a local file is sent across instead of opened |
+| Double-click a file on the second side | Copy it to the session's side. The editor in the tab edits the session's files, so another computer's file is sent across instead of opened. Where both sides show the same server, it opens in the editor |
 
 A folder is copied with everything inside it, hidden files and empty subfolders included.
 One progress bar on the receiving side covers the whole copy, with **Cancel**; what has
@@ -132,7 +149,7 @@ arrived until then stays.
   allows; a replaced file keeps its own.
 - The bytes go from one connection to the other on the computer Muxus runs on, without
   passing through the window, and are written under a temporary name first like any
-  [upload](#transfer-safety).
+  [upload](#transfer-safety). Two servers therefore need not reach each other.
 
 ## In the sidebar
 
@@ -143,6 +160,10 @@ and shows the files of whichever SSH or local session is active:
   arrow keys once a rail icon has focus; click it again to close the panel.
 - Switching to another SSH or local tab shows that session's files. A Telnet, serial or
   remote desktop tab has none, and the browser says so.
+- Every tab keeps its own folder. Coming back to a tab, also after reconnecting it, shows
+  the folder you left there, and in the tree the folders you had open. Only a tab that
+  follows its terminal goes to the shell's directory instead, when that has changed
+  meanwhile.
 - The browser stays where it was while another panel is in front, so an upload keeps running
   and the folder is unchanged when you switch back.
 
@@ -166,7 +187,7 @@ it:
 ## Transferring
 
 These are the transfers between a host and wherever you drop or save a file. To copy
-between a host and a folder of this computer shown in the browser, see
+between a host and a folder of this computer, or between two hosts, see
 [two sides](#two-sides).
 
 | Gesture | What it does |

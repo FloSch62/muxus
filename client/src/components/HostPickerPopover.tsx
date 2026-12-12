@@ -1,4 +1,4 @@
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Divider from '@mui/material/Divider';
@@ -131,37 +131,21 @@ export function HostPickerPopover({
       <Divider />
       <Box sx={{ maxHeight: 380, overflowY: 'auto', py: 0.5 }}>
         {groups.map((group) => (
-          <List
-            key={group.key}
-            dense
-            disablePadding
-            subheader={
-              <ListSubheader
-                disableSticky
-                sx={{
-                  bgcolor: 'background.paper',
-                  fontSize: 10.5,
-                  lineHeight: '26px',
-                  textTransform: 'uppercase',
-                  letterSpacing: 0.65,
-                  color: 'text.secondary',
-                }}
-              >
-                {/* Stays a flat picker rather than a tree — it is a compact
-                    popover — but a nested group still reads as a path. */}
-                {group.label.split('/').join(' / ')}
-              </ListSubheader>
-            }
-          >
+          // Stays a flat picker rather than a tree — it is a compact
+          // popover — but a nested group still reads as a path.
+          <PickerSection key={group.key} label={group.label.split('/').join(' / ')}>
             {group.hosts.map((host) => (
               <HostPickerRow
                 key={managedHostKey(host)}
                 host={host}
-                replaceTabId={replaceTabId}
-                onClose={onClose}
+                onApproach={() => void loadTerminalViewImpl()}
+                onPick={() => {
+                  connectManagedHost(host, replaceTabId);
+                  onClose();
+                }}
               />
             ))}
-          </List>
+          </PickerSection>
         ))}
         {visible.length === 0 && (
           <Stack spacing={0.75} sx={{ px: 2, py: 3, alignItems: 'center', textAlign: 'center' }}>
@@ -194,14 +178,42 @@ export function HostPickerPopover({
   );
 }
 
-function HostPickerRow({
+/** Rows of a picker under a heading. */
+export function PickerSection({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <List
+      dense
+      disablePadding
+      subheader={
+        <ListSubheader
+          disableSticky
+          sx={{
+            bgcolor: 'background.paper',
+            fontSize: 10.5,
+            lineHeight: '26px',
+            textTransform: 'uppercase',
+            letterSpacing: 0.65,
+            color: 'text.secondary',
+          }}
+        >
+          {label}
+        </ListSubheader>
+      }
+    >
+      {children}
+    </List>
+  );
+}
+
+export function HostPickerRow({
   host,
-  replaceTabId,
-  onClose,
+  onPick,
+  onApproach,
 }: {
   host: ManagedHost;
-  replaceTabId?: string;
-  onClose: () => void;
+  onPick: () => void;
+  /** The pointer or focus reached the row: a moment to load what picking it needs. */
+  onApproach?: () => void;
 }) {
   const title = managedHostDisplayName(host);
   const address = managedHostAddress(host);
@@ -210,12 +222,9 @@ function HostPickerRow({
 
   return (
     <ListItemButton
-      onMouseEnter={() => void loadTerminalViewImpl()}
-      onFocus={() => void loadTerminalViewImpl()}
-      onClick={() => {
-        connectManagedHost(host, replaceTabId);
-        onClose();
-      }}
+      onMouseEnter={onApproach}
+      onFocus={onApproach}
+      onClick={onPick}
       sx={{ contentVisibility: 'auto', containIntrinsicSize: '0 48px' }}
     >
       <ListItemIcon sx={{ minWidth: 34 }}>
