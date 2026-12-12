@@ -105,11 +105,15 @@ serial, a remote desktop, or a remote editor.
 - **Rename**: double-click the title. An empty name gives the tab back the one Muxus has
   for it.
 - **Duplicate**: ++ctrl+shift+d++ opens a second session on the same host.
-- **Colour flags**: assigned from the right-click menu.
+- **Colour flags**: assigned from the right-click menu. A flag tints the whole tab; a tab
+  of a host that has a colour starts with that one.
 - **Open in new window**: opens the same profile as a fresh session in its own window.
 
-Each tab shows a status dot: amber while connecting, green when connected, red when the
-transport is gone.
+A connected tab shows nothing about its connection. A ring takes the place of the icon
+while a tab connects, an amber dot marks an interrupted connection, and a red dot with a
+dimmed title one whose transport is gone. A dot at the tab's right edge marks output that
+arrived while the tab was in the background; it gives way to the close button under the
+pointer.
 
 ### Names of tabs opened by address
 
