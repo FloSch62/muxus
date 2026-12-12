@@ -93,8 +93,12 @@ remote editor.
 
 - Drag the gap between two panes, double-click it to even them out, or move it with the
   keyboard once it has focus. The gap shows a line while the pointer is on it.
-- Every tab shows a status dot (amber while connecting, green when connected, red when the
-  transport is gone), its host's icon, and any colour flag assigned to it.
+- Every tab shows its host's icon and its title, and is tinted with its colour when it has
+  one: its host's, or a flag assigned to it. The active tab is tinted deeper and, in the
+  focused pane, stands on a line of the same colour.
+- A tab shows its connection only when something is off: a ring while it connects, an
+  amber dot while the connection is interrupted, and a red dot and a dimmed title once
+  the transport is gone. A dot at the right edge marks new output in a background tab.
 - Double-click a tab to rename it. The right-click menu has close, duplicate, colour flags,
   open in a new window and reconnect.
 
