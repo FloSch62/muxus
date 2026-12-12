@@ -1,3 +1,5 @@
+import { remembering } from './lazy-ready.js';
+
 /** Statically analyzable feature loaders shared by React.lazy and intent preloads. */
 export const loadHostEditorDialog = () => import('./components/HostEditorDialog.js');
 export const loadHostOrganizationDialog = () => import('./components/HostOrganizationDialog.js');
@@ -19,9 +21,10 @@ export const loadSourceControlPanel = () => import('./components/SourceControlPa
 export const loadForwardingPanel = () => import('./components/ForwardingPanel.js');
 export const loadEnvironmentsPanel = () => import('./components/environments/EnvironmentsPanel.js');
 export const loadSftpPanel = () => import('./components/SftpPanel.js');
-export const loadRemoteEditorWorkspace = () => import('./components/RemoteEditorWorkspace.js');
+// The editor is loaded ahead of the first file: both remember, so that it opens without a fallback.
+export const loadRemoteEditorWorkspace = remembering(() => import('./components/RemoteEditorWorkspace.js'));
 export const loadTerminalViewImpl = () => import('./components/TerminalViewImpl.js');
-export const loadMonacoTextEditor = () => import('./components/MonacoTextEditor.js');
+export const loadMonacoTextEditor = remembering(() => import('./components/MonacoTextEditor.js'));
 export const loadGitDiffView = () => import('./components/GitDiffView.js');
 export const loadRemoteDesktopViewImpl = () => import('./components/RemoteDesktopViewImpl.js');
 export const loadManagementViewImpl = () => import('./components/ManagementViewImpl.js');

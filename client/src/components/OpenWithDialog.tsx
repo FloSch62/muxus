@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import CircularProgress from '@mui/material/CircularProgress';
@@ -18,7 +18,7 @@ import Typography from '@mui/material/Typography';
 import AppsOutlinedIcon from '@mui/icons-material/AppsOutlined';
 import SearchIcon from '@mui/icons-material/Search';
 import type { LocalOpenApplication, LocalOpenTarget } from '@muxus/shared';
-import { chooseLocalProgram } from '../local-open.js';
+import { chooseLocalProgram, openWithChooser, type OpenedFiles } from '../local-open.js';
 import { showErrorToast } from '../state/toast.js';
 
 const subheaderSx = { lineHeight: '30px', fontSize: 11.5, bgcolor: 'background.paper' } as const;
@@ -230,4 +230,45 @@ export function OpenWithDialog({
       </DialogActions>
     </Dialog>
   );
+}
+
+/**
+ * "Open with…" for a file: which program is asked the way this platform asks
+ * it, then `open` gets the answer. `choose` is undefined where no program can
+ * be picked, as in a browser; `dialog` belongs in the caller's output, and is
+ * the list of programs while that is up.
+ */
+export function useOpenWith<OpenedFile>(
+  files: OpenedFiles,
+  open: (file: OpenedFile, target: LocalOpenTarget) => void,
+): { choose: ((file: OpenedFile, name: string) => void) | undefined; dialog: ReactNode } {
+  const chooser = openWithChooser(undefined, files);
+  const [listed, setListed] = useState<{ file: OpenedFile; name: string }>();
+
+  const choose = (file: OpenedFile, name: string) => {
+    if (chooser === 'system') {
+      open(file, { kind: 'system-chooser' });
+    } else if (chooser === 'program-picker') {
+      chooseLocalProgram()
+        .then((program) => {
+          if (program) open(file, { kind: 'application', id: program.id });
+        })
+        .catch(showErrorToast);
+    } else {
+      setListed({ file, name });
+    }
+  };
+
+  const dialog = listed ? (
+    <OpenWithDialog
+      fileName={listed.name}
+      onClose={() => setListed(undefined)}
+      onOpen={(target) => {
+        setListed(undefined);
+        open(listed.file, target);
+      }}
+    />
+  ) : null;
+
+  return { choose: chooser ? choose : undefined, dialog };
 }

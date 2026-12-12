@@ -1157,6 +1157,7 @@ ipcMain.on('muxus:show-item-in-folder', (event, file: unknown) => {
 // Muxus run an arbitrary executable.
 const LOCAL_COPY_CHUNK_MAX_BYTES = 16 * 1024 * 1024;
 const MAX_REMOTE_FILE_NAME_LENGTH = 1024;
+const MAX_LOCAL_FILE_PATH_LENGTH = 32_768;
 const PROGRAM_ICON_PIXELS = 48;
 const MAX_SVG_ICON_BYTES = 256 * 1024;
 
@@ -1283,7 +1284,7 @@ function parseLocalOpenTarget(value: unknown): LocalOpenTarget | undefined {
   return undefined;
 }
 
-async function openLocalCopy(file: string, target: LocalOpenTarget): Promise<void> {
+async function openFileWith(file: string, target: LocalOpenTarget): Promise<void> {
   if (target.kind === 'default') {
     if (isLinux) {
       // Electron's openPath runs xdg-open with Electron's own environment.
@@ -1500,12 +1501,45 @@ ipcMain.handle(
       // Taken before the program starts, so whatever it saves counts as a change.
       const info = await stat(copy.file);
       const signature = { size: info.size, mtimeMs: info.mtimeMs, hash: copy.hash.digest('hex') };
-      await openLocalCopy(copy.file, target);
+      await openFileWith(copy.file, target);
       watchLocalCopy(id as string, copy.file, signature, event.sender);
       return { ok: true };
     } catch (err) {
       mainLog('warn', `could not open ${copy.file} locally`, err);
       await rm(copy.directory, { recursive: true, force: true }).catch(() => undefined);
+      return { ok: false, message: err instanceof Error ? err.message : String(err) };
+    }
+  },
+);
+
+/**
+ * A file of this computer, opened where it is: a local session's files need
+ * no copy, and what the program saves is already in place.
+ */
+ipcMain.handle(
+  'muxus:local-open:file',
+  async (event, file: unknown, value: unknown): Promise<LocalOpenResult> => {
+    const target = parseLocalOpenTarget(value);
+    if (
+      !isManagedWindowSender(event) ||
+      !target ||
+      typeof file !== 'string' ||
+      file.length > MAX_LOCAL_FILE_PATH_LENGTH ||
+      !path.isAbsolute(file)
+    ) {
+      return { ok: false, message: 'That file cannot be opened from here.' };
+    }
+    try {
+      if (!(await stat(file)).isFile()) {
+        return { ok: false, message: `${path.basename(file)} is not a file.` };
+      }
+      await openFileWith(file, target);
+      return { ok: true };
+    } catch (err) {
+      mainLog('warn', `could not open ${file}`, err);
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
+        return { ok: false, message: `${path.basename(file)} is no longer there.` };
+      }
       return { ok: false, message: err instanceof Error ? err.message : String(err) };
     }
   },

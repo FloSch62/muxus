@@ -30,13 +30,29 @@ function localCopyBridge(desktop = window.muxusDesktop): LocalCopyBridge | undef
   return desktop as LocalCopyBridge;
 }
 
+/**
+ * Whose files a program is asked to open: a remote file is copied to this
+ * computer first, one of this computer's is opened where it is.
+ */
+export type OpenedFiles = 'remote' | 'local';
+
 /** Remote files can be opened with local programs only in the desktop app. */
 export function canOpenLocally(desktop = window.muxusDesktop): boolean {
   return localCopyBridge(desktop) !== undefined;
 }
 
-export function openWithChooser(desktop = window.muxusDesktop): OpenWithChooser | undefined {
-  if (!desktop || !canOpenLocally(desktop)) return undefined;
+/** This computer's files open in their own programs only from the desktop app. */
+export function canOpenLocalFiles(desktop = window.muxusDesktop): boolean {
+  return desktop?.openLocalFile !== undefined;
+}
+
+export function openWithChooser(
+  desktop = window.muxusDesktop,
+  files: OpenedFiles = 'remote',
+): OpenWithChooser | undefined {
+  if (!desktop || !(files === 'local' ? canOpenLocalFiles(desktop) : canOpenLocally(desktop))) {
+    return undefined;
+  }
   if (desktop.platform === 'win32') return 'system';
   if (!desktop.chooseLocalProgram) return undefined;
   if (desktop.platform === 'darwin') return 'program-picker';
@@ -80,4 +96,17 @@ export async function openDownloadedFile(
   const result = await bridge.openLocalCopy(id, target);
   if (!result.ok) throw new Error(`Could not open ${name}: ${result.message}`);
   return id;
+}
+
+/** Open a file of this computer with a program, where it is. */
+export async function openLocalFile(
+  file: string,
+  target: LocalOpenTarget,
+  desktop = window.muxusDesktop,
+): Promise<void> {
+  if (!desktop?.openLocalFile) {
+    throw new Error('Opening files with local programs needs the Muxus desktop app.');
+  }
+  const result = await desktop.openLocalFile(file, target);
+  if (!result.ok) throw new Error(result.message);
 }

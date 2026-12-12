@@ -96,6 +96,10 @@ const CONTENT_SECURITY_POLICY = [
   "style-src 'self' 'unsafe-inline'",
   "font-src 'self' data:",
   "img-src 'self' data: blob:",
+  // Files the file browser shows as themselves: sound and video are played,
+  // and a PDF is read, from bytes the page fetched itself.
+  "media-src 'self' blob:",
+  "frame-src 'self' blob:",
   "connect-src 'self' ws://127.0.0.1:* ws://localhost:*",
   "object-src 'none'",
   "base-uri 'none'",

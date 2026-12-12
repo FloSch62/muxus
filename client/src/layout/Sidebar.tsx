@@ -836,10 +836,10 @@ function SidebarFileBrowser({
           }
           full={full}
           onFullChange={onFullChange}
-          onOpenFile={(path) => {
+          onOpenFile={(path, preview) => {
             // The file opens in the session's tab, which the files would cover.
             onFullChange(false);
-            openEditor(tab.id, local ? (localNativePath(path, windowsFiles) ?? path) : path);
+            openEditor(tab.id, local ? (localNativePath(path, windowsFiles) ?? path) : path, preview);
           }}
           onOpenInNewWindow={(path) =>
             openAppWindow({ kind: 'sftp', connId, title: tabTitle(tab), path })
