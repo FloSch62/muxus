@@ -437,6 +437,24 @@ describe('a user’s tmux', () => {
     expect((await environment(tmux, host)).sessions).toHaveLength(before + 2);
   });
 
+  it('leaves no client behind when the connection closes while a pane is printing', async () => {
+    const { tmux, host, transport } = await login('alice');
+    // A pane that never stops printing, so tmux always has something left to write to its client.
+    asUser('alice', "tmux new-session -d -s busy 'while :; do echo busy-line; done'");
+    try {
+      const session = await sessionNamed(tmux, host, 'busy');
+      const terminal = await attachTo(tmux, host, { sessionId: session.id, blockId: panes(session)[0]! });
+      await watch(terminal).seen(/busy-line/);
+      expect(asUser('alice', 'tmux list-clients -t busy')).not.toBe('');
+      // The connection goes, and nobody reads what the client prints any more. tmux lets a
+      // client go only once it has written everything it had for it.
+      transport.close();
+      await vi.waitFor(() => expect(asUser('alice', 'tmux list-clients -t busy')).toBe(''), { timeout: 5_000, interval: 100 });
+    } finally {
+      asUser('alice', 'tmux kill-session -t busy');
+    }
+  });
+
   it('does not take a new server’s sessions for the ones it knew', async () => {
     const { tmux, host } = await login('alice');
     const session = await sessionNamed(tmux, host, 'work');
