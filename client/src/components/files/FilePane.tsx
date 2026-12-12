@@ -36,10 +36,8 @@ import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
 import ArrowUpwardRoundedIcon from '@mui/icons-material/ArrowUpwardRounded';
 import CheckRoundedIcon from '@mui/icons-material/CheckRounded';
 import CompareArrowsIcon from '@mui/icons-material/CompareArrows';
-import ComputerOutlinedIcon from '@mui/icons-material/ComputerOutlined';
 import CreateNewFolderOutlinedIcon from '@mui/icons-material/CreateNewFolderOutlined';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlined';
-import DnsOutlinedIcon from '@mui/icons-material/DnsOutlined';
 import DownloadOutlinedIcon from '@mui/icons-material/DownloadOutlined';
 import DriveFileRenameOutlineIcon from '@mui/icons-material/DriveFileRenameOutline';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
@@ -93,9 +91,10 @@ import {
 import {
   emptySftpListingLabel,
   filesListLabel,
-  initialSftpPath,
   isFileEntry,
   isFolderEntry,
+  startingSftpPlace,
+  type SftpPlace,
 } from '../../sftp-panel-state.js';
 import {
   EMPTY_SFTP_SELECTION,
@@ -142,6 +141,7 @@ import {
 import { OpenWithDialog } from '../OpenWithDialog.js';
 import { TransferProgress } from '../TransferProgress.js';
 import { FileListing } from './FileListing.js';
+import { FilePaneTitle } from './FilePaneTitle.js';
 
 /** One entry and where it is, as transfers take them. */
 export interface FileTarget {
@@ -290,6 +290,9 @@ export function FilePane({
   label,
   tabId,
   initialPath = '.',
+  placeId,
+  place,
+  onPlaceChange,
   terminalPath,
   followTerminalFolder = false,
   followTerminalFolderUnavailable = false,
@@ -297,6 +300,8 @@ export function FilePane({
   inSidebar = false,
   shown = true,
   titled = false,
+  onChangeSource,
+  terminalUploads = true,
   peer,
   onOpenFile,
 }: {
@@ -308,6 +313,12 @@ export function FilePane({
   /** The tab whose session the pane serves, so a transfer cut by its lost connection says so. */
   tabId?: string;
   initialPath?: string;
+  /** Who the place belongs to: when it changes, the pane goes where the new owner left it. */
+  placeId?: string;
+  /** Where the pane was left, to open there again. */
+  place?: SftpPlace;
+  /** Told where the pane is as that changes; stable for as long as `placeId` is. */
+  onPlaceChange?: (place: SftpPlace) => void;
   /** Latest working directory reported by the terminal sharing this connection. */
   terminalPath?: string;
   /** Whether the pane follows terminal working-directory reports. */
@@ -321,6 +332,10 @@ export function FilePane({
   shown?: boolean;
   /** Says whose files these are above the toolbar, as where two sides are shown. */
   titled?: boolean;
+  /** Makes the title a button to show other files here, given what to anchor the choice to. */
+  onChangeSource?: (anchor: HTMLElement) => void;
+  /** Whether files dropped onto a terminal of this connection report their upload here. */
+  terminalUploads?: boolean;
   peer?: FilePanePeer;
   /** Open a file in the editor; absent where the editor in reach edits another side's files. */
   onOpenFile?: (path: string) => void;
@@ -329,13 +344,16 @@ export function FilePane({
   /** How messages name this side. */
   const where = local ? 'this computer' : label;
   const paneId = useId();
-  const startingPath = initialSftpPath(initialPath, terminalPath, followTerminalFolder);
-  const [path, setPath] = useState(startingPath);
-  const [pathInput, setPathInput] = useState(startingPath);
+  const startingPlace = () => startingSftpPlace(initialPath, terminalPath, followTerminalFolder, place);
+  const [opening] = useState(startingPlace);
+  const [placeOwner, setPlaceOwner] = useState(placeId);
+  const [followedPath, setFollowedPath] = useState(opening.followedPath);
+  const [path, setPath] = useState(opening.path);
+  const [pathInput, setPathInput] = useState(opening.path);
   const [dragOver, setDragOver] = useState<{ kind: 'files' | 'entries'; from?: string; dropKey?: string }>();
   const [sort, setSort] = useState<SftpSort>(DEFAULT_SFTP_SORT);
   const [selection, setSelection] = useState<SftpSelection>(EMPTY_SFTP_SELECTION);
-  const [expanded, setExpanded] = useState<ReadonlySet<string>>(NOTHING_EXPANDED);
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set(opening.expanded));
   const [filter, setFilter] = useState('');
   const [menu, setMenu] = useState<{ x: number; y: number; key: string } | null>(null);
   const [openWithFile, setOpenWithFile] = useState<FileTarget>();
@@ -353,25 +371,45 @@ export function FilePane({
   const setPrefs = usePrefsStore((state) => state.set);
   const windowsFiles = useAppInfo().data?.platform === 'win32';
 
+  const goTo = useCallback((next: string, open: ReadonlySet<string> = NOTHING_EXPANDED) => {
+    setPath(next);
+    setPathInput(next);
+    setSelection(EMPTY_SFTP_SELECTION);
+    setExpanded(open);
+    setFilter('');
+  }, []);
+  // Both while rendering, so neither the last owner's folder nor the terminal's last one is shown or kept.
+  if (placeOwner !== placeId) {
+    const next = startingPlace();
+    setPlaceOwner(placeId);
+    setFollowedPath(next.followedPath);
+    goTo(next.path, new Set(next.expanded));
+  } else if (!followTerminalFolder) {
+    // Following again goes to the terminal's folder, also when that is still the same.
+    if (followedPath !== undefined) setFollowedPath(undefined);
+  } else if (terminalPath && terminalPath !== followedPath) {
+    setFollowedPath(terminalPath);
+    goTo(terminalPath);
+  }
+  useEffect(() => {
+    onPlaceChange?.({
+      path,
+      expanded: [...expanded],
+      ...(followedPath === undefined ? {} : { followedPath }),
+    });
+  }, [path, expanded, followedPath, onPlaceChange]);
+
   const { data, isFetching, error } = useSftpList(connId, path);
   useEffect(() => {
     if (!data?.path) return;
     if (path === '.') homePathRef.current = data.path;
     setPathInput(data.path);
-  }, [data?.path, path]);
+  }, [data?.path, path, placeId]);
   // A path longer than its field shows where it ends, which is where folders differ.
   useEffect(() => {
     const input = pathInputRef.current;
     if (input && document.activeElement !== input) input.scrollLeft = input.scrollWidth;
   }, [pathInput]);
-  useEffect(() => {
-    if (!followTerminalFolder || !terminalPath) return;
-    setPath(terminalPath);
-    setPathInput(terminalPath);
-    setSelection(EMPTY_SFTP_SELECTION);
-    setExpanded(NOTHING_EXPANDED);
-    setFilter('');
-  }, [followTerminalFolder, terminalPath]);
   useEffect(() => () => transferControllerRef.current?.abort(), []);
   // A lost connection also closes the browser: abort before that, so the transfer reports the loss.
   useEffect(() => {
@@ -380,11 +418,11 @@ export function FilePane({
       if (tabLostConnection(state.tabs, tabId)) transferControllerRef.current?.abort(CONNECTION_LOST);
     });
   }, [tabId]);
-  // Files dropped onto a terminal of this connection report their upload here.
-  const terminalUpload = useSftpUploadsStore((state) => (local ? undefined : state.uploads[connId]));
+  const reportsUploads = terminalUploads && !local;
+  const terminalUpload = useSftpUploadsStore((state) => (reportsUploads ? state.uploads[connId] : undefined));
   useEffect(
-    () => (shown && !local ? useSftpUploadsStore.getState().attachBrowser(connId) : undefined),
-    [connId, shown, local],
+    () => (shown && reportsUploads ? useSftpUploadsStore.getState().attachBrowser(connId) : undefined),
+    [connId, shown, reportsUploads],
   );
 
   const currentPath = data?.path ?? path;
@@ -470,13 +508,7 @@ export function FilePane({
   const selectedCopies = selectedRows.filter(copyable);
   const single = selectedRows.length === 1 ? selectedRows[0] : undefined;
 
-  const navigate = useCallback((next: string) => {
-    setPath(next);
-    setPathInput(next);
-    setSelection(EMPTY_SFTP_SELECTION);
-    setExpanded(NOTHING_EXPANDED);
-    setFilter('');
-  }, []);
+  const navigate = useCallback((next: string) => goTo(next), [goTo]);
   const select = useCallback(
     (key: string, gesture: SftpSelectGesture) =>
       setSelection((current) => selectSftpEntry(current, key, gesture, rowKeys)),
@@ -958,7 +990,6 @@ export function FilePane({
   const dropFolder = dragOver?.dropKey === undefined ? undefined : rowsByKey.get(dragOver.dropKey);
   const dropInto = dropFolder?.path ?? currentPath;
   const CopyArrow = peer?.position === 'after' ? ArrowForwardIcon : ArrowBackIcon;
-  const SideIcon = local ? ComputerOutlinedIcon : DnsOutlinedIcon;
 
   return (
     <Box
@@ -1025,19 +1056,7 @@ export function FilePane({
       }}
     >
       {titled ? (
-        <Stack
-          direction="row"
-          useFlexGap
-          sx={{ alignItems: 'center', gap: 0.75, px: 1.25, pt: 0.75, minHeight: 22 }}
-        >
-          <SideIcon sx={{ fontSize: 15, color: 'text.secondary' }} />
-          <Typography
-            noWrap
-            sx={{ fontSize: 12, fontWeight: 600, letterSpacing: 0.1, color: 'text.secondary' }}
-          >
-            {label}
-          </Typography>
-        </Stack>
+        <FilePaneTitle label={label} local={local} onChangeSource={onChangeSource} />
       ) : null}
       <Stack direction="row" spacing={0.25} sx={{ p: 0.75, alignItems: 'center' }}>
         <Tooltip title="Parent directory">

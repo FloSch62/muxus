@@ -2,6 +2,7 @@ import {
   lazy,
   memo,
   Suspense,
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -82,6 +83,7 @@ import {
 } from '../sidebar-width.js';
 import { ENVIRONMENTS_PANEL_LABEL, SESSIONS_PANEL_LABEL } from '../panel-names.js';
 import { usePrefsStore, type ThemeMode } from '../state/prefs.js';
+import type { SftpPlace } from '../sftp-panel-state.js';
 import { useTabsStore } from '../state/tabs.js';
 import { tabTitle } from '../tab-titles.js';
 import { useUiStore, type SidebarView } from '../state/ui.js';
@@ -748,6 +750,12 @@ function SidebarFileBrowser({
   const tab = useTabsStore((state) => state.tabs.find((candidate) => candidate.id === tabId));
   const updateTab = useTabsStore((state) => state.update);
   const openEditor = useTabsStore((state) => state.openEditor);
+  const keepPlace = useCallback(
+    (sftpPlace: SftpPlace) => {
+      if (tabId) updateTab(tabId, { sftpPlace });
+    },
+    [tabId, updateTab],
+  );
   const windowsFiles = useAppInfo().data?.platform === 'win32';
   const connId = fileBrowserConnection(tab);
   const available = connId !== undefined;
@@ -784,6 +792,8 @@ function SidebarFileBrowser({
           inSidebar
           shown={shown}
           hostLabel={tabTitle(tab)}
+          place={tab.sftpPlace}
+          onPlaceChange={keepPlace}
           terminalPath={terminalPath}
           followTerminalFolder={tab.sftpFollowTerminal !== false && !tab.systemOpenSsh}
           followTerminalFolderUnavailable={tab.systemOpenSsh === true}

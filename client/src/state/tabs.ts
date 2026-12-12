@@ -3,6 +3,7 @@ import { isKeptTarget, type SessionProfile, type WorkspaceLayoutV1 } from '@muxu
 import { isTerminalProfile } from '@muxus/shared';
 import type { ReattachMode } from '../connection-recovery.js';
 import { SESSIONS_PANEL_LABEL } from '../panel-names.js';
+import type { SftpPlace } from '../sftp-panel-state.js';
 import {
   equalizeSplits,
   findPane,
@@ -48,6 +49,8 @@ interface TabBase {
   terminalCwd?: string;
   /** Explicit opt-out from following the terminal in the attached SFTP panel. */
   sftpFollowTerminal?: boolean;
+  /** Where the file browser was left in this session's files. */
+  sftpPlace?: SftpPlace;
   /** Monotonic UI signal consumed by the mounted terminal search bar. */
   searchRequest: number;
   /** User-set color flag marking the tab. */
@@ -154,6 +157,7 @@ type TabUpdate = Partial<{
   systemOpenSsh: boolean | undefined;
   terminalCwd: string | undefined;
   sftpFollowTerminal: boolean | undefined;
+  sftpPlace: SftpPlace | undefined;
   color: string | undefined;
   loggingEnabled: boolean | undefined;
   sessionLogId: string | undefined;
@@ -1202,6 +1206,7 @@ export const useTabsStore = create<TabsState>()((set, get) => {
           systemOpenSsh: _systemOpenSsh,
           terminalCwd: _terminalCwd,
           sftpFollowTerminal: _sftpFollowTerminal,
+          sftpPlace: _sftpPlace,
           ...emptyPatch
         } = patch;
         return { ...tab, ...emptyPatch };

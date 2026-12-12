@@ -1,12 +1,27 @@
 import type { SftpEntry } from '@muxus/shared';
 
-/** Choose the terminal directory only while the attached browser is following it. */
-export function initialSftpPath(
+/** Where a file browser is, kept so it is there again after showing another session's files. */
+export interface SftpPlace {
+  path: string;
+  /** Folders open in the tree, by their names within `path`. */
+  expanded?: readonly string[];
+  /** The terminal folder it last went to; absent while it does not follow the terminal. */
+  followedPath?: string;
+}
+
+/**
+ * Where a file browser opens: where it was left, unless it follows a terminal
+ * that is in another folder by now.
+ */
+export function startingSftpPlace(
   initialPath: string,
   terminalPath: string | undefined,
   followTerminalFolder: boolean,
-): string {
-  return followTerminalFolder && terminalPath ? terminalPath : initialPath;
+  left?: SftpPlace,
+): SftpPlace {
+  const followedPath = followTerminalFolder ? terminalPath : undefined;
+  if (left && (!followedPath || followedPath === left.followedPath)) return left;
+  return followedPath ? { path: followedPath, followedPath } : { path: initialPath };
 }
 
 /** `name` in the folder `dir`, as every file browser path is written: with `/`, whatever the system. */

@@ -373,7 +373,7 @@ export interface PrefsState {
   showHiddenFiles: boolean;
   /** How every file browser lays a folder out. */
   fileBrowserView: FileBrowserView;
-  /** Show this computer's files beside a session's, to copy between the two. */
+  /** Show a second side beside a session's files, to copy between the two: this computer's, until another is picked. */
   fileBrowserLocalSide: boolean;
   /** Width of the containers and VMs panel. */
   environmentsPanelWidth: number;
