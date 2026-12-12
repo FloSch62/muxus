@@ -160,7 +160,7 @@ async function tryOpenIntegratedRemoteShell(
     if (!shell) return undefined;
     const sftp = await getSftp();
     const root = await installIntegration(sftp, shell);
-    return await transport.exec(remoteShellCommand(shell, root, cwd), options);
+    return await transport.exec(remoteShellCommand(shell, root, cwd, options.env?.COLORTERM), options);
   } catch {
     return undefined;
   }
@@ -180,21 +180,31 @@ export function parseShellProbe(output: string): SupportedShell | undefined {
 /**
  * The exec command for an integrated shell. `cwd` is the directory a
  * reconnecting tab was last in; the startup files change into it.
+ * `colorterm` is the COLORTERM the session asked for, exported here too
+ * because most servers' AcceptEnv drops it from the env request.
  */
-export function remoteShellCommand(shell: SupportedShell, root: string, cwd?: string): string {
+export function remoteShellCommand(
+  shell: SupportedShell,
+  root: string,
+  cwd?: string,
+  colorterm?: string,
+): string {
   const executable = quoteShellWord(shell.path);
   const restoreCwd =
     cwd?.startsWith('/') && !cwd.includes('\0')
       ? `export MUXUS_RESTORE_CWD=${quoteShellWord(cwd)}; `
       : '';
+  const color =
+    colorterm && !colorterm.includes('\0') ? `export COLORTERM=${quoteShellWord(colorterm)}; ` : '';
+  const exports = restoreCwd + color;
   if (shell.kind === 'bash') {
-    return `${restoreCwd}exec ${executable} --noprofile --rcfile ${quoteShellWord(path.posix.join(root, 'bash-init.bash'))} -i`;
+    return `${exports}exec ${executable} --noprofile --rcfile ${quoteShellWord(path.posix.join(root, 'bash-init.bash'))} -i`;
   }
 
   const userZdotdir = shell.zdotdir
     ? `export MUXUS_USER_ZDOTDIR=${quoteShellWord(shell.zdotdir)}; `
     : 'unset MUXUS_USER_ZDOTDIR; ';
-  return `${restoreCwd}${userZdotdir}export ZDOTDIR=${quoteShellWord(path.posix.join(root, 'zsh'))}; exec ${executable} -l`;
+  return `${exports}${userZdotdir}export ZDOTDIR=${quoteShellWord(path.posix.join(root, 'zsh'))}; exec ${executable} -l`;
 }
 
 async function probeShell(

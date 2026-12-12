@@ -371,6 +371,31 @@ describe('remote shell integration', () => {
     );
   });
 
+  it('exports the COLORTERM the session asked for, since AcceptEnv usually drops it', () => {
+    expect(
+      remoteShellCommand(
+        { path: '/bin/bash', kind: 'bash', home: '/home/u' },
+        '/home/u/.cache/muxus',
+        '/srv',
+        'truecolor',
+      ),
+    ).toBe(
+      "export MUXUS_RESTORE_CWD='/srv'; export COLORTERM='truecolor'; " +
+        "exec '/bin/bash' --noprofile --rcfile '/home/u/.cache/muxus/bash-init.bash' -i",
+    );
+    expect(
+      remoteShellCommand(
+        { path: '/usr/bin/zsh', kind: 'zsh', home: '/home/u' },
+        '/home/u/.cache/muxus',
+        undefined,
+        "24'bit",
+      ),
+    ).toBe(
+      "export COLORTERM='24'\\''bit'; unset MUXUS_USER_ZDOTDIR; " +
+        "export ZDOTDIR='/home/u/.cache/muxus/zsh'; exec '/usr/bin/zsh' -l",
+    );
+  });
+
   it('only restores absolute Unix directories', () => {
     const bash = { path: '/bin/bash', kind: 'bash', home: '/home/u' } as const;
     const plain = remoteShellCommand(bash, '/home/u/.cache/muxus');

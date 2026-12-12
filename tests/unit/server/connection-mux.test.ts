@@ -30,6 +30,8 @@ interface ServerStats {
   connections: number;
   auths: number;
   envRequests: number;
+  /** Every env request as NAME=value, in arrival order. */
+  env: string[];
   execs: number;
   ptyRequests: number;
   sftpRequests: number;
@@ -56,6 +58,7 @@ function startServer(opts: {
     connections: 0,
     auths: 0,
     envRequests: 0,
+    env: [],
     execs: 0,
     ptyRequests: 0,
     sftpRequests: 0,
@@ -86,8 +89,9 @@ function startServer(opts: {
           hasPty = true;
           acceptPty?.();
         });
-        session.on('env', (acceptEnv) => {
+        session.on('env', (acceptEnv, _rejectEnv, info) => {
           stats.envRequests += 1;
+          stats.env.push(`${info.key}=${info.val}`);
           acceptEnv?.();
         });
         // Empty probe output means "no integrated shell" — the manager then
@@ -650,6 +654,44 @@ describe('SSH connection multiplexing', () => {
     expect(started.stats.shells).toBe(1);
   }, 15_000);
 
+  it('advertises 24-bit color to terminals unless ssh config says otherwise', async () => {
+    const started = await startServer();
+    server = started.server;
+    const configFile = path.join(tmp, `ssh_config-colorterm-${knownHostsCounter}`);
+    writeFileSync(
+      configFile,
+      [
+        'Host plain',
+        '  HostName 127.0.0.1',
+        '  User tester',
+        `  Port ${started.port}`,
+        'Host chosen',
+        '  HostName 127.0.0.1',
+        '  User tester',
+        `  Port ${started.port}`,
+        '  SetEnv COLORTERM=24bit',
+      ].join('\n'),
+    );
+    manager = makeManager(configFile);
+
+    await manager.connectShell(
+      { kind: 'ssh', target: 'plain', passwordOnly: true },
+      makeIo().io,
+      80,
+      24,
+      'xterm-256color',
+    );
+    await manager.connectShell(
+      { kind: 'ssh', target: 'chosen', passwordOnly: true },
+      makeIo().io,
+      80,
+      24,
+      'xterm-256color',
+    );
+
+    expect(started.stats.env).toEqual(['COLORTERM=truecolor', 'COLORTERM=24bit']);
+  }, 15_000);
+
   it('preserves env requests for existing disable-SFTP hosts', async () => {
     const started = await startServer();
     server = started.server;
@@ -678,7 +720,8 @@ describe('SSH connection multiplexing', () => {
 
     expect(shell.lease.connection.sftpAvailable).toBe(false);
     expect(started.stats).toMatchObject({
-      envRequests: 1,
+      envRequests: 2,
+      env: ['COLORTERM=truecolor', 'MUXUS_TEST=from-config'],
       execs: 0,
       ptyRequests: 1,
       sftpRequests: 0,
@@ -838,6 +881,6 @@ describe('SSH connection multiplexing', () => {
 
     expect(consoleShell.lease.connection.id).not.toBe(legacy.lease.connection.id);
     expect(started.stats.connections).toBe(2);
-    expect(started.stats.envRequests).toBe(1);
+    expect(started.stats.env).toEqual(['COLORTERM=truecolor', 'MUXUS_TEST=from-config']);
   }, 15_000);
 });
