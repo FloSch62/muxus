@@ -14,3 +14,4 @@ export * from './appimage-env.js';
 export * from './text-decoding.js';
 export * from './host-monitor.js';
 export * from './local-files.js';
+export * from './source-control.js';

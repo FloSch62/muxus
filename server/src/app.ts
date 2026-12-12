@@ -28,6 +28,8 @@ import { TerminalInputs } from './ws/terminal-inputs.js';
 import { registerSftpLeaseSocket } from './ws/sftp-lease-socket.js';
 import { registerHostMonitorSocket } from './ws/host-monitor-socket.js';
 import { hostStatsReaderFor, type HostStatsReader } from './stats/host-stats-reader.js';
+import { sourceControlFor, type SourceControl } from './source-control/source-control.js';
+import { registerSourceControlRoutes } from './routes/source-control.js';
 import { registerDesktopSockets } from './remote-desktop/desktop-socket.js';
 import { registerManagementSocket } from './management/management-socket.js';
 import { registerManagementRequestRoutes } from './routes/management-requests.js';
@@ -65,6 +67,8 @@ export interface AppContext {
   systemOpenSsh: SystemOpenSshSessions;
   /** Host statistics for the status bar and the monitor, read once for both. */
   hostStats: HostStatsReader;
+  /** Git status of the folders open in sessions, read where they are. */
+  sourceControl: SourceControl;
   forwards: ForwardManager;
   /** Scripts running on live SSH connections. */
   scriptRuns: ScriptRuns;
@@ -190,6 +194,7 @@ export async function buildApp(config: ServerConfig): Promise<{ app: FastifyInst
     connections,
     systemOpenSsh,
     hostStats: hostStatsReaderFor({ connections, systemOpenSsh }),
+    sourceControl: sourceControlFor({ connections, systemOpenSsh }),
     forwards,
     scriptRuns: new ScriptRuns({ acquire: (connId) => connections.acquire(connId, 'script') }),
     database,
@@ -299,6 +304,7 @@ export async function buildApp(config: ServerConfig): Promise<{ app: FastifyInst
   registerLocalFileRoutes(app);
   registerLocalShellRoutes(app);
   registerHostStatsRoutes(app, ctx);
+  registerSourceControlRoutes(app, ctx);
   registerEnvironmentRoutes(app, ctx);
   registerDiagnosticsRoutes(app, ctx);
   registerSharedSessionRoutes(app, ctx);

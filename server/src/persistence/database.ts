@@ -643,6 +643,16 @@ const MIGRATIONS = [
         CHECK(shared_entry_json IS NULL OR json_valid(shared_entry_json));
     `,
   },
+  {
+    version: 40,
+    name: 'host-source-control',
+    // NULL follows the global setting; 0 and 1 override it for this host.
+    sql: `
+      ALTER TABLE connection_profiles
+        ADD COLUMN source_control INTEGER
+        CHECK(source_control IS NULL OR source_control IN (0, 1));
+    `,
+  },
 ] as const;
 
 /** Kinds stored as Muxus-owned saved hosts (everything but OpenSSH metadata rows). */
@@ -860,6 +870,7 @@ export interface OpenSshMetadata {
   consoleCompatibility?: boolean;
   systemOpenSsh?: boolean;
   discoverEnvironments?: boolean;
+  sourceControl?: boolean;
   loginSequence?: LoginSequence;
   passwordRef?: ExternalPasswordRef;
   proxyJumpFallbacks?: string[][];
@@ -1075,6 +1086,7 @@ export class MuxusDatabase {
         profiles.console_compatibility,
         profiles.system_openssh,
         profiles.discover_environments,
+        profiles.source_control,
         profiles.login_sequence_json,
         profiles.password_ref_json,
         profiles.proxy_jump_fallbacks_json,
@@ -1302,6 +1314,7 @@ export class MuxusDatabase {
             console_compatibility = ?,
             system_openssh = ?,
             discover_environments = ?,
+            source_control = ?,
             login_sequence_json = ?,
             proxy_jump_fallbacks_json = ?,
             updated_at = CURRENT_TIMESTAMP
@@ -1371,6 +1384,13 @@ export class MuxusDatabase {
           : patch.discoverEnvironments === null
             ? null
             : patch.discoverEnvironments
+              ? 1
+              : 0,
+        patch.sourceControl === undefined
+          ? nullableNumber(current.source_control)
+          : patch.sourceControl === null
+            ? null
+            : patch.sourceControl
               ? 1
               : 0,
         loginSequenceColumn(patch.loginSequence, current.login_sequence_json),
@@ -1880,6 +1900,7 @@ export class MuxusDatabase {
             console_compatibility = ?,
             system_openssh = ?,
             discover_environments = ?,
+            source_control = ?,
             login_sequence_json = ?,
             updated_at = CURRENT_TIMESTAMP
         WHERE id = ?
@@ -1948,6 +1969,13 @@ export class MuxusDatabase {
           : patch.discoverEnvironments === null
             ? null
             : patch.discoverEnvironments
+              ? 1
+              : 0,
+        patch.sourceControl === undefined
+          ? nullableNumber(current.source_control)
+          : patch.sourceControl === null
+            ? null
+            : patch.sourceControl
               ? 1
               : 0,
         loginSequenceColumn(patch.loginSequence, current.login_sequence_json),
@@ -3239,6 +3267,7 @@ function metadataFromRow(row: SqlRow): OpenSshMetadata {
     ...(Number(row.console_compatibility) === 1 ? { consoleCompatibility: true } : {}),
     ...(Number(row.system_openssh) === 1 ? { systemOpenSsh: true } : {}),
     ...discoverEnvironmentsFromRow(row),
+    ...sourceControlFromRow(row),
     loginSequence: loginSequenceFromJson(row.login_sequence_json),
     passwordRef: passwordRefFromJson(row.password_ref_json),
     proxyJumpFallbacks: jumpFallbacksFromJson(row.proxy_jump_fallbacks_json),
@@ -3316,6 +3345,7 @@ function savedHostFromRow(row: SqlRow): SavedHostProfile {
       ...(Number(row.console_compatibility) === 1 ? { consoleCompatibility: true } : {}),
       ...(Number(row.system_openssh) === 1 ? { systemOpenSsh: true } : {}),
       ...discoverEnvironmentsFromRow(row),
+    ...sourceControlFromRow(row),
       loginSequence: loginSequenceFromJson(row.login_sequence_json),
       passwordRef: passwordRefFromJson(row.password_ref_json),
       sharedSourceId: optionalString(row.shared_source_id),
@@ -3430,6 +3460,12 @@ function canonicalJson(value: unknown): string {
 function discoverEnvironmentsFromRow(row: SqlRow): Pick<OpenSshMetadata, 'discoverEnvironments'> {
   const value = nullableNumber(row.discover_environments);
   return value === null ? {} : { discoverEnvironments: value === 1 };
+}
+
+/** NULL follows the global setting and is left out. */
+function sourceControlFromRow(row: SqlRow): Pick<OpenSshMetadata, 'sourceControl'> {
+  const value = nullableNumber(row.source_control);
+  return value === null ? {} : { sourceControl: value === 1 };
 }
 
 /** Stored keys were validated when written; anything else keeps what xterm.js does. */

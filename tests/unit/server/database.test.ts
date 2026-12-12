@@ -64,6 +64,7 @@ describe('MuxusDatabase migrations', () => {
       { version: 37, name: 'host-system-openssh' },
       { version: 38, name: 'password-managers' },
       { version: 39, name: 'shared-sessions' },
+      { version: 40, name: 'host-source-control' },
     ]);
   });
 
@@ -203,8 +204,8 @@ describe('MuxusDatabase migrations', () => {
 
     database = new MuxusDatabase(filename);
     expect(database.appliedMigrations().at(-1)).toEqual({
-      version: 39,
-      name: 'shared-sessions',
+      version: 40,
+      name: 'host-source-control',
     });
     expect(database.savedHostProfile(telnet.id)).toMatchObject({
       name: 'Core switch',
@@ -310,8 +311,8 @@ describe('MuxusDatabase migrations', () => {
 
     database = new MuxusDatabase(filename);
     expect(database.appliedMigrations().at(-1)).toEqual({
-      version: 39,
-      name: 'shared-sessions',
+      version: 40,
+      name: 'host-source-control',
     });
     expect(database.savedHostProfile(rdp.id)).toMatchObject({ name: 'Build server', metadata: { group: 'Lab' } });
     const gnmi = database.saveSavedHostProfile({
@@ -472,6 +473,7 @@ describe('MuxusDatabase migrations', () => {
         DROP TABLE scripts;
         DROP TABLE password_manager_sources;
         DROP TABLE shared_session_sources;
+        ALTER TABLE connection_profiles DROP COLUMN source_control;
         ALTER TABLE connection_profiles DROP COLUMN shared_source_id;
         ALTER TABLE connection_profiles DROP COLUMN shared_entry_json;
         ALTER TABLE connection_profiles DROP COLUMN password_ref_json;
@@ -491,7 +493,7 @@ describe('MuxusDatabase migrations', () => {
     }
 
     database = new MuxusDatabase(filename);
-    expect(database.appliedMigrations().slice(-10)).toEqual([
+    expect(database.appliedMigrations().slice(-11)).toEqual([
       { version: 30, name: 'host-paste-prompt-wait' },
       { version: 31, name: 'host-anti-idle' },
       { version: 32, name: 'host-terminal-input-modes' },
@@ -502,6 +504,7 @@ describe('MuxusDatabase migrations', () => {
       { version: 37, name: 'host-system-openssh' },
       { version: 38, name: 'password-managers' },
       { version: 39, name: 'shared-sessions' },
+      { version: 40, name: 'host-source-control' },
     ]);
     const metadata = database.openSshMetadata(['legacy']).get('legacy');
     expect(metadata).toMatchObject({ group: 'Core', pasteLineDelayMs: 250 });
@@ -634,8 +637,8 @@ describe('MuxusDatabase migrations', () => {
 
     database = new MuxusDatabase(filename);
     expect(database.appliedMigrations().at(-1)).toEqual({
-      version: 39,
-      name: 'shared-sessions',
+      version: 40,
+      name: 'host-source-control',
     });
     expect(database.passwordVaultConfig()).toMatchObject({
       formatVersion: 2,
