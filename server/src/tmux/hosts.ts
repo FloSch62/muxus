@@ -34,8 +34,15 @@ export interface TmuxHost {
 const NO_OPEN =
   'tmux is attached through Muxus\'s own SSH connection, which this host is set up not to use (system OpenSSH).';
 
-/** What a client is started under: the host's tools on the PATH, and no tmux pane's own surroundings. */
-const CLIENT = `${HOST_TOOL_PATH}; export PATH; unset TMUX TMUX_PANE; exec "$@"`;
+/**
+ * What a client is started under: the host's tools on the PATH, and no tmux pane's own surroundings.
+ *
+ * What the client prints passes through `cat`, and goes nowhere once nobody reads it any
+ * more. tmux lets a client go only after it has written everything it had for it. A client
+ * whose reader is gone, because the connection closed while a pane was printing, would
+ * otherwise stay attached for good, and a server told to exit would wait for it forever.
+ */
+const CLIENT = `${HOST_TOOL_PATH}; export PATH; unset TMUX TMUX_PANE; "$@" | { cat; cat >/dev/null; }`;
 
 /** A control client on a host, over a channel of its SSH connection. */
 export function sshTmuxOpen(transport: SshTransport): TmuxOpen {
