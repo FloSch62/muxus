@@ -78,6 +78,8 @@ export interface HostDraft {
   passwordRef: ExternalPasswordRef | undefined;
   /** Look for containers, clusters and VMs on connect; 'default' follows Settings. */
   discoverEnvironments: EnvironmentDiscoveryDraft;
+  /** Source control for this host: like Settings, or always on or off. */
+  sourceControl: EnvironmentDiscoveryDraft;
   /** Target config file; '' keeps the block's file (or the root for new hosts). */
   file: string;
   hostname: string;
@@ -142,6 +144,7 @@ export function blankDraft(
     systemOpenSsh: false,
     passwordRef: undefined,
     discoverEnvironments: 'default',
+    sourceControl: 'default',
     file: '',
     hostname: parsed?.host ?? (storage === 'muxus' ? target : ''),
     user: parsed?.user ?? '',
@@ -199,6 +202,7 @@ export function draftFromEntry(entry: SshHostEntry, duplicate: boolean): HostDra
     systemOpenSsh: entry.metadata?.systemOpenSsh ?? false,
     passwordRef: entry.metadata?.passwordRef,
     discoverEnvironments: environmentDiscoveryDraft(entry.metadata?.discoverEnvironments),
+    sourceControl: environmentDiscoveryDraft(entry.metadata?.sourceControl),
     file: entry.file,
     hostname: o.hostname ?? '',
     user: o.user ?? '',
@@ -272,6 +276,7 @@ export function draftFromSavedSshProfile(
     systemOpenSsh: saved.metadata.systemOpenSsh ?? false,
     passwordRef: saved.metadata.passwordRef,
     discoverEnvironments: environmentDiscoveryDraft(saved.metadata.discoverEnvironments),
+    sourceControl: environmentDiscoveryDraft(saved.metadata.sourceControl),
     file: '',
     hostname: profile.target,
     user: profile.user ?? '',

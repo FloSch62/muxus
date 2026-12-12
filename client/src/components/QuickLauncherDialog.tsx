@@ -99,6 +99,7 @@ import type {
 } from '../state/prefs.js';
 import { usePrefsStore } from '../state/prefs.js';
 import { useTabsStore, type TabStatus } from '../state/tabs.js';
+import { diffTabFile, parseDiffTabPath } from '../source-control.js';
 import { tabTitle } from '../tab-titles.js';
 import { showErrorToast, showToast } from '../state/toast.js';
 import { useUiStore } from '../state/ui.js';
@@ -889,14 +890,20 @@ function buildCatalogResults({
       showWhenEmpty: tab.id === activeId || tab.status !== 'closed',
     });
     for (const path of tab.editorPaths) {
+      const diff = parseDiffTabPath(path);
+      const shown = diff ? `${diff.root}/${diffTabFile(diff)}` : path;
       results.push({
         id: `editor:${tab.id}:${path}`,
         kind: 'editor',
         tabId: tab.id,
         path,
-        label: basename(path),
-        detail: `${tabTitle(tab)} · ${path}`,
-        keywords: ['editor', tab.profile.kind === 'local' ? 'local file' : 'remote file', path],
+        label: diff ? diff.request.title : basename(path),
+        detail: `${tabTitle(tab)} · ${shown}`,
+        keywords: [
+          'editor',
+          diff ? 'changes' : tab.profile.kind === 'local' ? 'local file' : 'remote file',
+          shown,
+        ],
         priority: tab.id === activeId ? 420 : 300,
         showWhenEmpty: path === tab.activeEditorPath,
       });

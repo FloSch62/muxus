@@ -1806,6 +1806,7 @@ describe('restoring imported serial hosts', () => {
           consoleCompatibility: false,
           systemOpenSsh: false,
           discoverEnvironments: null,
+          sourceControl: null,
           loginSequence: null,
           proxyJumpFallbacks: null,
         }),

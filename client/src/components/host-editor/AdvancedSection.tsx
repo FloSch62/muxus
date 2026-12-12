@@ -55,6 +55,8 @@ export function AdvancedSection({
   // Windows OpenSSH cannot share a login, so nothing here runs beside its terminal.
   const systemOnWindows = draft.systemOpenSsh && platform === 'win32';
   const discoverByDefault = usePrefsStore((state) => state.discoverEnvironments);
+  const sourceControlEverywhere = usePrefsStore((state) => state.sourceControlEnabled);
+  const sourceControlByDefault = usePrefsStore((state) => state.sourceControlRemote);
   const legacyState = legacyPresetState(draft.extras);
 
   const update = (i: number, patch: Partial<{ keyword: string; value: string }>) =>
@@ -155,6 +157,34 @@ export function AdvancedSection({
         <Typography variant="body2" color="textSecondary">
           Runs docker, podman, kubectl, pvesh and virsh on this host while a session to it is connected,
           to list what it runs. Off never runs them here.
+        </Typography>
+      </Stack>
+
+      <Stack spacing={1}>
+        <Typography variant="subtitle2">Source control</Typography>
+        <TextField
+          select
+          size="small"
+          label="Show this host's repositories"
+          disabled={systemOnWindows || !sourceControlEverywhere}
+          helperText={
+            systemOnWindows
+              ? SYSTEM_OPENSSH_WINDOWS_UNAVAILABLE
+              : !sourceControlEverywhere
+                ? 'Source control is turned off in Settings.'
+                : undefined
+          }
+          value={draft.sourceControl}
+          onChange={(event) => set({ sourceControl: event.target.value as EnvironmentDiscoveryDraft })}
+          sx={{ maxWidth: 360 }}
+        >
+          <MenuItem value="default">Like Settings ({sourceControlByDefault ? 'on' : 'off'})</MenuItem>
+          <MenuItem value="on">On</MenuItem>
+          <MenuItem value="off">Off</MenuItem>
+        </TextField>
+        <Typography variant="body2" color="textSecondary">
+          Runs git on this host, while the source control view is open, for the folders its sessions
+          are in. Off never runs it here.
         </Typography>
       </Stack>
 

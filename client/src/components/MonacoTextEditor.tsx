@@ -4,7 +4,7 @@ import { GENERAL_TEXT_LANGUAGE_ID } from '../editor/language-detection.js';
 import { monaco } from '../editor/monaco-setup.js';
 import './MonacoTextEditor.css';
 
-const EDITOR_OPTIONS: monaco.editor.IStandaloneEditorConstructionOptions = {
+export const EDITOR_OPTIONS: monaco.editor.IStandaloneEditorConstructionOptions = {
   accessibilitySupport: 'auto',
   acceptSuggestionOnEnter: 'smart',
   autoClosingBrackets: 'languageDefined',

@@ -58,6 +58,7 @@ import {
   railItemTop,
 } from '../components/sidebar/flow-geometry.js';
 import { PanelHeader } from '../components/sidebar/PanelHeader.js';
+import { SourceControlIcon } from '../components/source-control-icon.js';
 import { RailItem, type RailCarveEnd } from '../components/sidebar/RailItem.js';
 import {
   clampEnvironmentsPanelWidth,
@@ -74,6 +75,7 @@ import {
   loadSettingsDialog,
   loadSftpPanel,
   loadShortcutsDialog,
+  loadSourceControlPanel,
 } from '../lazy-features.js';
 import {
   clampSidebarWidth,
@@ -96,6 +98,9 @@ const SftpPanel = lazy(() =>
 const EnvironmentsPanel = lazy(() =>
   loadEnvironmentsPanel().then((module) => ({ default: module.EnvironmentsPanel })),
 );
+const SourceControlPanel = lazy(() =>
+  loadSourceControlPanel().then((module) => ({ default: module.SourceControlPanel })),
+);
 const ForwardingPanel = lazy(() =>
   loadForwardingPanel().then((module) => ({ default: module.ForwardingPanel })),
 );
@@ -109,11 +114,23 @@ const RAIL_Z_INDEX = 12;
 const FULL_PANEL_Z_INDEX = 10;
 
 /** The rail's views, top to bottom. The connector finds its item by this order. */
-const VIEW_ORDER: readonly SidebarView[] = ['hosts', 'files', 'environments', 'forwarding'];
+const ALL_VIEWS: readonly SidebarView[] = ['hosts', 'files', 'source-control', 'environments', 'forwarding'];
+const VIEWS_WITHOUT_SOURCE_CONTROL = ALL_VIEWS.filter((view) => view !== 'source-control');
+
+/** The views on the rail: source control only while it is turned on. */
+function useViewOrder(): readonly SidebarView[] {
+  const sourceControl = usePrefsStore((state) => state.sourceControlEnabled);
+  return sourceControl ? ALL_VIEWS : VIEWS_WITHOUT_SOURCE_CONTROL;
+}
 
 const VIEW_META: Record<SidebarView, { label: string; icon: ReactNode; preload?: () => void }> = {
   hosts: { label: SESSIONS_PANEL_LABEL, icon: <DnsOutlinedIcon /> },
   files: { label: 'File browser', icon: <FolderOutlinedIcon />, preload: () => void loadSftpPanel() },
+  'source-control': {
+    label: 'Source control',
+    icon: <SourceControlIcon />,
+    preload: () => void loadSourceControlPanel(),
+  },
   environments: {
     label: ENVIRONMENTS_PANEL_LABEL,
     icon: <ViewInArOutlinedIcon />,
@@ -151,7 +168,12 @@ export const Sidebar = memo(function Sidebar() {
   const [environmentsWide, setEnvironmentsWide] = useState(false);
   /** The file browser spread over the panes instead of keeping to the sidebar's width. */
   const [filesFull, setFilesFull] = useState(false);
-  const view = sidebarView;
+  const viewOrder = useViewOrder();
+  // A view taken off the rail leaves the hosts in its place.
+  const view = viewOrder.includes(sidebarView) ? sidebarView : 'hosts';
+  /** Source control is mounted once first shown, and keeps its folds behind the other views. */
+  const [sourceControlOpened, setSourceControlOpened] = useState(false);
+  if (panelOpen && view === 'source-control' && !sourceControlOpened) setSourceControlOpened(true);
   const side = onRight ? 'right' : 'left';
   const away = onRight ? 'left' : 'right';
   const railWidth = pinned ? RAIL_PINNED_WIDTH : RAIL_WIDTH;
@@ -159,14 +181,14 @@ export const Sidebar = memo(function Sidebar() {
   const full = panelOpen && view === 'files' && filesFull;
   // The first rail item stands level with the card's top edge and runs
   // straight into it, so the card has no corner to round there.
-  const joinedAtTop = panelOpen && VIEW_ORDER.indexOf(view) === 0;
+  const joinedAtTop = panelOpen && viewOrder.indexOf(view) === 0;
   // Filling the window is a look at the files, not a state of the sidebar:
   // going anywhere else ends it.
   useEffect(() => {
     if (!panelOpen || view !== 'files') setFilesFull(false);
   }, [panelOpen, view]);
 
-  // Hosts and files share one width, so switching between them never reflows
+  // Hosts, files and source control share one width, so switching between them never reflows
   // the terminals. The other two keep the widths they were designed for.
   const width =
     view === 'environments'
@@ -270,6 +292,15 @@ export const Sidebar = memo(function Sidebar() {
                 onFullChange={setFilesFull}
               />
             </SidebarPanel>
+            {sourceControlOpened && viewOrder.includes('source-control') ? (
+              <SidebarPanel view="source-control" shown={view === 'source-control'}>
+                <ErrorBoundary label="The source control panel">
+                  <Suspense fallback={null}>
+                    <SourceControlPanel shown={panelOpen && view === 'source-control'} />
+                  </Suspense>
+                </ErrorBoundary>
+              </SidebarPanel>
+            ) : null}
             {panelOpen && view === 'environments' ? (
               <SidebarPanel view="environments" shown>
                 <ErrorBoundary label="The workloads panel">
@@ -291,7 +322,7 @@ export const Sidebar = memo(function Sidebar() {
           </Box>
         </ThemeProvider>
       </Box>
-      {full ? null : view === 'hosts' || view === 'files' ? (
+      {full ? null : view === 'hosts' || view === 'files' || view === 'source-control' ? (
         <PanelResizeHandle
           panelRef={frameRef}
           edge={onRight ? 'left' : 'right'}
@@ -324,6 +355,7 @@ export const Sidebar = memo(function Sidebar() {
       side={side}
       pinned={pinned}
       view={view}
+      views={viewOrder}
       panelOpen={panelOpen}
     />
   );
@@ -376,11 +408,13 @@ function SidebarRail({
   side,
   pinned,
   view,
+  views,
   panelOpen,
 }: {
   side: 'left' | 'right';
   pinned: boolean;
   view: SidebarView;
+  views: readonly SidebarView[];
   panelOpen: boolean;
 }) {
   const themeMode = usePrefsStore((state) => state.themeMode);
@@ -406,11 +440,11 @@ function SidebarRail({
     void queryClient.prefetchQuery(tunnelsQuery);
   };
   const connectedView = panelOpen ? view : undefined;
-  const connectedIndex = connectedView ? VIEW_ORDER.indexOf(connectedView) : -1;
+  const connectedIndex = connectedView ? views.indexOf(connectedView) : -1;
   /** A label carved beside the joined item ends flat on its edge instead of cutting into it. */
   const carveEnd = (neighbor: number): RailCarveEnd =>
     neighbor >= 0 && neighbor === connectedIndex ? 'flat' : 'shoulder';
-  const tabViews = VIEW_ORDER;
+  const tabViews = views;
   const rovingView = connectedView ?? tabViews[0];
   const appearance =
     APPEARANCE_OPTIONS.find((option) => option.mode === themeMode) ?? APPEARANCE_OPTIONS[1];
@@ -465,11 +499,11 @@ function SidebarRail({
       <FlowConnector
         side={side}
         pinned={pinned}
-        index={VIEW_ORDER.indexOf(view)}
+        index={views.indexOf(view)}
         visible={panelOpen}
       />
       <Box role="tablist" aria-label="Sidebar views" aria-orientation="vertical" sx={{ display: 'contents' }}>
-        {VIEW_ORDER.map((entry, index) => {
+        {views.map((entry, index) => {
           const meta = VIEW_META[entry];
           return (
             <RailItem
@@ -504,7 +538,7 @@ function SidebarRail({
         icon={<MonitorHeartOutlinedIcon />}
         pinned={pinned}
         side={side}
-        above={carveEnd(VIEW_ORDER.length - 1)}
+        above={carveEnd(views.length - 1)}
         active={activeTab?.view === 'monitor'}
         onIntent={() => void loadHostMonitorViewImpl()}
         onClick={() => openMonitor()}

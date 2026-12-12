@@ -129,6 +129,9 @@ export function useUpdateSshMetadata(onSuccess?: (metadata: OpenSshProfileMetada
               ...(patch.discoverEnvironments !== undefined
                 ? { discoverEnvironments: patch.discoverEnvironments ?? undefined }
                 : {}),
+              ...(patch.sourceControl !== undefined
+                ? { sourceControl: patch.sourceControl ?? undefined }
+                : {}),
             };
             return { ...host, metadata };
           }),
