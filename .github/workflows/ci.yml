@@ -67,10 +67,7 @@ jobs:
 
       # tmux sessions against a real tmux behind a real sshd in a container.
       - name: Test against tmux
-        run: |
-          fail=0
-          for i in 1 2 3 4 5 6 7 8; do echo "=== round $i"; pnpm test:tmux || fail=1; done
-          exit $fail
+        run: pnpm test:tmux
 
       - name: Test release submission safeguards
         run: pnpm test:release

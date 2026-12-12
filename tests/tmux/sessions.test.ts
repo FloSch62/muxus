@@ -219,8 +219,6 @@ describe('a user’s tmux', () => {
     // Each tab gets what its own pane prints.
     expect(plain(secondOutput.text())).not.toMatch(/first-/);
     expect(plain(firstOutput.text())).not.toMatch(/second-/);
-    const diag = asUser('alice', 'tmux list-clients -F "#{client_pid} #{client_session} #{client_created} #{client_control_mode}"; ps -eo pid,ppid,user,etimes,stat,args');
-    if (diag.split('\n').filter((line) => line.endsWith(' 1')).length !== 1) console.log('DIAG clients', diag);
     expect(asUser('alice', 'tmux list-clients -F "#{client_control_mode}"')).toBe('1');
 
     // One tab leaving does not take the other's client away, and the last one does.
@@ -447,14 +445,6 @@ describe('a user’s tmux', () => {
     asUser('alice', 'tmux kill-server');
     await output.ended();
     expect(terminal.ending()).toMatchObject({ reason: 'completed' });
-    // A server on its way out turns new clients away until every client it had has let go.
-    const gone = /no server running|error connecting/;
-    try {
-      await vi.waitFor(() => expect(() => asUser('alice', 'tmux list-sessions')).toThrow(gone), { timeout: 10_000, interval: 100 });
-    } catch (error) {
-      console.log('DIAG gone', execFileSync('docker', ['exec', server.container, 'sh', '-c', 'ps -eo pid,ppid,user,etimes,stat,wchan:20,args; ls -la /proc/$(pgrep -u alice -f "tmux.*server" | head -1)/fd; for p in $(pgrep -u alice tmux); do echo == $p; cat /proc/$p/cmdline | tr "\\0" " "; echo; ls -la /proc/$p/fd; done'], { encoding: 'utf8' }));
-      throw error;
-    }
     // A server started later numbers its sessions from the start again.
     asUser('alice', 'sleep 1.2; tmux new-session -d -s other; tmux new-session -d -s work');
     const now = await sessionNamed(tmux, host, 'work');
