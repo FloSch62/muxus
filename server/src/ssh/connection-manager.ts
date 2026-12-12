@@ -1275,7 +1275,7 @@ export class SshConnectionManager {
         const pty = wantsPty(session.requestTty, !!session.remoteCommand)
           ? terminalPtyOptions(cols, rows, term, backspaceKey)
           : undefined;
-        const env = consoleCompatibility ? undefined : session.env;
+        const env = consoleCompatibility ? undefined : terminalEnvironment(session.env, !!pty);
         // A serial console has no environment, and appliances behind console
         // servers are the hosts least sure what to do with an env request.
         // For the same reason console hosts only get x11-req when they ask for it.
@@ -2986,6 +2986,19 @@ class AuthLadder {
 function defaultIdentityFiles(): string[] {
   const dir = path.join(os.homedir(), '.ssh');
   return DEFAULT_IDENTITY_NAMES.map((name) => path.join(dir, name)).filter((p) => fs.existsSync(p));
+}
+
+/**
+ * The environment a session asks for. Muxus renders 24-bit color, so a
+ * terminal advertises it the way the local ones do; SetEnv and SendEnv from
+ * ssh config still win. Servers drop what AcceptEnv does not allow, so the
+ * shell integration exports it as well.
+ */
+export function terminalEnvironment(
+  env: Record<string, string> | undefined,
+  tty: boolean,
+): Record<string, string> | undefined {
+  return tty ? { COLORTERM: 'truecolor', ...env } : env;
 }
 
 /** RemoteCommand session: exec instead of a shell, tty per RequestTTY. */
