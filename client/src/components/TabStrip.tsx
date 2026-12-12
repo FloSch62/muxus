@@ -4,11 +4,13 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type CSSProperties,
   type DragEvent,
 } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import ButtonBase from '@mui/material/ButtonBase';
+import CircularProgress from '@mui/material/CircularProgress';
 import Dialog from '@mui/material/Dialog';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
@@ -106,6 +108,7 @@ import { environmentTabIcon } from './host-kind-icon.js';
 import { LocalShellIcon } from './LocalShellIcon.js';
 import { TabPasteProgress } from './PasteProgress.js';
 import { ProgramStatusBadge } from './ProgramStatusBadge.js';
+import { TAB_COLOR_VAR, tabSurfaceSx } from './tab-style.js';
 import {
   activeTabTransfer,
   beginTabDrag,
@@ -117,9 +120,12 @@ import {
 
 const loadTabTransfer = () => import('../tab-transfer.js');
 
-const statusDot: Record<TabStatus, 'warning' | 'success' | 'error'> = {
-  connecting: 'warning',
-  connected: 'success',
+/**
+ * A tab shows its connection only when something is off: a ring in place of
+ * the icon while it connects, and one of these dots once the session is
+ * interrupted or gone. A connected tab, the ordinary case, shows nothing.
+ */
+const troubleDot: Partial<Record<TabStatus | 'idle', 'warning' | 'error'>> = {
   interrupted: 'warning',
   closed: 'error',
 };
@@ -474,8 +480,12 @@ export function TabStrip({
         flexShrink: 0,
         alignItems: 'stretch',
         bgcolor: 'sidebar',
-        borderBottom: 1,
-        borderColor: 'divider',
+        // The line under the strip is painted into a pixel of padding rather
+        // than drawn as a border: the active tab's line lies on it, and a
+        // border sits outside what the strip clips to.
+        pb: '1px',
+        boxShadow: (theme) =>
+          `inset 0 -1px ${focused ? alpha(theme.palette.text.primary, 0.18) : theme.palette.divider}`,
         position: 'relative',
         containerType: 'inline-size',
         overflowX: 'auto',
@@ -483,11 +493,8 @@ export function TabStrip({
         scrollbarWidth: 'none',
         overscrollBehaviorX: 'contain',
         '&::-webkit-scrollbar': { display: 'none' },
-        transition: (theme) => theme.transitions.create('border-color', {
+        transition: (theme) => theme.transitions.create('box-shadow', {
           duration: theme.transitions.duration.shortest,
-        }),
-        ...(focused && {
-          borderBottomColor: (theme) => alpha(theme.palette.text.primary, 0.18),
         }),
         '&[data-host-drop="true"]': {
           bgcolor: (theme) => alpha(theme.palette.primary.main, 0.14),
@@ -592,6 +599,8 @@ export function TabStrip({
             ? viewTabIcon(tab.view)
             : environmentTabIcon(tab.profile) ??
               (tab.profile.kind === 'local' ? TerminalIcon : sessionHostIcon(tab.profile));
+        const gone = tab.status === 'closed';
+        const trouble = troubleDot[tab.status];
         return (
           <Stack
             key={tab.id}
@@ -683,33 +692,29 @@ export function TabStrip({
               setRenameValue(tabTitle(tab));
               setRenaming(tab);
             }}
+            style={tab.color ? ({ [TAB_COLOR_VAR]: tab.color } as CSSProperties) : undefined}
             sx={(theme) => ({
               alignItems: 'center',
               gap: 0.75,
               px: 1.25,
-              flex: active
-                ? '0 0 clamp(168px, 20vw, 210px)'
-                : '0 0 clamp(128px, 15vw, 190px)',
-              minWidth: active ? 168 : 128,
-              maxWidth: active ? 210 : 190,
+              // One width for every tab, so the strip stays still when the
+              // active tab changes.
+              flex: '0 0 clamp(128px, 15vw, 190px)',
+              minWidth: 128,
+              maxWidth: 190,
               position: 'relative',
               cursor: 'grab',
               userSelect: 'none',
               borderRight: 1,
               borderColor: 'divider',
-              borderTop: 2,
-              borderTopColor: tab.color ?? 'transparent',
-              bgcolor: active
-                ? 'background.default'
-                : hasUnreadOutput
-                  ? alpha(theme.palette.info.main, 0.12)
-                  : 'transparent',
-              borderBottom: active ? 'none' : undefined,
-              backgroundImage: active && focused
-                ? `linear-gradient(180deg, ${alpha(theme.palette.primary.main, 0.1)}, transparent 72%)`
-                : hasUnreadOutput
-                  ? `linear-gradient(180deg, ${alpha(theme.palette.info.main, 0.12)}, transparent 80%)`
-                  : 'none',
+              // The title and an icon without a color of its own take this.
+              color: gone ? 'text.disabled' : active ? 'text.primary' : 'text.secondary',
+              // Each fact about a tab has one sign. Its color is its surface;
+              // being the active tab deepens that surface, and in the focused
+              // pane adds the line below. Unread output is a dot where the
+              // close button is, and trouble with the connection a dot on the
+              // icon.
+              ...tabSurfaceSx(theme, { active, colored: !!tab.color }),
               // The strip copy stays in place at low opacity while its drag
               // image follows the pointer, the way browser tabs behave.
               opacity: draggingId === tab.id ? 0.4 : 1,
@@ -731,30 +736,29 @@ export function TabStrip({
                   pointerEvents: 'none',
                 },
               }),
+              // The line of the active tab in the focused pane, lying on the
+              // strip's own line: in the tab's color, or the text's when it
+              // has none, so the accent color is never mistaken for a flag.
               '&::after': {
                 content: '""',
                 position: 'absolute',
-                left: 10,
-                right: 10,
-                bottom: 0,
+                left: 0,
+                right: 0,
+                bottom: -1,
                 height: 2,
-                borderRadius: '2px 2px 0 0',
-                bgcolor: hasUnreadOutput ? 'info.main' : 'primary.main',
-                boxShadow: `0 -1px 8px ${alpha(
-                  hasUnreadOutput ? theme.palette.info.main : theme.palette.primary.main,
-                  0.32,
-                )}`,
-                opacity: (active && focused) || hasUnreadOutput ? 1 : 0,
-                transform: (active && focused) || hasUnreadOutput ? 'scaleX(1)' : 'scaleX(0.55)',
-                transition: theme.transitions.create(['opacity', 'transform'], {
+                backgroundColor: tab.color ? 'var(--tab-ink)' : theme.palette.text.primary,
+                opacity: active && focused ? 1 : 0,
+                transition: theme.transitions.create('opacity', {
                   duration: theme.transitions.duration.shortest,
                 }),
+                pointerEvents: 'none',
               },
               '&:focus-visible': {
                 outline: 'none',
                 boxShadow: `inset 0 0 0 1px ${alpha(theme.palette.text.primary, 0.35)}`,
               },
               '&:hover .muxus-tab-close': { visibility: 'visible' },
+              '&:hover .muxus-tab-unread': { visibility: 'hidden' },
             })}
           >
             <Tooltip
@@ -763,27 +767,32 @@ export function TabStrip({
             >
               <Box
                 component="span"
-                sx={{ position: 'relative', display: 'flex', width: 18, flexShrink: 0 }}
+                sx={{
+                  position: 'relative',
+                  display: 'flex',
+                  width: 18,
+                  flexShrink: 0,
+                  color: tab.color && !gone ? 'var(--tab-ink)' : 'inherit',
+                }}
               >
-                {/* A WSL tab shows its distribution's own icon, as Windows Terminal does. */}
-                <LocalShellIcon
-                  launch={tab.profile?.kind === 'local' ? tab.profile : {}}
-                  size={15}
-                  className="muxus-tab-icon"
-                  fallback={
-                    <TabIcon
-                      className="muxus-tab-icon"
-                      sx={{
-                        fontSize: 15,
-                        color: hasUnreadOutput
-                          ? 'info.main'
-                          : active && focused
-                            ? 'primary.main'
-                            : 'text.secondary',
-                      }}
-                    />
-                  }
-                />
+                {tab.status === 'connecting' ? (
+                  <CircularProgress
+                    className="muxus-tab-icon"
+                    aria-hidden
+                    size={12}
+                    thickness={6}
+                    color="inherit"
+                    sx={{ m: '1.5px', flexShrink: 0 }}
+                  />
+                ) : (
+                  // A WSL tab shows its distribution's own icon, as Windows Terminal does.
+                  <LocalShellIcon
+                    launch={tab.profile?.kind === 'local' ? tab.profile : {}}
+                    size={15}
+                    className="muxus-tab-icon"
+                    fallback={<TabIcon className="muxus-tab-icon" sx={{ fontSize: 15 }} />}
+                  />
+                )}
                 {tabNumber !== undefined ? (
                   <Box
                     component="span"
@@ -794,25 +803,7 @@ export function TabStrip({
                     {tabNumber}
                   </Box>
                 ) : null}
-                {hasUnreadOutput ? (
-                  <Box
-                    component="span"
-                    aria-label="New terminal output"
-                    sx={(theme) => ({
-                      position: 'absolute',
-                      top: 0,
-                      right: 1,
-                      width: 5,
-                      height: 5,
-                      borderRadius: '50%',
-                      bgcolor: 'info.main',
-                      boxShadow: `0 0 0 1px ${
-                        active ? theme.palette.background.default : theme.palette.sidebar
-                      }`,
-                    })}
-                  />
-                ) : null}
-                {tab.status !== 'idle' ? (
+                {trouble ? (
                   <Box
                     component="span"
                     aria-hidden
@@ -823,10 +814,8 @@ export function TabStrip({
                       width: 5,
                       height: 5,
                       borderRadius: '50%',
-                      bgcolor: statusTextColor(statusDot[tab.status])(theme),
-                      boxShadow: `0 0 0 1px ${
-                        active ? theme.palette.background.default : theme.palette.sidebar
-                      }`,
+                      bgcolor: statusTextColor(trouble)(theme),
+                      boxShadow: '0 0 0 1px var(--tab-bg)',
                     })}
                   />
                 ) : null}
@@ -837,13 +826,13 @@ export function TabStrip({
                 variant="body2"
                 noWrap
                 sx={{
-                  // Flat weight on purpose: the underline, icon tint and lifted
-                  // background already mark the active tab, and a weight jump
-                  // would re-measure the title on every switch. Weight and
-                  // tracking follow the sidebar labels (treeLabelSx).
+                  // Flat weight on purpose: the surface and the line already
+                  // mark the active tab, and a weight jump would re-measure
+                  // the title on every switch. Weight and tracking follow the
+                  // sidebar labels (treeLabelSx).
                   fontWeight: 450,
                   letterSpacing: -0.1,
-                  color: active ? 'text.primary' : hasUnreadOutput ? 'info.main' : 'text.secondary',
+                  color: 'inherit',
                   flex: 1,
                   minWidth: 0,
                 }}
@@ -889,18 +878,39 @@ export function TabStrip({
                 />
               </Tooltip>
             )}
-            <IconButton
-              className="muxus-tab-close"
-              size="small"
-              aria-label={`Close ${tabTitle(tab)}`}
-              onClick={(e) => {
-                e.stopPropagation();
-                void requestCloseTabs([tab.id]);
-              }}
-              sx={{ p: 0.25, visibility: active ? 'visible' : 'hidden' }}
-            >
-              <CloseIcon sx={{ fontSize: 14 }} />
-            </IconButton>
+            <Box component="span" sx={{ position: 'relative', display: 'flex', flexShrink: 0 }}>
+              {/* Unread output shows where the close button appears, and makes way for it. */}
+              {hasUnreadOutput && !active ? (
+                <Box
+                  component="span"
+                  className="muxus-tab-unread"
+                  // The tab's own label already says there is new output.
+                  aria-hidden
+                  sx={{
+                    position: 'absolute',
+                    inset: 0,
+                    m: 'auto',
+                    width: 7,
+                    height: 7,
+                    borderRadius: '50%',
+                    bgcolor: 'primary.main',
+                    pointerEvents: 'none',
+                  }}
+                />
+              ) : null}
+              <IconButton
+                className="muxus-tab-close"
+                size="small"
+                aria-label={`Close ${tabTitle(tab)}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void requestCloseTabs([tab.id]);
+                }}
+                sx={{ p: 0.25, visibility: active ? 'visible' : 'hidden' }}
+              >
+                <CloseIcon sx={{ fontSize: 14 }} />
+              </IconButton>
+            </Box>
           </Stack>
         );
       })}
