@@ -220,7 +220,7 @@ describe('a user’s tmux', () => {
     expect(plain(secondOutput.text())).not.toMatch(/first-/);
     expect(plain(firstOutput.text())).not.toMatch(/second-/);
     const diag = asUser('alice', 'tmux list-clients -F "#{client_pid} #{client_session} #{client_created} #{client_control_mode}"; ps -eo pid,ppid,user,etimes,stat,args');
-    if (diag.split('\n').filter((line) => / 1$/.test(line)).length !== 1) console.log('DIAG clients', diag);
+    if (diag.split('\n').filter((line) => line.endsWith(' 1')).length !== 1) console.log('DIAG clients', diag);
     expect(asUser('alice', 'tmux list-clients -F "#{client_control_mode}"')).toBe('1');
 
     // One tab leaving does not take the other's client away, and the last one does.
