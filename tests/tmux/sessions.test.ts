@@ -445,6 +445,9 @@ describe('a user’s tmux', () => {
     asUser('alice', 'tmux kill-server');
     await output.ended();
     expect(terminal.ending()).toMatchObject({ reason: 'completed' });
+    // A server on its way out turns new clients away until every client it had has let go.
+    const gone = /no server running|error connecting/;
+    await vi.waitFor(() => expect(() => asUser('alice', 'tmux list-sessions')).toThrow(gone), { timeout: 10_000, interval: 100 });
     // A server started later numbers its sessions from the start again.
     asUser('alice', 'sleep 1.2; tmux new-session -d -s other; tmux new-session -d -s work');
     const now = await sessionNamed(tmux, host, 'work');
