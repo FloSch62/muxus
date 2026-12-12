@@ -156,12 +156,14 @@ function commandExists(command: string): boolean {
 describe.skipIf(!commandExists('ssh-agent') || !commandExists('ssh-add'))('logging in through an ssh-agent', () => {
   const home = useScratchHome();
 
-  /** An ssh-agent of this test's own, holding one key. */
-  async function startAgent(key: string): Promise<{ socket: string; agent: ChildProcess }> {
+  /** An ssh-agent of this test's own, holding these keys in this order. */
+  async function startAgent(...keys: string[]): Promise<{ socket: string; agent: ChildProcess }> {
     const socket = path.join(home.home, `agent-${process.pid}-${Date.now()}.sock`);
     const agent = spawn('ssh-agent', ['-D', '-a', socket], { stdio: ['ignore', 'pipe', 'ignore'] });
     await new Promise<void>((resolve) => agent.stdout!.once('data', () => resolve()));
-    execFileSync('ssh-add', [fixture(key)], { env: { ...process.env, SSH_AUTH_SOCK: socket }, stdio: 'ignore' });
+    for (const key of keys) {
+      execFileSync('ssh-add', [fixture(key)], { env: { ...process.env, SSH_AUTH_SOCK: socket }, stdio: 'ignore' });
+    }
     return { socket, agent };
   }
 
@@ -175,6 +177,30 @@ describe.skipIf(!commandExists('ssh-agent') || !commandExists('ssh-add'))('loggi
       expect(lease.connection.facts.authMethods).toEqual(['agent']);
       expect(lease.connection.facts.authKeyAlgorithm).toBe('rsa-sha2-512');
       expect(lease.connection.facts.agentForwarding).toBe('off');
+      expect(io.prompts).toEqual([]);
+      lease.release();
+    } finally {
+      agent.kill();
+    }
+  });
+
+  it('offers a certificate in the agent before its plain keys, as OpenSSH does', async () => {
+    // fewtries lets only the certificate in, and gives up after two refused keys.
+    const { socket, agent } = await startAgent('id_ed25519', 'id_rsa', 'id_certified');
+    try {
+      const listing = execFileSync('ssh-add', ['-L'], { env: { ...process.env, SSH_AUTH_SOCK: socket }, encoding: 'utf8' });
+      expect(listing.trim().split('\n').map((line) => line.split(' ')[0])).toEqual([
+        'ssh-ed25519',
+        'ssh-rsa',
+        'ssh-ed25519',
+        'ssh-ed25519-cert-v01@openssh.com',
+      ]);
+      const io = recordingIo();
+      const lease = await home
+        .manager({ box: ['User fewtries', `IdentityAgent ${socket}`] })
+        .connect(ssh('box'), io.io);
+      expect(lease.connection.facts.authMethods).toEqual(['agent']);
+      expect(lease.connection.facts.authKeyAlgorithm).toBe('ssh-ed25519-cert-v01@openssh.com');
       expect(io.prompts).toEqual([]);
       lease.release();
     } finally {

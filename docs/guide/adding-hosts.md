@@ -50,8 +50,9 @@ Open the editor with **+** at the top of the sidebar → **New host…**, from a
 
 Three modes, matching OpenSSH behaviour:
 
-- **Agent & default keys** uses the OpenSSH order: agent first, then `~/.ssh/id_*`. Writes
-  nothing, since this is the default.
+- **Agent & default keys** uses the OpenSSH order: agent first, then `~/.ssh/id_*`. As in
+  `ssh`, certificates the agent holds are offered before its plain keys, so a server with a
+  low `MaxAuthTries` still gets to see them. Writes nothing, since this is the default.
 - **Specific key file** writes `IdentityFile` and `IdentitiesOnly yes`, so login uses only
   the selected files and never waits on the agent. A host that already has `IdentityFile`
   without `IdentitiesOnly yes` keeps its own setting when you save other changes; adding or

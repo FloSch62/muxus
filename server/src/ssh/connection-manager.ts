@@ -40,7 +40,7 @@ import {
   type SshTunnel,
   type TransportHealth,
 } from './engine.js';
-import type { SshAgent, SshIdentity } from './identity.js';
+import { orderAgentIdentities, type SshAgent, type SshIdentity } from './identity.js';
 import {
   KnownHostsStore,
   fingerprintLike,
@@ -2215,9 +2215,10 @@ class AuthLadder {
   }
 
   /**
-   * Offer the identities an agent holds, one after the other. An identity
-   * the agent cannot sign with costs that identity, not the login; an agent
-   * that is not there ends the round. Undefined when nothing was offered.
+   * Offer the identities an agent holds, one after the other, certificates
+   * first as OpenSSH does. An identity the agent cannot sign with costs that
+   * identity, not the login; an agent that is not there ends the round.
+   * Undefined when nothing was offered.
    */
   private async offerAgentIdentities(
     transport: SshTransport,
@@ -2227,7 +2228,7 @@ class AuthLadder {
     const hopName = this.hop.hopLabel ?? this.hop.spec.host;
     let identities: SshIdentity[];
     try {
-      identities = await agent.identities();
+      identities = orderAgentIdentities(await agent.identities());
     } catch (err) {
       this.agentUnavailable(err);
       return undefined;
