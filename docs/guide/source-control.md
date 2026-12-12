@@ -65,7 +65,9 @@ beside its open files, as VS Code opens a change. The comparison is read-only an
 - a file in a commit or stash: its first parent against the commit.
 
 Its tab is named after the file and what is compared, such as `app.ts (staged)`, and
-clicking the same change again goes back to it. The bar above it switches between
+clicking the same change again goes back to it. Like a file clicked in the file browser,
+it opens in a temporary tab, its name in italics, which the next change or file you click
+takes over; double-click the change or its tab to keep it. The bar above it switches between
 **Side by side** and **Inline**, and for a change in the working tree its file button
 opens the file itself for editing. Right-click a file for **Copy path** and **Copy relative path**, a
 repository for its path, branch name and remote URL, and a commit for its hash and

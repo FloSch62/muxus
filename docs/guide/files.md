@@ -26,8 +26,9 @@ and lays a folder out as a list, a tree or a grid of icons, whichever
 - The path field is editable. Enter a path and press ++enter++.
 - :material-arrow-up: goes to the parent directory, :material-home: to the remote home
   directory, and :material-refresh: re-reads the current directory.
-- Double-click a directory to enter it. A symbolic link that leads to a directory opens
-  like one, and is drawn as a folder with a small link mark.
+- Click a directory to enter it. A symbolic link that leads to a directory opens like
+  one, and is drawn as a folder with a small link mark. To open with a double-click
+  instead, see [Opening with a double-click](#opening-with-a-double-click).
 - Click **Name**, **Size** or **Modified** to sort by that column, and click it again to
   reverse the order. **Size** and **Modified** start with the largest and newest. Folders
   always stay above files, and the browser opens sorted by name.
@@ -50,7 +51,7 @@ Click a listing, or reach it with ++tab++, and it takes the keyboard:
 | --- | --- |
 | ++up++ ++down++, and ++left++ ++right++ in the icon views | Move to the next entry and select it; with ++shift++, extend the selection |
 | ++home++ ++end++ ++page-up++ ++page-down++ | Jump to the first or last entry, or by a screenful |
-| ++enter++ | Open the entry, like a double-click |
+| ++enter++ | Open the entry |
 | ++backspace++ | Go to the parent directory |
 | ++right++ ++left++ in the tree | Open or close the folder. ++right++ on an open folder moves to its first entry, and ++left++ on anything else to the folder it is in |
 | A letter or the start of a name | Jump to the next entry whose name starts with it |
@@ -89,7 +90,9 @@ Everything in this guide that is not a transfer works the same way: the views, t
 
 - There is nothing to upload or download, so those buttons are absent. To copy between
   this computer and a host, use [two sides](#two-sides) from the host's session.
-- In the desktop app the row menu has **Show in file manager**.
+- In the desktop app the row menu has **Show in file manager**, and
+  [**Open with default program** and **Open with…**](#opening-files-with-local-programs)
+  open a file where it is, without a copy.
 - **Delete** removes the file or folder from the disk. It is not moved to the trash, and
   the confirmation says so.
 - On Windows the path is written with forward slashes and one root, as in `/C:/Users/me`;
@@ -196,7 +199,7 @@ between a host and a folder of this computer, or between two hosts, see
 | **Drag a file out** | Download it to the drop location |
 | :material-upload: | Upload with a file picker |
 | :material-download: | Download the selected files and folders |
-| Double-click a file | Open it in the [remote editor](editor.md) |
+| Click a file | [Open it](#opening-files): text in the [editor](editor.md), a picture, a PDF and other files Muxus can show as themselves |
 
 Uploads and downloads report progress, and large transfers do not block the terminal in the
 same tab.
@@ -270,9 +273,11 @@ managers. Dropping onto a [local terminal](terminal.md#dropping-files) always ty
 
 ## Selecting several files
 
-Click a row to select it. ++ctrl++ + click (++cmd++ + click on macOS) adds a row or takes it
-out again, ++shift++ + click selects every row from the one clicked last, and ++ctrl+a++
-(++cmd+a++) selects every row shown. ++esc++ or a click on the empty space below the rows
+++ctrl++ + click (++cmd++ + click on macOS) selects a row, adds it to the selection or takes
+it out again, ++shift++ + click selects every row from the one clicked last, and ++ctrl+a++
+(++cmd+a++) selects every row shown. A plain click opens a folder or a file; it only
+selects what a click does not open, and everything when files
+[open with a double-click](#opening-with-a-double-click). ++esc++ or a click on the empty space below the rows
 clears the selection. The toolbar shows how many rows are selected.
 
 Only rows on show can be selected. A row that the filter or the hidden-files button hides
@@ -283,9 +288,56 @@ and the row menu of a selected row offers **Download** for the files and folders
 **Delete** for all of them. ++delete++ (++cmd+backspace++ on macOS) deletes the selection
 too.
 
+## Opening files
+
+Click a file to open it in the session's tab, beside the terminal. A text file opens in the
+[editor](editor.md). The tab it opens in is temporary: its name is in italics, and the next
+file you click takes its place, so looking through a folder does not leave a tab behind for
+every file. To keep a file open:
+
+- double-click it in the listing,
+- double-click its tab, or
+- change it: a file with unsaved changes always keeps its tab.
+
+++enter++ opens the selected file to stay.
+
+### Files shown as themselves
+
+Some files are shown instead of being read as text:
+
+| Files | What you get |
+| --- | --- |
+| Pictures: PNG, JPEG, GIF, WebP, AVIF, BMP, ICO, SVG | The picture, with its size in pixels in the bar above. Click it to enlarge it, and again to fit it to the pane. An SVG also has **Edit as text** |
+| Sound: MP3, WAV, Ogg, Opus, FLAC, M4A, AAC | A player |
+| Video: MP4, M4V, MOV, WebM | A player. Which recordings play depends on how they were encoded, as in a browser |
+| PDF | The document, in a viewer with its own page and zoom controls |
+| Fonts: TTF, OTF, WOFF, WOFF2 | A specimen: the alphabet, digits, punctuation and a sentence in several sizes |
+
+The file is fetched whole, with a progress bar, and files of up to 256 MiB are shown. The
+bar above has **Reload**, **Download** for a remote file and, in the desktop app, **Open
+with default program**.
+
+### Files that are neither
+
+A file that is not text and that Muxus cannot show, such as an archive, an executable or
+an office document, opens to a page that says so and offers what does work:
+**Open with default program** and **Open with…** in the desktop app, **Show in file
+manager** for a file of this computer, and **Download** for a remote one. The same page
+appears for a text file that is not UTF-8, for one too large for the editor, and for a
+picture or recording that turns out to be damaged or in a format that cannot be played,
+which also offers **Open as text**.
+
+### Opening with a double-click
+
+**Settings → Behavior → File browser → Open files and folders with** chooses between a
+**Single click** (the default) and a **Double-click**. With a double-click, a click only
+selects, as in a file manager, and a double-click opens a folder or opens a file to stay.
+++ctrl++ + click and ++shift++ + click select either way.
+
 ## Managing
 
-The row menu, opened with right-click, has **Open** for a folder, **Open in editor**,
+The row menu, opened with right-click, has **Open** for a folder, **Open in editor** (or
+**Preview** for a file Muxus [shows as itself](#files-shown-as-themselves)),
 **Open with default program**, **Open with…**, **Download**, **Compare with…**, **Rename**
 and **Delete**, and **Copy to …** while [two sides](#two-sides) are shown. The toolbar adds
 **New folder**. Deleting a directory removes its contents and is confirmed first.
@@ -299,14 +351,17 @@ In the desktop app, a file can be opened with a program on your computer without
 downloading it by hand first: an HTML page in the browser, an image in a viewer, a
 `.drawio` diagram in draw.io.
 
+Both are in a file's row menu and, for a file that is open, in the bar above it.
+
 - **Open with default program** uses the program your system opens that type of file with.
 - **Open with…** lets you choose. Windows shows its own *How do you want to open this
   file?* dialog, and macOS asks for an application. On Linux, Muxus lists the installed
   programs, with those that handle the file's type at the top; **Browse…** picks any other
   program, such as an AppImage.
 
-The file is downloaded with the usual progress bar into a private folder of its own, then
-handed to the program. On Linux these copies are kept under `.muxus-open` in your Downloads
+A file of this computer, in a [local session](#local-sessions), is opened where it is: the
+program gets the file itself, and saves in it need no upload. A remote file is downloaded
+with the usual progress bar into a private folder of its own, then handed to the program. On Linux these copies are kept under `.muxus-open` in your Downloads
 folder, where sandboxed snap applications can read them; on Windows and macOS they are kept
 in the temporary folder. On Windows and macOS, the copy carries the same
 downloaded-from-the-internet mark as a browser download. Copies untouched for a day are
