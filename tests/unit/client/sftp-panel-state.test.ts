@@ -3,21 +3,42 @@ import type { SftpEntry } from '@muxus/shared';
 import {
   emptySftpListingLabel,
   filesListLabel,
-  initialSftpPath,
   isFileEntry,
   isFolderEntry,
   joinRemotePath,
+  startingSftpPlace,
   visibleSftpEntries,
 } from '../../../client/src/sftp-panel-state.js';
 
 describe('SFTP panel state', () => {
   it('starts at the terminal directory only while following is enabled', () => {
-    expect(initialSftpPath('.', '/srv/project', true)).toBe('/srv/project');
-    expect(initialSftpPath('.', '/srv/project', false)).toBe('.');
+    expect(startingSftpPlace('.', '/srv/project', true)).toEqual({
+      path: '/srv/project',
+      followedPath: '/srv/project',
+    });
+    expect(startingSftpPlace('.', '/srv/project', false)).toEqual({ path: '.' });
   });
 
   it('falls back to the requested initial path before a terminal directory is reported', () => {
-    expect(initialSftpPath('/uploads', undefined, true)).toBe('/uploads');
+    expect(startingSftpPlace('/uploads', undefined, true)).toEqual({ path: '/uploads' });
+  });
+
+  it('opens where it was left while it does not follow the terminal', () => {
+    const left = { path: '/var/log', expanded: ['/var/log/nginx'] };
+    expect(startingSftpPlace('.', '/srv/project', false, left)).toBe(left);
+    expect(startingSftpPlace('.', undefined, false, left)).toBe(left);
+  });
+
+  it('opens where it was left while the terminal it follows has not moved', () => {
+    const left = { path: '/var/log', followedPath: '/srv/project' };
+    expect(startingSftpPlace('.', '/srv/project', true, left)).toBe(left);
+    // A session that is back from a lost connection has not reported its folder yet.
+    expect(startingSftpPlace('.', undefined, true, left)).toBe(left);
+  });
+
+  it('goes to the terminal it follows when that has moved meanwhile', () => {
+    const left = { path: '/var/log', followedPath: '/srv/project' };
+    expect(startingSftpPlace('.', '/etc', true, left)).toEqual({ path: '/etc', followedPath: '/etc' });
   });
 });
 
