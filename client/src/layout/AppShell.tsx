@@ -1,5 +1,4 @@
 import {
-  lazy,
   Suspense,
   useCallback,
   useEffect,
@@ -25,6 +24,7 @@ import {
   type PaneNode,
   type TerminalTab,
 } from '../state/tabs.js';
+import { tabTitle } from '../tab-titles.js';
 import {
   flattenPaneLayout,
   updateSplitRatio,
@@ -50,14 +50,13 @@ import { HostMonitorView } from '../components/HostMonitorView.js';
 import { HostsView } from '../components/hosts/HostsView.js';
 import { useForwardingRefresh } from '../forwarding-refresh.js';
 import { loadRemoteEditorWorkspace } from '../lazy-features.js';
+import { lazyReady } from '../lazy-ready.js';
 import { useEnvironmentDiscovery } from '../components/environments/useEnvironmentDiscovery.js';
 import { layout, sheet } from '../theme.js';
 import { Sidebar } from './Sidebar.js';
 import { TopBar } from './TopBar.js';
 
-const RemoteEditorWorkspace = lazy(() =>
-  loadRemoteEditorWorkspace().then((module) => ({ default: module.RemoteEditorWorkspace })),
-);
+const RemoteEditorWorkspace = lazyReady(loadRemoteEditorWorkspace, (module) => module.RemoteEditorWorkspace);
 
 /** App chrome over a stable, resizable pane canvas. Hidden tabs stay mounted. */
 export function AppShell({
@@ -158,6 +157,7 @@ function PaneCanvas({
   const resizeSplit = useTabsStore((state) => state.resizeSplit);
   const activateEditor = useTabsStore((state) => state.activateEditor);
   const closeEditor = useTabsStore((state) => state.closeEditor);
+  const keepEditor = useTabsStore((state) => state.keepEditor);
   const showTerminal = useTabsStore((state) => state.showTerminal);
   const tabNumberVisibility = usePrefsStore((state) => state.tabNumberVisibility);
   const activePaneBorder = usePrefsStore((state) => state.activePaneBorder);
@@ -307,8 +307,11 @@ function PaneCanvas({
                             tabId={tab.id}
                             sourceKind={tab.profile.kind === 'local' ? 'local' : 'sftp'}
                             connId={tab.connId}
+                            hostLabel={tabTitle(tab)}
                             paths={tab.editorPaths}
                             activePath={tab.activeEditorPath}
+                            previewPath={tab.previewEditorPath}
+                            onKeep={(path) => keepEditor(tab.id, path)}
                             active={visible && pane.id === activePaneId && editorShown}
                             terminalShown={!editorShown}
                             onActivate={(path) => activateEditor(tab.id, path)}

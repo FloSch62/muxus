@@ -122,6 +122,7 @@ async function readLocalTextFile(file: string): Promise<EditorFileResponse> {
     throw new HttpProblem(
       413,
       `files larger than ${formatBytes(MAX_EDITOR_BYTES)} cannot be opened in the editor`,
+      'EDITOR_FILE_TOO_LARGE',
     );
   }
 
@@ -133,6 +134,7 @@ async function readLocalTextFile(file: string): Promise<EditorFileResponse> {
       throw new HttpProblem(
         413,
         `files larger than ${formatBytes(MAX_EDITOR_BYTES)} cannot be opened in the editor`,
+        'EDITOR_FILE_TOO_LARGE',
       );
     }
     const buffer = Buffer.allocUnsafe(opened.size);
@@ -148,13 +150,17 @@ async function readLocalTextFile(file: string): Promise<EditorFileResponse> {
     }
     const bytes = buffer.subarray(0, total);
     if (bytes.includes(0)) {
-      throw new HttpProblem(415, 'this appears to be a binary file and cannot be opened as text');
+      throw new HttpProblem(
+        415,
+        'this appears to be a binary file and cannot be opened as text',
+        'EDITOR_BINARY_FILE',
+      );
     }
     let content: string;
     try {
       content = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
     } catch {
-      throw new HttpProblem(415, 'the file editor currently supports UTF-8 text files');
+      throw new HttpProblem(415, 'the file editor currently supports UTF-8 text files', 'EDITOR_NOT_UTF8');
     }
     return {
       path: file,

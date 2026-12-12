@@ -64,7 +64,8 @@ export function SftpPanel({
 }: {
   /** The connection whose files are shown; `local` for a local session. */
   connId: string;
-  onOpenFile: (path: string) => void;
+  /** Open a file in the editor; as a `preview` where it is only being looked at. */
+  onOpenFile: (path: string, preview?: boolean) => void;
   initialPath?: string;
   /** Where the browser was left in the files of `tabId`, to open there again. */
   place?: SftpPlace;

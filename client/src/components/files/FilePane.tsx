@@ -63,13 +63,15 @@ import { apiFetch } from '../../api/http.js';
 import { useAppInfo, useSftpList } from '../../api/queries.js';
 import { downloadBlobWithProgress } from '../../api/transfers.js';
 import { openCompare, remoteFileCompareText } from '../../compare-sources.js';
+import { editorFileUrl, READ_AHEAD_MAX_BYTES, readEditorFileAhead } from '../../editor-files.js';
+import { filePreviewFormat } from '../../file-preview.js';
 import { beginFilesDrag, endFilesDrag, FILES_DRAG_TYPE, filesDragOver } from '../../files-drag.js';
-import { loadCompareDialog, loadMonacoTextEditor } from '../../lazy-features.js';
+import { loadCompareDialog, loadMonacoTextEditor, loadRemoteEditorWorkspace } from '../../lazy-features.js';
 import {
+  canOpenLocalFiles,
   canOpenLocally,
-  chooseLocalProgram,
   openDownloadedFile,
-  openWithChooser,
+  openLocalFile,
 } from '../../local-open.js';
 import { IS_MAC } from '../../platform.js';
 import {
@@ -138,12 +140,15 @@ import {
   TRANSFER_CANCELLED,
   type TransferProgressState,
 } from '../../transfer-progress.js';
-import { OpenWithDialog } from '../OpenWithDialog.js';
+import { useOpenWith } from '../OpenWithDialog.js';
 import { TransferProgress } from '../TransferProgress.js';
 import { FileListing } from './FileListing.js';
 import { FilePaneTitle } from './FilePaneTitle.js';
 
 /** One entry and where it is, as transfers take them. */
+/** How long the editor's code waits for a quiet moment where the page cannot name one itself. */
+const EDITOR_PRELOAD_DELAY_MS = 500;
+
 export interface FileTarget {
   entry: SftpEntry;
   path: string;
@@ -281,8 +286,9 @@ function ViewMenu({
 
 /**
  * One side of the file browser: the files of a live SSH connection, or of this
- * computer. Files open in the editor on double-click; a download, an upload or
- * a copy to the other side is one gesture away.
+ * computer. Files open in the editor, or as the pictures, sound, video, PDFs
+ * and fonts they are, on a click or a double-click as the user set it; a
+ * download, an upload or a copy to the other side is one gesture away.
  */
 export function FilePane({
   ref,
@@ -338,7 +344,7 @@ export function FilePane({
   terminalUploads?: boolean;
   peer?: FilePanePeer;
   /** Open a file in the editor; absent where the editor in reach edits another side's files. */
-  onOpenFile?: (path: string) => void;
+  onOpenFile?: (path: string, preview?: boolean) => void;
 }) {
   const local = isLocalSide(connId);
   /** How messages name this side. */
@@ -356,7 +362,6 @@ export function FilePane({
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set(opening.expanded));
   const [filter, setFilter] = useState('');
   const [menu, setMenu] = useState<{ x: number; y: number; key: string } | null>(null);
-  const [openWithFile, setOpenWithFile] = useState<FileTarget>();
   const [busy, setBusy] = useState(false);
   const [transfer, setTransfer] = useState<TransferState>();
   const nextTransferIdRef = useRef(1);
@@ -368,6 +373,7 @@ export function FilePane({
   const queryClient = useQueryClient();
   const showHiddenFiles = usePrefsStore((state) => state.showHiddenFiles);
   const view = usePrefsStore((state) => state.fileBrowserView);
+  const openGesture = usePrefsStore((state) => state.fileBrowserOpenGesture);
   const setPrefs = usePrefsStore((state) => state.set);
   const windowsFiles = useAppInfo().data?.platform === 'win32';
 
@@ -536,8 +542,25 @@ export function FilePane({
     });
   }, []);
 
-  const localOpen = !local && canOpenLocally();
-  const localChooser = local ? undefined : openWithChooser();
+  const localOpen = local ? canOpenLocalFiles() : canOpenLocally();
+
+  // The editor is the heaviest code of the app, and it arrives in a chain of
+  // pieces. Fetched once the files are on screen and the page has a moment,
+  // the first file opens as quickly as every one after it.
+  const editorInReach = onOpenFile !== undefined;
+  useEffect(() => {
+    if (!shown || !editorInReach) return undefined;
+    const load = () => {
+      void loadRemoteEditorWorkspace().catch(() => undefined);
+      void loadMonacoTextEditor().catch(() => undefined);
+    };
+    if (typeof window.requestIdleCallback !== 'function') {
+      const timer = window.setTimeout(load, EDITOR_PRELOAD_DELAY_MS);
+      return () => window.clearTimeout(timer);
+    }
+    const idle = window.requestIdleCallback(load, { timeout: 4 * EDITOR_PRELOAD_DELAY_MS });
+    return () => window.cancelIdleCallback(idle);
+  }, [shown, editorInReach]);
   const desktop = local ? window.muxusDesktop : undefined;
   const reveal = desktop ? (file: string) => desktop.showItemInFolder(file) : undefined;
 
@@ -676,8 +699,15 @@ export function FilePane({
     })();
   };
 
-  // Saves in the program are offered for upload back to the file (LocalCopySync).
-  const openLocally = (target: FileTarget, program: LocalOpenTarget) =>
+  // This computer's files open where they are. A remote file is copied here
+  // first, and saves in the program are offered for upload back to the file
+  // (LocalCopySync).
+  const openLocally = (target: FileTarget, program: LocalOpenTarget) => {
+    if (local) {
+      const native = localNativePath(target.path, windowsFiles);
+      if (native) void openLocalFile(native, program).catch(showErrorToast);
+      return;
+    }
     fetchFile(target, async (blob, remoteMtimeMs) => {
       const id = await openDownloadedFile(target.entry.name, blob, program);
       useLocalCopiesStore.getState().track({
@@ -690,20 +720,9 @@ export function FilePane({
         autoUpload: false,
       });
     });
-
-  const openWith = (target: FileTarget) => {
-    if (localChooser === 'system') {
-      openLocally(target, { kind: 'system-chooser' });
-    } else if (localChooser === 'program-picker') {
-      chooseLocalProgram()
-        .then((program) => {
-          if (program) openLocally(target, { kind: 'application', id: program.id });
-        })
-        .catch(showErrorToast);
-    } else if (localChooser === 'application-list') {
-      setOpenWithFile(target);
-    }
   };
+
+  const openWith = useOpenWith<FileTarget>(local ? 'local' : 'remote', openLocally);
 
   /** Files from outside the window, into `directory`. */
   const upload = (payload: DropPayload, directory: string) => {
@@ -889,6 +908,17 @@ export function FilePane({
     else if (row.entry.type === 'file' && onOpenFile) onOpenFile(row.path);
     // Without an editor for this side's files, a file goes where the editor is.
     else if (!onOpenFile) sendToPeer([row]);
+  };
+  /**
+   * What a plain click opens, where a single click opens: a folder, which the
+   * tree unfolds in place, and a file the editor takes. A copy to the other
+   * side stays a double-click away.
+   */
+  const clickAction = (row: FileRow) => {
+    if (isFolderEntry(row.entry)) return () => (view === 'tree' ? toggleFolder(row) : navigate(row.path));
+    // Only looked at, until a double-click or an edit keeps it.
+    if (row.entry.type === 'file' && onOpenFile) return () => onOpenFile(row.path, true);
+    return undefined;
   };
 
   const onListingKeyDown = (event: KeyboardEvent<HTMLElement>) => {
@@ -1300,10 +1330,25 @@ export function FilePane({
         onSelect={select}
         onClear={clearSelection}
         onOpen={open}
+        clickAction={openGesture === 'click' ? clickAction : undefined}
         onToggle={toggleFolder}
         onContextMenu={openContextMenu}
-        onRowPointerDown={(row) => {
-          if (row.entry.type === 'file' && onOpenFile) void loadMonacoTextEditor();
+        onRowPointerDown={(row, event) => {
+          if (row.entry.type !== 'file' || !onOpenFile) return;
+          void loadMonacoTextEditor();
+          // Where a click opens, the press already says which file: its text
+          // is on the way before the button is let go. This computer's files
+          // are there at once either way.
+          const plain = event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey;
+          if (
+            plain &&
+            openGesture === 'click' &&
+            !local &&
+            !filePreviewFormat(row.entry.name) &&
+            (row.entry.size ?? Infinity) <= READ_AHEAD_MAX_BYTES
+          ) {
+            readEditorFileAhead(editorFileUrl('sftp', connId, row.path));
+          }
         }}
         onRowDragStart={onRowDragStart}
         onRowDragEnd={endFilesDrag}
@@ -1404,9 +1449,13 @@ export function FilePane({
             }}
           >
             <ListItemIcon>
-              <EditOutlinedIcon fontSize="small" />
+              {filePreviewFormat(menuFile.entry.name) ? (
+                <VisibilityOutlinedIcon fontSize="small" />
+              ) : (
+                <EditOutlinedIcon fontSize="small" />
+              )}
             </ListItemIcon>
-            <ListItemText>Open in editor</ListItemText>
+            <ListItemText>{filePreviewFormat(menuFile.entry.name) ? 'Preview' : 'Open in editor'}</ListItemText>
           </MenuItem>
         )}
         {menuFile && localOpen && (
@@ -1422,10 +1471,10 @@ export function FilePane({
             <ListItemText>Open with default program</ListItemText>
           </MenuItem>
         )}
-        {menuFile && localChooser && (
+        {menuFile && openWith.choose && (
           <MenuItem
             onClick={() => {
-              openWith(menuFile);
+              openWith.choose?.(menuFile, menuFile.entry.name);
               closeMenu();
             }}
           >
@@ -1525,16 +1574,7 @@ export function FilePane({
           </ListItemText>
         </MenuItem>
       </Menu>
-      {openWithFile && (
-        <OpenWithDialog
-          fileName={openWithFile.entry.name}
-          onClose={() => setOpenWithFile(undefined)}
-          onOpen={(target) => {
-            setOpenWithFile(undefined);
-            openLocally(openWithFile, target);
-          }}
-        />
-      )}
+      {openWith.dialog}
     </Box>
   );
 }

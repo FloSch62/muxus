@@ -1,7 +1,12 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import { DEFAULT_SIDEBAR_WIDTH } from '../sidebar-width.js';
-import { isFileBrowserView, type FileBrowserView } from '../sftp-view.js';
+import {
+  isFileBrowserView,
+  isFileOpenGesture,
+  type FileBrowserView,
+  type FileOpenGesture,
+} from '../sftp-view.js';
 import {
   DEFAULT_HOSTS_TABLE_SORT,
   isHostsTableSort,
@@ -403,6 +408,8 @@ export interface PrefsState {
   showHiddenFiles: boolean;
   /** How every file browser lays a folder out. */
   fileBrowserView: FileBrowserView;
+  /** Whether a file or folder opens on a single click or on a double-click. */
+  fileBrowserOpenGesture: FileOpenGesture;
   /** Show a second side beside a session's files, to copy between the two: this computer's, until another is picked. */
   fileBrowserLocalSide: boolean;
   /** Width of the containers and VMs panel. */
@@ -596,6 +603,7 @@ export function migratePrefsState(persisted: unknown, version: number): unknown 
   if (typeof state.showWslDistributions !== 'boolean') delete state.showWslDistributions;
   if (typeof state.showHiddenFiles !== 'boolean') delete state.showHiddenFiles;
   if (!isFileBrowserView(state.fileBrowserView)) delete state.fileBrowserView;
+  if (!isFileOpenGesture(state.fileBrowserOpenGesture)) delete state.fileBrowserOpenGesture;
   if (typeof state.fileBrowserLocalSide !== 'boolean') delete state.fileBrowserLocalSide;
   if (
     typeof state.inactivePaneDimStrength !== 'number' ||
@@ -859,6 +867,7 @@ export const usePrefsStore = create<PrefsState>()(
       sidebarEmptyFolders: [],
       showHiddenFiles: true,
       fileBrowserView: 'details',
+      fileBrowserOpenGesture: 'click',
       fileBrowserLocalSide: false,
       environmentsPanelWidth: DEFAULT_ENVIRONMENTS_PANEL_WIDTH,
       debugMode: false,

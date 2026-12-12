@@ -100,6 +100,7 @@ import {
   type TerminalFileLinkActivation,
   type ThemeMode,
 } from '../state/prefs.js';
+import type { FileOpenGesture } from '../sftp-view.js';
 import { exportFilename, saveTextFile } from '../save-file.js';
 import { showErrorToast, showToast } from '../state/toast.js';
 import { confirmAction } from '../state/dialogs.js';
@@ -1372,6 +1373,21 @@ function BehaviorSection() {
               value={prefs.environmentRefreshSeconds}
               onChange={(environmentRefreshSeconds) => prefs.set({ environmentRefreshSeconds })}
               options={ENVIRONMENT_REFRESH_OPTIONS}
+            />
+          }
+        />
+      </SettingsGroup>
+      <SettingsGroup title="File browser">
+        <SettingRow
+          label="Open files and folders with"
+          description="A single click shows a file in a temporary tab that the next file takes over; a double-click keeps it. With double-click, a single click only selects, as in a file manager. Ctrl-click and Shift-click select either way."
+          control={
+            <RowSelect<FileOpenGesture>
+              id="settings-file-browser-open-gesture"
+              label="Open files and folders with"
+              value={prefs.fileBrowserOpenGesture}
+              onChange={(fileBrowserOpenGesture) => prefs.set({ fileBrowserOpenGesture })}
+              options={SIDEBAR_OPEN_GESTURE_OPTIONS}
             />
           }
         />

@@ -95,6 +95,8 @@ declare global {
       cancelLocalCopy?(id: string): Promise<void>;
       /** Close the copy and open it with the chosen program. */
       openLocalCopy?(id: string, target: LocalOpenTarget): Promise<LocalOpenResult>;
+      /** Open a file of this computer where it is, with the chosen program. */
+      openLocalFile?(file: string, target: LocalOpenTarget): Promise<LocalOpenResult>;
       /** Read an opened copy back in slices, starting at 0; an empty slice ends it. */
       readLocalCopy?(id: string, offset: number): Promise<Uint8Array | undefined>;
       /** Subscribe to programs saving new contents into opened copies; returns unsubscribe. */

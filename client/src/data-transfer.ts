@@ -60,7 +60,7 @@ import { isMonitorColumnList, isMonitorInterval, isMonitorSort } from './host-mo
 import { isStatusBarItemList } from './host-stats.js';
 import { isHostsTableSort } from './hosts-table-sort.js';
 import { isLoginSequence } from './login-sequence.js';
-import { isFileBrowserView } from './sftp-view.js';
+import { isFileBrowserView, isFileOpenGesture } from './sftp-view.js';
 import { mergeImportedLocalShellProfiles } from './local-shell-profile.js';
 import { isCustomTerminalSchemeArray } from './terminal/custom-schemes.js';
 import {
@@ -199,6 +199,7 @@ const PREFERENCE_PLACEMENT = {
   sidebarEmptyFolders: 'backup',
   showHiddenFiles: 'backup',
   fileBrowserView: 'backup',
+  fileBrowserOpenGesture: 'backup',
   fileBrowserLocalSide: 'backup',
   environmentsPanelWidth: 'backup',
   // Follows the screen in front of this computer.
@@ -1562,6 +1563,9 @@ export function sanitizePreferences(
     output.showHiddenFiles = input.showHiddenFiles;
   }
   if (isFileBrowserView(input.fileBrowserView)) output.fileBrowserView = input.fileBrowserView;
+  if (isFileOpenGesture(input.fileBrowserOpenGesture)) {
+    output.fileBrowserOpenGesture = input.fileBrowserOpenGesture;
+  }
   if (typeof input.fileBrowserLocalSide === 'boolean') {
     output.fileBrowserLocalSide = input.fileBrowserLocalSide;
   }

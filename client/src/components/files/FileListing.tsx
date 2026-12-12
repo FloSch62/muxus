@@ -9,6 +9,7 @@ import {
   type DragEvent,
   type KeyboardEvent,
   type MouseEvent,
+  type PointerEvent,
   type ReactNode,
   type RefObject,
 } from 'react';
@@ -25,7 +26,12 @@ import LinkRoundedIcon from '@mui/icons-material/LinkRounded';
 import type { SftpEntry } from '@muxus/shared';
 import { IS_MAC } from '../../platform.js';
 import { isFolderEntry } from '../../sftp-panel-state.js';
-import { sftpSelectGesture, type SftpSelectGesture } from '../../sftp-selection.js';
+import {
+  doubleClickOpensFile,
+  fileClickOutcome,
+  sftpSelectGesture,
+  type SftpSelectGesture,
+} from '../../sftp-selection.js';
 import { nextSftpSort, type SftpSort, type SftpSortKey } from '../../sftp-sort.js';
 import { useThumbnail } from '../../sftp-thumbnails.js';
 import {
@@ -126,10 +132,10 @@ function useViewport(ref: RefObject<HTMLElement | null>, pitch: number, offset: 
 /** What a row or cell tells the listing; one object for the life of the listing, so rows stay memoized. */
 interface RowHandlers {
   click: (row: FileRow, event: MouseEvent) => void;
-  open: (row: FileRow) => void;
+  doubleClick: (row: FileRow) => void;
   toggle: (row: FileRow) => void;
   contextMenu: (row: FileRow, event: MouseEvent) => void;
-  pointerDown: (row: FileRow) => void;
+  pointerDown: (row: FileRow, event: PointerEvent) => void;
   dragStart: (row: FileRow, event: DragEvent<HTMLElement>) => void;
   dragEnd: () => void;
 }
@@ -299,8 +305,8 @@ function entryProps({ id, row, selected, cursor, dropTarget, draggable, handlers
     'data-drop': dropTarget ? '' : undefined,
     draggable,
     onClick: (event: MouseEvent) => handlers.click(row, event),
-    onDoubleClick: () => handlers.open(row),
-    onPointerDown: () => handlers.pointerDown(row),
+    onDoubleClick: () => handlers.doubleClick(row),
+    onPointerDown: (event: PointerEvent) => handlers.pointerDown(row, event),
     onContextMenu: (event: MouseEvent) => handlers.contextMenu(row, event),
     onDragStart: (event: DragEvent<HTMLElement>) => handlers.dragStart(row, event),
     onDragEnd: handlers.dragEnd,
@@ -468,6 +474,7 @@ export function FileListing({
   onSelect,
   onClear,
   onOpen,
+  clickAction,
   onToggle,
   onContextMenu,
   onRowPointerDown,
@@ -500,10 +507,16 @@ export function FileListing({
   onClear: () => void;
   /** A double-click, or Enter. */
   onOpen: (row: FileRow) => void;
+  /**
+   * Given where a single click opens: what a plain click does to a row
+   * besides selecting it, undefined for a row a click only selects. A
+   * double-click on a file is then still `onOpen`.
+   */
+  clickAction?: (row: FileRow) => (() => void) | undefined;
   /** Open or close a folder of the tree. */
   onToggle: (row: FileRow) => void;
   onContextMenu: (row: FileRow, x: number, y: number) => void;
-  onRowPointerDown?: (row: FileRow) => void;
+  onRowPointerDown?: (row: FileRow, event: PointerEvent) => void;
   onRowDragStart: (row: FileRow, event: DragEvent<HTMLElement>) => void;
   onRowDragEnd?: () => void;
   /** Keys the listing itself has no use for. */
@@ -551,22 +564,40 @@ export function FileListing({
   };
 
   // The newest props, read by handlers that keep their identity.
-  const latest = useRef({ onSelect, onOpen, onToggle, onContextMenu, onRowPointerDown, onRowDragStart, onRowDragEnd });
-  latest.current = { onSelect, onOpen, onToggle, onContextMenu, onRowPointerDown, onRowDragStart, onRowDragEnd };
+  const latest = useRef({ onSelect, onOpen, clickAction, onToggle, onContextMenu, onRowPointerDown, onRowDragStart, onRowDragEnd });
+  latest.current = { onSelect, onOpen, clickAction, onToggle, onContextMenu, onRowPointerDown, onRowDragStart, onRowDragEnd };
+  /** The row the first click of a double-click was on. */
+  const firstClick = useRef<string | undefined>(undefined);
   const handlers = useMemo<RowHandlers>(
     () => ({
       click: (row, event) => {
         setCursorKey(row.key);
-        latest.current.onSelect(row.key, sftpSelectGesture(event, IS_MAC));
+        const gesture = sftpSelectGesture(event, IS_MAC);
+        const { clickAction: actionFor, onSelect: select } = latest.current;
+        if (event.detail <= 1) firstClick.current = row.path;
+        if (!actionFor) {
+          select(row.key, gesture);
+          return;
+        }
+        const action = actionFor(row);
+        const outcome = fileClickOutcome(event.detail, gesture, action !== undefined);
+        if (outcome === 'ignore') return;
+        select(row.key, gesture);
+        if (outcome === 'open') action?.();
       },
-      open: (row) => latest.current.onOpen(row),
+      doubleClick: (row) => {
+        const { clickAction: actionFor, onOpen: open } = latest.current;
+        if (!actionFor || doubleClickOpensFile(isFolderEntry(row.entry), firstClick.current === row.path)) {
+          open(row);
+        }
+      },
       toggle: (row) => latest.current.onToggle(row),
       contextMenu: (row, event) => {
         event.preventDefault();
         setCursorKey(row.key);
         latest.current.onContextMenu(row, event.clientX, event.clientY);
       },
-      pointerDown: (row) => latest.current.onRowPointerDown?.(row),
+      pointerDown: (row, event) => latest.current.onRowPointerDown?.(row, event),
       dragStart: (row, event) => latest.current.onRowDragStart(row, event),
       dragEnd: () => latest.current.onRowDragEnd?.(),
     }),

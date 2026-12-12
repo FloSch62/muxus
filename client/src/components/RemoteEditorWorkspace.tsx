@@ -11,25 +11,50 @@ import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
 import { alpha, useTheme, type Theme } from '@mui/material/styles';
+import AppsOutlinedIcon from '@mui/icons-material/AppsOutlined';
 import CloseIcon from '@mui/icons-material/Close';
+import CodeOutlinedIcon from '@mui/icons-material/CodeOutlined';
 import DownloadOutlinedIcon from '@mui/icons-material/DownloadOutlined';
+import FolderOpenOutlinedIcon from '@mui/icons-material/FolderOpenOutlined';
 import InsertDriveFileOutlinedIcon from '@mui/icons-material/InsertDriveFileOutlined';
+import LaunchOutlinedIcon from '@mui/icons-material/LaunchOutlined';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import SaveAsOutlinedIcon from '@mui/icons-material/SaveAsOutlined';
 import SaveOutlinedIcon from '@mui/icons-material/SaveOutlined';
 import TerminalIcon from '@mui/icons-material/Terminal';
-import type {
-  EditorFileResponse,
-  EditorFileSaveResponse,
+import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
+import {
+  LOCAL_FILES_CONNECTION,
+  localBrowserPath,
+  localNativePath,
+  type EditorFileSaveResponse,
+  type LocalOpenTarget,
 } from '@muxus/shared';
 import { ApiError, apiFetch, apiFetchRaw } from '../api/http.js';
 import { useAppInfo } from '../api/queries.js';
+import { downloadBlobWithProgress } from '../api/transfers.js';
 import {
   GENERAL_TEXT_LANGUAGE_ID,
   languageForPath,
 } from '../editor/language-detection.js';
 import { registerRemoteEditor } from '../editor/remote-editor-registry.js';
+import { editorFileUrl, readEditorFile, type EditorSourceKind } from '../editor-files.js';
+import {
+  editorRefusal,
+  fileFallbackText,
+  filePreviewFormat,
+  filePreviewKindName,
+  MAX_PREVIEW_BYTES,
+  type EditorRefusal,
+  type FileFallbackReason,
+} from '../file-preview.js';
 import { useChordLabel } from '../keymap/hints.js';
+import {
+  canOpenLocalFiles,
+  canOpenLocally,
+  openDownloadedFile,
+  openLocalFile,
+} from '../local-open.js';
 import {
   diffTabFile,
   isDiffTabPath,
@@ -38,13 +63,18 @@ import {
   type DiffTab,
 } from '../source-control.js';
 import { confirmAction } from '../state/dialogs.js';
+import { useLocalCopiesStore } from '../state/local-copies.js';
 import { useTabsStore } from '../state/tabs.js';
 import { showErrorToast, showToast } from '../state/toast.js';
 import { loadGitDiffView, loadMonacoTextEditor } from '../lazy-features.js';
+import { lazyReady } from '../lazy-ready.js';
 import { withChord } from './ChordHint.js';
+import { FileFallback, FilePreview } from './FilePreview.js';
 import { FileTypeIcon } from './FileTypeIcon.js';
+import { useOpenWith } from './OpenWithDialog.js';
+import { formatSize } from './TransferProgress.js';
 
-const MonacoTextEditor = lazy(loadMonacoTextEditor);
+const MonacoTextEditor = lazyReady(loadMonacoTextEditor, (module) => module.default);
 const GitDiffView = lazy(() => loadGitDiffView().then((module) => ({ default: module.GitDiffView })));
 
 interface EditorDocument {
@@ -55,7 +85,26 @@ interface EditorDocument {
   saving: boolean;
   conflict: boolean;
   error?: string;
+  /** The editor turned the file down for what it is; trying again changes nothing. */
+  refusal?: EditorRefusal;
 }
+
+/** A file shown as itself rather than as text: its bytes, or how far fetching them is. */
+interface FilePreviewState {
+  loading: boolean;
+  loaded: number;
+  total?: number;
+  blob?: Blob;
+  /** The file's modification time when it was fetched. */
+  mtimeMs?: number;
+  /** What the viewer found worth saying, such as a picture's size. */
+  detail?: string;
+  /** It is not shown, and fetching it again would not change that. */
+  failure?: Extract<FileFallbackReason, 'preview-too-large' | 'preview-failed'>;
+  error?: string;
+}
+
+const DISCONNECTED = 'The SSH session is disconnected. Reconnect to load this file.';
 
 function baseName(path: string): string {
   return path.slice(path.lastIndexOf('/') + 1) || path;
@@ -73,13 +122,6 @@ function downloadBlob(name: string, blob: Blob): void {
   anchor.download = name;
   anchor.click();
   setTimeout(() => URL.revokeObjectURL(url), 0);
-}
-
-type EditorSourceKind = 'local' | 'sftp';
-
-function editorFileUrl(sourceKind: EditorSourceKind, connId: string | undefined, path: string): string {
-  const root = sourceKind === 'local' ? '/api/local-files' : `/api/sftp/${connId}`;
-  return `${root}/file?path=${encodeURIComponent(path)}`;
 }
 
 const stripTabSx = (active: boolean) => (theme: Theme) => ({
@@ -100,28 +142,42 @@ const stripTabSx = (active: boolean) => (theme: Theme) => ({
  * With `onShowTerminal`, the file strip leads with that session's terminal and
  * stays above it while `terminalShown`; the files remain mounted behind it so
  * their undo history and view state survive the switch.
+ *
+ * A file the browser engine draws or plays (a picture, sound, video, PDF or
+ * font) is shown as itself instead, and one that is neither that nor text is
+ * offered to the user's own programs.
  */
 export function RemoteEditorWorkspace({
   tabId,
   sourceKind,
   connId,
+  hostLabel,
   paths,
   activePath,
+  previewPath,
   active = false,
   terminalShown = false,
   onActivate,
+  onKeep,
   onClose,
   onShowTerminal,
 }: {
   tabId: string;
   sourceKind: EditorSourceKind;
   connId?: string;
+  /** Whose files these are, to say where a save in another program is uploaded to. */
+  hostLabel?: string;
   paths: string[];
   activePath?: string;
+  /** The file that is only being looked at: its tab goes to the next file opened that way. */
+  previewPath?: string;
   /** The editor is in front of the focused pane, so it should take focus. */
   active?: boolean;
   terminalShown?: boolean;
   onActivate: (path: string) => void;
+  /** Keep the file that is only being looked at: it was changed, or its tab double-clicked. */
+  onKeep?: (path: string) => void;
+  /** After the workspace let go of a file the user closed. */
   onClose: (path: string) => void;
   onShowTerminal?: () => void;
 }) {
@@ -131,6 +187,33 @@ export function RemoteEditorWorkspace({
   const local = sourceKind === 'local';
   const [documents, setDocuments] = useState<Record<string, EditorDocument>>({});
   const [languageOverrides, setLanguageOverrides] = useState<Record<string, string>>({});
+  const [previews, setPreviews] = useState<Record<string, FilePreviewState>>({});
+  /** Files that would be shown as themselves, opened as text all the same. */
+  const [asText, setAsText] = useState<ReadonlySet<string>>(() => new Set());
+  /** The file being fetched for one of the user's programs. */
+  const [opening, setOpening] = useState<string>();
+  const previewLoads = useRef(new Map<string, AbortController>());
+  const windowsFiles = useAppInfo().data?.platform === 'win32';
+  /** This computer's files, whichever way they are reached. */
+  const ownFiles = local || connId === LOCAL_FILES_CONNECTION;
+
+  /** Where a file's bytes are served, as they are; undefined while nothing serves them. */
+  const downloadUrl = useCallback(
+    (path: string): string | undefined => {
+      if (!local) {
+        return connId ? `/api/sftp/${connId}/download?path=${encodeURIComponent(path)}` : undefined;
+      }
+      // The editor knows this computer's files by the system's path, the file routes by the browser's.
+      const browserPath = localBrowserPath(path, windowsFiles);
+      return browserPath === undefined
+        ? undefined
+        : `/api/sftp/${LOCAL_FILES_CONNECTION}/download?path=${encodeURIComponent(browserPath)}`;
+    },
+    [connId, local, windowsFiles],
+  );
+  /** The path the system knows one of this computer's files by. */
+  const nativePath = (path: string): string | undefined =>
+    local ? path : ownFiles ? localNativePath(path, windowsFiles) : undefined;
 
   const load = useCallback(
     async (path: string) => {
@@ -143,7 +226,7 @@ export function RemoteEditorWorkspace({
             loading: false,
             saving: false,
             conflict: false,
-            error: 'The SSH session is disconnected. Reconnect to load this file.',
+            error: DISCONNECTED,
           },
         }));
         return;
@@ -160,9 +243,7 @@ export function RemoteEditorWorkspace({
         },
       }));
       try {
-        const file = await apiFetch<EditorFileResponse>(
-          editorFileUrl(sourceKind, connId, path),
-        );
+        const file = await readEditorFile(editorFileUrl(sourceKind, connId, path));
         setDocuments((current) => ({
           ...current,
           [path]: {
@@ -185,6 +266,7 @@ export function RemoteEditorWorkspace({
             saving: false,
             conflict: false,
             error: error instanceof Error ? error.message : String(error),
+            refusal: error instanceof ApiError ? editorRefusal(error.body?.code) : undefined,
           },
         }));
       }
@@ -192,13 +274,94 @@ export function RemoteEditorWorkspace({
     [available, connId, sourceKind],
   );
 
+  /** Fetch a file to show it as itself. */
+  const loadPreview = useCallback(
+    async (path: string) => {
+      const format = filePreviewFormat(path);
+      const url = downloadUrl(path);
+      previewLoads.current.get(path)?.abort();
+      previewLoads.current.delete(path);
+      if (!format || !url) {
+        setPreviews((current) => ({
+          ...current,
+          [path]: { loading: false, loaded: 0, error: local ? 'This file cannot be read from here.' : DISCONNECTED },
+        }));
+        return;
+      }
+      const controller = new AbortController();
+      previewLoads.current.set(path, controller);
+      // Closed, or asked for again: what this fetch brings is no longer wanted.
+      const superseded = () => previewLoads.current.get(path) !== controller;
+      let tooLarge = false;
+      const stopIfTooLarge = (bytes: number) => {
+        if (bytes <= MAX_PREVIEW_BYTES) return;
+        tooLarge = true;
+        controller.abort();
+      };
+      let mtimeMs: number | undefined;
+      setPreviews((current) => ({ ...current, [path]: { loading: true, loaded: 0 } }));
+      try {
+        const bytes = await downloadBlobWithProgress(
+          url,
+          ({ loaded, total }) => {
+            stopIfTooLarge(loaded);
+            if (superseded() || tooLarge) return;
+            setPreviews((current) => ({ ...current, [path]: { loading: true, loaded, total } }));
+          },
+          controller.signal,
+          (headers) => {
+            stopIfTooLarge(Number(headers.get('content-length') ?? 0));
+            const modified = Date.parse(headers.get('last-modified') ?? '');
+            mtimeMs = Number.isNaN(modified) ? undefined : modified;
+          },
+        );
+        if (superseded()) return;
+        setPreviews((current) => ({
+          ...current,
+          [path]: {
+            loading: false,
+            loaded: bytes.size,
+            total: bytes.size,
+            // A download carries no type; the viewer is told what the name promises.
+            blob: new Blob([bytes], { type: format.mime }),
+            mtimeMs,
+          },
+        }));
+      } catch (error) {
+        if (superseded()) return;
+        setPreviews((current) => ({
+          ...current,
+          [path]: tooLarge
+            ? { loading: false, loaded: 0, failure: 'preview-too-large' }
+            : { loading: false, loaded: 0, error: error instanceof Error ? error.message : String(error) },
+        }));
+      } finally {
+        if (!superseded()) previewLoads.current.delete(path);
+      }
+    },
+    [downloadUrl, local],
+  );
+  useEffect(() => {
+    const loads = previewLoads.current;
+    return () => {
+      for (const controller of loads.values()) controller.abort();
+      loads.clear();
+    };
+  }, []);
+
+  const activeDiff = activePath ? parseDiffTabPath(activePath) : undefined;
+  const activeFormat = activePath && !activeDiff ? filePreviewFormat(activePath) : undefined;
+  /** The active file is shown as itself, not as text. */
+  const previewing = !!activePath && !!activeFormat && !asText.has(activePath);
+
   // Typing rewrites `documents`; only whether the active file has been opened
   // at all decides whether it still needs loading.
-  const activeDiff = activePath ? parseDiffTabPath(activePath) : undefined;
-  const activeDocumentOpened = !activePath || !!activeDiff || documents[activePath] !== undefined;
+  const activeOpened =
+    !activePath || !!activeDiff || (previewing ? previews[activePath] : documents[activePath]) !== undefined;
   useEffect(() => {
-    if (activePath && !activeDocumentOpened) void load(activePath);
-  }, [activeDocumentOpened, activePath, load]);
+    if (!activePath || activeOpened) return;
+    void (previewing ? loadPreview(activePath) : load(activePath));
+  }, [activeOpened, activePath, load, loadPreview, previewing]);
 
   const dirtyPaths = useMemo(
     () => new Set(Object.entries(documents).filter(([, doc]) => doc.content !== doc.savedContent).map(([path]) => path)),
@@ -207,9 +370,40 @@ export function RemoteEditorWorkspace({
   const dirtyPathsRef = useRef(dirtyPaths);
   dirtyPathsRef.current = dirtyPaths;
 
+  // A file with changes is no longer one that was only looked at.
+  const previewChanged = previewPath !== undefined && dirtyPaths.has(previewPath);
+  useEffect(() => {
+    if (previewChanged && previewPath !== undefined) onKeep?.(previewPath);
+  }, [onKeep, previewChanged, previewPath]);
+
+  // A file whose tab another one took over is let go like one that was closed.
+  useEffect(() => {
+    const open = new Set(paths);
+    const kept = <Value,>(current: Record<string, Value>): Record<string, Value> => {
+      const gone = Object.keys(current).filter((path) => !open.has(path));
+      if (gone.length === 0) return current;
+      const next = { ...current };
+      for (const path of gone) delete next[path];
+      return next;
+    };
+    for (const [path, controller] of previewLoads.current) {
+      if (open.has(path)) continue;
+      controller.abort();
+      previewLoads.current.delete(path);
+    }
+    setDocuments(kept);
+    setPreviews(kept);
+    setLanguageOverrides(kept);
+    setAsText((current) => {
+      const next = new Set([...current].filter((path) => open.has(path)));
+      return next.size === current.size ? current : next;
+    });
+  }, [paths]);
+
   const save = async (path: string, force = false, notify = true): Promise<boolean> => {
     const document = documents[path];
-    if (!available || !document || document.loading || document.saving) return false;
+    // A file that did not load has no text to save: saving it would empty it.
+    if (!available || !document || document.loading || document.saving || document.error) return false;
     const contentToSave = document.content;
     setDocuments((current) => ({
       ...current,
@@ -293,6 +487,20 @@ export function RemoteEditorWorkspace({
       delete next[path];
       return next;
     });
+    previewLoads.current.get(path)?.abort();
+    previewLoads.current.delete(path);
+    setPreviews((current) => {
+      if (!(path in current)) return current;
+      const next = { ...current };
+      delete next[path];
+      return next;
+    });
+    setAsText((current) => {
+      if (!current.has(path)) return current;
+      const next = new Set(current);
+      next.delete(path);
+      return next;
+    });
     onClose(path);
   };
   const closeActiveRef = useRef<() => boolean>(() => false);
@@ -311,22 +519,119 @@ export function RemoteEditorWorkspace({
     [tabId],
   );
 
-  // The text editor stays mounted behind a comparison, on the file last in
-  // front, so the open files keep their undo history.
-  const lastFileRef = useRef<string | undefined>(undefined);
-  if (activePath && !activeDiff) lastFileRef.current = activePath;
-  if (lastFileRef.current && !paths.includes(lastFileRef.current)) {
-    lastFileRef.current = paths.find((path) => !isDiffTabPath(path));
-  }
-  const filePath = activeDiff ? lastFileRef.current : activePath;
+  // What the text editor holds: files, and no comparison.
   const filePaths = useMemo(() => paths.filter((path) => !isDiffTabPath(path)), [paths]);
   const [inlineDiff, setInlineDiff] = useState(false);
-  const windows = useAppInfo().data?.platform === 'win32';
-  const document = filePath ? documents[filePath] : undefined;
-  const language = filePath
-    ? languageOverrides[filePath] ?? languageForPath(filePath, document?.content)
+  // One of the two stands for the active file: its text, or the file itself.
+  const document = activePath && !previewing ? documents[activePath] : undefined;
+  const preview = activePath && previewing ? previews[activePath] : undefined;
+  const language = activePath
+    ? languageOverrides[activePath] ?? languageForPath(activePath, document?.content)
     : 'plaintext';
   const savingCount = Object.values(documents).filter((candidate) => candidate.saving).length;
+
+  const textReady = (path: string) => {
+    const candidate = documents[path];
+    return !!candidate && !candidate.loading && !candidate.error;
+  };
+  const textShown = !!activePath && !previewing && textReady(activePath);
+  // Monaco stays mounted behind whatever else is shown, on a file it already
+  // holds: unmounting it disposes every open file's model, and with it the
+  // undo history.
+  const heldEditorPath = useRef<string | undefined>(undefined);
+  const editorPath = textShown
+    ? activePath
+    : heldEditorPath.current && paths.includes(heldEditorPath.current) && textReady(heldEditorPath.current)
+      ? heldEditorPath.current
+      : paths.find(textReady);
+  heldEditorPath.current = editorPath;
+  const editorLanguage = editorPath
+    ? languageOverrides[editorPath] ?? languageForPath(editorPath, documents[editorPath]?.content)
+    : 'plaintext';
+
+  /** Why the active file is not shown, where trying again would not show it either. */
+  const fallbackReason: FileFallbackReason | undefined = previewing ? preview?.failure : document?.refusal;
+  const fallback =
+    activePath && fallbackReason
+      ? fileFallbackText(baseName(activePath), fallbackReason, {
+          kind: activeFormat?.kind,
+          serverMessage: document?.error,
+        })
+      : undefined;
+  const loadError = fallback ? undefined : previewing ? preview?.error : document?.error;
+  const loading = previewing ? preview?.loading : document?.loading;
+
+  const setShownAsText = (path: string, text: boolean) =>
+    setAsText((current) => {
+      if (current.has(path) === text) return current;
+      const next = new Set(current);
+      if (text) next.add(path);
+      else next.delete(path);
+      return next;
+    });
+
+  // This computer's files open where they are. A remote file is copied here
+  // first, and saves in the program are offered for upload back to the file
+  // (LocalCopySync).
+  const openExternally = (path: string, target: LocalOpenTarget) => {
+    if (ownFiles) {
+      const native = nativePath(path);
+      if (native) void openLocalFile(native, target).catch(showErrorToast);
+      return;
+    }
+    const url = downloadUrl(path);
+    if (!connId || !url || opening) return;
+    setOpening(path);
+    void (async () => {
+      try {
+        const name = baseName(path);
+        // What is on screen is what opens: a file already fetched is not fetched twice.
+        let blob = previews[path]?.blob;
+        let remoteMtimeMs = previews[path]?.mtimeMs;
+        if (!blob) {
+          blob = await downloadBlobWithProgress(url, () => undefined, undefined, (headers) => {
+            const modified = Date.parse(headers.get('last-modified') ?? '');
+            remoteMtimeMs = Number.isNaN(modified) ? undefined : modified;
+          });
+        }
+        const id = await openDownloadedFile(name, blob, target);
+        useLocalCopiesStore.getState().track({
+          id,
+          connId,
+          remotePath: path,
+          name,
+          ...(hostLabel === undefined ? {} : { host: hostLabel }),
+          ...(remoteMtimeMs === undefined ? {} : { remoteMtimeMs }),
+          autoUpload: false,
+        });
+      } catch (error) {
+        showErrorToast(error);
+      } finally {
+        setOpening(undefined);
+      }
+    })();
+  };
+  const openWith = useOpenWith<string>(ownFiles ? 'local' : 'remote', openExternally);
+  const activeNativePath = activePath ? nativePath(activePath) : undefined;
+  const canOpenExternally = ownFiles
+    ? canOpenLocalFiles() && activeNativePath !== undefined
+    : canOpenLocally() && !!connId;
+  const reveal =
+    ownFiles && activeNativePath !== undefined && window.muxusDesktop
+      ? () => window.muxusDesktop?.showItemInFolder(activeNativePath)
+      : undefined;
+  // This computer's files are downloaded only where they are another
+  // computer's: in a browser, which reaches them through the server.
+  const offersDownload = !ownFiles || !window.muxusDesktop;
+  const canDownload = offersDownload && !!activePath && downloadUrl(activePath) !== undefined;
+  const download = (path: string) => {
+    const url = downloadUrl(path);
+    if (!url) return;
+    const held = previews[path]?.blob;
+    void (held ? Promise.resolve(held) : apiFetchRaw(url).then((response) => response.blob()))
+      .then((blob) => downloadBlob(baseName(path), blob))
+      .catch(showErrorToast);
+  };
 
   const activateRelative = (offset: number) => {
     if (!activePath || paths.length < 2) return;
@@ -408,6 +713,7 @@ export function RemoteEditorWorkspace({
               tabIndex={active ? 0 : -1}
               title={diff ? diff.request.modified?.label ?? diff.request.original?.label : path}
               onClick={() => onActivate(path)}
+              onDoubleClick={() => onKeep?.(path)}
               onAuxClick={(event) => {
                 if (event.button === 1) void close(path);
               }}
@@ -425,7 +731,8 @@ export function RemoteEditorWorkspace({
               <Typography
                 variant="body2"
                 noWrap
-                sx={{ flex: 1, fontSize: 12.5, fontStyle: diff ? 'italic' : undefined }}
+                // Slanted while it is only being looked at, as editors mark such a tab.
+                sx={{ flex: 1, fontSize: 12.5, fontStyle: path === previewPath ? 'italic' : 'normal' }}
               >
                 {name}
               </Typography>
@@ -498,7 +805,7 @@ export function RemoteEditorWorkspace({
                   const file = activeDiff.request.modified!.path;
                   useTabsStore
                     .getState()
-                    .openEditor(tabId, repositoryFilePath(activeDiff.root, file, local && windows));
+                    .openEditor(tabId, repositoryFilePath(activeDiff.root, file, local && windowsFiles));
                 }}
               >
                 <InsertDriveFileOutlinedIcon fontSize="small" />
@@ -525,22 +832,38 @@ export function RemoteEditorWorkspace({
           >
             {activePath}
           </Typography>
-          <Typography variant="caption" color="textDisabled" sx={{ mr: 0.5 }}>
-            {language === GENERAL_TEXT_LANGUAGE_ID ? 'General text' : language}
+          <Typography variant="caption" color="textDisabled" noWrap sx={{ mr: 0.5, flexShrink: 0 }}>
+            {previewing && activeFormat
+              ? [
+                  filePreviewKindName(activeFormat.kind),
+                  preview?.detail,
+                  preview?.blob ? formatSize(preview.blob.size) : undefined,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')
+              : document?.refusal
+                ? ''
+                : language === GENERAL_TEXT_LANGUAGE_ID
+                  ? 'General text'
+                  : language}
           </Typography>
-          <Tooltip title={local ? 'Reload from disk' : 'Reload from remote'}>
+          <Tooltip title={ownFiles ? 'Reload from disk' : 'Reload from remote'}>
             <span>
               <IconButton
                 size="small"
-                aria-label={local ? 'Reload from disk' : 'Reload from remote'}
-                disabled={document?.loading}
+                aria-label={ownFiles ? 'Reload from disk' : 'Reload from remote'}
+                disabled={loading}
                 onClick={() => {
+                  if (previewing) {
+                    void loadPreview(activePath);
+                    return;
+                  }
                   if (!dirtyPaths.has(activePath)) {
                     void load(activePath);
                     return;
                   }
                   void confirmAction({
-                    title: local ? 'Reload from disk?' : 'Reload from remote?',
+                    title: ownFiles ? 'Reload from disk?' : 'Reload from remote?',
                     description: 'Your unsaved changes to this file are discarded.',
                     confirmLabel: 'Discard and reload',
                     destructive: true,
@@ -553,22 +876,41 @@ export function RemoteEditorWorkspace({
               </IconButton>
             </span>
           </Tooltip>
-          {!local ? (
+          {activeFormat?.text ? (
+            <Tooltip title={previewing ? 'Edit as text' : 'Show preview'}>
+              <IconButton
+                size="small"
+                aria-label={previewing ? 'Edit as text' : 'Show preview'}
+                onMouseEnter={() => void loadMonacoTextEditor()}
+                onFocus={() => void loadMonacoTextEditor()}
+                onClick={() => setShownAsText(activePath, previewing)}
+              >
+                {previewing ? <CodeOutlinedIcon fontSize="small" /> : <VisibilityOutlinedIcon fontSize="small" />}
+              </IconButton>
+            </Tooltip>
+          ) : null}
+          {canOpenExternally ? (
+            <Tooltip title="Open with default program">
+              <span>
+                <IconButton
+                  size="small"
+                  aria-label="Open with default program"
+                  disabled={opening !== undefined}
+                  onClick={() => openExternally(activePath, { kind: 'default' })}
+                >
+                  <LaunchOutlinedIcon fontSize="small" />
+                </IconButton>
+              </span>
+            </Tooltip>
+          ) : null}
+          {offersDownload ? (
             <Tooltip title="Download">
               <span>
                 <IconButton
                   size="small"
                   aria-label="Download this file"
-                  disabled={!connId}
-                  onClick={() => {
-                    if (!connId) return;
-                    void apiFetchRaw(
-                      `/api/sftp/${connId}/download?path=${encodeURIComponent(activePath)}`,
-                    )
-                      .then((response) => response.blob())
-                      .then((blob) => downloadBlob(baseName(activePath), blob))
-                      .catch(showErrorToast);
-                  }}
+                  disabled={!canDownload}
+                  onClick={() => download(activePath)}
                 >
                   <DownloadOutlinedIcon fontSize="small" />
                 </IconButton>
@@ -581,7 +923,7 @@ export function RemoteEditorWorkspace({
                 size="small"
                 aria-label="Save this file"
                 color={dirtyPaths.has(activePath) ? 'primary' : 'default'}
-                disabled={!document || document.loading || document.saving || !available}
+                disabled={!document || document.loading || document.saving || !!document.error || !available}
                 onClick={() => void save(activePath)}
               >
                 {document?.saving ? <CircularProgress size={16} /> : <SaveOutlinedIcon fontSize="small" />}
@@ -638,7 +980,13 @@ export function RemoteEditorWorkspace({
             : 'The remote file changed after you opened it.'}
         </Alert>
       )}
-      {document?.loading && !activeDiff && !terminalShown && <LinearProgress />}
+      {(loading || opening === activePath) && activePath && !activeDiff && !terminalShown && (
+        <LinearProgress
+          {...(preview?.loading && preview.total
+            ? { variant: 'determinate', value: Math.min(100, (preview.loaded / preview.total) * 100) }
+            : {})}
+        />
+      )}
       {/* Hidden rather than unmounted behind the terminal: unmounting Monaco
           disposes every open file's model, and with it the undo history. */}
       <Box sx={{ flex: 1, minHeight: 0, position: 'relative', display: terminalShown ? 'none' : 'block' }}>
@@ -653,61 +1001,136 @@ export function RemoteEditorWorkspace({
             />
           </Suspense>
         ) : null}
-        <Box sx={{ height: '100%', display: activeDiff ? 'none' : 'block' }}>
-          {document?.error ? (
-            <Stack sx={{ height: '100%', alignItems: 'center', justifyContent: 'center', p: 3 }} spacing={1.5}>
-              <Typography variant="body2" color="error">
-                {document.error}
-              </Typography>
-              <Button startIcon={<RefreshIcon />} disabled={!available} onClick={() => filePath && void load(filePath)}>
-                Try again
-              </Button>
-            </Stack>
-          ) : document && !document.loading && filePath ? (
+        {editorPath ? (
+          // Behind a comparison, a picture or a file that is still loading for the same reason.
+          <Box sx={{ height: '100%', display: textShown ? 'block' : 'none' }}>
             <Suspense fallback={<LinearProgress />}>
               <MonacoTextEditor
                 workspaceId={tabId}
                 openPaths={filePaths}
-                path={filePath}
-                active={active && !terminalShown && !activeDiff}
-                language={language}
-                value={document.content}
+                path={editorPath}
+                active={active && !terminalShown && textShown}
+                language={editorLanguage}
+                value={documents[editorPath]?.content ?? ''}
                 dark={theme.palette.mode === 'dark'}
                 readOnly={!available}
                 onChange={(content) =>
                   setDocuments((current) => ({
                     ...current,
-                    [filePath]: { ...current[filePath]!, content, conflict: false },
+                    [editorPath]: { ...current[editorPath]!, content, conflict: false },
                   }))
                 }
                 onLanguageChange={(nextLanguage) =>
                   setLanguageOverrides((current) => ({
                     ...current,
-                    [filePath]: nextLanguage,
+                    [editorPath]: nextLanguage,
                   }))
                 }
-                onSave={() => void save(filePath)}
+                onSave={() => void save(editorPath)}
                 onSaveAll={() => void saveAll()}
-                onClose={() => void close(filePath)}
+                onClose={() => void close(editorPath)}
                 onNextTab={() => activateRelative(1)}
                 onPreviousTab={() => activateRelative(-1)}
               />
             </Suspense>
-          ) : (
-            <Box
-              sx={{
-                height: '100%',
-                display: 'grid',
-                placeItems: 'center',
-                color: 'text.secondary',
-                bgcolor: alpha(theme.palette.background.paper, 0.35),
-              }}
+          </Box>
+        ) : null}
+        {textShown || activeDiff ? null : fallback && activePath ? (
+          <FileFallback name={baseName(activePath)} title={fallback.title} detail={fallback.detail}>
+            {canOpenExternally ? (
+              <Button
+                variant="contained"
+                startIcon={<LaunchOutlinedIcon />}
+                disabled={opening !== undefined}
+                onClick={() => openExternally(activePath, { kind: 'default' })}
+              >
+                Open with default program
+              </Button>
+            ) : null}
+            {canOpenExternally && openWith.choose ? (
+              <Button
+                startIcon={<AppsOutlinedIcon />}
+                disabled={opening !== undefined}
+                onClick={() => openWith.choose?.(activePath, baseName(activePath))}
+              >
+                Open with…
+              </Button>
+            ) : null}
+            {reveal ? (
+              <Button startIcon={<FolderOpenOutlinedIcon />} onClick={reveal}>
+                Show in file manager
+              </Button>
+            ) : null}
+            {canDownload ? (
+              <Button startIcon={<DownloadOutlinedIcon />} onClick={() => download(activePath)}>
+                Download
+              </Button>
+            ) : null}
+            {fallbackReason === 'preview-failed' ? (
+              <Button
+                startIcon={<CodeOutlinedIcon />}
+                onMouseEnter={() => void loadMonacoTextEditor()}
+                onFocus={() => void loadMonacoTextEditor()}
+                onClick={() => setShownAsText(activePath, true)}
+              >
+                Open as text
+              </Button>
+            ) : null}
+          </FileFallback>
+        ) : loadError ? (
+          <Stack sx={{ height: '100%', alignItems: 'center', justifyContent: 'center', p: 3 }} spacing={1.5}>
+            <Typography variant="body2" color="error">
+              {loadError}
+            </Typography>
+            <Button
+              startIcon={<RefreshIcon />}
+              disabled={!available}
+              onClick={() => activePath && void (previewing ? loadPreview(activePath) : load(activePath))}
             >
-              {document?.loading ? <CircularProgress size={22} /> : null}
-            </Box>
-          )}
-        </Box>
+              Try again
+            </Button>
+          </Stack>
+        ) : preview?.blob && activePath && activeFormat ? (
+          <FilePreview
+            key={activePath}
+            format={activeFormat}
+            blob={preview.blob}
+            name={baseName(activePath)}
+            onFailed={() =>
+              // The bytes stay: one of the user's programs may read what this one cannot.
+              setPreviews((current) => ({
+                ...current,
+                [activePath]: { ...preview, detail: undefined, failure: 'preview-failed' },
+              }))
+            }
+            onDetail={(detail) =>
+              setPreviews((current) => {
+                const shown = current[activePath];
+                return shown && shown.detail !== detail ? { ...current, [activePath]: { ...shown, detail } } : current;
+              })
+            }
+          />
+        ) : (
+          <Stack
+            spacing={1.25}
+            sx={{
+              height: '100%',
+              alignItems: 'center',
+              justifyContent: 'center',
+              color: 'text.secondary',
+              bgcolor: alpha(theme.palette.background.paper, 0.35),
+            }}
+          >
+            {loading ? <CircularProgress size={22} /> : null}
+            {preview?.loading && preview.total ? (
+              <Typography variant="caption">
+                {formatSize(preview.loaded)} / {formatSize(preview.total)}
+              </Typography>
+            ) : null}
+          </Stack>
+        )}
       </Box>
+      {openWith.dialog}
     </Box>
   );
 }

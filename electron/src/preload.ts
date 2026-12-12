@@ -245,6 +245,10 @@ contextBridge.exposeInMainWorld('muxusDesktop', {
   openLocalCopy(id: string, target: LocalOpenTarget): Promise<LocalOpenResult> {
     return ipcRenderer.invoke('muxus:local-open:finish', id, target);
   },
+  /** Open a file of this computer where it is, with the chosen program. */
+  openLocalFile(file: string, target: LocalOpenTarget): Promise<LocalOpenResult> {
+    return ipcRenderer.invoke('muxus:local-open:file', file, target);
+  },
   /** Read an opened copy back in slices, starting at 0; an empty slice ends it. */
   readLocalCopy(id: string, offset: number): Promise<Uint8Array | undefined> {
     return ipcRenderer.invoke('muxus:local-open:read', id, offset);

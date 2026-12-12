@@ -725,6 +725,76 @@ describe('remote editor tabs', () => {
     });
   });
 
+  it('shows a file that is only looked at in a tab the next one takes over', () => {
+    const store = useTabsStore.getState();
+    const id = store.open({ kind: 'ssh', target: 'edge-router' }, 'Edge router');
+
+    store.openEditor(id, '/etc/hosts');
+    store.openEditor(id, '/etc/motd', true);
+    expect(useTabsStore.getState().tabs[0]).toMatchObject({
+      editorPaths: ['/etc/hosts', '/etc/motd'],
+      activeEditorPath: '/etc/motd',
+      previewEditorPath: '/etc/motd',
+    });
+
+    store.openEditor(id, '/etc/issue', true);
+    expect(useTabsStore.getState().tabs[0]).toMatchObject({
+      editorPaths: ['/etc/hosts', '/etc/issue'],
+      activeEditorPath: '/etc/issue',
+      previewEditorPath: '/etc/issue',
+    });
+  });
+
+  it('keeps a file that was only looked at once it is kept or opened for good', () => {
+    const store = useTabsStore.getState();
+    const id = store.open({ kind: 'ssh', target: 'edge-router' }, 'Edge router');
+
+    store.openEditor(id, '/etc/motd', true);
+    store.keepEditor(id, '/etc/motd');
+    store.openEditor(id, '/etc/issue', true);
+    store.openEditor(id, '/etc/issue');
+    store.openEditor(id, '/etc/hosts', true);
+
+    expect(useTabsStore.getState().tabs[0]).toMatchObject({
+      editorPaths: ['/etc/motd', '/etc/issue', '/etc/hosts'],
+      activeEditorPath: '/etc/hosts',
+      previewEditorPath: '/etc/hosts',
+    });
+  });
+
+  it('keeps only the file that is being looked at, and leaves the tabs as they are otherwise', () => {
+    const store = useTabsStore.getState();
+    const id = store.open({ kind: 'ssh', target: 'edge-router' }, 'Edge router');
+    store.openEditor(id, '/etc/hosts');
+    store.openEditor(id, '/etc/motd', true);
+    const before = useTabsStore.getState().tabs;
+
+    store.keepEditor(id, '/etc/hosts');
+    store.keepEditor('no-such-tab', '/etc/motd');
+
+    expect(useTabsStore.getState().tabs).toBe(before);
+  });
+
+  it('forgets a closed file was only looked at', () => {
+    const store = useTabsStore.getState();
+    const id = store.open({ kind: 'ssh', target: 'edge-router' }, 'Edge router');
+
+    store.openEditor(id, '/etc/hosts');
+    store.openEditor(id, '/etc/motd', true);
+    store.closeEditor(id, '/etc/motd');
+    expect(useTabsStore.getState().tabs[0]).toMatchObject({
+      editorPaths: ['/etc/hosts'],
+      activeEditorPath: '/etc/hosts',
+      previewEditorPath: undefined,
+    });
+
+    store.openEditor(id, '/etc/issue', true);
+    expect(useTabsStore.getState().tabs[0]).toMatchObject({
+      editorPaths: ['/etc/hosts', '/etc/issue'],
+      previewEditorPath: '/etc/issue',
+    });
+  });
+
   it('brings the terminal in front of open files and back without closing them', () => {
     const store = useTabsStore.getState();
     const id = store.open({ kind: 'ssh', target: 'edge-router' }, 'Edge router');

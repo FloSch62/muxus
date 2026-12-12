@@ -230,10 +230,11 @@ export const SourceControlPanel = memo(function SourceControlPanel({ shown }: { 
     });
   };
 
-  // A comparison opens beside the session's files, as VS Code opens a change.
-  const openDiff = (scope: SourceControlScope, root: string, request: DiffRequest) => {
+  // A comparison opens beside the session's files, as VS Code opens a change:
+  // in a tab the next one takes over, until a double-click keeps it.
+  const openDiff = (scope: SourceControlScope, root: string, request: DiffRequest, keep = false) => {
     const store = useTabsStore.getState();
-    store.openEditor(scope.tabId, diffTabPath({ target: scope.target, root, request }));
+    store.openEditor(scope.tabId, diffTabPath({ target: scope.target, root, request }), !keep);
     store.activate(scope.tabId);
   };
   const openFile = (scope: SourceControlScope, root: string, path: string) => {
@@ -299,7 +300,7 @@ export const SourceControlPanel = memo(function SourceControlPanel({ shown }: { 
               isOpen={isOpen}
               toggleFold={toggleFold}
               onMenu={openMenu}
-              onDiff={(root, items, at) => openDiff(scope, root, items[at]!)}
+              onDiff={(root, items, at, keep) => openDiff(scope, root, items[at]!, keep)}
               onOpenFile={(root, path) => openFile(scope, root, path)}
               onCopy={copy}
             />
@@ -650,7 +651,7 @@ function ScopeSection({
   isOpen: (key: string) => boolean;
   toggleFold: (key: string) => void;
   onMenu: (event: MouseEvent, items: MenuState['items']) => void;
-  onDiff: (root: string, items: DiffRequest[], index: number) => void;
+  onDiff: (root: string, items: DiffRequest[], index: number, keep?: boolean) => void;
   onOpenFile: (root: string, path: string) => void;
   onCopy: (text: string, what: string) => void;
 }) {
@@ -691,7 +692,7 @@ function ScopeSection({
           isOpen={isOpen}
           toggleFold={toggleFold}
           onMenu={onMenu}
-          onDiff={(items, index) => onDiff(repo.root, items, index)}
+          onDiff={(items, index, keep) => onDiff(repo.root, items, index, keep)}
           onOpenFile={(path) => onOpenFile(repo.root, path)}
           onCopy={onCopy}
         />
@@ -746,7 +747,7 @@ function RepositorySection({
   isOpen: (key: string) => boolean;
   toggleFold: (key: string) => void;
   onMenu: (event: MouseEvent, items: MenuState['items']) => void;
-  onDiff: (items: DiffRequest[], index: number) => void;
+  onDiff: (items: DiffRequest[], index: number, keep?: boolean) => void;
   onOpenFile: (path: string) => void;
   onCopy: (text: string, what: string) => void;
 }) {
@@ -827,6 +828,7 @@ function RepositorySection({
                           change={change}
                           depth={depth + 2}
                           onOpen={at >= 0 ? () => onDiff(diffs, at) : undefined}
+                          onKeep={at >= 0 ? () => onDiff(diffs, at, true) : undefined}
                           onOpenFile={
                             change.kind !== 'deleted' && canDiff(change)
                               ? () => onOpenFile(change.path)
@@ -893,6 +895,7 @@ const ChangeRow = memo(function ChangeRow({
   root,
   windows,
   onOpen,
+  onKeep,
   onOpenFile,
   onMenu,
   onCopy,
@@ -902,6 +905,8 @@ const ChangeRow = memo(function ChangeRow({
   root: string;
   windows: boolean;
   onOpen?: () => void;
+  /** Keep the comparison a click opened: its tab is otherwise the next one's. */
+  onKeep?: () => void;
   onOpenFile?: () => void;
   onMenu: (event: MouseEvent, items: MenuState['items']) => void;
   onCopy: (text: string, what: string) => void;
@@ -951,6 +956,7 @@ const ChangeRow = memo(function ChangeRow({
         role="treeitem"
         dense
         onClick={onOpen ?? onOpenFile}
+        onDoubleClick={onKeep}
         onContextMenu={menu}
         sx={[
           treeRowSx(depth, undefined),
@@ -1115,7 +1121,7 @@ function HistorySection({
   isOpen: (key: string) => boolean;
   toggleFold: (key: string) => void;
   onMenu: (event: MouseEvent, items: MenuState['items']) => void;
-  onDiff: (items: DiffRequest[], index: number) => void;
+  onDiff: (items: DiffRequest[], index: number, keep?: boolean) => void;
   onCopy: (text: string, what: string) => void;
 }) {
   const open = isOpen(foldKey);
@@ -1166,7 +1172,7 @@ function HistoryRow({
   open: boolean;
   onToggle: () => void;
   onMenu: (event: MouseEvent, items: MenuState['items']) => void;
-  onDiff: (items: DiffRequest[], index: number) => void;
+  onDiff: (items: DiffRequest[], index: number, keep?: boolean) => void;
   onCopy: (text: string, what: string) => void;
 }) {
   // What a commit changed never changes, so it is read once, when first opened.
@@ -1252,6 +1258,7 @@ function HistoryRow({
                 root={repo.root}
                 windows={scope.local && /^[A-Za-z]:/.test(repo.root)}
                 onOpen={at >= 0 ? () => onDiff(diffs, at) : undefined}
+                onKeep={at >= 0 ? () => onDiff(diffs, at, true) : undefined}
                 onMenu={onMenu}
                 onCopy={onCopy}
               />

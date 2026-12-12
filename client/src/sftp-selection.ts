@@ -2,9 +2,9 @@ import type { SftpEntry } from '@muxus/shared';
 
 /**
  * Multi-selection in the file browser, kept free of React so it can be
- * tested. It works like a file manager: a click selects one entry, Ctrl-click
- * (Command-click on macOS) adds or removes one, and Shift-click selects the
- * run from the entry clicked last. As in the host tree, the run is re-derived
+ * tested. It works like a file manager: a click selects one entry (and opens
+ * it, where a single click opens), Ctrl-click (Command-click on macOS) adds
+ * or removes one, and Shift-click selects the run from the entry clicked last. As in the host tree, the run is re-derived
  * from what was selected around that anchor, so moving the Shift-click back
  * shrinks it again.
  */
@@ -26,6 +26,38 @@ export function sftpSelectGesture(
   // Ctrl-click is the secondary click on macOS.
   if (isMac ? event.metaKey : event.ctrlKey) return 'toggle';
   return 'only';
+}
+
+/** What a click does to an entry: open it, only select it, or nothing at all. */
+export type FileClickOutcome = 'open' | 'select' | 'ignore';
+
+/**
+ * What a click does where a single click opens. `clicks` is the click
+ * event's `detail`: 1 and 2 for the two clicks of a double-click. `opens` is
+ * whether a click opens this entry at all: a folder, or a file the editor in
+ * reach takes.
+ *
+ * Ctrl/Cmd-click and Shift-click select, as they do where a double-click
+ * opens. The rest of a double-click does nothing: the entry is open already,
+ * and once a folder has opened, the pointer is over an entry of that folder.
+ */
+export function fileClickOutcome(
+  clicks: number,
+  gesture: SftpSelectGesture,
+  opens: boolean,
+): FileClickOutcome {
+  if (gesture !== 'only' || !opens) return 'select';
+  return clicks > 1 ? 'ignore' : 'open';
+}
+
+/**
+ * Whether a double-click opens an entry where a single click opens. A folder
+ * was opened by the first of the two clicks. A file is opened for good, which
+ * keeps the one the first click only showed, but only when both clicks were on
+ * it: the first may have opened the folder it is in.
+ */
+export function doubleClickOpensFile(folder: boolean, bothClicksOnIt: boolean): boolean {
+  return !folder && bothClicksOnIt;
 }
 
 /** Apply a click on `name`; `order` is the listing as shown. */

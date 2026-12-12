@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { isKeptTarget, type SessionProfile, type WorkspaceLayoutV1 } from '@muxus/shared';
 import { isTerminalProfile } from '@muxus/shared';
 import type { ReattachMode } from '../connection-recovery.js';
+import { closeEditorTab, openEditorTab, type EditorTabs } from '../editor-tabs.js';
 import { SESSIONS_PANEL_LABEL } from '../panel-names.js';
 import type { SftpPlace } from '../sftp-panel-state.js';
 import {
@@ -60,6 +61,8 @@ interface TabBase {
   /** Files open in the Monaco workspace attached to this session. */
   editorPaths: string[];
   activeEditorPath?: string;
+  /** The open file that is only being looked at: the next one opened by a single click takes its tab. */
+  previewEditorPath?: string;
   /** The terminal is in front of its open files, which stay loaded behind it. */
   terminalShown?: boolean;
   /** Durable server-side history state for this live tab. */
@@ -251,7 +254,10 @@ interface TabsState {
   /** Keep the layout as it is: new tabs join the focused pane again. */
   stopTiling: () => void;
   requestSearch: () => void;
-  openEditor: (tabId: string, path: string) => void;
+  /** Open a file beside the session; as a `preview`, in the tab of the file last opened that way. */
+  openEditor: (tabId: string, path: string, preview?: boolean) => void;
+  /** Keep the file that is only being looked at, as an edit or a double-click does. */
+  keepEditor: (tabId: string, path: string) => void;
   activateEditor: (tabId: string, path: string) => void;
   closeEditor: (tabId: string, path: string) => void;
   /** Bring a session's terminal in front of its open files without closing them. */
@@ -325,6 +331,11 @@ function reconnectPatch(
   };
 }
 const initialPane = (): PaneLeaf => ({ id: newId('pane'), type: 'pane', activeTabId: null });
+
+/** The files open beside a session, as the editor strip's rules know them. */
+function editorTabs(tab: TabBase): EditorTabs {
+  return { paths: tab.editorPaths, active: tab.activeEditorPath, preview: tab.previewEditorPath };
+}
 const initial = initialPane();
 
 /**
@@ -609,6 +620,7 @@ export const useTabsStore = create<TabsState>()((set, get) => {
           searchRequest: 0,
           editorPaths: [],
           activeEditorPath: undefined,
+          previewEditorPath: undefined,
           terminalShown: undefined,
           loggingEnabled: undefined,
           sessionLogId: undefined,
@@ -936,19 +948,30 @@ export const useTabsStore = create<TabsState>()((set, get) => {
         tab.id === state.activeId ? { ...tab, searchRequest: tab.searchRequest + 1 } : tab,
       ),
     })),
-  openEditor: (tabId, path) =>
+  openEditor: (tabId, path, preview = false) =>
     set((state) => ({
-      tabs: state.tabs.map((tab) =>
-        tab.id === tabId && tab.profile
-          ? {
-              ...tab,
-              editorPaths: tab.editorPaths.includes(path) ? tab.editorPaths : [...tab.editorPaths, path],
-              activeEditorPath: path,
-              terminalShown: false,
-            }
-          : tab,
-      ),
+      tabs: state.tabs.map((tab) => {
+        if (tab.id !== tabId || !tab.profile) return tab;
+        const opened = openEditorTab(editorTabs(tab), path, preview);
+        return {
+          ...tab,
+          editorPaths: opened.paths,
+          activeEditorPath: opened.active,
+          previewEditorPath: opened.preview,
+          terminalShown: false,
+        };
+      }),
     })),
+  keepEditor: (tabId, path) =>
+    set((state) =>
+      state.tabs.some((tab) => tab.id === tabId && tab.previewEditorPath === path)
+        ? {
+            tabs: state.tabs.map((tab) =>
+              tab.id === tabId ? { ...tab, previewEditorPath: undefined } : tab,
+            ),
+          }
+        : state,
+    ),
   activateEditor: (tabId, path) =>
     set((state) => ({
       tabs: state.tabs.map((tab) =>
@@ -961,17 +984,13 @@ export const useTabsStore = create<TabsState>()((set, get) => {
     set((state) => {
       const tabs = state.tabs.map((tab) => {
         if (tab.id !== tabId || !tab.editorPaths.includes(path)) return tab;
-        const index = tab.editorPaths.indexOf(path);
-        const editorPaths = tab.editorPaths.filter((candidate) => candidate !== path);
-        const activeEditorPath =
-          tab.activeEditorPath === path
-            ? editorPaths[Math.min(index, editorPaths.length - 1)]
-            : tab.activeEditorPath;
+        const closed = closeEditorTab(editorTabs(tab), path);
         return {
           ...tab,
-          editorPaths,
-          activeEditorPath,
-          terminalShown: editorPaths.length > 0 && tab.terminalShown,
+          editorPaths: closed.paths,
+          activeEditorPath: closed.active,
+          previewEditorPath: closed.preview,
+          terminalShown: closed.paths.length > 0 && tab.terminalShown,
         };
       });
       return {
@@ -1046,6 +1065,7 @@ export const useTabsStore = create<TabsState>()((set, get) => {
           searchRequest: 0,
           editorPaths: [],
           activeEditorPath: undefined,
+          previewEditorPath: undefined,
           terminalShown: undefined,
           loggingEnabled: undefined,
           sessionLogId: undefined,

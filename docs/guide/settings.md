@@ -179,6 +179,12 @@ fail. See [Program status](tabs-and-panes.md#program-status).
 the local terminal rows follow the same choice, and ++enter++ opens either way. See
 [Opening with a double-click](hosts.md#opening-with-a-double-click).
 
+**Open files and folders with** chooses the same for the [file browser](files.md): a
+**Single click** (the default) or a **Double-click**. With a single click, a file opens in
+a temporary tab that the next file takes over, and a double-click keeps it. With a
+double-click, a click only selects. See
+[Opening with a double-click](files.md#opening-with-a-double-click).
+
 **Find containers, clusters and VMs** is on by default. Muxus asks `docker`, `podman`,
 `kubectl`, `pvesh` and `virsh` what runs on this computer when the window opens, and on
 an SSH host when a session to it connects, and marks it beside the host in the sidebar.

@@ -26,6 +26,13 @@ export function isFileBrowserView(value: unknown): value is FileBrowserView {
   return FILE_BROWSER_VIEWS.includes(value as FileBrowserView);
 }
 
+/** The click that opens a file or folder; with a double-click, a single click selects. */
+export type FileOpenGesture = 'click' | 'double-click';
+
+export function isFileOpenGesture(value: unknown): value is FileOpenGesture {
+  return value === 'click' || value === 'double-click';
+}
+
 export function isGridView(view: FileBrowserView): view is 'icons' | 'large-icons' {
   return view === 'icons' || view === 'large-icons';
 }

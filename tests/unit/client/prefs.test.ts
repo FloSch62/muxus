@@ -323,6 +323,27 @@ describe('sidebar open gesture preference', () => {
   });
 });
 
+describe('file browser open gesture preference', () => {
+  it('opens files and folders on a single click by default, also for preferences saved before it existed', () => {
+    const initial = usePrefsStore.getInitialState();
+    expect(initial.fileBrowserOpenGesture).toBe('click');
+    expect(mergePersistedPrefs({ sftpPanelWidth: 420 }, initial).fileBrowserOpenGesture).toBe('click');
+  });
+
+  it.each(['click', 'double-click'] as const)(
+    'keeps the valid %s gesture during migration',
+    (fileBrowserOpenGesture) => {
+      expect(migratePrefsState({ fileBrowserOpenGesture }, 18)).toEqual({ fileBrowserOpenGesture });
+    },
+  );
+
+  it('drops a malformed persisted gesture', () => {
+    expect(migratePrefsState({ fileBrowserOpenGesture: 'hover', monoFontSize: 16 }, 18)).toEqual({
+      monoFontSize: 16,
+    });
+  });
+});
+
 describe('file browser hidden files preference', () => {
   it('lists hidden files by default, also for preferences saved before it existed', () => {
     const initial = usePrefsStore.getInitialState();

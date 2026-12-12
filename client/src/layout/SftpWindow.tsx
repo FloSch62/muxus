@@ -5,9 +5,11 @@ import Stack from '@mui/material/Stack';
 import Toolbar from '@mui/material/Toolbar';
 import Typography from '@mui/material/Typography';
 import { LOCAL_FILES_CONNECTION, type AppWindowLaunch } from '@muxus/shared';
+import { closeEditorTab, keepEditorTab, NO_EDITOR_TABS, openEditorTab } from '../editor-tabs.js';
 import { requestCloseRemoteEditor } from '../editor/remote-editor-registry.js';
 import { PanelResizeHandle } from '../components/PanelResizeHandle.js';
 import { loadRemoteEditorWorkspace, loadSftpPanel } from '../lazy-features.js';
+import { lazyReady } from '../lazy-ready.js';
 import {
   clampSftpPanelWidth,
   DEFAULT_SFTP_PANEL_WIDTH,
@@ -20,17 +22,15 @@ import { layout } from '../theme.js';
 const SftpPanel = lazy(() =>
   loadSftpPanel().then((module) => ({ default: module.SftpPanel })),
 );
-const RemoteEditorWorkspace = lazy(() =>
-  loadRemoteEditorWorkspace().then((module) => ({ default: module.RemoteEditorWorkspace })),
-);
+const RemoteEditorWorkspace = lazyReady(loadRemoteEditorWorkspace, (module) => module.RemoteEditorWorkspace);
 
 type SftpLaunch = Extract<AppWindowLaunch, { kind: 'sftp' }>;
 
 /** Standalone file-browser window attached to the source tab's transport. */
 export function SftpWindow({ launch }: { launch: SftpLaunch }) {
   const editorId = useRef(`sftp-window-${launch.connId}`);
-  const [editorPaths, setEditorPaths] = useState<string[]>([]);
-  const [activePath, setActivePath] = useState<string>();
+  const [editorTabs, setEditorTabs] = useState(NO_EDITOR_TABS);
+  const editorPaths = editorTabs.paths;
   const [listWidth, setListWidth] = useState(DEFAULT_SFTP_PANEL_WIDTH);
   const listRef = useRef<HTMLDivElement>(null);
 
@@ -52,19 +52,9 @@ export function SftpWindow({ launch }: { launch: SftpLaunch }) {
     [],
   );
 
-  const openFile = (path: string) => {
-    setEditorPaths((current) => (current.includes(path) ? current : [...current, path]));
-    setActivePath(path);
-  };
-
-  const closeFile = (path: string) => {
-    const index = editorPaths.indexOf(path);
-    const next = editorPaths.filter((candidate) => candidate !== path);
-    setEditorPaths(next);
-    setActivePath((active) =>
-      active === path ? next[Math.min(index, next.length - 1)] : active,
-    );
-  };
+  const openFile = (path: string, preview?: boolean) =>
+    setEditorTabs((current) => openEditorTab(current, path, preview));
+  const closeFile = (path: string) => setEditorTabs((current) => closeEditorTab(current, path));
 
   return (
     <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
@@ -132,9 +122,12 @@ export function SftpWindow({ launch }: { launch: SftpLaunch }) {
                 tabId={editorId.current}
                 sourceKind="sftp"
                 connId={launch.connId}
+                hostLabel={launch.title}
                 paths={editorPaths}
-                activePath={activePath}
-                onActivate={setActivePath}
+                activePath={editorTabs.active}
+                previewPath={editorTabs.preview}
+                onActivate={(path) => setEditorTabs((current) => ({ ...current, active: path }))}
+                onKeep={(path) => setEditorTabs((current) => keepEditorTab(current, path))}
                 onClose={closeFile}
               />
             </Box>

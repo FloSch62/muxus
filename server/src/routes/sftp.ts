@@ -166,12 +166,21 @@ export function registerSftpRoutes(
       const lease = await acquireSftp(req);
       releaseLease = once(lease.release);
       const file = requirePath(req);
-      const stat = await lease.sftp.stat(file);
-      const etag = downloadEtag(lease.connection, file, stat);
-      const start = etag && stat.size !== undefined ? rangeStart(req, etag, stat.size) : 0;
       // Opened before anything is sent, so a file the user may not read is
       // answered with that error instead of a dropped connection.
-      const handle = await lease.sftp.open(file, 'r');
+      const [stated, opened] = await statAndOpen(lease.sftp, file, 'stat');
+      if (stated.status === 'rejected' || opened.status === 'rejected') {
+        if (opened.status === 'fulfilled') {
+          // The session is kept until the file is closed again.
+          closeUnread(lease.sftp, opened.value, releaseLease);
+          releaseLease = undefined;
+        }
+        throw stated.status === 'rejected' ? stated.reason : (opened as PromiseRejectedResult).reason;
+      }
+      const stat = stated.value;
+      const handle = opened.value;
+      const etag = downloadEtag(lease.connection, file, stat);
+      const start = etag && stat.size !== undefined ? rangeStart(req, etag, stat.size) : 0;
       const stream = lease.sftp.createReadStream(handle, { start });
       // Streaming outlives the route handler. Keep the SFTP lease until the
       // remote stream or HTTP response closes so a closed terminal tab cannot
@@ -231,38 +240,58 @@ export function registerSftpRoutes(
   });
 
   app.get('/api/sftp/:connId/file', async (req, reply) => {
+    let lease: Awaited<ReturnType<typeof acquireSftp>> | undefined;
+    let handle: Buffer | undefined;
     try {
-      return await withSftp(req, async (sftp) => {
-        const file = requirePath(req);
-        const attrs = await sftp.lstat(file);
-        if (attrs.isDirectory()) throw new HttpProblem(400, 'cannot edit a directory');
-        if (attrs.isSymbolicLink()) {
-          throw new HttpProblem(409, 'open the symbolic link target explicitly', 'SFTP_EDITOR_SYMLINK');
-        }
-        if ((attrs.size ?? 0) > MAX_EDITOR_BYTES) {
-          throw new HttpProblem(413, `files larger than ${formatBytes(MAX_EDITOR_BYTES)} cannot be opened in the editor`);
-        }
-        const bytes = await readBounded(sftp, file, MAX_EDITOR_BYTES);
-        if (bytes.includes(0)) {
-          throw new HttpProblem(415, 'this appears to be a binary file and cannot be opened as text');
-        }
-        let content: string;
-        try {
-          content = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-        } catch {
-          throw new HttpProblem(415, 'the remote editor currently supports UTF-8 text files');
-        }
-        const response: SftpFileResponse = {
-          path: file,
-          content,
-          size: bytes.length,
-          mtimeMs: attrs.mtime ? attrs.mtime * 1000 : undefined,
-          mode: attrs.mode === undefined ? undefined : attrs.mode & 0o7777,
-        };
-        return response;
-      });
+      lease = await acquireSftp(req);
+      const { sftp } = lease;
+      const file = requirePath(req);
+      const [stated, opened] = await statAndOpen(sftp, file, 'lstat');
+      if (opened.status === 'fulfilled') handle = opened.value;
+      // What the file is decides first, as it did when it was asked about before it was opened.
+      if (stated.status === 'rejected') throw stated.reason;
+      const attrs = stated.value;
+      if (attrs.isDirectory()) throw new HttpProblem(400, 'cannot edit a directory');
+      if (attrs.isSymbolicLink()) {
+        throw new HttpProblem(409, 'open the symbolic link target explicitly', 'SFTP_EDITOR_SYMLINK');
+      }
+      if ((attrs.size ?? 0) > MAX_EDITOR_BYTES) {
+        throw new HttpProblem(
+          413,
+          `files larger than ${formatBytes(MAX_EDITOR_BYTES)} cannot be opened in the editor`,
+          'EDITOR_FILE_TOO_LARGE',
+        );
+      }
+      if (opened.status === 'rejected') throw opened.reason;
+      const bytes = await readBounded(sftp, opened.value, MAX_EDITOR_BYTES);
+      if (bytes.includes(0)) {
+        throw new HttpProblem(
+          415,
+          'this appears to be a binary file and cannot be opened as text',
+          'EDITOR_BINARY_FILE',
+        );
+      }
+      let content: string;
+      try {
+        content = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+      } catch {
+        throw new HttpProblem(415, 'the remote editor currently supports UTF-8 text files', 'EDITOR_NOT_UTF8');
+      }
+      const response: SftpFileResponse = {
+        path: file,
+        content,
+        size: bytes.length,
+        mtimeMs: attrs.mtime ? attrs.mtime * 1000 : undefined,
+        mode: attrs.mode === undefined ? undefined : attrs.mode & 0o7777,
+      };
+      return response;
     } catch (err) {
       return sendError(reply, err);
+    } finally {
+      // The editor has its answer: closing the file is a round trip it does
+      // not wait for, and the session is kept until that is done.
+      if (lease && handle) closeUnread(lease.sftp, handle, lease.release);
+      else lease?.release();
     }
   });
 
@@ -577,16 +606,39 @@ async function resolveLinkTargets(sftp: SftpClient, directory: string, entries: 
   await Promise.all(Array.from({ length: Math.min(LINK_TARGET_CONCURRENCY, links.length) }, follow));
 }
 
-async function readBounded(sftp: SftpClient, file: string, maxBytes: number): Promise<Buffer> {
+/**
+ * Ask what a file is and open it at once. On a slow link every answer waited
+ * for is a round trip, and neither question needs the other's answer. Both
+ * outcomes are returned: the caller decides which failure counts, and closes
+ * a file it then does not read.
+ */
+function statAndOpen(sftp: SftpClient, file: string, question: 'stat' | 'lstat') {
+  return Promise.allSettled([sftp[question](file), sftp.open(file, 'r')] as const);
+}
+
+/** Close an open file without anybody waiting for it; `then` runs once that is settled. */
+function closeUnread(sftp: SftpClient, handle: Buffer, then?: () => void): void {
+  void sftp
+    .closeHandle(handle)
+    .catch(() => undefined)
+    .finally(() => then?.());
+}
+
+/** Read an open file whole, up to `maxBytes`. The caller closes it. */
+async function readBounded(sftp: SftpClient, handle: Buffer, maxBytes: number): Promise<Buffer> {
   const chunks: Buffer[] = [];
   let total = 0;
-  const stream = sftp.createReadStream(await sftp.open(file, 'r'));
+  const stream = sftp.createReadStream(handle, { autoClose: false });
   for await (const chunk of stream) {
     const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as Uint8Array);
     total += bytes.length;
     if (total > maxBytes) {
       stream.destroy();
-      throw new HttpProblem(413, `files larger than ${formatBytes(maxBytes)} cannot be opened in the editor`);
+      throw new HttpProblem(
+        413,
+        `files larger than ${formatBytes(maxBytes)} cannot be opened in the editor`,
+        'EDITOR_FILE_TOO_LARGE',
+      );
     }
     chunks.push(bytes);
   }

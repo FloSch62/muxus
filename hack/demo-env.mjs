@@ -535,6 +535,10 @@ function startSshd(host, keys, hostMap) {
   };
 
   const server = new Server({ hostKeys: [keys.host.private] }, (client) => {
+    // As sshd does for an interactive session. Without it every SFTP reply
+    // waits out a delayed ACK, about 40 ms, and the sandbox shows a file
+    // browser slower than any real server makes it.
+    client.setNoDelay(true);
     client.on('authentication', (ctx) => {
       if (host.auth === 'keyboard-interactive') {
         // The bastion asks for a code, so the interactive-auth dialog has
