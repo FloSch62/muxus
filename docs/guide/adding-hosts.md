@@ -172,7 +172,11 @@ Two per-host overrides of the global [settings](settings.md):
 Muxus does not request SFTP unless its initial probe identifies a supported Unix shell. If a
 console server disconnects when it sees even that probe, Muxus reconnects once in plain-console
 mode and remembers the compatibility choice until the app restarts. No manual setting is required
-for the session to connect.
+for the session to connect. A host that has answered the probe since the app started is not
+taken for a console server: when the network drops its connection while a session starts, that
+session fails like any other lost connection, and the next one gets its shell integration. When
+such a host is slow to answer because the network stalled, Muxus waits for the answer for up to
+a minute before it opens the shell without integration.
 
 For known-sensitive SSH console servers and network appliances, **Enable console compatibility
 mode** skips the initial probe as well, and stops sending `SendEnv`/`SetEnv` values that these

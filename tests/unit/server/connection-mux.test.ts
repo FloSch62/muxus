@@ -45,7 +45,10 @@ interface ServerStats {
  */
 function startServer(opts: {
   maxShellsPerConnection?: number;
+  /** Read at each exec, so a test can turn it on for a later connection. */
   disconnectOnExec?: boolean;
+  /** What an exec prints before it ends, as a host that runs the shell probe does. */
+  execOutput?: string;
   rejectPty?: boolean;
   /** Console servers that only serve interactive terminals reject shells with no pty. */
   requirePty?: boolean;
@@ -103,6 +106,7 @@ function startServer(opts: {
             return;
           }
           const stream = acceptExec();
+          if (opts.execOutput) stream.write(opts.execOutput);
           stream.exit(0);
           stream.end();
         });
@@ -843,6 +847,45 @@ describe('SSH connection multiplexing', () => {
     await expect(second.lease.connection.sftp()).rejects.toThrow(
       'SFTP is disabled for this host.',
     );
+  }, 15_000);
+
+  it('keeps integration for a host that ran the probe when a later connection is lost in setup', async () => {
+    // A host that answered the probe is no console server. When the network
+    // cuts a later connection off, falling back to plain-console mode for
+    // the rest of the run would cost every new shell its integration.
+    const serverOptions = {
+      disconnectOnExec: false,
+      // A shell Muxus does not integrate: the probe is answered, the shell stays plain.
+      execOutput: '__MUXUS_SHELL__=/usr/bin/fish\n__MUXUS_HOME__=/home/tester\n',
+    };
+    const started = await startServer(serverOptions);
+    server = started.server;
+    const configFile = path.join(tmp, `ssh_config-known-host-${knownHostsCounter}`);
+    writeFileSync(
+      configFile,
+      ['Host box', '  HostName 127.0.0.1', '  User tester', `  Port ${started.port}`].join('\n'),
+    );
+    manager = makeManager(configFile);
+    const target: SshProfile = { kind: 'ssh', target: 'box', passwordOnly: true };
+
+    const first = await manager.connectShell(target, makeIo().io, 80, 24, 'xterm-256color');
+    expect(first.lease.connection.ranCommand()).toBe(true);
+    first.stream.close();
+    first.lease.release();
+
+    serverOptions.disconnectOnExec = true;
+    await expect(
+      manager.connectShell(target, makeIo().io, 80, 24, 'xterm-256color'),
+    ).rejects.toThrow('The SSH connection was lost while the shell was starting');
+    // No third connection: nothing was redialed in plain-console mode.
+    expect(started.stats).toMatchObject({ connections: 2, shells: 1 });
+
+    serverOptions.disconnectOnExec = false;
+    const next = await manager.connectShell(target, makeIo().io, 80, 24, 'xterm-256color');
+    expect(next.transport).toBe('new');
+    expect(next.lease.connection.sftpAvailable).toBe(true);
+    expect(next.lease.connection.ranCommand()).toBe(true);
+    expect(started.stats).toMatchObject({ connections: 3, execs: 3, shells: 2 });
   }, 15_000);
 
   it('does not share transports between disable-SFTP and console modes', async () => {

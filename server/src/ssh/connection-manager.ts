@@ -376,6 +376,13 @@ export class SshConnectionManager {
   >();
   /** Dial plans whose optional integration setup killed the remote transport; reset on app restart. */
   private readonly automaticPlainShellKeys = new Set<string>();
+  /**
+   * Dial plans that opened a shell on a host that answered the shell probe;
+   * reset on app restart. Such a host runs commands and lived through the
+   * setup. When it is silent later, or its connection ends while a shell is
+   * set up, the network is the cause, and no reason to give up on integration.
+   */
+  private readonly shellProbeAnswered = new Set<string>();
   private readonly loadConfig: () => ConfigDocument;
   private readonly vault: PasswordVault | undefined;
   private readonly savedSshProfile: ((id: string) => SshProfile | undefined) | undefined;
@@ -925,6 +932,7 @@ export class SshConnectionManager {
     } catch (err) {
       lease.release();
       if (err instanceof RemoteShellTransportLostError) {
+        this.throwIfNetworkLost(lease, err);
         return this.retryPlainShell(profile, io, cols, rows, term, lease, 'new', err, backspaceKey);
       }
       if (!lease.reused) throw err;
@@ -947,6 +955,7 @@ export class SshConnectionManager {
       } catch (retryErr) {
         dedicated.release();
         if (retryErr instanceof RemoteShellTransportLostError) {
+          this.throwIfNetworkLost(dedicated, retryErr);
           return this.retryPlainShell(
             profile,
             io,
@@ -1031,6 +1040,23 @@ export class SshConnectionManager {
         'This server refused X11 forwarding. It needs "X11Forwarding yes" in sshd_config and xauth installed.',
       );
     }
+  }
+
+  /**
+   * A connection that ends while a shell is set up means a server that
+   * rejects shell integration only on a host not known to run commands. One
+   * that answered the probe before was cut off by the network, so its session
+   * fails like any other lost connection, and the next one is set up in full.
+   */
+  private throwIfNetworkLost(failed: MuxedConnectionLease, error: RemoteShellTransportLostError): void {
+    const { connection } = failed;
+    if (!this.shellProbeAnswered.has(connection.muxKey)) return;
+    const reason = this.closeReasons.get(connection.transport) ?? error.transportError?.message;
+    this.log.info(
+      { host: connection.host, err: error.transportError ?? error },
+      'ssh connection lost while a shell was starting on a host that runs commands',
+    );
+    throw new Error(`The SSH connection was lost while the shell was starting${reason ? `: ${reason}` : '.'}`);
   }
 
   private async retryPlainShell(
@@ -1215,7 +1241,11 @@ export class SshConnectionManager {
     const closeListeners = new Set<(reason?: string) => void>();
     const postAuthSettled = Promise.all(postAuth).then(() => undefined);
     let sftpPromise: Promise<SftpClient> | undefined;
-    const shellProbe: ShellProbeMemo = { ranCommand: false, execRefused: false };
+    const shellProbe: ShellProbeMemo = {
+      ranCommand: false,
+      execRefused: false,
+      knownToAnswer: this.shellProbeAnswered.has(key),
+    };
     let probeUnanswered = false;
     let closed = false;
     let ending = false;
@@ -1294,7 +1324,11 @@ export class SshConnectionManager {
           : pty && !disableSftp
             ? await openRemoteShell(transport, getSftp, { ...options, pty }, cwd, shellProbe)
             : await openPlainShell(transport, options, consoleCompatibility);
-        if (probed && !shellProbe.ranCommand) probeUnanswered = true;
+        if (probed) {
+          if (!shellProbe.ranCommand) probeUnanswered = true;
+          if (shellProbe.knownToAnswer) this.shellProbeAnswered.add(key);
+          else this.shellProbeAnswered.delete(key);
+        }
         if (x11Request && !channel.x11Forwarded) {
           // Like ssh(1), a refused x11-req costs X11, not the session.
           x11!.markRefused();

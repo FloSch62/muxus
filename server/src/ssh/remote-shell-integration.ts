@@ -12,6 +12,13 @@ import { SHELL_CWD_REPORT, ZSHENV, ZSHRC } from '../local/shell-integration.js';
 
 const SHELL_PROBE = `command printf '\\n__MUXUS_SHELL__=%s\\n__MUXUS_ZDOTDIR__=%s\\n__MUXUS_HOME__=%s\\n' "\${SHELL-}" "\${ZDOTDIR-}" "\${HOME-}"`;
 const PROBE_TIMEOUT_MS = 5_000;
+/**
+ * How long a host that is known to answer the probe may stay silent. Such a
+ * host has not started to swallow commands: the network has stalled, and the
+ * answer comes once it is back. Only after this long does a shell open
+ * without integration.
+ */
+const KNOWN_HOST_PROBE_TIMEOUT_MS = 60_000;
 const MAX_PROBE_OUTPUT = 8 * 1024;
 
 const ZPROFILE = `# Preserve login-zsh startup while ZDOTDIR points at the Muxus shim.
@@ -98,10 +105,14 @@ export class RemoteShellTransportLostError extends Error {
  * `execRefused`: it answered the probe's exec with failure. Nokia SR OS then
  * holds that channel's slot until the connection closes, so later shells on
  * the transport skip the probe instead of spending another slot on it.
+ * `knownToAnswer`: the host answered the probe, on this connection or on an
+ * earlier one, so its silence is waited out as a stalled network. It is
+ * cleared when the host stays silent through that wait as well.
  */
 export interface ShellProbeMemo {
   ranCommand: boolean;
   execRefused: boolean;
+  knownToAnswer?: boolean;
 }
 
 /**
@@ -227,13 +238,21 @@ async function probeShell(
       settled = true;
       clearTimeout(timer);
       // Any shell printed the marker, even one Muxus does not integrate.
-      if (memo && /^__MUXUS_SHELL__=/m.test(output)) memo.ranCommand = true;
+      if (memo && /^__MUXUS_SHELL__=/m.test(output)) {
+        memo.ranCommand = true;
+        memo.knownToAnswer = true;
+      }
       resolve(parseShellProbe(output));
     };
-    const timer = setTimeout(() => {
-      channel.destroy();
-      finish();
-    }, PROBE_TIMEOUT_MS);
+    const timer = setTimeout(
+      () => {
+        // Silent through the longer wait too: whatever it was, it answers no more.
+        if (memo) memo.knownToAnswer = false;
+        channel.destroy();
+        finish();
+      },
+      memo?.knownToAnswer ? KNOWN_HOST_PROBE_TIMEOUT_MS : PROBE_TIMEOUT_MS,
+    );
     timer.unref();
     channel.on('data', (chunk: Buffer | string) => {
       if (output.length < MAX_PROBE_OUTPUT) output += chunk.toString();

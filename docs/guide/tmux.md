@@ -199,7 +199,12 @@ Muxus is one more client of the session, and the others keep working:
   a tab every key goes to the program, and scrolling back, selecting and searching are
   Muxus's.
 - Programs see the terminal tmux gives them (`TERM` is tmux's), and what they ask the
-  terminal is answered by tmux.
+  terminal is answered by tmux. A shell that Muxus starts in tmux, in a new session,
+  window or pane, has `COLORTERM=truecolor` set, because a tab draws 24-bit colour
+  whatever tmux's `TERM` says. A shell started elsewhere keeps the environment it was
+  given. Some programs hold back to 256 colours whenever they run inside tmux, and have
+  a variable of their own that says more get through. Muxus sets the one it knows of for
+  the shells it starts.
 - The scrollback drawn when attaching is what tmux holds for the pane, which its
   `history-limit` decides.
 - A pane whose program ends is closed by tmux, and its tab says that it has ended. The
