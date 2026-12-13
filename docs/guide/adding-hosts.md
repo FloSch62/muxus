@@ -12,7 +12,7 @@ The SSH editor lets you choose where a new host lives:
   and `rsync` outside Muxus.
 
 New hosts start in OpenSSH config. To start them in Muxus app data instead, change
-**Settings → Behavior → Save new SSH hosts in**.
+**Settings → SSH → Save new SSH hosts in**.
 
 Presentation attributes such as folder, colour, icon, highlighting, logging policy and the
 [login sequence](#login-sequence) always live in the Muxus database.
@@ -193,7 +193,7 @@ terminal, exactly as `ssh` prints them.
 
 **Find containers, clusters and VMs** decides for this host whether Muxus lists its
 [containers and VMs](environments.md) while a session is connected: **Like Settings**
-(the default) follows the global switch in Settings → Behavior, **On** and **Off** override it.
+(the default) follows the global switch in Settings → Sidebar & files, **On** and **Off** override it.
 
 Any other keyword OpenSSH understands is entered here as free-form option/value pairs. The
 panel shows the **exact block** that will be written.

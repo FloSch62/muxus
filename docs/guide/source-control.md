@@ -89,7 +89,7 @@ Hosts that cannot run commands, such as routers, are never asked.
 
 ## Turning it off
 
-[Settings → Behavior](settings.md#behavior) → **Source control** has:
+[Settings → Sidebar & files](settings.md#sidebar-files) → **Source control** has:
 
 - **Show source control**: off, the view leaves the rail and git is never run.
 - **Read repositories on SSH hosts**: off, only this computer's folders are read.

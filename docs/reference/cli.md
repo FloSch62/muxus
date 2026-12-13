@@ -123,7 +123,7 @@ build uses Electron's per-app directory:
 
 Muxus-only SSH, Telnet, serial, RDP and VNC connection settings are stored there; OpenSSH-backed
 hosts remain in `~/.ssh/config`. Moving between the two builds is done with
-[backup and restore](../guide/settings.md#backup-data).
+[backup and restore](../guide/settings.md#backup-import).
 
 ## Workspace scripts
 

@@ -51,7 +51,7 @@ the way a session would, and lets go of that connection when the panel closes.
 
 ## When Muxus looks
 
-With **Settings → Behavior → Find containers, clusters and VMs** on (the default), Muxus
+With **Settings → Sidebar & files → Find containers, clusters and VMs** on (the default), Muxus
 looks at this computer when the window opens, and at an SSH host when a session to it
 connects. While the session stays connected it looks again every 30 seconds, or as often
 as **Refresh containers, clusters and VMs** says, so a lab you destroy in a terminal

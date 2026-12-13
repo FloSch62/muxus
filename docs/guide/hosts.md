@@ -12,7 +12,7 @@ back to the same file in place.
 
 ## Import from MobaXterm
 
-Open **Settings → Backup & data → Import sessions** to bring MobaXterm SSH, RDP and VNC
+Open **Settings → Backup & import → Import sessions** to bring MobaXterm SSH, RDP and VNC
 bookmarks into Muxus. On Windows, **Find sessions** reads bookmarks from the current user's local
 MobaXterm installation. On every platform, you can choose `MobaXterm.ini`, `.mxtsessions`,
 `.mobaconf` or a text export instead.
@@ -39,7 +39,7 @@ Muxus asks for credentials when you connect.
 
 In SecureCRT, choose **Tools → Export Settings**, include **Sessions** and **Button Bars**,
 and save the XML export. Excluding saved credentials, keys and session passwords there is
-recommended, since Muxus does not read them anyway. Then open **Settings → Backup & data →
+recommended, since Muxus does not read them anyway. Then open **Settings → Backup & import →
 SecureCRT import** in Muxus and choose that file. The review preserves nested folders,
 offers Muxus-only or OpenSSH storage for SSH sessions, and lets you select individual
 sessions and button bars, or keep and replace matching hosts and groups.
@@ -111,7 +111,7 @@ The folder shows that it follows a list with its own icon, and its tooltip says 
 list comes from and when it was last read. A red mark appears on it when the last check
 failed. Its right-click menu has **Refresh shared sessions**, **Edit shared sessions link…**
 and **Stop following…**, which deletes the hosts or keeps them as hosts of your own.
-**Settings → Backup & data → Shared sessions** lists every link with the same actions.
+**Settings → Backup & import → Shared sessions** lists every link with the same actions.
 
 The hosts are saved in Muxus app data, never in `ssh_config`, and you can edit them like
 any other. What you set on a host yourself stays: when its entry in the list changes, only
@@ -127,7 +127,7 @@ folder's [shared credentials](#shared-credentials).
 
 Renaming or moving the folder, or choosing another folder for the link, takes its hosts
 along. A host you move out of that folder stays where you put it unless the list moves it.
-Links are part of a [backup](settings.md#backup-data), so restoring one on another computer
+Links are part of a [backup](settings.md#backup-import), so restoring one on another computer
 goes on following the same lists.
 
 !!! info "What a list cannot set"
@@ -262,14 +262,14 @@ icon of the connection kind.
 
 The icon is drawn in the host's colour and follows the host everywhere: the sidebar, the
 hosts tab, the host's tabs and the quick launcher. Like the colour it is stored by Muxus,
-never in `ssh_config`, and it travels with [backups](settings.md#backup-data) and
+never in `ssh_config`, and it travels with [backups](settings.md#backup-import) and
 [shared session lists](#shared-sessions). To give several hosts the same icon, use the
 [bulk editor](#editing-several-hosts-at-once).
 
 ### Opening with a double-click
 
 To open hosts with a double-click instead, set **Open hosts with** to **Double-click** under
-**Settings → Behavior**. A single click then selects the host, as in a file manager:
+**Settings → Sidebar & files**. A single click then selects the host, as in a file manager:
 ++ctrl++ + click (++cmd++ + click on macOS) adds or removes one, ++shift++ + click selects
 the range from the last host clicked, and clicking empty space below the list clears the
 selection. A double-click connects, or lists the host's open tabs as above, and ++shift++ +
@@ -510,7 +510,7 @@ the [host editor](adding-hosts.md).
 
 The desktop app can open links such as `ssh://admin@10.0.0.1:2222` or `telnet://switch-01`
 from a browser, wiki, ticket or monitoring dashboard. Because this changes a system-wide
-default, it is opt-in: open **Settings → Behavior** and press **Use Muxus for ssh:// links**
+default, it is opt-in: open **Settings → SSH** and press **Use Muxus for ssh:// links**
 or **Use Muxus for telnet:// links**. Each row shows which program opens those links now.
 To hand them back, choose another program in the system's default-application settings.
 
