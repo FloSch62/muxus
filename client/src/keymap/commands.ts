@@ -217,7 +217,7 @@ export const KEY_COMMANDS: readonly KeyCommand[] = [
   },
   {
     id: 'pane.tabs',
-    title: 'Tabs',
+    title: 'Gather tabs into one pane',
     category: 'panes',
     defaultChords: [],
     keywords: ['arrange', 'layout', 'gather', 'merge', 'join', 'untile', 'single pane', 'one pane'],

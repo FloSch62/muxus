@@ -482,9 +482,13 @@ add('settings-x11', async () => {
   const page = await open();
   await page.locator('[aria-label="Settings"]').click();
   await wait(900);
-  await page.getByRole('tab', { name: 'X11 forwarding', exact: true }).click();
+  await page.getByRole('tab', { name: 'SSH', exact: true }).click();
   await wait(900);
-  await scrollDialogTop(page);
+  // X11 forwarding is a group of the SSH page: start the shot at its heading.
+  await page.getByRole('heading', { name: 'X11 forwarding', exact: true }).evaluate((heading) =>
+    heading.closest('section')?.scrollIntoView({ block: 'start' }),
+  );
+  await wait(300);
   await shot(page, 'settings-x11');
   await page.close_();
 });
@@ -493,7 +497,7 @@ add('settings-terminal', async () => {
   const page = await open();
   await page.locator('[aria-label="Settings"]').click();
   await wait(900);
-  await page.getByRole('tab', { name: 'Terminal', exact: true }).click();
+  await page.getByRole('tab', { name: 'Display', exact: true }).click();
   await wait(900);
   await scrollDialogTop(page);
   await shot(page, 'settings-terminal');
@@ -521,7 +525,7 @@ add('settings-logging', async () => {
   const page = await open();
   await page.locator('[aria-label="Settings"]').click();
   await wait(900);
-  await page.getByRole('tab', { name: 'Session logging', exact: true }).click();
+  await page.getByRole('tab', { name: 'History & logging', exact: true }).click();
   await wait(1200);
   await scrollDialogTop(page);
   await shot(page, 'settings-logging');

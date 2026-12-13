@@ -31,31 +31,57 @@ export const SETTINGS_SEARCH_INDEX: readonly SettingsSearchEntry[] = [
   { section: 'appearance', group: 'Layout', label: 'Command bar', keywords: ['command buttons', 'top', 'bottom', 'position'] },
   { section: 'appearance', group: 'Status bar', label: 'Show status bar', keywords: ['cpu', 'memory', 'disk', 'uptime', 'statistics'] },
   { section: 'appearance', group: 'Status bar', label: 'Status bar items', row: 'Items', keywords: ['cpu', 'memory', 'disk', 'load', 'network', 'uptime', 'users'] },
-  { section: 'appearance', group: 'Terminal colors', label: 'Light terminal theme', keywords: ['color scheme', 'palette', 'colours'] },
-  { section: 'appearance', group: 'Terminal colors', label: 'Dark terminal theme', keywords: ['color scheme', 'palette', 'colours'] },
-  { section: 'appearance', group: 'Terminal colors', label: 'Text color', keywords: ['foreground', 'font color', 'colour'] },
-  { section: 'appearance', group: 'Terminal colors', label: 'Background color', keywords: ['colour'] },
-  { section: 'appearance', kind: 'group', label: 'Custom color schemes', keywords: ['import', 'iterm2', 'itermcolors', 'windows terminal', 'palette', 'colours'] },
-  { section: 'appearance', group: 'Terminal font', label: 'Font family', keywords: ['typeface', 'monospace', 'jetbrains mono'] },
-  { section: 'appearance', group: 'Terminal font', label: 'Font size', keywords: ['text size', 'zoom', 'bigger', 'smaller'] },
-  { section: 'appearance', group: 'Terminal font', label: 'Line height', keywords: ['spacing', 'line spacing'] },
-  { section: 'appearance', group: 'Split panes', label: 'Dim inactive panes', keywords: ['fade', 'focus', 'unfocused'] },
-  { section: 'appearance', group: 'Split panes', label: 'Dimming strength', keywords: ['fade', 'opacity'] },
-  { section: 'appearance', group: 'Split panes', label: 'Outline the focused pane', keywords: ['border', 'highlight', 'active pane'] },
 
-  // Terminal
+  // Tabs & panes
+  { section: 'tabs', group: 'Tabs', label: 'Confirm before closing a live session', keywords: ['close tab', 'warning', 'prompt'] },
+  { section: 'tabs', group: 'Tabs', label: 'Close the tab when its shell exits', keywords: ['exit', 'logout', 'ctrl+d', 'close tab', 'session ended'] },
+  { section: 'tabs', group: 'Tabs', label: 'Show program status on tabs', keywords: ['osc 7501', 'agent', 'working', 'waiting', 'done', 'busy'] },
+  { section: 'tabs', group: 'Tabs', label: 'Show tab numbers', keywords: ['numbered tabs', 'alt'] },
+  { section: 'tabs', group: 'Split panes', label: 'New splits continue the current session', keywords: ['split', 'pane', 'same host'] },
+  { section: 'tabs', group: 'Split panes', label: 'Dim inactive panes', keywords: ['fade', 'focus', 'unfocused'] },
+  { section: 'tabs', group: 'Split panes', label: 'Dimming strength', keywords: ['fade', 'opacity'] },
+  { section: 'tabs', group: 'Split panes', label: 'Outline the focused pane', keywords: ['border', 'highlight', 'active pane'] },
+
+  // Sidebar & files
+  { section: 'sidebar', group: 'Sessions sidebar', label: 'Open hosts with', keywords: ['single click', 'double-click', 'sidebar'] },
+  { section: 'sidebar', group: 'Sessions sidebar', label: 'Find containers, clusters and VMs', keywords: ['docker', 'podman', 'kubernetes', 'containerlab', 'proxmox', 'libvirt', 'virsh', 'discover', 'badges'] },
+  { section: 'sidebar', group: 'Sessions sidebar', label: 'Refresh containers, clusters and VMs', keywords: ['docker', 'kubernetes', 'containerlab', 'interval', 'poll', 'update'] },
+  { section: 'sidebar', group: 'File browser', label: 'Open files and folders with', keywords: ['single click', 'double-click', 'sftp', 'files', 'editor', 'preview'] },
+  { section: 'sidebar', group: 'Source control', label: 'Show source control', keywords: ['git', 'repository', 'changes', 'diff', 'branch', 'scm', 'vcs'] },
+  { section: 'sidebar', group: 'Source control', label: 'Read repositories on SSH hosts', keywords: ['git', 'remote', 'ssh', 'repository'] },
+  { section: 'sidebar', group: 'Source control', label: 'Refresh source control', keywords: ['git', 'interval', 'poll', 'update', 'status'] },
+  { section: 'sidebar', group: 'Source control', label: 'Hosts without source control', keywords: ['git', 'turn off', 'disable', 'host'] },
+
+  // Keyboard
+  { section: 'keyboard', group: 'Terminal input', label: 'Option key', keywords: ['meta', 'alt', 'option as meta', 'escape', 'readline', 'word', 'special characters', 'keyboard layout'], only: 'mac' },
+
+  // Terminal display
+  { section: 'terminal', group: 'Terminal colors', label: 'Light terminal theme', keywords: ['color scheme', 'palette', 'colours'] },
+  { section: 'terminal', group: 'Terminal colors', label: 'Dark terminal theme', keywords: ['color scheme', 'palette', 'colours'] },
+  { section: 'terminal', group: 'Terminal colors', label: 'Text color', keywords: ['foreground', 'font color', 'colour'] },
+  { section: 'terminal', group: 'Terminal colors', label: 'Background color', keywords: ['colour'] },
+  { section: 'terminal', kind: 'group', label: 'Custom color schemes', keywords: ['import', 'iterm2', 'itermcolors', 'windows terminal', 'palette', 'colours'] },
+  { section: 'terminal', group: 'Terminal font', label: 'Font family', keywords: ['typeface', 'monospace', 'jetbrains mono'] },
+  { section: 'terminal', group: 'Terminal font', label: 'Font size', keywords: ['text size', 'zoom', 'bigger', 'smaller'] },
+  { section: 'terminal', group: 'Terminal font', label: 'Line height', keywords: ['spacing', 'line spacing'] },
   { section: 'terminal', group: 'Cursor', label: 'Cursor style', keywords: ['block', 'underline', 'bar', 'caret'] },
   { section: 'terminal', group: 'Cursor', label: 'Blinking cursor', keywords: ['blink', 'caret'] },
-  { section: 'terminal', group: 'Clipboard & mouse', label: 'Right-click', keywords: ['paste', 'context menu', 'mouse'] },
-  { section: 'terminal', group: 'Clipboard & mouse', label: 'Open terminal links', keywords: ['url', 'hyperlink', 'click', 'file paths'] },
-  { section: 'terminal', group: 'Clipboard & mouse', label: 'Copy on select', keywords: ['selection', 'clipboard', 'putty'] },
-  { section: 'terminal', group: 'Clipboard & mouse', label: 'Allow terminal clipboard writes (OSC 52)', keywords: ['tmux', 'zellij', 'clipboard'] },
-  { section: 'terminal', group: 'Clipboard & mouse', label: 'Confirm multiline pastes', keywords: ['paste warning', 'paste preview'] },
-  { section: 'terminal', group: 'Clipboard & mouse', label: 'Confirm pastes with look-alike characters', keywords: ['smart quotes', 'no-break space', 'unicode', 'paste warning'] },
-  { section: 'terminal', group: 'Paste pacing', label: 'Delay after each line', keywords: ['paste delay', 'slow paste', 'console', 'network device'] },
-  { section: 'terminal', group: 'Paste pacing', label: 'Delay after each character', keywords: ['paste delay', 'slow paste', 'typing speed'] },
   { section: 'terminal', group: 'Buffer & rendering', label: 'Scrollback lines', keywords: ['history', 'buffer', 'lines kept'] },
   { section: 'terminal', group: 'Buffer & rendering', label: 'GPU renderer (WebGL)', keywords: ['performance', 'hardware acceleration', 'rendering'] },
+
+  // Input & clipboard
+  { section: 'input', group: 'Clipboard & mouse', label: 'Right-click', keywords: ['paste', 'context menu', 'mouse'] },
+  { section: 'input', group: 'Clipboard & mouse', label: 'Open terminal links', keywords: ['url', 'hyperlink', 'click', 'file paths'] },
+  { section: 'input', group: 'Clipboard & mouse', label: 'Copy on select', keywords: ['selection', 'clipboard', 'putty'] },
+  { section: 'input', group: 'Clipboard & mouse', label: 'Allow terminal clipboard writes (OSC 52)', keywords: ['tmux', 'zellij', 'clipboard'] },
+  { section: 'input', group: 'Clipboard & mouse', label: 'Confirm multiline pastes', keywords: ['paste warning', 'paste preview'] },
+  { section: 'input', group: 'Clipboard & mouse', label: 'Confirm pastes with look-alike characters', keywords: ['smart quotes', 'no-break space', 'unicode', 'paste warning'] },
+  { section: 'input', group: 'Paste pacing', label: 'Delay after each line', keywords: ['paste delay', 'slow paste', 'console', 'network device'] },
+  { section: 'input', group: 'Paste pacing', label: 'Delay after each character', keywords: ['paste delay', 'slow paste', 'typing speed'] },
+
+  // Highlighting
+  { section: 'highlighting', kind: 'group', label: 'Global rules', keywords: ['keyword', 'regex', 'color', 'highlight'] },
+  { section: 'highlighting', kind: 'group', label: 'Reusable profiles', keywords: ['nokia', 'sr os', 'sr linux', 'keyword', 'highlight'] },
 
   // Local shells
   { section: 'local-shells', group: 'Default', label: 'Default profile', keywords: ['local terminal', 'shell'] },
@@ -64,53 +90,23 @@ export const SETTINGS_SEARCH_INDEX: readonly SettingsSearchEntry[] = [
   { section: 'local-shells', kind: 'group', label: 'WSL distributions', keywords: ['ubuntu', 'debian', 'linux'], only: 'windows' },
   { section: 'local-shells', group: 'WSL distributions', label: 'List installed distributions', keywords: ['wsl', 'ubuntu'], only: 'windows' },
 
-  // Session logging
-  { section: 'logging', kind: 'group', label: 'Default policy', keywords: ['record', 'log sessions', 'session history', 'input', 'rotate', 'retain'] },
-  { section: 'logging', kind: 'group', label: 'Local terminals', keywords: ['local logging', 'record'] },
-  { section: 'logging', kind: 'group', label: 'Log files', keywords: ['log folder', 'file name', 'text log', 'directory'] },
-  { section: 'logging', group: 'Log files', label: 'Show timestamps (UTC)', keywords: ['time', 'log file'] },
-  { section: 'logging', kind: 'group', label: 'Storage & retention', keywords: ['history location', 'quota', 'disk space', 'maximum age', 'cleanup'] },
-  { section: 'logging', group: 'Storage & retention', label: 'Current usage', keywords: ['disk space', 'history size'] },
-
-  // Highlighting
-  { section: 'highlighting', kind: 'group', label: 'Global rules', keywords: ['keyword', 'regex', 'color', 'highlight'] },
-  { section: 'highlighting', kind: 'group', label: 'Reusable profiles', keywords: ['nokia', 'sr os', 'sr linux', 'keyword', 'highlight'] },
-
-  // Behavior
-  { section: 'behavior', group: 'Tabs', label: 'Confirm before closing a live session', keywords: ['close tab', 'warning', 'prompt'] },
-  { section: 'behavior', group: 'Tabs', label: 'Close the tab when its shell exits', keywords: ['exit', 'logout', 'ctrl+d', 'close tab', 'session ended'] },
-  { section: 'behavior', group: 'Tabs', label: 'Show program status on tabs', keywords: ['osc 7501', 'agent', 'working', 'waiting', 'done', 'busy'] },
-  { section: 'behavior', group: 'Sessions sidebar', label: 'Open hosts with', keywords: ['single click', 'double-click', 'sidebar'] },
-  { section: 'behavior', group: 'Sessions sidebar', label: 'Find containers, clusters and VMs', keywords: ['docker', 'podman', 'kubernetes', 'containerlab', 'proxmox', 'libvirt', 'virsh', 'discover', 'badges'] },
-  { section: 'behavior', group: 'Sessions sidebar', label: 'Refresh containers, clusters and VMs', keywords: ['docker', 'kubernetes', 'containerlab', 'interval', 'poll', 'update'] },
-  { section: 'behavior', group: 'File browser', label: 'Open files and folders with', keywords: ['single click', 'double-click', 'sftp', 'files', 'editor', 'preview'] },
-  { section: 'behavior', group: 'Source control', label: 'Show source control', keywords: ['git', 'repository', 'changes', 'diff', 'branch', 'scm', 'vcs'] },
-  { section: 'behavior', group: 'Source control', label: 'Read repositories on SSH hosts', keywords: ['git', 'remote', 'ssh', 'repository'] },
-  { section: 'behavior', group: 'Source control', label: 'Refresh source control', keywords: ['git', 'interval', 'poll', 'update', 'status'] },
-  { section: 'behavior', group: 'Source control', label: 'Hosts without source control', keywords: ['git', 'turn off', 'disable', 'host'] },
-  { section: 'behavior', group: 'Rex and tmux sessions', label: 'Keep Rex and tmux sessions up to date', keywords: ['rex', 'tmux', 'background', 'connect', 'sidebar', 'stay connected', 'multiplexer'] },
-  { section: 'behavior', group: 'Rex and tmux sessions', label: 'New terminals', keywords: ['rex', 'tmux', 'default', 'normal', 'ask', 'plus', 'new session', 'new terminal', 'local terminal', 'persistent', 'multiplexer'] },
-  { section: 'behavior', group: 'Rex and tmux sessions', label: 'Links programs ask to open', keywords: ['rex', 'rex open', 'browser', 'url', 'link', 'sign in', 'login', 'oauth', 'forward', 'port', 'ask'] },
-  { section: 'behavior', group: 'Rex and tmux sessions', label: 'Confirm before ending a Rex or tmux session or terminal', keywords: ['rex', 'tmux', 'confirm', 'ask', 'end session', 'close terminal', 'don’t ask again', 'warning'] },
-  { section: 'behavior', group: 'New hosts', label: 'Save new SSH hosts in', keywords: ['openssh', 'ssh config', 'storage'] },
-  { section: 'behavior', group: 'Connecting', label: 'Show a summary when an SSH session connects', keywords: ['cipher', 'encryption', 'connection info'] },
-  { section: 'behavior', group: 'Restore & reconnect', label: 'SSH keepalive interval', keywords: ['serveraliveinterval', 'timeout', 'idle', 'firewall', 'nat'] },
-  { section: 'behavior', group: 'Restore & reconnect', label: 'Automatically reconnect remote sessions', keywords: ['auto reconnect', 'redial', 'workspace restore'] },
-  { section: 'behavior', group: 'Restore & reconnect', label: 'Restore terminal history', keywords: ['scrollback', 'restore', 'output'] },
-  { section: 'behavior', group: 'Links', label: 'SSH links', keywords: ['ssh://', 'url handler', 'default app', 'protocol'], only: 'desktop' },
-  { section: 'behavior', group: 'Links', label: 'Telnet links', keywords: ['telnet://', 'url handler', 'default app', 'protocol'], only: 'desktop' },
-
-  // X11 forwarding
-  { section: 'x11', label: 'Enable X11 forwarding', keywords: ['x server', 'xquartz', 'vcxsrv', 'display'] },
-  { section: 'x11', group: 'Defaults', label: 'Forward X11 by default', keywords: ['forwardx11', 'display'] },
+  // SSH
+  { section: 'ssh', group: 'New hosts', label: 'Save new SSH hosts in', keywords: ['openssh', 'ssh config', 'storage'] },
+  { section: 'ssh', group: 'Connecting', label: 'Show a summary when an SSH session connects', keywords: ['cipher', 'encryption', 'connection info'] },
+  { section: 'ssh', group: 'Connecting', label: 'SSH keepalive interval', keywords: ['serveraliveinterval', 'timeout', 'idle', 'firewall', 'nat'] },
+  { section: 'ssh', group: 'Staying connected', label: 'Automatically reconnect remote sessions', keywords: ['auto reconnect', 'redial', 'workspace restore'] },
+  { section: 'ssh', group: 'X11 forwarding', label: 'Enable X11 forwarding', keywords: ['x server', 'xquartz', 'vcxsrv', 'display'] },
+  { section: 'ssh', group: 'X11 forwarding', label: 'Forward X11 by default', keywords: ['forwardx11', 'display'] },
   // Only the X server bundled with the Windows app shares the clipboard.
-  { section: 'x11', group: 'Defaults', label: 'Share the clipboard with X11 apps', keywords: ['clipboard', 'copy', 'paste'], only: 'windows' },
+  { section: 'ssh', group: 'X11 forwarding', label: 'Share the clipboard with X11 apps', keywords: ['clipboard', 'copy', 'paste'], only: 'windows' },
+  { section: 'ssh', group: 'Links', label: 'SSH links', keywords: ['ssh://', 'url handler', 'default app', 'protocol'], only: 'desktop' },
+  { section: 'ssh', group: 'Links', label: 'Telnet links', keywords: ['telnet://', 'url handler', 'default app', 'protocol'], only: 'desktop' },
 
-  // Keyboard
-  { section: 'keyboard', group: 'Panes & tabs', label: 'New splits continue the current session', keywords: ['split', 'pane', 'same host'] },
-  { section: 'keyboard', group: 'Panes & tabs', label: 'Show tab numbers', keywords: ['numbered tabs', 'alt'] },
-  { section: 'keyboard', group: 'Terminal input', label: 'Option key', keywords: ['meta', 'alt', 'option as meta', 'escape', 'readline', 'word', 'special characters', 'keyboard layout'], only: 'mac' },
-  { section: 'keyboard', kind: 'group', label: 'Layout keys', keywords: ['keyboard shortcuts', 'keybindings', 'hotkeys', 'rebind', 'chords'] },
+  // Rex & tmux
+  { section: 'rex', group: 'Sessions', label: 'Keep Rex and tmux sessions up to date', keywords: ['rex', 'tmux', 'background', 'connect', 'sidebar', 'stay connected', 'multiplexer'] },
+  { section: 'rex', group: 'Sessions', label: 'New terminals', keywords: ['rex', 'tmux', 'default', 'normal', 'ask', 'plus', 'new session', 'new terminal', 'local terminal', 'persistent', 'multiplexer'] },
+  { section: 'rex', group: 'Sessions', label: 'Confirm before ending a Rex or tmux session or terminal', keywords: ['rex', 'tmux', 'confirm', 'ask', 'end session', 'close terminal', 'don’t ask again', 'warning'] },
+  { section: 'rex', group: 'Opening links', label: 'Links programs ask to open', keywords: ['rex', 'rex open', 'browser', 'url', 'link', 'sign in', 'login', 'oauth', 'forward', 'port', 'ask'] },
 
   // Passwords
   { section: 'passwords', group: 'Vault', label: 'Password vault', keywords: ['master password', 'encryption', 'credentials', 'keychain'] },
@@ -122,7 +118,16 @@ export const SETTINGS_SEARCH_INDEX: readonly SettingsSearchEntry[] = [
   { section: 'passwords', kind: 'group', label: 'Secrets', keywords: ['enable password', 'sudo', 'pin', 'send secret'] },
   { section: 'passwords', kind: 'group', label: 'Saved SSH passwords', keywords: ['credentials', 'remembered passwords'] },
 
-  // Backup & data
+  // History & logging
+  { section: 'logging', group: 'Terminal history', label: 'Restore terminal history', keywords: ['scrollback', 'restore', 'output'] },
+  { section: 'logging', kind: 'group', label: 'Default policy', keywords: ['record', 'log sessions', 'session history', 'input', 'rotate', 'retain'] },
+  { section: 'logging', kind: 'group', label: 'Local terminals', keywords: ['local logging', 'record'] },
+  { section: 'logging', kind: 'group', label: 'Log files', keywords: ['log folder', 'file name', 'text log', 'directory'] },
+  { section: 'logging', group: 'Log files', label: 'Show timestamps (UTC)', keywords: ['time', 'log file'] },
+  { section: 'logging', kind: 'group', label: 'Storage & retention', keywords: ['history location', 'quota', 'disk space', 'maximum age', 'cleanup'] },
+  { section: 'logging', group: 'Storage & retention', label: 'Current usage', keywords: ['disk space', 'history size'] },
+
+  // Backup & import
   { section: 'data', group: 'Backup & restore', label: 'Back up your setup', keywords: ['export', 'backup', 'settings file'] },
   { section: 'data', group: 'Backup & restore', label: 'Restore a backup', keywords: ['import', 'backup'] },
   { section: 'data', group: 'Export', label: 'OpenSSH config', keywords: ['ssh_config', 'export hosts'] },
@@ -130,14 +135,12 @@ export const SETTINGS_SEARCH_INDEX: readonly SettingsSearchEntry[] = [
   { section: 'data', group: 'Import from other clients', label: 'SecureCRT', keywords: ['import sessions', 'migrate', 'button bar'] },
   { section: 'data', kind: 'group', label: 'Shared sessions', keywords: ['link', 'url', 'subscribe', 'shared hosts', 'lab', 'team', 'mobaxterm', 'mxtsessions', 'auto update', 'sync'] },
 
-  // Debug
-  { section: 'debug', label: 'Capture verbose diagnostic logs', keywords: ['debug mode', 'logging', 'troubleshoot'] },
-  { section: 'debug', label: 'Application log', keywords: ['view logs', 'export logs', 'main.log', 'bug report'] },
-
   // About
   { section: 'about', group: 'Updates', label: 'Notify me when a new version is available', keywords: ['update', 'upgrade', 'release'] },
   { section: 'about', group: 'Updates', label: 'Update check', keywords: ['update', 'upgrade', 'version'] },
   { section: 'about', kind: 'group', label: 'This installation', keywords: ['version', 'diagnostics', 'platform'] },
+  { section: 'about', group: 'Troubleshooting', label: 'Capture verbose diagnostic logs', keywords: ['debug mode', 'logging', 'troubleshoot'] },
+  { section: 'about', group: 'Troubleshooting', label: 'Application log', keywords: ['view logs', 'export logs', 'main.log', 'bug report'] },
   { section: 'about', group: 'Made by', label: 'FloSch', keywords: ['author', 'github', 'source code'] },
   { section: 'about', group: 'Made by', label: 'Support Muxus', keywords: ['donate', 'sponsor', 'coffee'] },
 ];

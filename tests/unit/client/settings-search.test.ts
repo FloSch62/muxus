@@ -8,20 +8,27 @@ import {
   settingsTitleKey,
   type SettingsSearchContext,
 } from '../../../client/src/settings-search.js';
+import {
+  ALL_SETTINGS_SEARCH_ENTRIES,
+  SHORTCUT_SEARCH_ENTRIES,
+} from '../../../client/src/settings-search-shortcuts.js';
+import { KEY_COMMANDS } from '../../../client/src/keymap/commands.js';
 import type { SettingsSection } from '../../../client/src/state/ui.js';
 
 const SECTION_LABELS: Record<SettingsSection, string> = {
   appearance: 'Appearance',
-  terminal: 'Terminal',
-  'local-shells': 'Local shells',
-  logging: 'Session logging',
-  highlighting: 'Highlighting',
-  behavior: 'Behavior',
-  x11: 'X11 forwarding',
+  tabs: 'Tabs & panes',
+  sidebar: 'Sidebar & files',
   keyboard: 'Keyboard',
+  terminal: 'Display',
+  input: 'Input & clipboard',
+  highlighting: 'Highlighting',
+  'local-shells': 'Local shells',
+  ssh: 'SSH',
+  rex: 'Rex & tmux',
   passwords: 'Passwords',
-  data: 'Backup & data',
-  debug: 'Debug',
+  logging: 'History & logging',
+  data: 'Backup & import',
   about: 'About',
 };
 
@@ -59,10 +66,17 @@ describe('searchSettings', () => {
     expect(labels('Thème')).toContain('Theme');
   });
 
-  it('finds every setting of a section by its name', () => {
+  it('finds every setting of a section or a group by its name', () => {
     const x11 = searchSettings('x11 forwarding', { ...linux, platform: 'win32' });
-    expect(x11.map((entry) => entry.section)).toContain('x11');
-    expect(x11.find((entry) => entry.label === 'Enable X11 forwarding')).toBeDefined();
+    expect(x11.map((entry) => entry.label)).toEqual([
+      'Enable X11 forwarding',
+      'Forward X11 by default',
+      'Share the clipboard with X11 apps',
+    ]);
+    expect(new Set(x11.map((entry) => entry.section))).toEqual(new Set(['ssh']));
+    expect(labels('rex tmux')).toContain('New terminals');
+    const zoom = searchSettings('zoom pane', linux, ALL_SETTINGS_SEARCH_ENTRIES);
+    expect(zoom.some((entry) => entry.section === 'keyboard')).toBe(true);
   });
 
   it('leaves out settings that do not exist here', () => {
@@ -72,7 +86,7 @@ describe('searchSettings', () => {
       'List installed distributions',
     ]);
     expect(labels('ssh links', { ...linux, desktop: false })).toEqual([]);
-    expect(labels('ssh links')).toEqual(['SSH links']);
+    expect(labels('ssh links')[0]).toBe('SSH links');
     // The Option key is a Mac keyboard's, whatever the backend runs on.
     expect(labels('option as meta')).toEqual([]);
     expect(labels('option as meta', { ...linux, mac: true })).toEqual(['Option key']);
@@ -93,27 +107,32 @@ describe('the settings search index', () => {
   const FILE_SECTIONS: Record<string, SettingsSection> = {
     'AboutSection.tsx': 'about',
     'DesktopUpdateControls.tsx': 'about',
-    'CustomTerminalSchemeSettings.tsx': 'appearance',
+    'CustomTerminalSchemeSettings.tsx': 'terminal',
     'DataTransferSection.tsx': 'data',
     'HighlightProfilesSection.tsx': 'highlighting',
-    'LinkHandlerSettings.tsx': 'behavior',
+    'LinkHandlerSettings.tsx': 'ssh',
     'LocalShellProfilesSection.tsx': 'local-shells',
     'PasswordManagersGroup.tsx': 'passwords',
     'PasswordVaultSection.tsx': 'passwords',
     'SharedSessionsGroup.tsx': 'data',
-    'X11Section.tsx': 'x11',
+    'ShortcutEditor.tsx': 'keyboard',
+    'TroubleshootingSettings.tsx': 'about',
+    'X11Settings.tsx': 'ssh',
   };
   /** The section components inside SettingsDialog.tsx. */
   const DIALOG_FUNCTION_SECTIONS: Record<string, SettingsSection> = {
     AppearanceSection: 'appearance',
     LayoutSettings: 'appearance',
-    TerminalSection: 'terminal',
-    BehaviorSection: 'behavior',
+    TabsSection: 'tabs',
+    SidebarSection: 'sidebar',
     KeyboardSection: 'keyboard',
+    TerminalSection: 'terminal',
+    TerminalInputSection: 'input',
+    SshSection: 'ssh',
+    RexSection: 'rex',
     SessionLoggingSection: 'logging',
     LogFileSettings: 'logging',
     HistoryStorageSettings: 'logging',
-    DebugSection: 'debug',
   };
   /** Fields of the profile or scheme picked in a list, found through their group. */
   const LIST_EDITOR_ROWS = new Set(['Scheme', 'Profile', 'Name']);
@@ -187,8 +206,14 @@ describe('the settings search index', () => {
     expect(rendering.sort()).toEqual(Object.keys(FILE_SECTIONS).sort());
   });
 
-  it('lists each setting once', () => {
-    const keys = SETTINGS_SEARCH_INDEX.map((entry) => `${entry.section}|${entry.kind ?? 'row'}|${entry.label}`);
+  it('lists each setting once, shortcuts included', () => {
+    const keys = ALL_SETTINGS_SEARCH_ENTRIES.map((entry) => `${entry.section}|${entry.kind ?? 'row'}|${entry.label}`);
     expect(new Set(keys).size).toBe(keys.length);
+  });
+
+  it('lists every command of the keymap under Keyboard', () => {
+    const shortcutRows = SHORTCUT_SEARCH_ENTRIES.filter((entry) => entry.kind !== 'group');
+    expect(shortcutRows.map((entry) => entry.label)).toEqual(KEY_COMMANDS.map((command) => command.title));
+    expect(new Set(SHORTCUT_SEARCH_ENTRIES.map((entry) => entry.section))).toEqual(new Set(['keyboard']));
   });
 });

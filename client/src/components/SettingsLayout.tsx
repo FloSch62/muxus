@@ -153,6 +153,7 @@ export function SettingRow({
   stacked = false,
   labelFor,
   disabled = false,
+  dense = false,
   children,
 }: {
   label: React.ReactNode;
@@ -162,6 +163,8 @@ export function SettingRow({
   labelFor?: string;
   /** Greys the text out along with a disabled control. */
   disabled?: boolean;
+  /** A short row in a long list, such as one shortcut among many. */
+  dense?: boolean;
   /** Extra content under the row (a hint, an alert, a sub-setting). */
   children?: React.ReactNode;
 }) {
@@ -170,7 +173,7 @@ export function SettingRow({
     <Box
       ref={focus.ref}
       className="settings-row"
-      sx={{ px: 2, py: 1.5, ...(focus.highlighted ? FOCUS_HIGHLIGHT_SX : {}) }}
+      sx={{ px: 2, py: dense ? 0.75 : 1.5, ...(focus.highlighted ? FOCUS_HIGHLIGHT_SX : {}) }}
     >
       <Box
         sx={{
