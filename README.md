@@ -38,4 +38,4 @@ generated, use the docs.
 
 ## License
 
-[MIT](./LICENSE)
+[Apache License 2.0](./LICENSE). See [NOTICE](./NOTICE) for attribution; releases up to 0.16.x were MIT-licensed.

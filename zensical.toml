@@ -10,7 +10,7 @@ site_author = "Muxus authors"
 site_url = "https://muxus.app/"
 
 copyright = """
-Copyright &copy; 2026 the Muxus authors. Released under the MIT license.
+Copyright &copy; 2026 the Muxus authors. Released under the Apache License 2.0.
 """
 
 repo_name = "FloSch62/muxus"

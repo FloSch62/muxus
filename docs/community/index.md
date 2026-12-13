@@ -1,11 +1,11 @@
 ---
-description: "Muxus is free and open source under the MIT license. How to contribute code, docs, bug reports and feature ideas."
+description: "Muxus is free and open source under the Apache License 2.0. How to contribute code, docs, bug reports and feature ideas."
 icon: lucide/users
 ---
 
 # Community
 
-Muxus is free and open source under the MIT license. Contributions of code, docs, bug
+Muxus is free and open source under the Apache License 2.0. Contributions of code, docs, bug
 reports and feature ideas are welcome.
 
 <div class="grid cards" markdown>

@@ -4,7 +4,7 @@ description = "SSH engine for Muxus: transport, channels, SFTP and port forwards
 # Not released on its own: it ships inside the app and carries no version to bump.
 version = "0.0.0"
 edition = "2024"
-license = "MIT"
+license = "Apache-2.0"
 repository = "https://github.com/FloSch62/muxus"
 rust-version = "1.89"
 publish = false

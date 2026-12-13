@@ -24,6 +24,11 @@ extraResources:
     to: client
   - from: build/icons/256x256.png
     to: icon.png
+  # Apache-2.0 section 4(d): every distribution carries the license and NOTICE.
+  - from: ../LICENSE
+    to: LICENSE
+  - from: ../NOTICE
+    to: NOTICE
 icon: build/icon.png
 artifactName: muxus-${version}-${os}-${arch}.${ext}
 npmRebuild: true

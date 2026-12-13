@@ -4,7 +4,7 @@
   "private": true,
   "packageManager": "pnpm@12.26.0",
   "description": "Free, open-source SSH, Telnet, and serial client \u2014 kitty graphics, split-pane sessions, SFTP, port forwarding",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "engines": {
     "node": ">=24.20.0"
   },
