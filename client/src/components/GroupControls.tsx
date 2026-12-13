@@ -1,5 +1,4 @@
-import { useState } from 'react';
-import { alpha } from '@mui/material/styles';
+import { useState, type CSSProperties, type ReactNode, type Ref } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import ButtonBase from '@mui/material/ButtonBase';
@@ -13,7 +12,7 @@ import Stack from '@mui/material/Stack';
 import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
 import AddIcon from '@mui/icons-material/Add';
-import TerminalIcon from '@mui/icons-material/Terminal';
+import LayersIcon from '@mui/icons-material/LayersOutlined';
 import FolderIcon from '@mui/icons-material/FolderOutlined';
 import GitIcon from '@mui/icons-material/AccountTreeOutlined';
 import WorkIcon from '@mui/icons-material/ViewInArOutlined';
@@ -47,9 +46,8 @@ import {
 import { findPane, flattenPaneLayout } from '../state/workspace-layout.js';
 import { terminalHandle } from '../terminal/terminal-registry.js';
 import { statusTextColor } from '../theme.js';
-import { useSessionHostIcon } from './host-icon.js';
 import { sessionPaneIcon } from './host-kind-icon.js';
-import { EnvironmentLogo } from './environments/environment-icons.js';
+import { TAB_COLOR_VAR, tabInkSx } from './tab-style.js';
 
 export const toolIcons = {
   files: FolderIcon,
@@ -79,106 +77,167 @@ export function LayoutDiagram({ root, active, width = 48 }: { root: PaneNode; ac
   );
 }
 
-export function GroupLabel({
+/** Standalone views share the same split actions as session groups. */
+export function groupSplitItem(group: TabGroup, stage: PaneNode | null, onClose?: () => void) {
+  if (!stage) return null;
+  const visible = !!findPane(stage, group.key);
+  if (visible && stage.type !== 'split') return null;
+  return (
+    <MenuItem
+      onClick={() => {
+        const state = useTabsStore.getState();
+        if (visible) state.removeGroupFromSplit(group.key);
+        else state.showBeside(group.focused, 'right');
+        onClose?.();
+      }}
+    >
+      <ListItemIcon>{visible ? <CollapseIcon fontSize="small" /> : <SplitIcon fontSize="small" />}</ListItemIcon>
+      {visible ? 'Remove from split' : 'Show alongside'}
+    </MenuItem>
+  );
+}
+
+export function SessionTabGroup({
   group,
+  tab,
+  children,
+  headerRef,
   current,
   folded,
   toggleLabels,
 }: {
   group: TabGroup;
+  tab: TerminalTab;
+  children: ReactNode;
+  headerRef?: Ref<HTMLDivElement>;
   current: boolean;
   folded: boolean;
   toggleLabels: () => void;
 }) {
   const tabs = useTabsStore((s) => s.tabs);
   const unread = useTabsStore((s) => s.unreadOutputIds);
-  const visible = useTabsStore((s) => !!s.stage && !!findPane(s.stage, group.key));
-  const inSplit = useTabsStore((s) => s.stage?.type === 'split');
-  const icon = useSessionHostIcon();
+  const stage = useTabsStore((s) => s.stage);
+  const visible = stage && !!findPane(stage, group.key);
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
-  const tab = tabs.find((item) => item.id === group.focused);
-  if (!tab) return null;
   const members = groupMembers(group, tabs);
   const kept = keptSession(tab.profile);
   const sessionTab = kept && (canEndTabSession(tab) ? tab : members.find(canEndTabSession));
-  const Icon = tab.profile && tab.profile.kind !== 'local' ? icon(tab.profile) : TerminalIcon;
   const label = groupName(tab);
-  const kind = kept ? serverName(kept.kind) : tab.profile && (connectionProtocol(tab.profile) ?? 'Normal');
-  const showCount = (!current || folded) && members.length > 1;
-  const hint = kind ? `${label} · ${kind}${kept ? ' session' : ''}` : label;
+  const kind = kept ? serverName(kept.kind) : connectionProtocol(tab.profile) ?? 'Normal';
+  const expanded = current && !folded;
+  const showCount = !expanded && members.length > 1;
+  const hint = `${label} · ${kind}${kept ? ' session' : ''}`;
   const state = useTabsStore.getState();
   const color = members.find((item) => item.color)?.color;
   return (
     <Stack
       direction="row"
+      component="fieldset"
+      aria-label={hint}
+      style={color ? ({ [TAB_COLOR_VAR]: color } as CSSProperties) : undefined}
       sx={(theme) => ({
         flexShrink: 0,
-        alignItems: 'center',
-        borderRight: '1px solid var(--tab-divider)',
-        bgcolor: visible ? alpha(color ?? theme.palette.primary.main, current ? 0.14 : 0.07) : 'transparent',
-        '&:hover': { bgcolor: alpha(color ?? theme.palette.primary.main, visible ? 0.18 : 0.07) },
+        alignSelf: 'center',
+        alignItems: 'stretch',
+        height: 27,
+        border: 0,
+        m: 0,
+        p: '2px',
+        ml: 0.75,
+        gap: '2px',
+        borderRadius: '7px',
+        ...(color && tabInkSx(theme)),
+        '--group-bg': current
+          ? `color-mix(in oklab, ${color ? 'var(--tab-ink)' : theme.palette.primary.main} ${theme.palette.mode === 'dark' ? 20 : 12}%, ${theme.palette.sidebar})`
+          : visible ? theme.palette.action.selected : theme.palette.action.hover,
+        bgcolor: 'var(--group-bg)',
       })}
     >
-      <Tooltip title={group.root.type === 'split' ? hint + ' · Show split layout' : hint}>
-        <ButtonBase
-          onClick={() => {
-            state.activate(tab.id, { showSplits: true });
-            // The already active terminal won't get a new activation event after zooming out.
-            if (current && (!tab.activeEditorPath || tab.terminalShown)) terminalHandle(tab.id)?.focus();
-          }}
-          onContextMenu={(e) => {
-            e.preventDefault();
-            setAnchor(e.currentTarget);
-          }}
-          aria-label={hint}
-          aria-current={current}
-          sx={{
-            height: '100%',
-            pl: 1,
-            gap: 0.75,
-            maxWidth: 224,
-            textAlign: 'left',
-            color: visible ? 'text.primary' : 'text.secondary',
-          }}
-        >
-          {kept ? <EnvironmentLogo kind={kept.kind} size={16} /> : <Icon sx={{ color, fontSize: 15 }} />}
-          <Typography component="span" noWrap sx={{ fontSize: 12.5, lineHeight: '16px', fontWeight: 550 }}>
-            {label}
-          </Typography>
-          {kind && (
+      <Stack
+        ref={headerRef}
+        direction="row"
+        sx={{
+          alignItems: 'center',
+          borderRadius: '5px',
+          ...(expanded && {
+            // Keep the group name in sight while its members scroll underneath.
+            '@container (min-width: 400px)': {
+              position: 'sticky',
+              left: 'var(--group-inset)',
+              zIndex: 1,
+              boxShadow: '3px 0 4px var(--group-bg)',
+            },
+            bgcolor: 'var(--group-bg)',
+            pr: '4px',
+            '&::after': {
+              content: '""',
+              height: 13,
+              width: '1px',
+              bgcolor: 'divider',
+            },
+          }),
+        }}
+      >
+        <Tooltip title={group.root.type === 'split' ? hint + ' · Show split layout' : hint}>
+          <ButtonBase
+            onClick={() => {
+              state.activate(tab.id, { showSplits: true });
+              // The already active terminal won't get a new activation event after zooming out.
+              if (current && (!tab.activeEditorPath || tab.terminalShown)) terminalHandle(tab.id)?.focus();
+            }}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              setAnchor(e.currentTarget);
+            }}
+            aria-label={hint}
+            aria-current={current}
+            sx={{
+              height: '100%',
+              pl: 0.75,
+              gap: 0.625,
+              borderRadius: '5px',
+              '&:focus-visible': { outline: '1px solid currentColor', outlineOffset: -1 },
+              '&:hover': { bgcolor: 'action.hover' },
+              // Reserve half the visible space for the selected tab, then allow for the menu.
+              maxWidth: expanded ? 'clamp(68px, var(--tab-room, 100cqw) / 2 - 32px, 224px)' : 224,
+              textAlign: 'left',
+              color: visible ? 'text.primary' : 'text.secondary',
+            }}
+          >
+            <LayersIcon sx={{ fontSize: 16, color: color ? 'var(--tab-ink)' : current ? 'primary.main' : 'text.secondary' }} />
+            <Typography component="span" noWrap sx={{ fontSize: 12.5, lineHeight: '16px', fontWeight: 600 }}>
+              {label}
+            </Typography>
             <Box
               component="span"
               sx={{
                 flexShrink: 0,
                 whiteSpace: 'nowrap',
                 color: kept ? statusTextColor(kept.kind === 'rex' ? 'warning' : 'success') : 'text.secondary',
-                fontSize: 10,
-                fontWeight: 600,
-                letterSpacing: '0.04em',
+                fontSize: 11,
+                fontWeight: 500,
                 lineHeight: '14px',
-                textTransform: tab.profile?.kind === 'gnmi' ? 'none' : 'uppercase',
+                ...(expanded && { '@container (max-width: 480px)': { display: 'none' } }),
               }}
             >
               {kind}
-              {showCount && (
-                <Box component="span" sx={{ color: 'text.secondary', letterSpacing: 0 }}>
-                  {' · '}{members.length}
-                </Box>
-              )}
+              {showCount && <Box component="span" sx={{ color: 'text.secondary' }}> · {members.length}</Box>}
             </Box>
-          )}
-          {members.some((item) => unread.has(item.id)) && (
-            <Box sx={{ width: 6, height: 6, flexShrink: 0, borderRadius: '50%', bgcolor: 'primary.main' }} />
-          )}
-        </ButtonBase>
-      </Tooltip>
-      <IconButton
-        size="small"
-        aria-label={'Actions for ' + label}
-        onClick={(event) => setAnchor(event.currentTarget)}
-      >
-        <MoreIcon sx={{ fontSize: 15 }} />
-      </IconButton>
+            {members.some((item) => unread.has(item.id)) && (
+              <Box sx={{ width: 6, height: 6, flexShrink: 0, borderRadius: '50%', bgcolor: 'primary.main' }} />
+            )}
+          </ButtonBase>
+        </Tooltip>
+        <IconButton
+          size="small"
+          sx={{ width: 23, height: 23, color: 'text.secondary' }}
+          aria-label={'Actions for ' + label}
+          onClick={(event) => setAnchor(event.currentTarget)}
+        >
+          <MoreIcon sx={{ fontSize: 15 }} />
+        </IconButton>
+      </Stack>
+      {children}
       <Menu
         anchorEl={anchor}
         open={!!anchor}
@@ -199,17 +258,7 @@ export function GroupLabel({
             {folded ? 'Show tab labels' : 'Hide tab labels'}
           </MenuItem>
         )}
-        {!visible ? (
-          <MenuItem onClick={() => state.showBeside(tab.id, 'right')}>
-            <ListItemIcon><SplitIcon fontSize="small" /></ListItemIcon>
-            Show alongside
-          </MenuItem>
-        ) : inSplit ? (
-          <MenuItem onClick={() => state.removeGroupFromSplit(group.key)}>
-            <ListItemIcon><CollapseIcon fontSize="small" /></ListItemIcon>
-            Remove from split
-          </MenuItem>
-        ) : null}
+        {groupSplitItem(group, stage)}
         <MenuItem onClick={() => void requestCloseTabs(members.map((item) => item.id))}>
           <ListItemIcon>{kept ? <LinkOffIcon fontSize="small" /> : <CloseIcon fontSize="small" />}</ListItemIcon>
           {kept ? 'Detach session' : 'Close group'}

@@ -19,6 +19,17 @@ const TINT = {
   light: { ink: '0.5, l, 0.64', rest: 17, hover: 24, active: 34 },
 } as const;
 
+/** Keep the same host and flag colors legible on a group and on its tabs. */
+export function tabInkSx(theme: Theme) {
+  const { ink } = TINT[theme.palette.mode];
+  return {
+    '--tab-ink': `var(${TAB_COLOR_VAR})`,
+    '@supports (color: oklch(from red l c h))': {
+      '--tab-ink': `oklch(from var(${TAB_COLOR_VAR}) clamp(${ink}) c h)`,
+    },
+  };
+}
+
 /** The theme's hover tint laid over an opaque surface, as one opaque color. */
 function hoverOn(theme: Theme, surface: string): string {
   const [red, green, blue, opacity = 1] = decomposeColor(theme.palette.action.hover).values;
@@ -26,18 +37,29 @@ function hoverOn(theme: Theme, surface: string): string {
 }
 
 /**
- * The surface of a tab. A tab with a color wears it as a wash, deeper on the
- * active tab; a tab without one is the strip at rest and the sheet when
- * active. Two custom properties go with it for what is drawn on the tab:
- * `--tab-bg` is the surface as one opaque color, for the ring around a status
- * dot, and `--tab-ink` is the color as the icon and the active tab's line
- * show it.
+ * Members share the group's tint, with the selected tab raised above it.
+ * Independent tabs carry their own wash and underline. The status dot uses
+ * the opaque `--tab-bg` for its ring on both surfaces.
  */
 export function tabSurfaceSx(
   theme: Theme,
   { active, colored, grouped }: { active: boolean; colored: boolean; grouped: boolean },
 ) {
-  const strip = theme.palette.sidebar;
+  const strip = grouped ? `var(--group-bg, ${theme.palette.sidebar})` : theme.palette.sidebar;
+  if (grouped) {
+    const dark = theme.palette.mode === 'dark';
+    const selected = dark
+      ? `color-mix(in srgb, ${theme.palette.text.primary} 13%, ${theme.palette.background.paper})`
+      : theme.palette.background.paper;
+    return {
+      ...(colored && tabInkSx(theme)),
+      '--tab-bg': active ? selected : strip,
+      backgroundColor: 'var(--tab-bg)',
+      borderRadius: '5px',
+      boxShadow: active ? `0 1px 3px rgba(0,0,0,${dark ? 0.28 : 0.1})` : undefined,
+      ...(!active && { '&:hover': { '--tab-bg': hoverOn(theme, strip) } }),
+    };
+  }
   const sheet = theme.palette.background.default;
   if (!colored) {
     if (active) return { '--tab-bg': sheet, backgroundColor: 'var(--tab-bg)' };
@@ -49,17 +71,12 @@ export function tabSurfaceSx(
       '&:hover': { '--tab-bg': hoverOn(theme, strip), backgroundColor: 'var(--tab-bg)' },
     };
   }
-  // The group header already carries the host color. Keep its tabs closer to the sheet.
-  const { ink, ...standalone } = TINT[theme.palette.mode];
-  const tint = grouped ? { rest: 5, hover: 11, active: 6 } : standalone;
+  const tint = TINT[theme.palette.mode];
   // A light surface takes the color as stored: the darker ink would grey it.
   const wash = theme.palette.mode === 'dark' ? 'var(--tab-ink)' : `var(${TAB_COLOR_VAR})`;
   const washed = (share: number, surface: string) => `color-mix(in oklab, ${wash} ${share}%, ${surface})`;
   return {
-    '--tab-ink': `var(${TAB_COLOR_VAR})`,
-    '@supports (color: oklch(from red l c h))': {
-      '--tab-ink': `oklch(from var(${TAB_COLOR_VAR}) clamp(${ink}) c h)`,
-    },
+    ...tabInkSx(theme),
     '--tab-bg': active ? washed(tint.active, sheet) : washed(tint.rest, strip),
     backgroundColor: 'var(--tab-bg)',
     ...(active ? {} : { '&:hover': { '--tab-bg': washed(tint.hover, strip) } }),

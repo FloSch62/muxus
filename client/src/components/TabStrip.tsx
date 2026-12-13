@@ -6,6 +6,7 @@ import {
   useState,
   type CSSProperties,
   type DragEvent,
+  type ReactNode,
 } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -108,8 +109,8 @@ import { editableManagedHostForProfile } from '../managed-hosts.js';
 import { useUiStore } from '../state/ui.js';
 import { loadHostEditorDialog } from '../lazy-features.js';
 import { useSessionHostIcon } from './host-icon.js';
-import { GroupLabel, GroupActions, toolIcons } from './GroupControls.js';
-import { groupOf, groupMembers, type TabGroup } from '../state/tab-groups.js';
+import { SessionTabGroup, GroupActions, groupSplitItem, toolIcons } from './GroupControls.js';
+import { groupOf, groupMembers } from '../state/tab-groups.js';
 import { canReopen, closeButtonLabel, disconnectsOnClose, memberName } from '../pane-actions.js';
 import { environmentTabIcon } from './host-kind-icon.js';
 import { LocalShellIcon } from './LocalShellIcon.js';
@@ -215,19 +216,11 @@ export function TabStrip({
   const sessionHostIcon = useSessionHostIcon();
   const unreadOutputIds = useTabsStore((s) => s.unreadOutputIds);
   const groups = useTabsStore((s) => s.groups);
+  const stage = useTabsStore((s) => s.stage);
   const current = groups && groupOf(groups, paneId);
   const [folded, setFolded] = useState<string | null>(null);
-  const index = current ? groups!.indexOf(current) : -1;
   const tabs = current ? groupMembers(current, allTabs) : allTabs.filter((tab) => tab.paneId === paneId);
-  const label = (group: TabGroup) => group === current && !tabs[0]?.profile ? null : (
-    <GroupLabel
-      key={group.key}
-      group={group}
-      current={current === group}
-      folded={folded === group.key}
-      toggleLabels={() => setFolded(folded === group.key ? null : group.key)}
-    />
-  );
+  const groupColor = current ? tabs.find((tab) => tab.color)?.color : undefined;
   const activeId = useTabsStore((s) => findPane(s.root, paneId)?.activeTabId ?? null);
   const canClosePane = useTabsStore((s) => s.root.type === 'split');
   const tiling = useTabsStore((s) => s.tiling);
@@ -269,6 +262,7 @@ export function TabStrip({
   const settleUntil = useRef(0);
   const tabViewportRef = useRef<HTMLDivElement>(null);
   const tabActionsRef = useRef<HTMLDivElement>(null);
+  const groupHeaderRef = useRef<HTMLDivElement>(null);
   const orderKey = [folded, ...(groups ?? []).map((group) => group.key), ...tabs.map((tab) => tab.id)].join('\n');
   const previousOrderKey = useRef(orderKey);
   const [scrollState, setScrollState] = useState<TabScrollState>(INITIAL_TAB_SCROLL_STATE);
@@ -336,18 +330,21 @@ export function TabStrip({
 
   const revealTab = useCallback((tabId: string, behavior: ScrollBehavior = 'smooth') => {
     const viewport = tabViewportRef.current;
-    const element = tabElements.current.get(tabId);
+    const header = groupHeaderRef.current;
+    const element = tabElements.current.get(tabId) ?? header;
     if (!viewport || !element) return;
 
     const reservedRight = tabActionsRef.current?.offsetWidth ?? 0;
     const available = viewport.clientWidth - reservedRight;
     const edge = Math.min(TAB_SCROLL_EDGE, Math.max(0, (available - element.offsetWidth) / 2));
-    const visibleLeft = viewport.scrollLeft + edge;
+    const inset = header && header.parentElement === element.parentElement && getComputedStyle(header).position === 'sticky'
+      ? header.offsetWidth + 4 : 0;
+    const visibleLeft = viewport.scrollLeft + edge + inset;
     const visibleRight = viewport.scrollLeft + available - edge;
     const tabLeft = element.offsetLeft;
     const tabRight = tabLeft + element.offsetWidth;
     if (tabLeft < visibleLeft) {
-      viewport.scrollTo({ left: Math.max(0, tabLeft - edge), behavior });
+      viewport.scrollTo({ left: Math.max(0, tabLeft - edge - inset), behavior });
     } else if (tabRight > visibleRight) {
       viewport.scrollTo({
         left: tabRight - available + edge,
@@ -378,6 +375,8 @@ export function TabStrip({
     updateScrollState();
     // The pinned actions can cover the selected tab when the window narrows.
     const observer = new ResizeObserver(() => {
+      const room = viewport.clientWidth - actions.offsetWidth - 2 * TAB_SCROLL_EDGE;
+      viewport.style.setProperty('--tab-room', Math.max(0, room) + 'px');
       updateScrollState();
       if (activeId) revealTab(activeId);
     });
@@ -444,7 +443,10 @@ export function TabStrip({
         savedHostProfiles?.profiles ?? [],
       )
     : undefined;
-  const menuTabIdsToRight = menuTab ? closableTabIdsToRight(tabs, menuTab.id) : [];
+  // A standalone view can receive a context click while another group has focus.
+  const viewGroup = groups && menuTab && !menuTab.profile && groupOf(groups, menuTab.paneId);
+  const menuTabs = viewGroup && menuTab ? [menuTab] : tabs;
+  const menuTabIdsToRight = menuTab ? closableTabIdsToRight(menuTabs, menuTab.id) : [];
   const menuTabLocal = menuTab?.profile?.kind === 'local';
   const menuTabSupportsSftp =
     menuTabLocal ||
@@ -495,6 +497,30 @@ export function TabStrip({
     );
   };
 
+  const renderTabs = (renderTab: (tab: TerminalTab) => ReactNode) => {
+    if (!groups) return tabs.map(renderTab);
+    return groups.map((group) => {
+      const tab = allTabs.find((item) => item.id === group.focused);
+      if (!tab) return null;
+      // Sessions, Host monitor and New tab stand on their own.
+      if (!tab.profile) return renderTab(tab);
+      const hidden = current === group && folded === group.key && tabs.length > 1;
+      return (
+        <SessionTabGroup
+          key={group.key}
+          group={group}
+          tab={tab}
+          headerRef={group === current ? groupHeaderRef : undefined}
+          current={current === group}
+          folded={hidden}
+          toggleLabels={() => setFolded(hidden ? null : group.key)}
+        >
+          {group === current && !hidden && tabs.map(renderTab)}
+        </SessionTabGroup>
+      );
+    });
+  };
+
   return (
     <Stack
       ref={tabViewportRef}
@@ -507,16 +533,15 @@ export function TabStrip({
         flexShrink: 0,
         alignItems: 'stretch',
         bgcolor: 'sidebar',
-        // A host can give its group and every tab the same color. Keep their edges independent of that tint.
-        '--tab-divider': (theme) => groups ? alpha(theme.palette.text.primary, 0.2) : theme.palette.divider,
         // The line under the strip is painted into a pixel of padding rather
         // than drawn as a border: the active tab's line lies on it, and a
         // border sits outside what the strip clips to.
         pb: '1px',
         boxShadow: (theme) =>
-          `inset 0 -1px ${focused ? alpha(theme.palette.text.primary, 0.18) : theme.palette.divider}`,
+          `inset 0 -1px ${focused && !groups ? alpha(theme.palette.text.primary, 0.18) : theme.palette.divider}`,
         position: 'relative',
         containerType: 'inline-size',
+        '--group-inset': scrollState.canScrollLeft ? '32px' : '2px',
         overflowX: 'auto',
         overflowY: 'hidden',
         scrollbarWidth: 'none',
@@ -620,9 +645,9 @@ export function TabStrip({
           </Tooltip>
         </Box>
       ) : null}
-      {groups?.slice(0, index + 1).map(label)}
-      {current && folded === current.key && tabs.length > 1 ? null : tabs.map((tab) => {
-        const color = tab.color ?? (current && tabs.find((item) => item.color)?.color);
+      {renderTabs((tab) => {
+        const color = tab.color ?? (tab.profile ? groupColor : undefined);
+        const title = current ? memberName(tab, allTabs) : tabTitle(tab);
         const active = tab.id === activeId;
         const tabNumber = tabNumberById.get(tab.id);
         const hasUnreadOutput = unreadOutputIds.has(tab.id);
@@ -643,7 +668,7 @@ export function TabStrip({
             role="tab"
             aria-selected={active}
             aria-label={[
-              tabTitle(tab),
+              title,
               tab.pinned ? 'pinned' : '',
               hasUnreadOutput ? 'new terminal output' : '',
             ].filter(Boolean).join(', ')}
@@ -711,6 +736,9 @@ export function TabStrip({
               endTabDrag(current.transferId);
             }}
             onClick={() => activate(tab.id)}
+            onFocus={(event) => {
+              if (groups && event.currentTarget.matches(':focus-visible')) revealTab(tab.id, 'instant');
+            }}
             onKeyDown={(e) => {
               if (e.key === 'Enter' || e.key === ' ') activate(tab.id);
             }}
@@ -734,19 +762,17 @@ export function TabStrip({
               // One width for every tab, so the strip stays still when the
               // active tab changes.
               flex: groups ? '0 0 auto' : '0 0 clamp(128px, 15vw, 190px)',
-              minWidth: groups ? 84 : 128,
-              maxWidth: 190,
+              minWidth: groups ? 76 : 128,
+              maxWidth: groups ? 'clamp(76px, var(--tab-room, 100cqw) / 2, 190px)' : 190,
               position: 'relative',
               cursor: 'grab',
               userSelect: 'none',
-              borderRight: '1px solid var(--tab-divider)',
+              ...(groups ? {
+                ...(!tab.profile && { alignSelf: 'center', height: 23, ml: 0.75 }),
+                '@container (max-width: 399px)': { maxWidth: 'clamp(76px, var(--tab-room, 100cqw), 160px)' },
+              } : { borderRight: 1, borderColor: 'divider' }),
               // The title and an icon without a color of its own take this.
               color: gone ? 'text.disabled' : active ? 'text.primary' : 'text.secondary',
-              // Each fact about a tab has one sign. Its color is its surface;
-              // being the active tab deepens that surface, and in the focused
-              // pane adds the line below. Unread output is a dot where the
-              // close button is, and trouble with the connection a dot on the
-              // icon.
               ...tabSurfaceSx(theme, { active, colored: !!color, grouped: !!groups }),
               // The strip copy stays in place at low opacity while its drag
               // image follows the pointer, the way browser tabs behave.
@@ -769,10 +795,8 @@ export function TabStrip({
                   pointerEvents: 'none',
                 },
               }),
-              // The line of the active tab in the focused pane, lying on the
-              // strip's own line: in the tab's color, or the text's when it
-              // has none, so the accent color is never mistaken for a flag.
-              '&::after': {
+              // Independent strips use an underline to mark the focused pane.
+              '&::after': groups ? undefined : {
                 content: '""',
                 position: 'absolute',
                 left: 0,
@@ -787,8 +811,8 @@ export function TabStrip({
                 pointerEvents: 'none',
               },
               '&:focus-visible': {
-                outline: 'none',
-                boxShadow: `inset 0 0 0 1px ${alpha(theme.palette.text.primary, 0.35)}`,
+                outline: `1px solid ${alpha(theme.palette.text.primary, 0.5)}`,
+                outlineOffset: -1,
               },
               '&:hover .muxus-tab-close': { visibility: 'visible' },
               '&:hover .muxus-tab-unread': { visibility: 'hidden' },
@@ -859,9 +883,7 @@ export function TabStrip({
                 variant="body2"
                 noWrap
                 sx={{
-                  // Flat weight on purpose: the surface and the line already
-                  // mark the active tab, and a weight jump would re-measure
-                  // the title on every switch. Weight and tracking follow the
+                  // Keep the width stable on selection. Weight and tracking follow the
                   // sidebar labels (treeLabelSx).
                   fontWeight: 450,
                   letterSpacing: -0.1,
@@ -870,7 +892,7 @@ export function TabStrip({
                   minWidth: 0,
                 }}
               >
-                {current ? memberName(tab, allTabs) : tabTitle(tab)}
+                {title}
               </Typography>
             </Tooltip>
             {tab.pinned ? (
@@ -949,7 +971,6 @@ export function TabStrip({
           </Stack>
         );
       })}
-      {groups?.slice(index + 1).map(label)}
       {dropIndicator?.targetId === null ? (
         <Box
           data-muxus-drop-indicator="end"
@@ -976,7 +997,8 @@ export function TabStrip({
           flexShrink: 0,
           alignItems: 'center',
           pl: 0.25,
-          borderLeft: '1px solid var(--tab-divider)',
+          borderLeft: 1,
+          borderColor: 'divider',
           bgcolor: 'sidebar',
           boxShadow: `-8px 0 16px ${alpha(theme.palette.sidebar, 0.72)}`,
           zIndex: 2,
@@ -1292,6 +1314,7 @@ export function TabStrip({
         anchorReference="anchorPosition"
         anchorPosition={menu?.position}
       >
+        {viewGroup && groupSplitItem(viewGroup, stage, () => setMenu(null))}
         <MenuItem
           onClick={() => {
             if (menuTab) {
@@ -1682,11 +1705,11 @@ export function TabStrip({
           </MenuItem>
         )}
         <MenuItem
-          disabled={!tabs.some((tab) => tab.id !== menuTab?.id && !tab.pinned)}
+          disabled={!menuTabs.some((tab) => tab.id !== menuTab?.id && !tab.pinned)}
           onClick={() => {
             if (menuTab) {
               void requestCloseTabs(
-                tabs.filter((tab) => tab.id !== menuTab.id && !tab.pinned).map((tab) => tab.id),
+                menuTabs.filter((tab) => tab.id !== menuTab.id && !tab.pinned).map((tab) => tab.id),
               );
             }
             setMenu(null);

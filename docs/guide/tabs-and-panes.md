@@ -14,8 +14,13 @@ all the groups in a window, including the ones currently out of view.
   <figcaption>Click web-02 to switch hosts. Click web-01 to bring both panes back.</figcaption>
 </figure>
 
+A stack icon marks each group. Its name and tabs share a rounded background, with the
+selected tab raised inside it. Click the group name to restore the split or a tab to
+focus one pane. Standalone views such as Sessions and Host monitor appear outside the groups.
+
 The label beside the group name identifies **Normal**, **tmux** and **Rex** terminals.
-For desktops, workbenches and consoles, it shows the protocol.
+For desktops, workbenches and consoles, it shows the protocol. In narrow windows,
+hover over the group name to see the full label.
 
 Closing an RDP or VNC desktop, a gNMI or NETCONF workbench, or a Telnet or serial
 console disconnects that tab. The [Tabs & panes settings](settings.md#tabs-panes)
@@ -178,8 +183,9 @@ A tab opens a session or a tool. To save space in the strip, open the active gro
 - **Rename**: double-click the title. An empty name gives the tab back the one Muxus has
   for it.
 - **Duplicate**: ++ctrl+shift+d++ opens a second session on the same host.
-- **Colour flags**: assigned from the right-click menu. A flag tints the whole tab; a tab
-  of a host that has a colour starts with that one.
+- **Colour flags** are available from the right-click menu. The tab icon shows the flag
+  colour. Independent tabs also use it as a background tint. Tabs start with their host's
+  colour if it has one.
 - **Open in new window**: opens the same profile as a fresh session in its own window.
 
 A connected tab shows nothing about its connection. A ring takes the place of the icon
