@@ -11,8 +11,9 @@ own: where the session's terminal is, local or on an SSH host, and where its
 [file browser](files.md) was left. Git runs on the computer the folder is on, over the
 SSH connection that is already open. Nothing is installed on the host.
 
-The view only reads. It never stages, commits, pushes or changes anything in a
-repository; that stays in your terminal.
+From the view you stage and unstage changes, discard them, commit, push and pull, and
+keep work aside in stashes. Everything else, such as switching branches or rebasing,
+stays in your terminal.
 
 ## Opening it
 
@@ -74,6 +75,87 @@ repository for its path, branch name and remote URL, and a commit for its hash a
 message. The remote is the one the branch tracks, else `origin`, so a remote added for
 one pull request is never taken for the repository's own.
 
+## Staging and discarding
+
+Resting the pointer on a file shows its buttons:
+
+| Button | What it does |
+| --- | --- |
+| :material-plus: **Stage** | Takes the change into the next commit. A new file is added, a deleted one removed. In **Merge conflicts** it marks the file resolved. |
+| :material-minus: **Unstage** | Takes a staged change back out of the next commit. Your edits stay. |
+| :material-undo: **Discard changes** | Puts the file back to what is staged, or to the last commit. A file git does not track is deleted. |
+
+The same buttons on **Changes**, **Staged changes** and **Merge conflicts** act on every
+file in the group, and the file's right-click menu has them too. A renamed file is staged
+and unstaged under both its names, so it moves as one.
+
+Discarding asks first, as it cannot be undone. It acts on the files you see listed: a
+file that appeared after the view last read the repository is left alone. Only in a tree
+with more changes than are listed does **Discard all** take every change, and its
+question says so.
+
+## Committing
+
+Beneath the repository's row is a box for the commit message and the **Commit** button.
+Write the message and click **Commit**, or press ++ctrl+enter++ (++cmd+enter++ on macOS)
+in the box. With nothing staged the button reads **Commit all**: it stages every change,
+files git does not track included, and commits them, as editors do. The message's first
+line is the commit's subject; it is committed exactly as written.
+
+The arrow beside the button has the rest:
+
+| Entry | What it does |
+| --- | --- |
+| **Commit staged** | Commits only what is staged |
+| **Commit all** | Stages every change and commits it |
+| **Commit and push** | Commits, then pushes; a branch without an upstream is published |
+| **Amend last commit** | Adds what is staged to the last commit; an empty box keeps its message |
+| **Undo last commit** | Takes the last commit back and leaves its changes staged |
+
+Commit hooks run as they would in a terminal. When a hook, or git, refuses, the view
+says why beneath the button, with **Copy** for the whole output; rest the pointer on the
+line to read it. Note that **Commit all** has staged the changes by then, as an editor's
+would. A message you are writing is kept while you switch between sessions.
+
+## Pushing and pulling
+
+With nothing to commit, the repository shows what would bring its branch and upstream
+together: **Push ↑2** when you have commits to send, **Pull ↓1** when the upstream has
+new ones, **Sync ↓1 ↑2** for both, which pulls and then pushes, and **Publish branch**
+for a branch that has no upstream yet: it is pushed to the repository's remote and
+tracks it from then on. The repository's menu (:material-dots-vertical: or right-click)
+has **Pull**, **Push** and **Fetch** at any time.
+
+Pull follows the repository's own settings, such as `pull.rebase`. Git runs where the
+repository is, so a repository on an SSH host pushes with that host's credentials: its
+keys, a credential helper, or your own agent when the host has agent forwarding on.
+Git never stops to ask for a password or a passphrase; when it would need one, the push
+fails and says so. A push, pull or commit that runs for more than five minutes is given
+up on, though git may still finish on the host.
+
+## Stashes
+
+**Stash changes…** in the repository's menu puts your changes away under a message you
+may give, and leaves the working tree clean; **Stash all, untracked files too…** takes
+the files git does not track as well. **Pop latest stash** brings the newest back.
+
+Right-click a stash under **Stashes** to **Apply** it (it stays in the list), **Pop** it
+(it is removed once applied) or **Drop** it, which asks first. A stash is only acted on
+while it is still the one you clicked: if the list changed in a terminal meanwhile, the
+view asks you to look again.
+
+## Merges and rebases
+
+While a merge, rebase, cherry-pick or revert is under way, the repository says so above
+the message box, with its conflicts listed under **Merge conflicts**. Resolve a file,
+then stage it to mark it resolved. To finish:
+
+- a merge, click **Commit**: an empty message keeps the one git prepared,
+- a rebase, cherry-pick or revert, click **Continue**.
+
+**Abort** goes back to where the repository was before it started, after asking. A bisect
+has **Reset**.
+
 ## When git runs
 
 Git runs only while the view is on screen: when it opens, when a session changes folder,
@@ -83,7 +165,9 @@ runs nothing.
 
 Each reading is one short script per host. It does not take git's index lock, so a
 commit in a terminal at the same moment never finds the repository locked, and it runs
-no external diff or textconv programs. In a tree with more than 300 changed files the
+no external diff or textconv programs. An action and the reading after it are one script
+too, so a click costs one round trip to the host, and the actions on one repository run
+one after another. In a tree with more than 300 changed files the
 line counts are left out, since counting them costs as much again as the status itself.
 Hosts that cannot run commands, such as routers, are never asked.
 
