@@ -39,6 +39,13 @@ shortcut until one is recorded in the keyboard sheet.
 **`TERM`.** Sessions advertise `TERM=xterm-256color`, which is broadly supported, so remote
 `terminfo` lookups resolve.
 
+**24-bit colour.** Terminals also set `COLORTERM=truecolor`, which is how programs learn
+that every colour is drawn, where `TERM` names only 256. Most SSH servers do not take the
+variable from a client (`AcceptEnv`), so in a bash or zsh SSH session it comes with the
+shell integration. A session without it, such as one in a shell Muxus does not know,
+has the variable only when the server accepts it, and console compatibility mode does
+not send it at all.
+
 **Graphics.** Kitty graphics, sixel and iTerm2 inline images all render. See
 [Images in the terminal](graphics.md).
 

@@ -192,7 +192,97 @@ describe('remote shell integration', () => {
       undefined,
       probe,
     );
-    expect(probe).toEqual({ ranCommand: true, execRefused: false });
+    expect(probe).toEqual({ ranCommand: true, execRefused: false, knownToAnswer: true });
+  });
+
+  describe('a probe that gets no answer', () => {
+    const options = { pty: { term: 'xterm-256color', cols: 80, rows: 24 } };
+    const BASH = '__MUXUS_SHELL__=/bin/bash\n__MUXUS_ZDOTDIR__=\n__MUXUS_HOME__=/home/u\n';
+
+    /** A host whose probe answers after `answerAfterMs`, or never. */
+    function silentHost(answerAfterMs?: number) {
+      const probeChannel = Object.assign(new StubChannel(), { destroy: vi.fn() });
+      const terminalChannel = new StubChannel();
+      const plainChannel = new StubChannel();
+      const exec = vi.fn(async (_command: string, sessionOptions?: unknown) => {
+        if (sessionOptions) return terminalChannel;
+        if (answerAfterMs !== undefined) {
+          setTimeout(() => {
+            probeChannel.emit('data', Buffer.from(BASH));
+            probeChannel.emit('close');
+          }, answerAfterMs);
+        }
+        return probeChannel;
+      });
+      const shell = vi.fn(async (_options: unknown) => plainChannel);
+      const sftp = { stat: async () => ({ isFile: () => true }) };
+      return {
+        transport: Object.assign(stubTransport(exec), { shell }),
+        getSftp: async () => sftp as never,
+        probeChannel,
+        terminalChannel,
+        plainChannel,
+        shell,
+      };
+    }
+
+    it('opens a plain shell after five seconds on a host nothing is known about', async () => {
+      vi.useFakeTimers();
+      try {
+        const host = silentHost();
+        const probe = { ranCommand: false, execRefused: false };
+        const opening = openRemoteShell(host.transport, host.getSftp, options, undefined, probe);
+
+        await vi.advanceTimersByTimeAsync(4_999);
+        expect(host.shell).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(1);
+
+        expect(await opening).toBe(host.plainChannel);
+        expect(host.probeChannel.destroy).toHaveBeenCalledOnce();
+        expect(probe.ranCommand).toBe(false);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('waits out a stalled network on a host that answered before', async () => {
+      // The answer is on its way: a shell opened now would come without
+      // integration, and without the COLORTERM most servers only take from it.
+      vi.useFakeTimers();
+      try {
+        const host = silentHost(24_000);
+        const probe = { ranCommand: false, execRefused: false, knownToAnswer: true };
+        const opening = openRemoteShell(host.transport, host.getSftp, options, undefined, probe);
+
+        await vi.advanceTimersByTimeAsync(23_999);
+        expect(host.shell).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(1);
+
+        expect(await opening).toBe(host.terminalChannel);
+        expect(host.shell).not.toHaveBeenCalled();
+        expect(probe).toEqual({ ranCommand: true, execRefused: false, knownToAnswer: true });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('stops counting on a host that stays silent through the longer wait', async () => {
+      vi.useFakeTimers();
+      try {
+        const host = silentHost();
+        const probe = { ranCommand: false, execRefused: false, knownToAnswer: true };
+        const opening = openRemoteShell(host.transport, host.getSftp, options, undefined, probe);
+
+        await vi.advanceTimersByTimeAsync(59_999);
+        expect(host.shell).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(1);
+
+        expect(await opening).toBe(host.plainChannel);
+        expect(probe).toEqual({ ranCommand: false, execRefused: false, knownToAnswer: false });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 
   it('probes a transport that refused exec only once', async () => {
