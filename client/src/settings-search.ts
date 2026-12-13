@@ -33,7 +33,9 @@ export const SETTINGS_SEARCH_INDEX: readonly SettingsSearchEntry[] = [
   { section: 'appearance', group: 'Status bar', label: 'Status bar items', row: 'Items', keywords: ['cpu', 'memory', 'disk', 'load', 'network', 'uptime', 'users'] },
 
   // Tabs & panes
-  { section: 'tabs', group: 'Tabs', label: 'Confirm before closing a live session', keywords: ['close tab', 'warning', 'prompt'] },
+  { section: 'tabs', group: 'Tabs', label: 'Group tabs by target and session', keywords: ['host', 'groups', 'layout', 'rex', 'tmux'] },
+  { section: 'tabs', group: 'Tabs', label: 'Confirm before closing a live terminal', keywords: ['close tab', 'live session', 'warning', 'prompt', 'shell', 'ssh'] },
+  { section: 'tabs', group: 'Tabs', label: 'Confirm before closing a desktop or device connection', keywords: ['close tab', 'warning', 'prompt', 'disconnect', 'rdp', 'vnc', 'gnmi', 'netconf', 'serial', 'telnet', 'desktop'] },
   { section: 'tabs', group: 'Tabs', label: 'Close the tab when its shell exits', keywords: ['exit', 'logout', 'ctrl+d', 'close tab', 'session ended'] },
   { section: 'tabs', group: 'Tabs', label: 'Show program status on tabs', keywords: ['osc 7501', 'agent', 'working', 'waiting', 'done', 'busy'] },
   { section: 'tabs', group: 'Tabs', label: 'Show tab numbers', keywords: ['numbered tabs', 'alt'] },
@@ -107,6 +109,7 @@ export const SETTINGS_SEARCH_INDEX: readonly SettingsSearchEntry[] = [
   // Rex & tmux
   { section: 'rex', group: 'Sessions', label: 'Keep Rex and tmux sessions up to date', keywords: ['rex', 'tmux', 'background', 'connect', 'sidebar', 'stay connected', 'multiplexer'] },
   { section: 'rex', group: 'Sessions', label: 'New terminals', keywords: ['rex', 'tmux', 'default', 'normal', 'ask', 'plus', 'new session', 'new terminal', 'local terminal', 'persistent', 'multiplexer'] },
+  { section: 'rex', group: 'Sessions', label: 'Close button on tabs and panes', keywords: ['rex', 'tmux', 'detach', 'end terminal', 'close tab', 'close pane', 'ask every time', '×'] },
   { section: 'rex', group: 'Sessions', label: 'Confirm before ending a Rex or tmux session or terminal', keywords: ['rex', 'tmux', 'confirm', 'ask', 'end session', 'close terminal', 'don’t ask again', 'warning'] },
   { section: 'rex', group: 'Opening links', label: 'Links programs ask to open', keywords: ['rex', 'rex open', 'browser', 'url', 'link', 'sign in', 'login', 'oauth', 'forward', 'port', 'ask'] },
 

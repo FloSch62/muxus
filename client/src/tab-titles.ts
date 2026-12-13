@@ -1,4 +1,4 @@
-import { listedHostFor, type SessionProfile, type SshHostEntry } from '@muxus/shared';
+import { listedHostFor, type PaneTool, type SessionProfile, type SshHostEntry } from '@muxus/shared';
 import type { TerminalTab } from './state/tabs.js';
 
 /*
@@ -9,11 +9,20 @@ import type { TerminalTab } from './state/tabs.js';
  * place of the address and written down nowhere.
  */
 
-type TabNames = Pick<TerminalTab, 'title' | 'autoTitle' | 'programTitle'>;
+export const toolNames: Record<PaneTool, string> = {
+  files: 'SFTP', ports: 'Port forwarding', git: 'Source control', workloads: 'Workloads', stats: 'Host monitor',
+};
+
+export function toolName(tool: PaneTool, local: boolean) {
+  return local && tool === 'files' ? 'Files' : toolNames[tool];
+}
+
+type TabNames = Pick<TerminalTab, 'title' | 'autoTitle' | 'programTitle' | 'tool'> & Partial<Pick<TerminalTab, 'profile'>>;
 
 /** What a tab is called on screen. */
 export function tabTitle(tab: TabNames): string {
   if (tab.autoTitle !== undefined) return tab.title;
+  if (tab.tool) return toolName(tab.tool, tab.profile?.kind === 'local');
   return tab.programTitle ?? tab.title;
 }
 

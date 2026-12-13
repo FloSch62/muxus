@@ -39,7 +39,8 @@ import {
   type RexHostRecord,
   type RexLink,
 } from './state/rex-hosts.js';
-import { useTabsStore, type TerminalTab } from './state/tabs.js';
+import { groupKey, keptSession, targetKey } from './state/tab-groups.js';
+import { useTabsStore, type PaneNode, type TerminalTab } from './state/tabs.js';
 import { showToast } from './state/toast.js';
 import { automaticTitle, automaticTitlePatch } from './tab-titles.js';
 import { parentSplit } from './state/workspace-layout.js';
@@ -280,11 +281,11 @@ function rexTargetOn(tab: Pick<TerminalTab, 'profile'>, host: EnvironmentHost): 
 export function rexTabs(
   tabs: readonly TerminalTab[],
   host: EnvironmentHost,
-  session?: Pick<RexSession, 'id'>,
+  session?: Pick<RexSession, 'id' | 'server'>,
 ): TerminalTab[] {
   return tabs.filter((tab) => {
     const target = rexTargetOn(tab, host);
-    return !!target && (!session || target.session === session.id);
+    return !!target && (!session || target.session === session.id && target.kind === sessionServer(session));
   });
 }
 
@@ -301,10 +302,7 @@ export function rexSessionTabs(tabs: readonly TerminalTab[], tab: Pick<TerminalT
     const other = candidate.profile;
     if (!other || other.kind !== profile.kind) return false;
     if (other.environment?.kind !== target.kind || other.environment.session !== target.session) return false;
-    if (other.kind !== 'ssh' || profile.kind !== 'ssh') return true;
-    return profile.profileId
-      ? other.profileId === profile.profileId
-      : !other.profileId && other.target === profile.target;
+    return targetKey(other) === targetKey(profile);
   });
 }
 
@@ -326,7 +324,7 @@ export async function closeRexSessionTabs(tabId: string): Promise<void> {
  */
 export async function closeEndedRexTabs(
   host: EnvironmentHost,
-  session: Pick<RexSession, 'id'>,
+  session: Pick<RexSession, 'id' | 'server'>,
   terminals?: readonly string[],
 ): Promise<void> {
   const ids = rexTabs(useTabsStore.getState().tabs, host, session)
@@ -342,10 +340,10 @@ export async function closeEndedRexTabs(
 }
 
 /** The open tab already attached to a terminal, if there is one in this window. */
-function attachedTab(host: EnvironmentHost, session: string, block: string): string | undefined {
+function attachedTab(host: EnvironmentHost, session: RexSession, block: string): string | undefined {
   return useTabsStore.getState().tabs.find((tab) => {
     const target = rexTargetOn(tab, host);
-    return target?.session === session && target.block === block;
+    return target?.session === session.id && target.kind === sessionServer(session) && target.block === block;
   })?.id;
 }
 
@@ -354,7 +352,7 @@ function attachedTab(host: EnvironmentHost, session: string, block: string): str
  * host. The terminals keep running on the server: a Rex tab only detaches,
  * so nothing is asked beyond unsaved files. A pane left without tabs goes too.
  */
-export async function closeRexTabs(host: EnvironmentHost, session?: Pick<RexSession, 'id'>): Promise<number> {
+export async function closeRexTabs(host: EnvironmentHost, session?: Pick<RexSession, 'id' | 'server'>): Promise<number> {
   const ids = rexTabs(useTabsStore.getState().tabs, host, session).map((tab) => tab.id);
   if (ids.length === 0 || !(await confirmDiscardRemoteEditors(ids))) return 0;
   const { close } = useTabsStore.getState();
@@ -374,7 +372,7 @@ function openTab(host: EnvironmentHost, session: RexSession, terminal: RexTermin
 
 /** Attach to one terminal in a tab, or bring the tab that already shows it to the front. */
 export function openRexTerminal(host: EnvironmentHost, session: RexSession, terminal: RexTerminal): string {
-  const existing = attachedTab(host, session.id, terminal.id);
+  const existing = attachedTab(host, session, terminal.id);
   if (existing) {
     useTabsStore.getState().activate(existing);
     return existing;
@@ -395,6 +393,26 @@ export function rexLayoutTerminals(layout: RexLayout | undefined): string[] {
  * panes moved here or there afterwards stay where each side put them.
  */
 export function openRexWindow(host: EnvironmentHost, session: RexSession, window: RexWindow): string[] {
+  if (useTabsStore.getState().groups) {
+    const ids = new Map(window.terminals.map((terminal) => [terminal.id, openRexTerminal(host, session, terminal)]));
+    const store = useTabsStore.getState();
+    const tree = (layout: RexLayout): PaneNode | undefined => {
+      if ('terminal' in layout) {
+        const id = ids.get(layout.terminal);
+        const tab = store.tabs.find((item) => item.id === id);
+        return tab && { type: 'pane', id: tab.paneId, activeTabId: tab.id };
+      }
+      const a = tree(layout.first);
+      const b = tree(layout.second);
+      return a && b ? { type: 'split', id: 'kept-' + a.id, children: [a, b], direction: layout.direction,
+        ratio: Math.max(0.1, Math.min(0.9, layout.ratio)) } : a ?? b;
+    };
+    const root = window.layout && tree(window.layout);
+    if (root) store.setGroupRoot(root);
+    const opened = [...ids.values()];
+    if (opened[0]) store.activate(opened[0]);
+    return opened;
+  }
   const byId = new Map(window.terminals.map((terminal) => [terminal.id, terminal]));
   const opened: string[] = [];
   const place = (layout: RexLayout, paneId: string): void => {
@@ -1152,9 +1170,17 @@ async function rexSource(host: EnvironmentHost): Promise<EnvironmentSource | und
 }
 
 /** Ask a host's Rex server or its tmux for something and read it again. Failures are shown, not thrown. */
-export async function rexAct(host: EnvironmentHost, action: KeptAction): Promise<EnvironmentActionResponse | undefined> {
+export function rexAct(host: EnvironmentHost, action: KeptAction): Promise<EnvironmentActionResponse | undefined> {
+  return performKeptAction(host, action, rexSource(host));
+}
+
+async function performKeptAction(
+  host: EnvironmentHost | undefined,
+  action: KeptAction,
+  destination: EnvironmentSource | Promise<EnvironmentSource | undefined>,
+): Promise<EnvironmentActionResponse | undefined> {
   try {
-    const source = await rexSource(host);
+    const source = await destination;
     if (!source) return undefined;
     const result = await runEnvironmentAction(source, action);
     if (!result.ok) {
@@ -1166,7 +1192,60 @@ export async function rexAct(host: EnvironmentHost, action: KeptAction): Promise
     showToast('error', error instanceof Error ? error.message : String(error));
     return undefined;
   } finally {
-    void refreshRex(host);
+    if (host) void refreshRex(host);
+  }
+}
+
+export function canEndTabSession(tab: TerminalTab): boolean {
+  return !tab.tool && tab.status === 'connected' && !!keptSession(tab.profile)?.session &&
+    (tab.profile?.kind === 'local' || !!tab.connId);
+}
+
+export function canEndTabTerminal(tab: TerminalTab): boolean {
+  return canEndTabSession(tab) && !!keptSession(tab.profile)?.block;
+}
+
+/** A terminal may have been replaced or reattached while a confirmation was open. */
+function sameAttachment(current: TerminalTab, requested: TerminalTab): boolean {
+  return current.id === requested.id && groupKey(current) === groupKey(requested) &&
+    keptSession(current.profile)?.block === keptSession(requested.profile)?.block &&
+    current.reconnectRequest === requested.reconnectRequest;
+}
+
+/** Use the live attachment's exact login, even if the host isn't listed in the sidebar. */
+export async function closeKeptAttachment(
+  tab: TerminalTab,
+  action: 'detach' | 'close-terminal' | 'end-session',
+): Promise<void> {
+  const target = keptSession(tab.profile);
+  if (!target?.session || !canEndTabSession(tab)) return;
+  if (action !== 'end-session' && !target.block) return;
+  const affected = action === 'end-session' ? rexSessionTabs(useTabsStore.getState().tabs, tab) : [tab];
+  if (!(await confirmDiscardRemoteEditors(affected.map((item) => item.id)))) return;
+  const current = useTabsStore.getState().tabs.find((item) => item.id === tab.id);
+  if (!current || !canEndTabSession(current) || current.connId !== tab.connId || !sameAttachment(current, tab)) {
+    showToast('warning', 'The terminal changed. Check the tab and try again.');
+    return;
+  }
+  if (action === 'detach') {
+    useTabsStore.getState().close(tab.id);
+    return;
+  }
+  const request: KeptAction = action === 'end-session'
+    ? { kind: target.kind, action, session: target.session }
+    : { kind: target.kind, action, session: target.session, block: target.block! };
+  const ended = await performKeptAction(
+    rexHostOfTab(tab),
+    request,
+    tab.profile?.kind === 'local' ? { kind: 'local' } : { kind: 'ssh', connId: tab.connId! },
+  );
+  if (!ended) return;
+  const store = useTabsStore.getState();
+  const remaining = new Map(store.tabs.map((item) => [item.id, item]));
+  // An exit event can clear the connection id before the action response arrives.
+  for (const previous of affected) {
+    const item = remaining.get(previous.id);
+    if (item && sameAttachment(item, previous)) store.close(item.id);
   }
 }
 
@@ -1176,15 +1255,19 @@ function openMade(
   made: EnvironmentActionResponse | undefined,
   server: SessionServer,
   session?: RexSession,
+  split?: { source: string; direction: 'right' | 'down' },
 ): void {
   const terminal = made?.made;
   if (!terminal) return;
   const name = terminal.name ?? session?.label ?? serverName(server);
   const store = useTabsStore.getState();
-  const id = store.open(
-    rexProfile(host, { session: terminal.session, ...(terminal.block ? { block: terminal.block } : {}), name }, server),
-    `${name}${hostSuffix(host)}`,
-  );
+  const profile = rexProfile(host, { session: terminal.session, ...(terminal.block ? { block: terminal.block } : {}), name }, server);
+  const title = `${name}${hostSuffix(host)}`;
+  if (split && store.groups) {
+    store.openPane({ profile, title, color: host.color }, undefined, split);
+    return;
+  }
+  const id = store.open(profile, title);
   if (host.color) store.update(id, { color: host.color });
 }
 
@@ -1219,13 +1302,13 @@ export async function splitRexTerminal(
     direction,
   });
   if (!made?.made) return;
-  const beside = attachedTab(host, session.id, terminal.id);
+  const beside = attachedTab(host, session, terminal.id);
   const pane = beside ? useTabsStore.getState().tabs.find((tab) => tab.id === beside)?.paneId : undefined;
   if (pane) {
     const added = useTabsStore.getState().split(pane, direction);
     if (added) useTabsStore.getState().focusPane(added);
   }
-  openMade(host, made, server, session);
+  openMade(host, made, server, session, beside ? { source: beside, direction } : undefined);
 }
 
 // ---------------------------------------------------------------------------
@@ -1244,7 +1327,7 @@ export function followRexReading(record: RexHostRecord): void {
   for (const tab of rexTabs(store.tabs, host)) {
     const target = rexTargetOn(tab, host);
     if (!target?.session || !target.block) continue;
-    const session = record.sessions.find((candidate) => candidate.id === target.session);
+    const session = record.sessions.find((candidate) => candidate.id === target.session && sessionServer(candidate) === target.kind);
     if (!session) continue;
     if (session.label !== target.name) {
       store.setRexTerminal(tab.id, { session: target.session, block: target.block, name: session.label });

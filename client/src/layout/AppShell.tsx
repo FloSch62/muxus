@@ -41,7 +41,9 @@ import { ErrorBoundary } from '../components/ErrorBoundary.js';
 import { CommandLineLaunchHandler } from '../components/CommandLineLaunchHandler.js';
 import { ActionBar } from '../components/ActionBar.js';
 import { StatusBar } from '../components/StatusBar.js';
-import { EmptyPane } from '../components/EmptyPane.js';
+import { EmptyPane, PaneDialogs } from '../components/EmptyPane.js';
+import { PaneHeading } from '../components/GroupControls.js';
+import { ToolPane } from '../components/ToolPane.js';
 import { TabStrip } from '../components/TabStrip.js';
 import { TerminalView, useDefaultTerminalBackground } from '../components/TerminalView.js';
 import { RemoteDesktopView } from '../components/RemoteDesktopView.js';
@@ -66,6 +68,8 @@ export function AppShell({
   persistWorkspace?: boolean;
   initialWorkspace?: WorkspaceInitialSelection;
 }) {
+  const groupTabs = usePrefsStore((state) => state.groupTabs);
+  useLayoutEffect(() => useTabsStore.getState().setGrouped(groupTabs), [groupTabs]);
   useWorkspacePersistence(persistWorkspace, initialWorkspace);
   useEnvironmentDiscovery();
   useForwardingRefresh();
@@ -93,6 +97,7 @@ export function AppShell({
       sx={{ height: '100%', display: 'flex', flexDirection: 'column', bgcolor: 'sidebar' }}
     >
       <CommandLineLaunchHandler />
+      <PaneDialogs />
       <TopBar />
       {focusMode || commandBarAtBottom ? null : <ActionBar position="top" />}
       {/* Positioned, so the sidebar's file browser can spread over the panes. */}
@@ -165,6 +170,10 @@ function PaneCanvas({
   const inactivePaneDimStrength = usePrefsStore((state) => state.inactivePaneDimStrength);
   const multiExecTargetIds = useMultiExecStore((state) => state.selectedIds);
   const { panes, dividers } = useMemo(() => flattenPaneLayout(root), [root]);
+  const groups = useTabsStore((state) => state.groups);
+  const grouped = !!groups;
+  const showHeading = grouped && panes.length > 1 && !zoomedPaneId;
+  const headerHeight = grouped ? (showHeading ? 30 : 0) : layout.tabStripHeight;
   const paneById = useMemo(
     () => new Map(panes.map((entry) => [entry.pane.id, entry.pane])),
     [panes],
@@ -179,8 +188,8 @@ function PaneCanvas({
     return paneIds;
   }, [activePaneId, multiExecTargetIds, panes]);
   const tabNumberById = useMemo(
-    () => new Map(tabsInOrder(root, tabs).map((tab, index) => [tab.id, index + 1])),
-    [root, tabs],
+    () => new Map(tabsInOrder(root, tabs, groups).map((tab, index) => [tab.id, index + 1])),
+    [root, tabs, groups],
   );
 
   /** Position every box from a pane tree — the live one, or a drag preview. */
@@ -193,7 +202,7 @@ function PaneCanvas({
       // to edge.
       const frame: Insets = hideChrome
         ? NO_INSETS
-        : { top: 1 + layout.tabStripHeight, right: 1, bottom: 1, left: 1 };
+        : { top: 1 + headerHeight, right: 1, bottom: 1, left: 1 };
       for (const [paneId, element] of paneRefs.current) {
         const rect = rects.get(paneId);
         if (!rect) continue;
@@ -217,7 +226,7 @@ function PaneCanvas({
         if (element) positionDivider(element, divider.direction, divider.bounds, divider.ratio);
       }
     },
-    [hideChrome, zoomedPaneId],
+    [hideChrome, zoomedPaneId, headerHeight],
   );
 
   useLayoutEffect(() => {
@@ -226,15 +235,17 @@ function PaneCanvas({
   const outlineHighlighted = activePaneBorder && panes.length > 1 && !zoomedPaneId;
 
   return (
-    <Box
-      ref={containerRef}
-      className={`muxus-tab-numbers-${tabNumberVisibility}`}
-      sx={{ width: '100%', height: '100%', position: 'relative', overflow: 'hidden' }}
-    >
+    <Box className={`muxus-tab-numbers-${tabNumberVisibility}`}
+      sx={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+      {grouped && tabs.length > 0 && !hideChrome && <TabStrip paneId={activePaneId}
+        tabNumberById={tabNumberById} focused zoomed={!!zoomedPaneId} />}
+      <Box ref={containerRef} sx={{ flex: 1, minHeight: 0, position: 'relative', overflow: 'hidden' }}>
       {panes.map(({ pane }) => (
         <PaneChrome
           key={pane.id}
           pane={pane}
+          grouped={grouped}
+          heading={showHeading ? tabs.find((tab) => tab.id === pane.activeTabId) : undefined}
           tabNumberById={tabNumberById}
           empty={!occupiedPaneIds.has(pane.id)}
           focused={pane.id === activePaneId}
@@ -252,16 +263,15 @@ function PaneCanvas({
       ))}
       {tabs.map((tab) => {
         const pane = paneById.get(tab.paneId);
-        if (!pane) return null;
-        const visible = pane.activeTabId === tab.id;
+        const visible = pane?.activeTabId === tab.id && (!zoomedPaneId || tab.paneId === zoomedPaneId);
         const editorShown = !!tab.activeEditorPath && !tab.terminalShown;
         return (
           <Box
             key={tab.id}
             ref={(element: HTMLDivElement | null) => registerBox(tabRefs.current, tab.id, element)}
             data-pane-id={tab.paneId}
-            data-pane-focused={pane.id === activePaneId ? 'true' : 'false'}
-            data-pane-highlighted={highlightedPaneIds.has(pane.id) ? 'true' : 'false'}
+            data-pane-focused={tab.paneId === activePaneId ? 'true' : 'false'}
+            data-pane-highlighted={highlightedPaneIds.has(tab.paneId) ? 'true' : 'false'}
             onPointerDown={() => focusPane(tab.paneId)}
             sx={{
               position: 'absolute',
@@ -272,7 +282,7 @@ function PaneCanvas({
               borderRadius: hideChrome ? 0 : `0 0 ${sheet.radius - 1}px ${sheet.radius - 1}px`,
               display: visible ? 'flex' : 'none',
               opacity: paneFocusOpacity(
-                highlightedPaneIds.has(pane.id),
+                highlightedPaneIds.has(tab.paneId),
                 dimInactivePanes,
                 inactivePaneDimStrength,
               ),
@@ -284,7 +294,7 @@ function PaneCanvas({
                   <RemoteDesktopView
                     tab={tab}
                     profile={tab.profile}
-                    active={visible && pane.id === activePaneId}
+                    active={visible && tab.paneId === activePaneId}
                   />
                 </ErrorBoundary>
               ) : tab.profile && isManagementProfile(tab.profile) ? (
@@ -292,7 +302,7 @@ function PaneCanvas({
                   <ManagementView
                     tab={tab}
                     profile={tab.profile}
-                    active={visible && pane.id === activePaneId}
+                    active={visible && tab.paneId === activePaneId}
                   />
                 </ErrorBoundary>
               ) : tab.profile ? (
@@ -307,12 +317,13 @@ function PaneCanvas({
                             tabId={tab.id}
                             sourceKind={tab.profile.kind === 'local' ? 'local' : 'sftp'}
                             connId={tab.connId}
-                            hostLabel={tabTitle(tab)}
+                            hostLabel={tab.tool ? tab.title : tabTitle(tab)}
+                            paneLabel={tab.tool && tabTitle(tab)}
                             paths={tab.editorPaths}
                             activePath={tab.activeEditorPath}
                             previewPath={tab.previewEditorPath}
                             onKeep={(path) => keepEditor(tab.id, path)}
-                            active={visible && pane.id === activePaneId && editorShown}
+                            active={visible && tab.paneId === activePaneId && editorShown}
                             terminalShown={!editorShown}
                             onActivate={(path) => activateEditor(tab.id, path)}
                             onClose={(path) => closeEditor(tab.id, path)}
@@ -322,10 +333,10 @@ function PaneCanvas({
                       </Box>
                     )}
                     <Box sx={{ flex: 1, minHeight: 0, display: editorShown ? 'none' : 'block' }}>
-                      <TerminalView
+                      {tab.tool ? <ToolPane tab={tab} visible={visible && !editorShown} /> : <TerminalView
                         tab={tab}
-                        active={visible && pane.id === activePaneId && !editorShown}
-                      />
+                        active={visible && tab.paneId === activePaneId && !editorShown}
+                      />}
                     </Box>
                   </Box>
                 </ErrorBoundary>
@@ -358,6 +369,7 @@ function PaneCanvas({
             onCommit={(ratio) => resizeSplit(divider.splitId, ratio)}
           />
         ))}
+      </Box>
     </Box>
   );
 }
@@ -445,6 +457,8 @@ function positionDivider(
 }
 
 function PaneChrome({
+  grouped,
+  heading,
   pane,
   tabNumberById,
   empty,
@@ -457,6 +471,8 @@ function PaneChrome({
   register,
 }: {
   pane: PaneLeaf;
+  grouped: boolean;
+  heading: TerminalTab | undefined;
   tabNumberById: ReadonlyMap<string, number>;
   empty: boolean;
   focused: boolean;
@@ -479,7 +495,7 @@ function PaneChrome({
       ? state.tabs.find((candidate) => candidate.id === pane.activeTabId)
       : undefined;
     return (
-      !!tab?.profile &&
+      !!tab?.profile && !tab.tool &&
       isTerminalProfile(tab.profile) &&
       tab.editorPaths.length === 0
     );
@@ -529,7 +545,7 @@ function PaneChrome({
               }),
         }}
       >
-        {hideChrome ? null : (
+        {hideChrome ? null : grouped ? (heading && <PaneHeading tab={heading} />) : (
           <TabStrip
             paneId={pane.id}
             tabNumberById={tabNumberById}

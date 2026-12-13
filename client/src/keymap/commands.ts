@@ -1,4 +1,5 @@
 import { copyToClipboard } from '../clipboard.js';
+import { choosePane } from '../pane-actions.js';
 import { IS_MAC } from '../platform.js';
 import { requestCloseRemoteEditor } from '../editor/remote-editor-registry.js';
 import {
@@ -240,7 +241,8 @@ export const KEY_COMMANDS: readonly KeyCommand[] = [
     defaultChords: ['Mod+Shift+T'],
     keywords: ['open', 'session'],
     run: () => {
-      openEmptyTab();
+      if (tabs().groups) choosePane({});
+      else openEmptyTab();
       return true;
     },
   },

@@ -18,6 +18,7 @@ const workspaceTabSchema = z.discriminatedUnion('kind', [
   z.object({
     id: z.string().min(1),
     kind: z.literal('terminal'),
+    tool: z.enum(['files', 'ports', 'git', 'workloads', 'stats']).optional(),
     title: z.string().max(500),
     autoTitle: z.string().max(500).optional(),
     profile: sessionProfileSchema,
@@ -86,6 +87,7 @@ const workspaceNodeSchema: z.ZodType<WorkspaceNodeInput> = z.lazy(() =>
 const workspaceLayoutSchema = z.object({
   version: z.literal(1),
   root: workspaceNodeSchema.nullable(),
+  groupFocus: z.array(z.object({ tabId: z.string().min(1), tabsOnly: z.boolean(), visible: z.boolean().optional(), order: z.number().int().nonnegative().optional() })).optional(),
   activePaneId: z.string().optional(),
   tiling: z.enum(['columns', 'rows']).optional(),
 }).superRefine((layout, ctx) => {

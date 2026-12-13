@@ -22,6 +22,7 @@ export interface DialHandlers {
 
 export interface DialedConnection {
   connId: string;
+  sftpAvailable?: boolean;
   /**
    * Release the dial lease. Call after follow-up consumers (forwards) hold
    * their own leases — or on failure, so the transport tears down.
@@ -158,6 +159,7 @@ export function dialProfile(
           signal?.removeEventListener('abort', onAbort);
           resolve({
             connId: msg.connId,
+            sftpAvailable: msg.sftpAvailable,
             close: () => {
               released = true;
               closeTerminalWebSocket(ws);

@@ -112,7 +112,7 @@ async function prepareTabTransfer(tabId: string): Promise<boolean> {
       !tab ||
       !tab.profile ||
       tab.status === 'closed' ||
-      !!tab.terminalId ||
+      !!tab.terminalId || !!tab.tool ||
       !isTerminalProfile(tab.profile)
     );
   };
@@ -149,7 +149,7 @@ export function registerTabTransferSource(transferId: string, tabId: string): vo
       const tab = useTabsStore.getState().tabs.find((candidate) => candidate.id === tabId);
       if (
         !tab ||
-        (tab.profile && tab.status !== 'closed' && !tab.terminalId && isTerminalProfile(tab.profile))
+        (tab.profile && !tab.tool && tab.status !== 'closed' && !tab.terminalId && isTerminalProfile(tab.profile))
       ) {
         return undefined;
       }
@@ -241,11 +241,7 @@ export function adoptTransferredTab(
   }
   const adopted = { ...tab, paneId } as TerminalTab;
   // Dropped on a pane, the tab joins it: the layout is the user's from now on.
-  useTabsStore.setState({
-    tabs: insertIntoPane(state.tabs, adopted, paneId, targetId, edge),
-    tiling: null,
-  });
-  useTabsStore.getState().activate(tab.id);
+  state.adoptTab(insertIntoPane(state.tabs, adopted, paneId, targetId, edge), tab.id);
   return true;
 }
 
@@ -268,11 +264,13 @@ export async function receiveTabTransfer(
   // servers resume the session.
   const reconnectDesktop =
     offered.profile !== null && !isTerminalProfile(offered.profile) && offered.status !== 'closed';
+  const reconnectTool = !!offered.tool && offered.status !== 'closed';
   const incoming: TransferableTab = offered.profile
     ? {
         ...offered,
         restored: true,
-        connectOnMount: live || reconnectDesktop,
+        connectOnMount: live || reconnectDesktop || reconnectTool,
+        ...(reconnectTool && { connId: undefined, status: 'connecting' as const }),
         transferId: live ? transferId : undefined,
       }
     : { ...offered, transferId: undefined };

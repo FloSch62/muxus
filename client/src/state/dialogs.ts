@@ -23,6 +23,8 @@ export interface ConfirmOptions {
   /** Paints the confirm button as destructive and keeps Cancel the safe default. */
   destructive?: boolean;
   checkbox?: ConfirmOption;
+  /** A short message with the optional checkbox alongside the actions. */
+  compact?: boolean;
 }
 
 export interface PromptOptions {
@@ -40,7 +42,16 @@ export interface PromptOptions {
   masked?: boolean;
 }
 
+export type TerminalCloseChoice = 'detach' | 'end' | null;
+
 export type DialogRequest =
+  | {
+      id: number;
+      kind: 'terminal-close';
+      title: string;
+      session: string;
+      resolve: (choice: TerminalCloseChoice) => void;
+    }
   | ({ id: number; kind: 'confirm'; resolve: (confirmed: boolean) => void } & ConfirmOptions)
   | ({ id: number; kind: 'prompt'; resolve: (value: string | null) => void } & PromptOptions);
 
@@ -59,6 +70,7 @@ export const useDialogStore = create<DialogState>()((set, get) => ({
     if (!head) return;
     set((state) => ({ queue: state.queue.slice(1) }));
     if (head.kind === 'confirm') head.resolve(value === true);
+    else if (head.kind === 'terminal-close') head.resolve(value === 'detach' || value === 'end' ? value : null);
     else head.resolve(typeof value === 'string' ? value : null);
   },
 }));
@@ -69,6 +81,13 @@ let nextId = 1;
 export function confirmAction(options: ConfirmOptions): Promise<boolean> {
   return new Promise((resolve) => {
     useDialogStore.getState().push({ id: nextId++, kind: 'confirm', resolve, ...options });
+  });
+}
+
+/** Only an explicit choice can end a terminal. Dismissal leaves the tab open. */
+export function chooseTerminalClose(title: string, session: string): Promise<TerminalCloseChoice> {
+  return new Promise((resolve) => {
+    useDialogStore.getState().push({ id: nextId++, kind: 'terminal-close', title, session, resolve });
   });
 }
 

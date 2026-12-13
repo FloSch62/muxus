@@ -146,6 +146,32 @@ describe('close tab on clean exit preference', () => {
   });
 });
 
+describe('desktop and device disconnect confirmation', () => {
+  it('preserves the former shared preference when upgrading, then allows independent choices', () => {
+    expect(usePrefsStore.getInitialState().confirmDisconnectOnClose).toBe(true);
+    expect(migratePrefsState({ confirmCloseConnected: false }, 18)).toMatchObject({ confirmDisconnectOnClose: false });
+    const saved = { confirmCloseConnected: true, confirmDisconnectOnClose: false };
+    expect(migratePrefsState(saved, 18)).toMatchObject(saved);
+    expect(migratePrefsState({ confirmDisconnectOnClose: 1 }, 19)).not.toHaveProperty('confirmDisconnectOnClose');
+  });
+});
+
+describe('close button on Rex and tmux tabs', () => {
+  it('asks by default even if the existing end confirmation was disabled', () => {
+    const initial = usePrefsStore.getInitialState();
+    expect(initial.keptTabCloseAction).toBe('ask');
+    expect(mergePersistedPrefs({ confirmRexEnd: false }, initial).keptTabCloseAction).toBe('ask');
+    expect(mergePersistedPrefs({ keptTabCloseAction: 'detach' }, initial).keptTabCloseAction).toBe('detach');
+  });
+
+  it('keeps only known choices', () => {
+    expect(migratePrefsState({ keptTabCloseAction: 'kill' }, 17)).not.toHaveProperty('keptTabCloseAction');
+    for (const keptTabCloseAction of ['ask', 'detach', 'end']) {
+      expect(migratePrefsState({ keptTabCloseAction }, 17)).toMatchObject({ keptTabCloseAction });
+    }
+  });
+});
+
 describe('asking before a Rex session or terminal is ended', () => {
   it('is on by default, also for preferences saved before it existed', () => {
     const initial = usePrefsStore.getInitialState();

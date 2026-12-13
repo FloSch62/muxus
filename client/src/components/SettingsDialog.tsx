@@ -91,6 +91,7 @@ import {
   type MacOptionAsMeta,
   type NewSshHostStorage,
   type RightClickAction,
+  type KeptTabCloseAction,
   type NewTerminalKind,
   type RexOpenLinks,
   type SidebarOpenGesture,
@@ -857,15 +858,28 @@ function TabsSection() {
     >
       <SettingsGroup title="Tabs">
         <SettingRow
-          label="Confirm before closing a live session"
+          label="Confirm before closing a live terminal"
           labelFor="settings-confirm-close"
-          description="Closing a connected tab ends its shell."
+          description="Closing a local or SSH terminal ends its shell. For persistent terminals, see Rex &amp; tmux."
           control={
             <Switch
               id="settings-confirm-close"
               size="small"
               checked={prefs.confirmCloseConnected}
               onChange={(e) => prefs.set({ confirmCloseConnected: e.target.checked })}
+            />
+          }
+        />
+        <SettingRow
+          label="Confirm before closing a desktop or device connection"
+          labelFor="settings-confirm-disconnect"
+          description="Ask before closing an RDP or VNC desktop, a gNMI or NETCONF workbench, or a Telnet or serial console."
+          control={
+            <Switch
+              id="settings-confirm-disconnect"
+              size="small"
+              checked={prefs.confirmDisconnectOnClose}
+              onChange={(e) => prefs.set({ confirmDisconnectOnClose: e.target.checked })}
             />
           }
         />
@@ -894,6 +908,13 @@ function TabsSection() {
               onChange={(e) => prefs.set({ showProgramStatus: e.target.checked })}
             />
           }
+        />
+        <SettingRow
+          label="Group tabs by target and session"
+          labelFor="settings-group-tabs"
+          description="Keep a layout for each target or persistent session. Turn off for independent tab strips in each pane."
+          control={<Switch id="settings-group-tabs" size="small" checked={prefs.groupTabs}
+            onChange={(event) => prefs.set({ groupTabs: event.target.checked })} />}
         />
         <SettingRow
           label="Show tab numbers"
@@ -1550,6 +1571,12 @@ const SIDEBAR_OPEN_GESTURE_OPTIONS = [
   ['double-click', 'Double-click'],
 ] as const satisfies ReadonlyArray<readonly [SidebarOpenGesture, string]>;
 
+const KEPT_TAB_CLOSE_OPTIONS = [
+  ['ask', 'Ask every time'],
+  ['detach', 'Detach'],
+  ['end', 'End terminal'],
+] as const satisfies ReadonlyArray<readonly [KeptTabCloseAction, string]>;
+
 const NEW_TERMINAL_OPTIONS = [
   ['normal', 'Normal'],
   ['rex', 'Rex sessions, where available'],
@@ -1661,7 +1688,7 @@ function RexSection() {
   return (
     <SettingsPage
       title="Rex & tmux"
-      description="Terminal sessions that keep running on their host when their tab closes, and that every client can open again."
+      description="Detach from a terminal to keep it running on its host and reconnect from any client."
     >
       <SettingsGroup title="Sessions">
         <SettingRow
@@ -1679,7 +1706,7 @@ function RexSection() {
         />
         <SettingRow
           label="New terminals"
-          description="What opening a terminal starts, on this computer and on a host. As Rex or as tmux sessions, each is a session of its own that keeps running when its tab closes, wherever Muxus has found that one; everywhere else it is a normal terminal. Ask opens a normal terminal, and the + on a row asks which kind it should be where Rex or tmux is available."
+          description="Rex and tmux start a new session where available and open a normal terminal elsewhere. Ask opens a normal terminal and lets you choose the kind from the + on a row."
           control={
             <RowSelect<NewTerminalKind>
               id="settings-new-terminals"
@@ -1691,9 +1718,22 @@ function RexSection() {
           }
         />
         <SettingRow
+          label="Close button on tabs and panes"
+          description="Choose what × does in Rex and tmux. Detach leaves the terminal running. End terminal stops just that terminal for everyone."
+          control={
+            <RowSelect<KeptTabCloseAction>
+              id="settings-kept-tab-close"
+              label="Close button on tabs and panes"
+              value={prefs.keptTabCloseAction}
+              onChange={(keptTabCloseAction) => prefs.set({ keptTabCloseAction })}
+              options={KEPT_TAB_CLOSE_OPTIONS}
+            />
+          }
+        />
+        <SettingRow
           label="Confirm before ending a Rex or tmux session or terminal"
           labelFor="settings-confirm-rex-end"
-          description="Ending a session, closing one of its windows or closing a terminal ends the programs in it, on the host and for every client. Closing a tab never asks: it only detaches."
+          description="Ask before stopping programs on the host, including when × is set to End terminal. With Ask every time, choosing End terminal confirms the action."
           control={
             <Switch
               id="settings-confirm-rex-end"

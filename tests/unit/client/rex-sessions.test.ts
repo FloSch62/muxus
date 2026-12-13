@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RexEnvironment, RexSession, RexTerminal, SshProfile } from '@muxus/shared';
 import { apiFetch } from '../../../client/src/api/http.js';
+import { registerRemoteEditor } from '../../../client/src/editor/remote-editor-registry.js';
+import { askEndGroupSession, closeKeptTab } from '../../../client/src/rex-actions.js';
 import { environmentLaunchItems, rememberedRexLaunchItems } from '../../../client/src/environment-launcher.js';
 import { environmentBadges } from '../../../client/src/environments.js';
 import {
@@ -37,7 +39,8 @@ import {
   type EnvironmentHost,
   type HostEnvironmentsEntry,
 } from '../../../client/src/state/environments.js';
-import { duplicateTab, splitActivePane } from '../../../client/src/session-actions.js';
+import { duplicateTab, requestCloseTabTerminal, requestCloseTabs, splitActivePane } from '../../../client/src/session-actions.js';
+import { useDialogStore } from '../../../client/src/state/dialogs.js';
 import { usePrefsStore } from '../../../client/src/state/prefs.js';
 import { useRexHostsStore } from '../../../client/src/state/rex-hosts.js';
 import { renamePatch } from '../../../client/src/tab-titles.js';
@@ -127,6 +130,219 @@ beforeEach(() => {
   useEnvironmentsStore.setState({ entries: {}, order: [] });
   useRexHostsStore.setState({ hosts: {}, order: [], collapsed: [], links: {} });
   useToastStore.setState({ toast: null });
+});
+
+describe('closing attached terminals and session groups', () => {
+  beforeEach(() => {
+    usePrefsStore.setState({ keptTabCloseAction: 'ask', confirmRexEnd: true });
+    useDialogStore.setState({ queue: [] });
+  });
+
+  afterEach(() => usePrefsStore.setState({ keptTabCloseAction: 'ask', confirmRexEnd: true }));
+
+  function attach(server: 'rex' | 'tmux', block: string, user?: string) {
+    const store = useTabsStore.getState();
+    const host = user ? { ...BUILD, profile: { ...BUILD.profile!, user } } : LOCAL;
+    const id = store.open(rexProfile(host, { session: 'same-id', block, name: 'work' }, server), 'work');
+    store.update(id, { status: 'connected', connId: user && 'connection-' + user });
+    return tabs().find((tab) => tab.id === id)!;
+  }
+
+  it.each(['rex', 'tmux'] as const)('ends a whole %s group over the selected login only', async (server) => {
+    usePrefsStore.setState({ keptTabCloseAction: 'detach' });
+    const otherLogin = attach(server, '1', 'bob');
+    const otherServer = attach(server === 'tmux' ? 'rex' : 'tmux', '1', 'alice');
+    const otherSession = attach(server, '3', 'alice');
+    useTabsStore.getState().setRexTerminal(otherSession.id, { session: 'other', block: '3' });
+    const selected = attach(server, '1', 'alice');
+    attach(server, '2', 'alice');
+    apiFetchMock.mockResolvedValueOnce({ ok: true, output: '' });
+    const pending = askEndGroupSession(selected);
+    expect(useDialogStore.getState().queue[0]).toMatchObject({
+      kind: 'confirm', destructive: true, confirmLabel: 'End session',
+      title: expect.stringContaining('“work”'), description: expect.stringContaining('alice@build-01'),
+    });
+    expect(apiFetchMock).not.toHaveBeenCalled();
+    useDialogStore.getState().resolveHead(true);
+    await pending;
+    expect(apiFetchMock).toHaveBeenCalledTimes(1);
+    expect(apiFetchMock).toHaveBeenCalledWith('/api/environments/ssh/connection-alice/actions', expect.objectContaining({
+      body: JSON.stringify({ kind: server, action: 'end-session', session: 'same-id' }),
+    }));
+    expect(tabs().map((tab) => tab.id)).toEqual([otherLogin.id, otherServer.id, otherSession.id]);
+  });
+
+  it('leaves the group open on cancel, changed login or server refusal', async () => {
+    const tab = attach('rex', '1', 'alice');
+    attach('rex', '2', 'alice');
+    const cancel = askEndGroupSession(tab);
+    useDialogStore.getState().resolveHead(false);
+    await cancel;
+    const stale = askEndGroupSession(tab);
+    useTabsStore.getState().update(tab.id, { connId: 'another-connection' });
+    useDialogStore.getState().resolveHead(true);
+    await stale;
+    expect(apiFetchMock).not.toHaveBeenCalled();
+    usePrefsStore.setState({ confirmRexEnd: false });
+    apiFetchMock.mockResolvedValueOnce({ ok: false, output: 'session not found' });
+    await askEndGroupSession(tabs()[0]!);
+    expect(apiFetchMock).toHaveBeenCalledTimes(1);
+    expect(tabs()).toHaveLength(2);
+  });
+
+  it('protects unsaved files on sibling tabs before ending the session, even with confirmations disabled', async () => {
+    usePrefsStore.setState({ confirmRexEnd: false });
+    const tab = attach('tmux', '1');
+    const sibling = attach('tmux', '2');
+    const unregister = registerRemoteEditor(sibling.id, { hasDirty: () => true, closeActive: () => false });
+    try {
+      const end = askEndGroupSession(tab);
+      await vi.waitFor(() => {
+        expect(useDialogStore.getState().queue[0]).toMatchObject({ kind: 'confirm', title: 'Discard unsaved files?' });
+      });
+      useDialogStore.getState().resolveHead(false);
+      await end;
+      expect(tabs()).toHaveLength(2);
+      expect(apiFetchMock).not.toHaveBeenCalled();
+    } finally {
+      unregister();
+    }
+  });
+
+  it('leaves a tab that joined another session while the server was responding', async () => {
+    usePrefsStore.setState({ confirmRexEnd: false });
+    const tab = attach('rex', '1');
+    const sibling = attach('rex', '2');
+    apiFetchMock.mockImplementationOnce(async () => {
+      useTabsStore.getState().setRexTerminal(sibling.id, { session: 'other', block: '2' });
+      return { ok: true, output: '' };
+    });
+    await askEndGroupSession(tab);
+    expect(apiFetchMock).toHaveBeenCalledWith('/api/environments/local/actions', expect.objectContaining({
+      body: JSON.stringify({ kind: 'rex', action: 'end-session', session: 'same-id' }),
+    }));
+    expect(tabs().map((item) => item.id)).toEqual([sibling.id]);
+  });
+
+  it.each(['rex', 'tmux'] as const)('offers detach on × for %s even with end confirmations disabled', async (server) => {
+    usePrefsStore.setState({ confirmRexEnd: false });
+    const tab = attach(server, '1');
+    const sibling = attach(server, '2');
+    const cancel = requestCloseTabTerminal(tab);
+    expect(useDialogStore.getState().queue[0]).toMatchObject({ kind: 'terminal-close' });
+    useDialogStore.getState().resolveHead(null);
+    await cancel;
+    expect(tabs()).toHaveLength(2);
+    const detach = requestCloseTabTerminal(tab);
+    useDialogStore.getState().resolveHead('detach');
+    await detach;
+    expect(tabs().map((item) => item.id)).toEqual([sibling.id]);
+    expect(apiFetchMock).not.toHaveBeenCalled();
+  });
+
+  it('detaches immediately when selected in settings and still offers an explicit End from the menu', async () => {
+    usePrefsStore.setState({ keptTabCloseAction: 'detach' });
+    const tab = attach('rex', '1');
+    const other = attach('tmux', '2');
+    await requestCloseTabTerminal(tab);
+    expect(tabs().map((item) => item.id)).toEqual([other.id]);
+    expect(useDialogStore.getState().queue).toHaveLength(0);
+    const end = closeKeptTab(other, 'zsh', 'end');
+    expect(useDialogStore.getState().queue[0]).toMatchObject({ kind: 'confirm', confirmLabel: 'End terminal' });
+    useDialogStore.getState().resolveHead(false);
+    await end;
+    expect(tabs()).toHaveLength(1);
+    expect(apiFetchMock).not.toHaveBeenCalled();
+  });
+
+  it('keeps the normal terminal confirmation separate from one-click detach', async () => {
+    usePrefsStore.setState({ keptTabCloseAction: 'detach' });
+    const store = useTabsStore.getState();
+    const id = store.open({ kind: 'local' }, 'zsh');
+    store.update(id, { status: 'connected' });
+    const close = requestCloseTabTerminal(tabs()[0]!);
+    await vi.waitFor(() => {
+      expect(useDialogStore.getState().queue[0]).toMatchObject({ kind: 'confirm', title: 'Close this tab?' });
+    });
+    useDialogStore.getState().resolveHead(false);
+    await close;
+    expect(tabs()).toHaveLength(1);
+    expect(apiFetchMock).not.toHaveBeenCalled();
+  });
+
+  it('protects unsaved files even on one-click detach', async () => {
+    usePrefsStore.setState({ keptTabCloseAction: 'detach' });
+    const tab = attach('tmux', '1');
+    const unregister = registerRemoteEditor(tab.id, { hasDirty: () => true, closeActive: () => false });
+    try {
+      const detach = requestCloseTabTerminal(tab);
+      expect(useDialogStore.getState().queue[0]).toMatchObject({ kind: 'confirm', title: 'Discard unsaved files?' });
+      useDialogStore.getState().resolveHead(false);
+      await detach;
+      expect(tabs()).toHaveLength(1);
+      expect(apiFetchMock).not.toHaveBeenCalled();
+    } finally {
+      unregister();
+    }
+  });
+
+  it.each(['rex', 'tmux'] as const)('ends only the selected %s terminal over the exact SSH login', async (server) => {
+    const otherLogin = attach(server, '1', 'bob');
+    const otherServer = attach(server === 'tmux' ? 'rex' : 'tmux', '1', 'alice');
+    const selected = attach(server, '1', 'alice');
+    const sibling = attach(server, '2', 'alice');
+    apiFetchMock.mockResolvedValueOnce({ ok: true, output: '' });
+    const request = requestCloseTabTerminal(selected);
+    expect(useDialogStore.getState().queue[0]).toMatchObject({
+      kind: 'terminal-close', session: expect.stringContaining('“work” on build-01'),
+    });
+    expect(apiFetchMock).not.toHaveBeenCalled();
+    useDialogStore.getState().resolveHead('end');
+    await request;
+    expect(useDialogStore.getState().queue).toHaveLength(0);
+    expect(apiFetchMock).toHaveBeenCalledWith('/api/environments/ssh/connection-alice/actions', expect.objectContaining({
+      body: JSON.stringify({ kind: server, action: 'close-terminal', session: 'same-id', block: '1' }),
+    }));
+    expect(tabs().map((tab) => tab.id)).toEqual([otherLogin.id, otherServer.id, sibling.id]);
+  });
+
+  it('respects confirmation settings, a changed connection and server refusal when × means End', async () => {
+    usePrefsStore.setState({ keptTabCloseAction: 'end' });
+    const tab = attach('rex', '1');
+    const cancel = requestCloseTabTerminal(tab);
+    expect(useDialogStore.getState().queue[0]).toMatchObject({
+      kind: 'confirm', destructive: true, confirmLabel: 'End terminal',
+    });
+    useDialogStore.getState().resolveHead(false);
+    await cancel;
+    const stale = requestCloseTabTerminal(tab);
+    useTabsStore.getState().update(tab.id, { status: 'closed' });
+    useDialogStore.getState().resolveHead(true);
+    await stale;
+    await requestCloseTabTerminal(tabs()[0]!);
+    expect(tabs()).toHaveLength(0);
+    expect(apiFetchMock).not.toHaveBeenCalled();
+    expect(useDialogStore.getState().queue).toHaveLength(0);
+
+    usePrefsStore.setState({ confirmRexEnd: false });
+    const live = attach('tmux', '1');
+    apiFetchMock.mockResolvedValueOnce({ ok: false, output: 'session not found' });
+    await requestCloseTabTerminal(live);
+    expect(apiFetchMock.mock.calls[0]?.[0]).toBe('/api/environments/local/actions');
+    expect(tabs().map((item) => item.id)).toEqual([live.id]);
+  });
+
+  it.each(['end', 'detach'] as const)('does not %s a replacement block while the dialog is open', async (action) => {
+    const tab = attach('rex', '1');
+    const pending = requestCloseTabTerminal(tab);
+    useTabsStore.getState().setRexTerminal(tab.id, { session: 'same-id', block: '2' });
+    useDialogStore.getState().resolveHead(action);
+    await pending;
+    expect(tabs()).toHaveLength(1);
+    await requestCloseTabs([tab.id]);
+    expect(tabs()).toHaveLength(0);
+    expect(apiFetchMock).not.toHaveBeenCalled();
+  });
 });
 
 describe('what the panel says about a terminal', () => {

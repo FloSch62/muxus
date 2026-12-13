@@ -70,7 +70,7 @@ const TUNNEL_SWITCHES = [
  * of terminals (each running tunnel holds its own transport lease), plus the
  * live forwards of every open connection.
  */
-export function ForwardingPanel() {
+export function ForwardingPanel({ connId }: { connId?: string } = {}) {
   const queryClient = useQueryClient();
   const { data: forwardsData } = useForwards();
   const { data: connectionsData } = useConnections();
@@ -78,7 +78,7 @@ export function ForwardingPanel() {
   const { data: config } = useSshConfig();
 
   const forwards = forwardsData?.forwards ?? [];
-  const connections = connectionsData?.connections ?? [];
+  const connections = (connectionsData?.connections ?? []).filter((item) => !connId || item.id === connId);
   const tunnels = tunnelsData?.tunnels ?? [];
 
   const [editor, setEditor] = useState<TunnelEditorState | null>(null);
@@ -232,7 +232,7 @@ export function ForwardingPanel() {
         bgcolor: 'sidebar',
       }}
     >
-      <PanelHeader icon={<SwapHorizOutlinedIcon />} title="Port forwarding">
+      {!connId && <PanelHeader icon={<SwapHorizOutlinedIcon />} title="Port forwarding">
         <Button
           size="small"
           variant="outlined"
@@ -242,9 +242,10 @@ export function ForwardingPanel() {
         >
           Tunnel
         </Button>
-      </PanelHeader>
+      </PanelHeader>}
 
       <Box sx={{ flex: 1, overflowY: 'auto', py: 1 }}>
+        {!connId && <>
         <SectionLabel>Persistent tunnels</SectionLabel>
         {tunnels.length === 0 && (
           <Typography variant="body2" color="textSecondary" sx={{ px: 1.5, pb: 1 }}>
@@ -398,6 +399,7 @@ export function ForwardingPanel() {
 
         <Divider sx={{ my: 1 }} />
         <SectionLabel>Connections</SectionLabel>
+        </>}
         {connections.length === 0 && (
           <Typography variant="body2" color="textSecondary" sx={{ px: 1.5, pb: 1 }}>
             No live SSH connections. Forwards on open sessions appear here.

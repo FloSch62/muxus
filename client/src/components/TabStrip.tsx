@@ -31,6 +31,7 @@ import AddIcon from '@mui/icons-material/Add';
 import CheckIcon from '@mui/icons-material/Check';
 import CloseFullscreenOutlinedIcon from '@mui/icons-material/CloseFullscreenOutlined';
 import CloseIcon from '@mui/icons-material/Close';
+import LinkOffIcon from '@mui/icons-material/LinkOff';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import DescriptionOutlinedIcon from '@mui/icons-material/DescriptionOutlined';
 import DriveFileMoveOutlinedIcon from '@mui/icons-material/DriveFileMoveOutlined';
@@ -73,12 +74,15 @@ import {
   openEmptyTab,
   openTabInNewWindow,
   requestClosePane,
+  requestCloseTabTerminal,
   requestCloseTabs,
   requestForceReconnect,
   requestLogSessionToFile,
   splitActivePane,
 } from '../session-actions.js';
-import { closeRexSessionTabs, rexSessionTabs, serverName, tabServer } from '../rex-sessions.js';
+import { closeKeptTab } from '../rex-actions.js';
+import { usePrefsStore } from '../state/prefs.js';
+import { canEndTabTerminal, closeRexSessionTabs, rexSessionTabs, serverName, tabServer } from '../rex-sessions.js';
 import { openDraggedHosts } from '../host-drop.js';
 import { useHostDragStore } from '../state/host-drag.js';
 import { useAllManagedHosts } from './sidebar/useAllManagedHosts.js';
@@ -104,6 +108,9 @@ import { editableManagedHostForProfile } from '../managed-hosts.js';
 import { useUiStore } from '../state/ui.js';
 import { loadHostEditorDialog } from '../lazy-features.js';
 import { useSessionHostIcon } from './host-icon.js';
+import { GroupLabel, GroupActions, toolIcons } from './GroupControls.js';
+import { groupOf, groupMembers, type TabGroup } from '../state/tab-groups.js';
+import { canReopen, closeButtonLabel, disconnectsOnClose, memberName } from '../pane-actions.js';
 import { environmentTabIcon } from './host-kind-icon.js';
 import { LocalShellIcon } from './LocalShellIcon.js';
 import { TabPasteProgress } from './PasteProgress.js';
@@ -203,10 +210,24 @@ export function TabStrip({
   focused: boolean;
   zoomed: boolean;
 }) {
+  const closeAction = usePrefsStore((s) => s.keptTabCloseAction);
   const allTabs = useTabsStore((s) => s.tabs);
   const sessionHostIcon = useSessionHostIcon();
   const unreadOutputIds = useTabsStore((s) => s.unreadOutputIds);
-  const tabs = allTabs.filter((tab) => tab.paneId === paneId);
+  const groups = useTabsStore((s) => s.groups);
+  const current = groups && groupOf(groups, paneId);
+  const [folded, setFolded] = useState<string | null>(null);
+  const index = current ? groups!.indexOf(current) : -1;
+  const tabs = current ? groupMembers(current, allTabs) : allTabs.filter((tab) => tab.paneId === paneId);
+  const label = (group: TabGroup) => group === current && !tabs[0]?.profile ? null : (
+    <GroupLabel
+      key={group.key}
+      group={group}
+      current={current === group}
+      folded={folded === group.key}
+      toggleLabels={() => setFolded(folded === group.key ? null : group.key)}
+    />
+  );
   const activeId = useTabsStore((s) => findPane(s.root, paneId)?.activeTabId ?? null);
   const canClosePane = useTabsStore((s) => s.root.type === 'split');
   const tiling = useTabsStore((s) => s.tiling);
@@ -248,7 +269,7 @@ export function TabStrip({
   const settleUntil = useRef(0);
   const tabViewportRef = useRef<HTMLDivElement>(null);
   const tabActionsRef = useRef<HTMLDivElement>(null);
-  const orderKey = tabs.map((tab) => tab.id).join('\n');
+  const orderKey = [folded, ...(groups ?? []).map((group) => group.key), ...tabs.map((tab) => tab.id)].join('\n');
   const previousOrderKey = useRef(orderKey);
   const [scrollState, setScrollState] = useState<TabScrollState>(INITIAL_TAB_SCROLL_STATE);
   const [allTabsMenuAnchor, setAllTabsMenuAnchor] = useState<HTMLElement | null>(null);
@@ -413,6 +434,8 @@ export function TabStrip({
 
   const openMenu = (tab: TerminalTab, position: { top: number; left: number }) => setMenu({ position, tab });
   const menuTab = menu ? allTabs.find((t) => t.id === menu.tab.id) : undefined;
+  const menuServer = menuTab && !menuTab.tool ? tabServer(menuTab) : undefined;
+  const disconnect = menuTab && disconnectsOnClose(menuTab);
   /** How many tabs of the window show the Rex or tmux session the menu's tab shows. */
   const menuRexTabs = menuTab ? rexSessionTabs(allTabs, menuTab).length : 0;
   const editableMenuHost = menuTab?.profile
@@ -441,7 +464,7 @@ export function TabStrip({
     (menuTab.status !== 'closed' || menuTab.profile.kind === 'ssh');
   const menuTabReconnectable = !!menuTab?.profile && menuTab.status === 'closed';
   // Multi-execution and session logging act on terminal input and output.
-  const menuTabWithoutTerminal = !!menuTab?.profile && !isTerminalProfile(menuTab.profile);
+  const menuTabWithoutTerminal = !!menuTab?.tool || !!menuTab?.profile && !isTerminalProfile(menuTab.profile);
 
   const commitRename = () => {
     // Its name may have changed while the dialog was open.
@@ -458,13 +481,18 @@ export function TabStrip({
   ) => {
     const local = activeTabTransfer();
     if (local?.transferId === transferId) {
-      useTabsStore.getState().moveTabToPane(local.tabId, paneId, targetId, edge);
+      const state = useTabsStore.getState();
+      if (groups) {
+        const source = tabs.find((entry) => entry.id === local.tabId);
+        const target = targetId ? tabs.find((entry) => entry.id === targetId) : tabs.at(-1);
+        if (source && target && !!source.pinned === !!target.pinned) state.swapPanes(source.paneId, target.paneId);
+      } else state.moveTabToPane(local.tabId, paneId, targetId, edge);
       endTabDrag(transferId);
       void loadTabTransfer().then((module) => module.finishLocalTabTransfer(transferId));
       return;
     }
     void loadTabTransfer().then((module) =>
-      module.receiveTabTransfer(transferId, paneId, targetId, edge),
+      module.receiveTabTransfer(transferId, tabs.find((entry) => entry.id === targetId)?.paneId ?? paneId, targetId, edge),
     );
   };
 
@@ -473,7 +501,7 @@ export function TabStrip({
       ref={tabViewportRef}
       direction="row"
       role="tablist"
-      aria-label="Terminal tabs"
+      aria-label="Session tabs"
       tabIndex={-1}
       sx={{
         height: layout.tabStripHeight,
@@ -518,7 +546,7 @@ export function TabStrip({
         const dragged = local
           ? allTabs.find((candidate) => candidate.id === local.tabId)
           : undefined;
-        if (dragged?.paneId === paneId) {
+        if (!groups && dragged?.paneId === paneId) {
           // Hovering past the last tab sends a same-strip drag to the end of
           // its group live; the moving tab is its own indicator.
           setDropIndicator(null);
@@ -557,7 +585,7 @@ export function TabStrip({
         if (e.defaultPrevented) return;
         e.preventDefault();
         focusPane(paneId);
-        setPaneMenu({ top: e.clientY, left: e.clientX });
+        if (!groups) setPaneMenu({ top: e.clientY, left: e.clientX });
       }}
     >
       {scrollState.canScrollLeft ? (
@@ -590,15 +618,19 @@ export function TabStrip({
           </Tooltip>
         </Box>
       ) : null}
-      {tabs.map((tab) => {
+      {groups?.slice(0, index + 1).map(label)}
+      {current && folded === current.key && tabs.length > 1 ? null : tabs.map((tab) => {
+        const color = tab.color ?? (current && tabs.find((item) => item.color)?.color);
         const active = tab.id === activeId;
         const tabNumber = tabNumberById.get(tab.id);
         const hasUnreadOutput = unreadOutputIds.has(tab.id);
-        const TabIcon =
+        const TabIcon = tab.tool ? toolIcons[tab.tool] :
+          current && (tab.profile?.kind === 'local' || tab.profile?.kind === 'ssh') ? TerminalIcon :
           tab.profile === null
             ? viewTabIcon(tab.view)
             : environmentTabIcon(tab.profile) ??
               (tab.profile.kind === 'local' ? TerminalIcon : sessionHostIcon(tab.profile));
+        const closeLabel = closeButtonLabel(tab, closeAction, allTabs);
         const gone = tab.status === 'closed';
         const trouble = troubleDot[tab.status];
         return (
@@ -636,7 +668,7 @@ export function TabStrip({
                 ? allTabs.find((candidate) => candidate.id === local.tabId)
                 : undefined;
               if (
-                dragged?.paneId === paneId &&
+                !groups && dragged?.paneId === paneId &&
                 !!dragged.pinned !== !!tab.pinned
               ) {
                 return;
@@ -644,7 +676,7 @@ export function TabStrip({
               event.preventDefault();
               event.stopPropagation();
               event.dataTransfer.dropEffect = 'move';
-              if (dragged?.paneId === paneId) {
+              if (!groups && dragged?.paneId === paneId) {
                 // Same-strip drags resort live, browser style; the moving tab
                 // is its own indicator.
                 setDropIndicator(null);
@@ -692,15 +724,15 @@ export function TabStrip({
               setRenameValue(tabTitle(tab));
               setRenaming(tab);
             }}
-            style={tab.color ? ({ [TAB_COLOR_VAR]: tab.color } as CSSProperties) : undefined}
+            style={color ? ({ [TAB_COLOR_VAR]: color } as CSSProperties) : undefined}
             sx={(theme) => ({
               alignItems: 'center',
               gap: 0.75,
               px: 1.25,
               // One width for every tab, so the strip stays still when the
               // active tab changes.
-              flex: '0 0 clamp(128px, 15vw, 190px)',
-              minWidth: 128,
+              flex: groups ? '0 0 auto' : '0 0 clamp(128px, 15vw, 190px)',
+              minWidth: groups ? 84 : 128,
               maxWidth: 190,
               position: 'relative',
               cursor: 'grab',
@@ -714,7 +746,7 @@ export function TabStrip({
               // pane adds the line below. Unread output is a dot where the
               // close button is, and trouble with the connection a dot on the
               // icon.
-              ...tabSurfaceSx(theme, { active, colored: !!tab.color }),
+              ...tabSurfaceSx(theme, { active, colored: !!color }),
               // The strip copy stays in place at low opacity while its drag
               // image follows the pointer, the way browser tabs behave.
               opacity: draggingId === tab.id ? 0.4 : 1,
@@ -837,7 +869,7 @@ export function TabStrip({
                   minWidth: 0,
                 }}
               >
-                {tabTitle(tab)}
+                {current ? memberName(tab, allTabs) : tabTitle(tab)}
               </Typography>
             </Tooltip>
             {tab.pinned ? (
@@ -898,22 +930,25 @@ export function TabStrip({
                   }}
                 />
               ) : null}
-              <IconButton
-                className="muxus-tab-close"
-                size="small"
-                aria-label={`Close ${tabTitle(tab)}`}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  void requestCloseTabs([tab.id]);
-                }}
-                sx={{ p: 0.25, visibility: active ? 'visible' : 'hidden' }}
-              >
-                <CloseIcon sx={{ fontSize: 14 }} />
-              </IconButton>
+              <Tooltip title={closeLabel}>
+                <IconButton
+                  className="muxus-tab-close"
+                  size="small"
+                  aria-label={closeLabel}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    void requestCloseTabTerminal(tab);
+                  }}
+                  sx={{ p: 0.25, visibility: active ? 'visible' : 'hidden' }}
+                >
+                  <CloseIcon sx={{ fontSize: 14 }} />
+                </IconButton>
+              </Tooltip>
             </Box>
           </Stack>
         );
       })}
+      {groups?.slice(index + 1).map(label)}
       {dropIndicator?.targetId === null ? (
         <Box
           data-muxus-drop-indicator="end"
@@ -969,6 +1004,7 @@ export function TabStrip({
             </IconButton>
           </Tooltip>
         ) : null}
+        {groups ? <GroupActions /> : <>
         <Tooltip title={withChord('New tab', newTabChord)}>
           <IconButton
             size="small"
@@ -1079,6 +1115,7 @@ export function TabStrip({
             </IconButton>
           </Tooltip>
         )}
+        </>}
       </Stack>
 
       <Menu
@@ -1304,7 +1341,7 @@ export function TabStrip({
           <ListItemText>{menuTab?.pinned ? 'Unpin tab' : 'Pin tab'}</ListItemText>
         </MenuItem>
         <MenuItem
-          disabled={!menuTab?.profile}
+          disabled={!menuTab?.profile || (menuTab.status !== 'closed' && !canReopen(menuTab.profile))}
           onClick={() => {
             if (menuTab) duplicateTab(menuTab.id);
             setMenu(null);
@@ -1316,7 +1353,7 @@ export function TabStrip({
           <ListItemText>Duplicate (new session)</ListItemText>
         </MenuItem>
         <MenuItem
-          disabled={!menuTab?.profile}
+          disabled={!menuTab?.profile || !!menuTab.tool}
           onClick={() => {
             if (menuTab) openTabInNewWindow(menuTab.id);
             setMenu(null);
@@ -1628,10 +1665,22 @@ export function TabStrip({
           }}
         >
           <ListItemIcon>
-            <CloseIcon fontSize="small" />
+            {menuServer || disconnect ? <LinkOffIcon fontSize="small" /> : <CloseIcon fontSize="small" />}
           </ListItemIcon>
-          <ListItemText>Close tab</ListItemText>
+          <ListItemText>{menuServer ? 'Detach tab' : disconnect ? 'Disconnect and close tab' : 'Close tab'}</ListItemText>
         </MenuItem>
+        {menuTab && canEndTabTerminal(menuTab) && (
+          <MenuItem
+            sx={{ color: 'error.main' }}
+            onClick={() => {
+              void closeKeptTab(menuTab, memberName(menuTab, allTabs), 'end');
+              setMenu(null);
+            }}
+          >
+            <ListItemIcon><CloseIcon fontSize="small" color="error" /></ListItemIcon>
+            <ListItemText>End terminal…</ListItemText>
+          </MenuItem>
+        )}
         <MenuItem
           disabled={!tabs.some((tab) => tab.id !== menuTab?.id && !tab.pinned)}
           onClick={() => {
@@ -1660,7 +1709,7 @@ export function TabStrip({
           </ListItemIcon>
           <ListItemText>Close tabs to the right</ListItemText>
         </MenuItem>
-        {menuRexTabs > 1 ? (
+        {menuServer && menuRexTabs > 1 ? (
           <MenuItem
             onClick={() => {
               if (menuTab) void closeRexSessionTabs(menuTab.id);
@@ -1668,10 +1717,10 @@ export function TabStrip({
             }}
           >
             <ListItemIcon>
-              <CloseIcon fontSize="small" />
+              <LinkOffIcon fontSize="small" />
             </ListItemIcon>
             <ListItemText secondary="The session keeps running">
-              Close the {menuRexTabs} tabs of this {serverName((menuTab && tabServer(menuTab)) || 'rex')} session
+              Detach all {menuRexTabs} tabs of this {serverName(menuServer)} session
             </ListItemText>
           </MenuItem>
         ) : null}

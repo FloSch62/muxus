@@ -536,7 +536,7 @@ add('tab-menu', async () => {
   const page = await open();
   await connect(page, 'web-01');
   await run(page, 'status', 700);
-  await page.locator('[aria-label="Terminal tabs"] [role="tab"]').first().click({ button: 'right' });
+  await page.locator('[aria-label="Session tabs"] [role="tab"]').first().click({ button: 'right' });
   await wait(800);
   await shot(page, 'tab-menu', { keepPointer: true });
   await page.close_();

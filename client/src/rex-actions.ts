@@ -1,5 +1,8 @@
 import { sessionServer, type RexSession, type RexTerminal, type RexWindow, type SessionServer } from '@muxus/shared';
 import {
+  canEndTabSession,
+  canEndTabTerminal,
+  closeKeptAttachment,
   closeEndedRexTabs,
   newRexSession,
   rexAct,
@@ -10,9 +13,11 @@ import {
   rexWindowOf,
   serverName,
 } from './rex-sessions.js';
-import { confirmAction, promptForText, type ConfirmOptions } from './state/dialogs.js';
+import { chooseTerminalClose, confirmAction, promptForText, type ConfirmOptions } from './state/dialogs.js';
 import type { EnvironmentHost } from './state/environments.js';
-import { usePrefsStore } from './state/prefs.js';
+import { keptSession } from './state/tab-groups.js';
+import type { TerminalTab } from './state/tabs.js';
+import { usePrefsStore, type KeptTabCloseAction } from './state/prefs.js';
 
 /** What the sidebar and the panel ask before they change something on a Rex server or in a host's tmux. */
 
@@ -29,6 +34,7 @@ function confirmEndingOnServer(options: Pick<ConfirmOptions, 'title' | 'descript
   if (!usePrefsStore.getState().confirmRexEnd) return Promise.resolve(true);
   return confirmAction({
     ...options,
+    compact: true,
     destructive: true,
     checkbox: {
       label: 'Don’t ask again',
@@ -148,6 +154,40 @@ export async function askRenameRexTerminal(
       ? { kind: server, action: 'rename-window', session: session.id, window: window.id, name }
       : { kind: 'rex', action: 'rename-terminal', session: session.id, block: terminal.id, name },
   );
+}
+
+export async function closeKeptTab(tab: TerminalTab, title: string, action: KeptTabCloseAction): Promise<void> {
+  const target = keptSession(tab.profile);
+  if (!target?.session || !canEndTabTerminal(tab)) return;
+  const where = tab.profile?.kind === 'ssh' ? tab.profile.target : 'this computer';
+  const session = `${serverName(target.kind)} session “${target.name || target.session}” on ${where}`;
+  if (action === 'end') {
+    const confirmed = await confirmEndingOnServer({
+      title: `End terminal “${title}”?`,
+      description: `This stops the program in this terminal of the ${session} for everyone. Other terminals keep running.`,
+      confirmLabel: 'End terminal',
+    });
+    if (!confirmed) return;
+  } else if (action !== 'detach') {
+    // Choosing End here already confirms it. Never skip this choice based on confirmRexEnd.
+    const choice = await chooseTerminalClose(title, session);
+    if (!choice) return;
+    action = choice;
+  }
+  await closeKeptAttachment(tab, action === 'end' ? 'close-terminal' : 'detach');
+}
+
+export async function askEndGroupSession(tab: TerminalTab): Promise<void> {
+  const target = keptSession(tab.profile);
+  if (!target?.session || !canEndTabSession(tab)) return;
+  const ssh = tab.profile?.kind === 'ssh' ? tab.profile : undefined;
+  const where = ssh ? (ssh.user ? `${ssh.user}@${ssh.target}` : ssh.target) : 'this computer';
+  const confirmed = await confirmEndingOnServer({
+    title: `End ${serverName(target.kind)} session “${target.name || target.session}”?`,
+    description: `All terminals in this session on ${where} will stop for everyone.`,
+    confirmLabel: 'End session',
+  });
+  if (confirmed) await closeKeptAttachment(tab, 'end-session');
 }
 
 export async function askEndRexSession(host: EnvironmentHost, session: RexSession): Promise<void> {

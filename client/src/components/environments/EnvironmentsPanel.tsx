@@ -84,9 +84,12 @@ function age(sampledAt: number | undefined, now: number): string | undefined {
  * from its sidebar badge or menu, or for all of them from the top bar.
  */
 export function EnvironmentsPanel({
+  fixedHostKey,
   wide = false,
   onWideChange,
 }: {
+  /** A pane belongs to its own host, independently of the sidebar selection. */
+  fixedHostKey?: string;
   /** Widened past its set width to show more; the sidebar owns the frame. */
   wide?: boolean;
   onWideChange?: (wide: boolean) => void;
@@ -95,7 +98,7 @@ export function EnvironmentsPanel({
   const setPanel = useUiStore((state) => state.setEnvironmentsPanel);
   const entries = useEnvironmentsStore((state) => state.entries);
   const order = useEnvironmentsStore((state) => state.order);
-  const scopeKey = panel ? panel.hostKey : undefined;
+  const scopeKey = fixedHostKey ?? (panel ? panel.hostKey : undefined);
   const [filter, setFilter] = useState('');
   const [showStopped, setShowStopped] = useState(false);
   const [topology, setTopology] = useState<{ host: HostEnvironmentsEntry; lab: ContainerlabLab } | null>(null);
@@ -113,6 +116,7 @@ export function EnvironmentsPanel({
   // While the panel is open it answers the prompts of hosts it dials; closing
   // it lets go of those connections.
   useEffect(() => {
+    if (fixedHostKey) return;
     setEnvironmentDialHandlers({
       onAuthPrompt: (request) => new Promise((resolve) => setDialAuth({ request, resolve })),
       onHostKey: (request) => new Promise((resolve) => setDialHostKey({ request, resolve })),
@@ -121,7 +125,7 @@ export function EnvironmentsPanel({
       setEnvironmentDialHandlers(undefined);
       releaseEnvironmentDials();
     };
-  }, []);
+  }, [fixedHostKey]);
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 30_000);
@@ -200,13 +204,13 @@ export function EnvironmentsPanel({
               <Typography variant="subtitle2" noWrap sx={{ lineHeight: 1.25 }}>
                 {scoped.label}
               </Typography>
-              <Button
+              {!fixedHostKey && <Button
                 size="small"
                 onClick={() => setPanel({})}
                 sx={{ p: 0, minWidth: 0, fontSize: 11, textTransform: 'none', lineHeight: 1.1, display: 'block' }}
               >
                 All hosts
-              </Button>
+              </Button>}
             </>
           ) : (
             ENVIRONMENTS_PANEL_LABEL
@@ -224,7 +228,7 @@ export function EnvironmentsPanel({
             <RefreshOutlinedIcon fontSize="small" />
           </IconButton>
         </Tooltip>
-        <Tooltip title={wide ? 'Back to the set width' : 'Widen to see more'}>
+        {onWideChange && <Tooltip title={wide ? 'Back to the set width' : 'Widen to see more'}>
           <IconButton
             size="small"
             aria-label={wide ? 'Restore panel width' : 'Widen panel'}
@@ -233,7 +237,7 @@ export function EnvironmentsPanel({
           >
             {wide ? <CloseFullscreenIcon fontSize="small" /> : <OpenInFullIcon fontSize="small" />}
           </IconButton>
-        </Tooltip>
+        </Tooltip>}
       </PanelHeader>
 
       <Stack direction="row" spacing={1} sx={{ px: 1.5, py: 1, alignItems: 'center' }}>

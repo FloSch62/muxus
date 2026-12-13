@@ -1202,10 +1202,13 @@ export interface WorkspaceConnectionRef {
   id: string;
 }
 
+export type PaneTool = 'files' | 'ports' | 'git' | 'workloads' | 'stats';
+
 export type WorkspaceTabLayout =
   | {
       id: string;
       kind: 'terminal';
+      tool?: PaneTool;
       title: string;
       /** The name Muxus gives the tab, while `title` is one the person gave it. */
       autoTitle?: string;
@@ -1261,6 +1264,8 @@ export type WorkspaceNode =
 export interface WorkspaceLayoutV1 {
   version: 1;
   root: WorkspaceNode | null;
+  /** Focus and tabs-only mode per target or kept session, identified by a member tab. */
+  groupFocus?: Array<{ tabId: string; tabsOnly: boolean; visible?: boolean; order?: number }>;
   activePaneId?: string;
   /** Tabs kept tiled as they open and close; absent while they join the focused pane. */
   tiling?: 'columns' | 'rows';

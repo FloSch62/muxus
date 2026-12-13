@@ -64,7 +64,7 @@ export const TopBar = memo(function TopBar() {
   const workspacesReady = useWorkspacesStore((s) => s.ready);
   const activeTab = useTabsStore((s) => s.tabs.find((t) => t.id === s.activeId));
   const requestSearch = useTabsStore((s) => s.requestSearch);
-  const terminalReady = !!activeTab?.profile;
+  const terminalReady = !!activeTab?.profile && !activeTab.tool;
   const [terminalMenu, setTerminalMenu] = useState<HTMLElement | null>(null);
   const focusModeChord = useChordLabel('app.focus-mode');
   const sidebarChord = useChordLabel('app.sidebar');

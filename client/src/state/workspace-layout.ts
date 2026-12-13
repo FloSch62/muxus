@@ -1,4 +1,5 @@
 import type {
+  PaneTool,
   SessionProfile,
   WorkspaceLayoutV1,
   WorkspaceNode,
@@ -41,6 +42,7 @@ export interface PersistableTerminalTab {
   title: string;
   autoTitle?: string;
   profile: SessionProfile;
+  tool?: PaneTool;
   color?: string;
   pinned?: boolean;
 }
@@ -300,6 +302,7 @@ export function serializeWorkspace(
           : {
               id: tab.id,
               kind: 'terminal',
+              tool: tab.tool,
               title: tab.title,
               autoTitle: tab.autoTitle,
               profile: tab.profile,
@@ -364,6 +367,7 @@ export function restoreWorkspace(
         title: tab.title,
         autoTitle: tab.autoTitle,
         profile,
+        tool: tab.tool,
         color: tab.color,
         pinned: tab.pinned,
         connectOnMount:
