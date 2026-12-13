@@ -47,6 +47,8 @@ export const SETTINGS_SEARCH_INDEX: readonly SettingsSearchEntry[] = [
   { section: 'sidebar', group: 'Sessions sidebar', label: 'Find containers, clusters and VMs', keywords: ['docker', 'podman', 'kubernetes', 'containerlab', 'proxmox', 'libvirt', 'virsh', 'discover', 'badges'] },
   { section: 'sidebar', group: 'Sessions sidebar', label: 'Refresh containers, clusters and VMs', keywords: ['docker', 'kubernetes', 'containerlab', 'interval', 'poll', 'update'] },
   { section: 'sidebar', group: 'File browser', label: 'Open files and folders with', keywords: ['single click', 'double-click', 'sftp', 'files', 'editor', 'preview'] },
+  { section: 'sidebar', group: 'Nokia SR configs', label: 'Check SR OS and SR Linux configs', keywords: ['nokia', 'sros', 'sr linux', 'srlinux', 'md-cli', 'yang', 'srpls', 'language server', 'lsp', 'completion', 'config', 'validate'] },
+  { section: 'sidebar', group: 'Nokia SR configs', label: 'Downloaded for checking', keywords: ['nokia', 'yang models', 'srpls', 'download', 'disk space', 'remove'] },
   { section: 'sidebar', group: 'Source control', label: 'Show source control', keywords: ['git', 'repository', 'changes', 'diff', 'branch', 'scm', 'vcs'] },
   { section: 'sidebar', group: 'Source control', label: 'Read repositories on SSH hosts', keywords: ['git', 'remote', 'ssh', 'repository'] },
   { section: 'sidebar', group: 'Source control', label: 'Refresh source control', keywords: ['git', 'interval', 'poll', 'update', 'status'] },

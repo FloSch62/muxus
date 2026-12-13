@@ -131,6 +131,14 @@ jobs:
           MUXUS_OS_KEYRING_SMOKE: "1"
         run: pnpm --filter @muxus/tests exec vitest run unit/server/vault-key-store.os.test.ts
 
+      # Downloads the pinned srpls build and Nokia's YANG models, as the
+      # editor's Set up does, and checks configs with them on this system.
+      - name: Test SR config checking
+        env:
+          MUXUS_SRPLS_SMOKE: "1"
+          GITHUB_TOKEN: ${{ github.token }}
+        run: pnpm --filter @muxus/tests exec vitest run unit/server/sr-language.os.test.ts
+
       - name: Set up the SSH engine toolchain
         uses: ./.github/actions/setup-ssh-engine
 

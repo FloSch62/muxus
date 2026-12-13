@@ -202,6 +202,7 @@ const PREFERENCE_PLACEMENT = {
   fileBrowserOpenGesture: 'backup',
   fileBrowserLocalSide: 'backup',
   environmentsPanelWidth: 'backup',
+  srLanguageServer: 'backup',
   // Follows the screen in front of this computer.
   interfaceZoom: 'local',
   // A diagnostic switch for one computer, not a way of working.
@@ -1569,6 +1570,7 @@ export function sanitizePreferences(
   if (typeof input.fileBrowserLocalSide === 'boolean') {
     output.fileBrowserLocalSide = input.fileBrowserLocalSide;
   }
+  if (typeof input.srLanguageServer === 'boolean') output.srLanguageServer = input.srLanguageServer;
   // The panel fits itself to the window it is shown in, so only nonsense is refused.
   if (finiteRange(input.environmentsPanelWidth, MIN_ENVIRONMENTS_PANEL_WIDTH, 10_000)) {
     output.environmentsPanelWidth = input.environmentsPanelWidth;

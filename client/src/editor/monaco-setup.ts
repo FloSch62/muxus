@@ -26,6 +26,8 @@ import jsonWorker from 'monaco-editor/language/json/json.worker?worker';
 import tsWorker from 'monaco-editor/language/typescript/ts.worker?worker';
 /* oxlint-enable import/default */
 import { GENERAL_TEXT_LANGUAGE_ID } from './language-detection.js';
+import { registerSrLanguages } from './sr-language/grammar.js';
+import { installSrLanguageSupport } from './sr-language/providers.js';
 
 self.MonacoEnvironment = {
   getWorker(_moduleId, label) {
@@ -108,6 +110,9 @@ monaco.languages.setLanguageConfiguration(GENERAL_TEXT_LANGUAGE_ID, {
     { open: "'", close: "'" },
   ],
 });
+
+registerSrLanguages(monaco);
+installSrLanguageSupport(monaco);
 
 const scriptCompilerOptions = {
   allowJs: true,

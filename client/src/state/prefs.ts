@@ -414,6 +414,8 @@ export interface PrefsState {
   fileBrowserLocalSide: boolean;
   /** Width of the containers and VMs panel. */
   environmentsPanelWidth: number;
+  /** Check Nokia SR OS and SR Linux config files with the srpls language server. */
+  srLanguageServer: boolean;
   /** Verbose diagnostic logging plus access to the log viewer and export. */
   debugMode: boolean;
   set: (patch: Partial<Omit<PrefsState, 'set'>>) => void;
@@ -605,6 +607,7 @@ export function migratePrefsState(persisted: unknown, version: number): unknown 
   if (!isFileBrowserView(state.fileBrowserView)) delete state.fileBrowserView;
   if (!isFileOpenGesture(state.fileBrowserOpenGesture)) delete state.fileBrowserOpenGesture;
   if (typeof state.fileBrowserLocalSide !== 'boolean') delete state.fileBrowserLocalSide;
+  if (typeof state.srLanguageServer !== 'boolean') delete state.srLanguageServer;
   if (
     typeof state.inactivePaneDimStrength !== 'number' ||
     !Number.isFinite(state.inactivePaneDimStrength) ||
@@ -870,6 +873,7 @@ export const usePrefsStore = create<PrefsState>()(
       fileBrowserOpenGesture: 'click',
       fileBrowserLocalSide: false,
       environmentsPanelWidth: DEFAULT_ENVIRONMENTS_PANEL_WIDTH,
+      srLanguageServer: true,
       debugMode: false,
       set: (patch) => set(patch),
     }),

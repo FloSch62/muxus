@@ -97,6 +97,12 @@ or off for that host. **Refresh containers, clusters and VMs** asks again while 
 stay connected: every 30 seconds by default, from every 15 seconds to every 5 minutes, or
 **Only when connecting**. See [Workloads](environments.md).
 
+**Check SR OS and SR Linux configs** is on by default: Nokia router configs open in the
+[editor](editor.md#nokia-sr-os-and-sr-linux-configs) with completions and checks against
+the YANG models of their release, once you have chosen **Set up checking** there. Off,
+srpls is never started. **Downloaded for checking** lists the models on this computer with
+their sizes, and removes a release when its chip is closed.
+
 **Show source control** is on by default and puts the [source control](source-control.md)
 view on the rail; off, git is never run. **Read repositories on SSH hosts** lets it run
 git on the hosts sessions are connected to, and **Refresh source control** reads again

@@ -4,7 +4,7 @@ icon: lucide/lock
 
 # Privacy policy
 
-*Last updated: October 2, 2026*
+*Last updated: December 13, 2026*
 
 Muxus is a free, open-source SSH, Telnet, serial and remote-desktop client that runs
 entirely on your computer. It has no accounts, no analytics and no telemetry, and the
@@ -37,7 +37,8 @@ Muxus connects only where you tell it to: the SSH, Telnet, RDP and VNC servers, 
 devices, tunnels and X11 displays you open. That traffic goes directly between your
 computer and those systems, never through a Muxus server.
 
-The one request Muxus makes on its own is an update check. Installers downloaded from
+The one request Muxus makes on its own, unless you set up the checking of Nokia configs
+described below, is an update check. Installers downloaded from
 GitHub read the latest release information from the Muxus repository on GitHub at
 startup and every four hours. Linux `.deb` installs instead read a small `latest.json`
 file from the Muxus documentation site, also hosted by GitHub, once at startup. The
@@ -46,6 +47,13 @@ when you choose to. Turning off **Notify me when a new version is available** un
 **Settings → About** stops the background checks. As with any website, GitHub may record
 the request's IP address under the
 [GitHub privacy statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement).
+
+Checking Nokia SR OS and SR Linux configs in the editor downloads the srpls language
+server and YANG models from GitHub only after you choose **Set up checking** or a model
+download in the editor. From then on, while such a file is open, Muxus also reads the list
+of Nokia's published releases from GitHub, at most twice a day, to offer the models a file
+needs. When an update of Muxus comes with a newer srpls, it is downloaded in place of the
+one you set up the next time such a file opens. No file content leaves your computer.
 
 The Microsoft Store version asks the Microsoft Store whether an update is available, and
 the Store downloads and installs it when you choose **Update now**. This is handled by
