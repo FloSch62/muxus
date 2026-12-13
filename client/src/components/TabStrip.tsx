@@ -340,16 +340,17 @@ export function TabStrip({
     if (!viewport || !element) return;
 
     const reservedRight = tabActionsRef.current?.offsetWidth ?? 0;
-    const visibleLeft = viewport.scrollLeft + TAB_SCROLL_EDGE;
-    const visibleRight =
-      viewport.scrollLeft + viewport.clientWidth - reservedRight - TAB_SCROLL_EDGE;
+    const available = viewport.clientWidth - reservedRight;
+    const edge = Math.min(TAB_SCROLL_EDGE, Math.max(0, (available - element.offsetWidth) / 2));
+    const visibleLeft = viewport.scrollLeft + edge;
+    const visibleRight = viewport.scrollLeft + available - edge;
     const tabLeft = element.offsetLeft;
     const tabRight = tabLeft + element.offsetWidth;
     if (tabLeft < visibleLeft) {
-      viewport.scrollTo({ left: Math.max(0, tabLeft - TAB_SCROLL_EDGE), behavior });
+      viewport.scrollTo({ left: Math.max(0, tabLeft - edge), behavior });
     } else if (tabRight > visibleRight) {
       viewport.scrollTo({
-        left: tabRight - viewport.clientWidth + reservedRight + TAB_SCROLL_EDGE,
+        left: tabRight - available + edge,
         behavior,
       });
     }
@@ -375,7 +376,11 @@ export function TabStrip({
     if (!viewport || !actions) return;
 
     updateScrollState();
-    const observer = new ResizeObserver(updateScrollState);
+    // The pinned actions can cover the selected tab when the window narrows.
+    const observer = new ResizeObserver(() => {
+      updateScrollState();
+      if (activeId) revealTab(activeId);
+    });
     observer.observe(viewport);
     observer.observe(actions);
 
@@ -399,13 +404,7 @@ export function TabStrip({
       viewport.removeEventListener('scroll', updateScrollState);
       viewport.removeEventListener('wheel', handleWheel);
     };
-  }, [orderKey, updateScrollState]);
-
-  useEffect(() => {
-    if (!activeId) return;
-    const frame = requestAnimationFrame(() => revealTab(activeId));
-    return () => cancelAnimationFrame(frame);
-  }, [activeId, orderKey, revealTab]);
+  }, [activeId, orderKey, revealTab, updateScrollState]);
 
   // FLIP: when this pane's tab order changes (live drag resorting, reorder
   // chords, drops), slide each tab from its previous slot instead of teleporting.
@@ -508,6 +507,8 @@ export function TabStrip({
         flexShrink: 0,
         alignItems: 'stretch',
         bgcolor: 'sidebar',
+        // A host can give its group and every tab the same color. Keep their edges independent of that tint.
+        '--tab-divider': (theme) => groups ? alpha(theme.palette.text.primary, 0.2) : theme.palette.divider,
         // The line under the strip is painted into a pixel of padding rather
         // than drawn as a border: the active tab's line lies on it, and a
         // border sits outside what the strip clips to.
@@ -605,7 +606,8 @@ export function TabStrip({
               onClick={() => scrollTabs(-1)}
               sx={(theme) => ({
                 position: 'absolute',
-                top: 5,
+                top: '50%',
+                transform: 'translateY(-50%)',
                 left: 2,
                 bgcolor: alpha(theme.palette.sidebar, 0.94),
                 boxShadow: `8px 0 14px ${alpha(theme.palette.sidebar, 0.9)}`,
@@ -727,8 +729,8 @@ export function TabStrip({
             style={color ? ({ [TAB_COLOR_VAR]: color } as CSSProperties) : undefined}
             sx={(theme) => ({
               alignItems: 'center',
-              gap: 0.75,
-              px: 1.25,
+              gap: groups ? 0.5 : 0.75,
+              px: groups ? 1 : 1.25,
               // One width for every tab, so the strip stays still when the
               // active tab changes.
               flex: groups ? '0 0 auto' : '0 0 clamp(128px, 15vw, 190px)',
@@ -737,8 +739,7 @@ export function TabStrip({
               position: 'relative',
               cursor: 'grab',
               userSelect: 'none',
-              borderRight: 1,
-              borderColor: 'divider',
+              borderRight: '1px solid var(--tab-divider)',
               // The title and an icon without a color of its own take this.
               color: gone ? 'text.disabled' : active ? 'text.primary' : 'text.secondary',
               // Each fact about a tab has one sign. Its color is its surface;
@@ -746,7 +747,7 @@ export function TabStrip({
               // pane adds the line below. Unread output is a dot where the
               // close button is, and trouble with the connection a dot on the
               // icon.
-              ...tabSurfaceSx(theme, { active, colored: !!color }),
+              ...tabSurfaceSx(theme, { active, colored: !!color, grouped: !!groups }),
               // The strip copy stays in place at low opacity while its drag
               // image follows the pointer, the way browser tabs behave.
               opacity: draggingId === tab.id ? 0.4 : 1,
@@ -778,7 +779,7 @@ export function TabStrip({
                 right: 0,
                 bottom: -1,
                 height: 2,
-                backgroundColor: tab.color ? 'var(--tab-ink)' : theme.palette.text.primary,
+                backgroundColor: color ? 'var(--tab-ink)' : theme.palette.text.primary,
                 opacity: active && focused ? 1 : 0,
                 transition: theme.transitions.create('opacity', {
                   duration: theme.transitions.duration.shortest,
@@ -804,7 +805,7 @@ export function TabStrip({
                   display: 'flex',
                   width: 18,
                   flexShrink: 0,
-                  color: tab.color && !gone ? 'var(--tab-ink)' : 'inherit',
+                  color: color && !gone ? 'var(--tab-ink)' : 'inherit',
                 }}
               >
                 {tab.status === 'connecting' ? (
@@ -975,8 +976,7 @@ export function TabStrip({
           flexShrink: 0,
           alignItems: 'center',
           pl: 0.25,
-          borderLeft: 1,
-          borderColor: 'divider',
+          borderLeft: '1px solid var(--tab-divider)',
           bgcolor: 'sidebar',
           boxShadow: `-8px 0 16px ${alpha(theme.palette.sidebar, 0.72)}`,
           zIndex: 2,

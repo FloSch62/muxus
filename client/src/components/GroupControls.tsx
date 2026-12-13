@@ -112,12 +112,11 @@ export function GroupLabel({
     <Stack
       direction="row"
       sx={(theme) => ({
-        ml: 0.5,
         flexShrink: 0,
         alignItems: 'center',
-        bgcolor: alpha(color ?? theme.palette.primary.main, current ? 0.22 : 0.1),
-        borderBottom: visible ? '2px solid' : '2px solid transparent',
-        ...(visible && { borderColor: color ?? theme.palette.primary.main }),
+        borderRight: '1px solid var(--tab-divider)',
+        bgcolor: visible ? alpha(color ?? theme.palette.primary.main, current ? 0.14 : 0.07) : 'transparent',
+        '&:hover': { bgcolor: alpha(color ?? theme.palette.primary.main, visible ? 0.18 : 0.07) },
       })}
     >
       <Tooltip title={group.root.type === 'split' ? hint + ' · Show split layout' : hint}>
@@ -136,43 +135,38 @@ export function GroupLabel({
           sx={{
             height: '100%',
             pl: 1,
-            gap: 0.875,
-            maxWidth: 190,
+            gap: 0.75,
+            maxWidth: 224,
             textAlign: 'left',
             color: visible ? 'text.primary' : 'text.secondary',
           }}
         >
-          {kept ? <EnvironmentLogo kind={kept.kind} size={18} /> : <Icon sx={{ color, fontSize: 17 }} />}
-          <Stack component="span" sx={{ minWidth: 0, gap: '1px' }}>
-            <Typography component="span" noWrap sx={{ fontSize: 13, lineHeight: '16px', fontWeight: 600 }}>
-              {label}
-            </Typography>
-            {kind && (
-              <Box
-                component="span"
-                sx={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 0.5,
-                  color: kept
-                    ? statusTextColor(kept.kind === 'rex' ? 'warning' : 'success')
-                    : (theme) => alpha(theme.palette.text.primary, 0.72),
-                  fontSize: 10,
-                  fontWeight: 600,
-                  letterSpacing: '0.07em',
-                  lineHeight: '12px',
-                  textTransform: tab.profile?.kind === 'gnmi' ? 'none' : 'uppercase',
-                }}
-              >
-                {kind}
-                {showCount && (
-                  <Box component="span" sx={{ color: 'text.secondary', letterSpacing: 0 }}>
-                    · {members.length}
-                  </Box>
-                )}
-              </Box>
-            )}
-          </Stack>
+          {kept ? <EnvironmentLogo kind={kept.kind} size={16} /> : <Icon sx={{ color, fontSize: 15 }} />}
+          <Typography component="span" noWrap sx={{ fontSize: 12.5, lineHeight: '16px', fontWeight: 550 }}>
+            {label}
+          </Typography>
+          {kind && (
+            <Box
+              component="span"
+              sx={{
+                flexShrink: 0,
+                whiteSpace: 'nowrap',
+                color: kept ? statusTextColor(kept.kind === 'rex' ? 'warning' : 'success') : 'text.secondary',
+                fontSize: 10,
+                fontWeight: 600,
+                letterSpacing: '0.04em',
+                lineHeight: '14px',
+                textTransform: tab.profile?.kind === 'gnmi' ? 'none' : 'uppercase',
+              }}
+            >
+              {kind}
+              {showCount && (
+                <Box component="span" sx={{ color: 'text.secondary', letterSpacing: 0 }}>
+                  {' · '}{members.length}
+                </Box>
+              )}
+            </Box>
+          )}
           {members.some((item) => unread.has(item.id)) && (
             <Box sx={{ width: 6, height: 6, flexShrink: 0, borderRadius: '50%', bgcolor: 'primary.main' }} />
           )}
@@ -244,6 +238,7 @@ export function GroupActions() {
   const state = useTabsStore.getState();
   const tab = useTabsStore((s) => s.tabs.find((item) => item.id === current?.focused));
   const zoom = useTabsStore((s) => s.zoomedPaneId);
+  const restoreLabel = stage?.type === 'split' ? 'Restore layout' : 'Show splits';
   const modes: [GroupLayout, string][] = [
     ['columns', 'Columns'],
     ['rows', 'Rows'],
@@ -313,9 +308,22 @@ export function GroupActions() {
             <span>Add pane</span>
           </Button>
           {zoom && (
-            <Button size="small" onClick={() => state.toggleZoom()}>
-              {stage?.type === 'split' ? 'Restore layout' : 'Show splits'}
-            </Button>
+            <Tooltip title={restoreLabel}>
+              <Button
+                size="small"
+                aria-label={restoreLabel}
+                onClick={() => state.toggleZoom()}
+                sx={{
+                  minWidth: 28,
+                  whiteSpace: 'nowrap',
+                  '& svg': { display: 'none' },
+                  '@container (max-width: 700px)': { '& span': { display: 'none' }, '& svg': { display: 'block' } },
+                }}
+              >
+                <CollapseIcon sx={{ fontSize: 16 }} />
+                <span>{restoreLabel}</span>
+              </Button>
+            </Tooltip>
           )}
           <Button
             color="inherit"

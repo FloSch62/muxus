@@ -14,7 +14,7 @@ all the groups in a window, including the ones currently out of view.
   <figcaption>Click web-02 to switch hosts. Click web-01 to bring both panes back.</figcaption>
 </figure>
 
-The label under the group name identifies **Normal**, **tmux** and **Rex** terminals.
+The label beside the group name identifies **Normal**, **tmux** and **Rex** terminals.
 For desktops, workbenches and consoles, it shows the protocol.
 
 Closing an RDP or VNC desktop, a gNMI or NETCONF workbench, or a Telnet or serial

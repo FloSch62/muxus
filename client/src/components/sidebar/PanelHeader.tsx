@@ -33,8 +33,6 @@ export function PanelHeader({
         height: layout.tabStripHeight,
         flexShrink: 0,
         boxSizing: 'border-box',
-        // A tab's label sits under its 2px color stripe; the title sits level with it.
-        pt: '2px',
         pl: 1.5,
         pr: 0.75,
         gap: 0.25,
