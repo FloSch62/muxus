@@ -434,6 +434,34 @@ describe('acting on a host’s tmux', () => {
     expect(tmux.ran.at(-1)).not.toContain('-s');
   });
 
+  it('tells every shell it starts that 24-bit color is drawn', async () => {
+    // A pane has tmux's `TERM`, and the environment of a server started from
+    // anywhere: nothing there says that the tab draws every color. One
+    // variable says it to programs at large, one to a program that does not
+    // take the first one's word inside tmux.
+    const tmux = new FakeTmux();
+    const color = ['-e', 'COLORTERM=truecolor', '-e', 'CLAUDE_CODE_TMUX_TRUECOLOR=1'];
+    const made = await runTmuxAction(tmux.run, { kind: 'tmux', action: 'new-session', name: 'work' });
+    expect(tmux.ran.at(-1)).toEqual(expect.arrayContaining(color));
+    const session = made.made!.session;
+
+    await runTmuxAction(tmux.run, { kind: 'tmux', action: 'new-window', session });
+    expect(tmux.ran.at(-1)).toEqual(expect.arrayContaining(['new-window', ...color]));
+    await runTmuxAction(tmux.run, { kind: 'tmux', action: 'split', session, block: id('%0'), direction: 'down' });
+    expect(tmux.ran.at(-1)).toEqual(expect.arrayContaining(['split-window', ...color]));
+  });
+
+  it('does not pass the color on to a tmux too old to take it', async () => {
+    // Before 3.2 `new-session` knows no `-e`, and would start nothing.
+    const tmux = new FakeTmux();
+    const old = { major: 3, minor: 1 };
+    const made = await runTmuxAction(tmux.run, { kind: 'tmux', action: 'new-session' }, old);
+    expect(made.ok).toBe(true);
+    expect(tmux.ran.at(-1)).not.toContain('-e');
+    await runTmuxAction(tmux.run, { kind: 'tmux', action: 'new-window', session: made.made!.session }, old);
+    expect(tmux.ran.at(-1)).not.toContain('-e');
+  });
+
   it('passes on what tmux says when it refuses', async () => {
     const tmux = new FakeTmux();
     tmux.addSession('deploys');
@@ -674,6 +702,25 @@ describe('tabs attached to a host’s tmux', () => {
     await hosts.act(host, { kind: 'tmux', action: 'new-session', name: 'logs' });
     expect((await hosts.read(host, { maxAgeMs: 10_000 })).environment?.sessions).toHaveLength(2);
     expect(tmux.probes.get('tmux-list')).toBe(3);
+  });
+
+  it('acts with the version the host listed its tmux as', async () => {
+    const { tmux, host } = setup();
+    tmux.version = 'tmux 3.1';
+    await hosts.act(host, { kind: 'tmux', action: 'new-session', name: 'old' });
+    expect(tmux.ran.at(-1)).toEqual(expect.arrayContaining(['new-session', '-s', 'old']));
+    expect(tmux.ran.at(-1)).not.toContain('-e');
+
+    const current = setup();
+    await hosts.act(current.host, { kind: 'tmux', action: 'new-session', name: 'new' });
+    expect(current.tmux.ran.at(-1)).toEqual(expect.arrayContaining(['-e', 'COLORTERM=truecolor']));
+  });
+
+  it('starts the session a tab asks for with the color it draws', async () => {
+    const { tmux, attach } = setup();
+    await attach({ sessionName: 'work' });
+    const started = tmux.ran.find((words) => words.includes('new-session'));
+    expect(started).toEqual(expect.arrayContaining(['-e', 'COLORTERM=truecolor', '-s', 'work']));
   });
 
   it('draws the pane as it is, at the size the tab has room for, and follows what it prints', async () => {

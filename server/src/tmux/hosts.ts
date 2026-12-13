@@ -109,7 +109,15 @@ export class TmuxHosts {
   async act(host: TmuxHost, action: TmuxAction): Promise<EnvironmentActionResponse> {
     try {
       // After the tabs that are attaching, so that none of them finds half of what is being made.
-      return await this.exclusive(host, () => runTmuxAction(host.run, action));
+      return await this.exclusive(host, async () => {
+        // Which tmux it is does not change while it runs, so any reading tells.
+        // A host that cannot be read says why when the action itself is run.
+        const version = await this.listing(host, Number.POSITIVE_INFINITY).then(
+          (listing) => listing.version,
+          () => undefined,
+        );
+        return runTmuxAction(host.run, action, version);
+      });
     } finally {
       const known = this.known.get(host.key);
       if (known) known.at = 0;
@@ -197,6 +205,7 @@ export class TmuxHosts {
           ...(options.sessionName && !taken ? { name: options.sessionName } : {}),
           ...(own ? { startKey: own } : {}),
           ...size,
+          ...(listing.version ? { version: listing.version } : {}),
         });
         this.stale(host);
         return { session: made.session, block: made.block, listing };
@@ -216,7 +225,7 @@ export class TmuxHosts {
     }
     if (!block && !create) throw new TmuxGone('terminal', session.label);
     if (!block) {
-      block = (await newTmuxWindow(host.run, session.id)).block;
+      block = (await newTmuxWindow(host.run, session.id, listing.version)).block;
       this.stale(host);
     }
     return { session: session.id, block, listing };

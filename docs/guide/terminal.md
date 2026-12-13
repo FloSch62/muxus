@@ -44,7 +44,8 @@ that every colour is drawn, where `TERM` names only 256. Most SSH servers do not
 variable from a client (`AcceptEnv`), so in a bash or zsh SSH session it comes with the
 shell integration. A session without it, such as one in a shell Muxus does not know,
 has the variable only when the server accepts it, and console compatibility mode does
-not send it at all.
+not send it at all. In a
+[tmux tab](tmux.md#what-is-different-in-a-tmux-tab) it is set for the shells Muxus starts.
 
 **Graphics.** Kitty graphics, sixel and iTerm2 inline images all render. See
 [Images in the terminal](graphics.md).

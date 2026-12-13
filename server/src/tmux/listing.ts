@@ -318,10 +318,28 @@ function parseMade(output: string): { session: string; block: string; name: stri
   return { session: tmuxId(stamp, session), block: tmuxId(stamp, pane), name: name ?? '' };
 }
 
+/**
+ * What a shell that Muxus starts in tmux is told: that 24-bit color is drawn.
+ * A pane has its environment from tmux's server, which was started from
+ * anywhere, and its `TERM` from tmux, which names no more than 256 colors.
+ * Muxus shows what the pane itself prints, with every color in it. tmux
+ * turns those colors into what its other clients can draw. `-e` is taken by
+ * all three commands from tmux 3.2 on.
+ *
+ * `COLORTERM` is what programs look at. The second variable is for one that
+ * holds back to 256 colors inside any tmux all the same, since it cannot see
+ * whether more would get through, and reads this to be told that they do.
+ */
+const SHELL_ENVIRONMENT = ['COLORTERM=truecolor', 'CLAUDE_CODE_TMUX_TRUECOLOR=1'];
+
+function shellEnvironment(version: TmuxVersion | undefined): string[] {
+  return tmuxAtLeast(version, 3, 2) ? SHELL_ENVIRONMENT.flatMap((variable) => ['-e', variable]) : [];
+}
+
 /** Start a session with one shell. tmux starts its server with it when none runs. */
 export async function startTmuxSession(
   run: ProbeRunner,
-  options: { name?: string; startKey?: string; cols?: number; rows?: number } = {},
+  options: { name?: string; startKey?: string; cols?: number; rows?: number; version?: TmuxVersion } = {},
 ): Promise<{ session: string; block: string; name: string }> {
   const size = options.cols && options.rows ? ['-x', String(options.cols), '-y', String(options.rows)] : [];
   const probe = plain(
@@ -331,6 +349,7 @@ export async function startTmuxSession(
     '-P',
     '-F',
     MADE_FORMAT,
+    ...shellEnvironment(options.version),
     ...size,
     ...(options.name ? ['-s', options.name] : []),
   );
@@ -346,11 +365,26 @@ export async function startTmuxSession(
 }
 
 /** A new window with one shell in a session. */
-export async function newTmuxWindow(run: ProbeRunner, session: string): Promise<{ session: string; block: string; name: string }> {
+export async function newTmuxWindow(
+  run: ProbeRunner,
+  session: string,
+  version?: TmuxVersion,
+): Promise<{ session: string; block: string; name: string }> {
   const id = splitTmuxId(session);
   if (!id) throw new Error('Not a tmux session.');
-  // `-d`: the window other clients of the session look at stays the one they chose.
-  const probe = guarded('tmux-new-window', id.stamp, 'new-window', '-d', '-P', '-F', MADE_FORMAT, '-t', `${id.own}:`);
+  const probe = guarded(
+    'tmux-new-window',
+    id.stamp,
+    'new-window',
+    // `-d`: the window other clients of the session look at stays the one they chose.
+    '-d',
+    '-P',
+    '-F',
+    MADE_FORMAT,
+    ...shellEnvironment(version),
+    '-t',
+    `${id.own}:`,
+  );
   const result = (await run([probe])).get(probe.id);
   const problem = failure(result);
   const made = result?.status === 'ran' ? parseMade(result.stdout) : undefined;
@@ -366,6 +400,7 @@ export async function splitTmuxPane(
   run: ProbeRunner,
   block: string,
   direction: 'left' | 'right' | 'up' | 'down',
+  version?: TmuxVersion,
 ): Promise<{ session: string; block: string; name: string }> {
   const id = splitTmuxId(block);
   if (!id || !id.own.startsWith('%')) throw new Error('Not a tmux pane.');
@@ -378,6 +413,7 @@ export async function splitTmuxPane(
     '-P',
     '-F',
     MADE_FORMAT,
+    ...shellEnvironment(version),
     direction === 'left' || direction === 'right' ? '-h' : '-v',
     // `-b`: before the pane, which is to its left or above it.
     ...(direction === 'left' || direction === 'up' ? ['-b'] : []),
@@ -397,21 +433,28 @@ const done = (made?: EnvironmentActionResponse['made']): EnvironmentActionRespon
   ...(made ? { made } : {}),
 });
 
-/** Carry out one action with the host's tmux. */
-export async function runTmuxAction(run: ProbeRunner, action: TmuxAction): Promise<EnvironmentActionResponse> {
+/** Carry out one action with the host's tmux, of the version it was listed as. */
+export async function runTmuxAction(
+  run: ProbeRunner,
+  action: TmuxAction,
+  version?: TmuxVersion,
+): Promise<EnvironmentActionResponse> {
   try {
     if (action.action === 'new-session') {
-      const made = await startTmuxSession(run, action.name ? { name: action.name } : {});
+      const made = await startTmuxSession(run, {
+        ...(action.name ? { name: action.name } : {}),
+        ...(version ? { version } : {}),
+      });
       return done({ session: made.session, block: made.block, ...(made.name ? { name: made.name } : {}) });
     }
     if (action.action === 'new-window') {
-      const made = await newTmuxWindow(run, action.session);
+      const made = await newTmuxWindow(run, action.session, version);
       return done({ session: made.session, block: made.block });
     }
     if (action.action === 'split') {
       // A pane of another server than the session's is not this session's pane.
       if (splitTmuxId(action.session)?.stamp !== splitTmuxId(action.block)?.stamp) return { ok: false, output: GONE };
-      const made = await splitTmuxPane(run, action.block, action.direction);
+      const made = await splitTmuxPane(run, action.block, action.direction, version);
       return done({ session: made.session, block: made.block });
     }
     // One command on something of the session, run only while its server is the one that named it.
