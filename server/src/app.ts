@@ -1,4 +1,5 @@
 import { timingSafeEqual } from 'node:crypto';
+import os from 'node:os';
 import path from 'node:path';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -53,6 +54,9 @@ import { registerHostStatsRoutes } from './routes/host-stats.js';
 import { registerEnvironmentRoutes } from './routes/environments.js';
 import { registerDiagnosticsRoutes } from './routes/diagnostics.js';
 import { registerSharedSessionRoutes } from './routes/shared-sessions.js';
+import { registerSrLanguageRoutes } from './routes/sr-language.js';
+import { registerSrLanguageSocket } from './ws/sr-language-socket.js';
+import { SrLanguageService } from './sr-language/service.js';
 import { appLogPinoSink } from './logging/log-buffer.js';
 import {
   defaultHistoryRoot,
@@ -84,6 +88,8 @@ export interface AppContext {
   rex: RexHosts;
   /** The tmux of connected hosts: its sessions, and the clients tabs are attached through. */
   tmux: TmuxHosts;
+  /** The srpls language servers for Nokia SR OS and SR Linux config files. */
+  srLanguage: SrLanguageService;
 }
 
 // Not named __dirname: the Electron esbuild bundle defines that identifier
@@ -209,6 +215,14 @@ export async function buildApp(config: ServerConfig): Promise<{ app: FastifyInst
     terminalInputs: new TerminalInputs(),
     rex: new RexHosts({ name: 'Muxus', version: serverVersion() }),
     tmux: new TmuxHosts(),
+    srLanguage: new SrLanguageService({
+      // srpls and the list of Nokia's releases sit beside the database.
+      dataDirectory:
+        config.databasePath === ':memory:'
+          ? path.join(os.tmpdir(), 'muxus-srpls')
+          : path.join(path.dirname(config.databasePath), 'srpls'),
+      log: app.log,
+    }),
   };
   database.pruneTerminalSnapshots();
 
@@ -312,6 +326,8 @@ export async function buildApp(config: ServerConfig): Promise<{ app: FastifyInst
   registerEnvironmentRoutes(app, ctx);
   registerDiagnosticsRoutes(app, ctx);
   registerSharedSessionRoutes(app, ctx);
+  registerSrLanguageRoutes(app, ctx);
+  registerSrLanguageSocket(app, ctx);
   registerTerminalSocket(app, ctx);
   registerSftpLeaseSocket(app, ctx);
   registerHostMonitorSocket(app, ctx);
@@ -336,6 +352,7 @@ export async function buildApp(config: ServerConfig): Promise<{ app: FastifyInst
     ctx.scriptRuns.stopAll();
     ctx.rex.close();
     ctx.tmux.close();
+    await ctx.srLanguage.close();
     forwards.stopAll();
     connections.closeAll();
     systemOpenSsh.closeAll();

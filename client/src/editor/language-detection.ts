@@ -244,6 +244,12 @@ const EXTENSION_LANGUAGES: Readonly<Record<string, string>> = {
   '.yml': 'yaml',
 };
 
+/** Nokia's own suffixes for config files, as the VS Code extension names them. */
+const SR_EXTENSION_LANGUAGES: Readonly<Record<string, string>> = {
+  '.sros.cfg': 'sros',
+  '.srl.cfg': 'srlinux',
+};
+
 const EXTENSIONS_BY_LENGTH = Object.keys(EXTENSION_LANGUAGES).sort(
   (left, right) => right.length - left.length,
 );
@@ -260,6 +266,28 @@ function languageFromFirstLine(content: string): string | undefined {
   return undefined;
 }
 
+/** The release header srpls reads, on the first line only: `# version=25.10.R1`, `# version=26.3.1`. */
+const SR_OS_HEADER = /^(?:#|\/\/|!)[^\n]*\bversion=\d{2}\.\d{1,2}\.R\d+\b/i;
+const SR_LINUX_HEADER = /^(?:#|\/\/|!)[^\n]*\b(?:version=\d{2}\.\d{1,2}(?:\.\d+)?\b|platform=[\w-]+)/;
+/** A saved SR OS config's banner, a flat `/configure` line, MD-CLI braces or classic CLI. */
+const SR_OS_CONTENT = /^(?:# TiMOS-|\/configure [a-z]|configure(?:\s*\{)?\s*$|exit all\s*$)/m;
+/** `set /` lines or SR Linux's own top-level lists in braces. */
+const SR_LINUX_CONTENT =
+  /^(?:\s*(?:set|delete) \/ ?[a-z]|interface (?:ethernet|mgmt|lag|irb|system|lo)[\w/.-]* \{\s*$|network-instance \S+ \{\s*$)/m;
+
+/**
+ * SR OS or SR Linux, for a config file named only .cfg, .cli or .txt (or
+ * nothing): containerlab's startup configs, a router's config.cfg.
+ */
+export function srLanguageFromContent(content: string): 'sros' | 'srlinux' | undefined {
+  const head = content.slice(0, 16_384);
+  if (SR_OS_HEADER.test(head) || SR_OS_CONTENT.test(head)) return 'sros';
+  if (SR_LINUX_HEADER.test(head) || SR_LINUX_CONTENT.test(head)) return 'srlinux';
+  return undefined;
+}
+
+const SR_SNIFFED_EXTENSIONS = ['.cfg', '.cli', '.txt', '.partial'];
+
 /** Resolve a file to one of Monaco's built-in language ids. */
 export function languageForPath(path: string, content = ''): string {
   const lowerPath = path.toLowerCase().replaceAll('\\', '/');
@@ -272,15 +300,25 @@ export function languageForPath(path: string, content = ''): string {
   }
   if (/(?:^|\/)\.aws\/(?:config|credentials)$/.test(lowerPath)) return 'ini';
 
-  const name = path.slice(path.lastIndexOf('/') + 1);
-  const lowerName = name.toLowerCase();
+  // lowerPath has `/` for `\`: a local file on Windows is named like any other.
+  const lowerName = lowerPath.slice(lowerPath.lastIndexOf('/') + 1);
   if (lowerName.startsWith('.env.')) return 'shell';
   const exact = FILE_NAME_LANGUAGES[lowerName];
   if (exact) return exact;
 
+  for (const [extension, language] of Object.entries(SR_EXTENSION_LANGUAGES)) {
+    if (lowerName.endsWith(extension)) return language;
+  }
   for (const extension of EXTENSIONS_BY_LENGTH) {
     if (lowerName.endsWith(extension)) return EXTENSION_LANGUAGES[extension]!;
   }
 
-  return languageFromFirstLine(content) ?? GENERAL_TEXT_LANGUAGE_ID;
+  const fromFirstLine = languageFromFirstLine(content);
+  if (fromFirstLine) return fromFirstLine;
+  const extensionless = !lowerName.slice(1).includes('.');
+  if (extensionless || SR_SNIFFED_EXTENSIONS.some((extension) => lowerName.endsWith(extension))) {
+    const sr = srLanguageFromContent(content);
+    if (sr) return sr;
+  }
+  return GENERAL_TEXT_LANGUAGE_ID;
 }

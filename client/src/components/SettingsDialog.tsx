@@ -136,6 +136,7 @@ import { SourceControlOffHosts } from './source-control-hosts.js';
 import { DataTransferSection } from './DataTransferSection.js';
 import { MobaXtermImportDialog } from './MobaXtermImportDialog.js';
 import { PasswordVaultSection } from './PasswordVaultSection.js';
+import { SrLanguageDownloads } from './sr-language/SrLanguageDownloads.js';
 import { X11Settings } from './X11Settings.js';
 import { SecureCrtImportDialog } from './SecureCrtImportDialog.js';
 
@@ -1037,6 +1038,28 @@ function SidebarSection() {
               options={SIDEBAR_OPEN_GESTURE_OPTIONS}
             />
           }
+        />
+      </SettingsGroup>
+
+      <SettingsGroup title="Nokia SR configs">
+        <SettingRow
+          label="Check SR OS and SR Linux configs"
+          labelFor="settings-sr-language"
+          description="Config files of Nokia routers open with completions, descriptions and checks against the YANG models of their release, from the srpls language server. Nothing is downloaded until the editor asks you; a running check of SR OS holds about half a gigabyte of memory and stops three minutes after the last such file closes."
+          control={
+            <Switch
+              id="settings-sr-language"
+              size="small"
+              checked={prefs.srLanguageServer}
+              onChange={(e) => prefs.set({ srLanguageServer: e.target.checked })}
+            />
+          }
+        />
+        <SettingRow
+          label="Downloaded for checking"
+          description="Remove the models of a release you no longer need; they download again when a file asks for them."
+          stacked
+          control={<SrLanguageDownloads />}
         />
       </SettingsGroup>
 

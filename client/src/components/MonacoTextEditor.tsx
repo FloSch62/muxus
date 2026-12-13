@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Editor, { type OnMount } from '@monaco-editor/react';
+import { isSrLanguage } from '@muxus/shared';
 import { GENERAL_TEXT_LANGUAGE_ID } from '../editor/language-detection.js';
 import { monaco } from '../editor/monaco-setup.js';
+import { SrLanguageStatus } from './sr-language/SrLanguageStatus.js';
+import { SrTreePanel } from './sr-language/SrTreePanel.js';
 import './MonacoTextEditor.css';
 
 export const EDITOR_OPTIONS: monaco.editor.IStandaloneEditorConstructionOptions = {
@@ -62,6 +65,8 @@ export const EDITOR_OPTIONS: monaco.editor.IStandaloneEditorConstructionOptions 
   renderValidationDecorations: 'on',
   renderWhitespace: 'selection',
   scrollBeyondLastLine: false,
+  // Only the SR config languages give tokens of their own (srpls).
+  'semanticHighlighting.enabled': true,
   selectionHighlight: true,
   showFoldingControls: 'mouseover',
   smoothScrolling: true,
@@ -192,6 +197,8 @@ export default function MonacoTextEditor({
     onSaveAll,
   });
   const [status, setStatus] = useState<EditorStatus>(INITIAL_STATUS);
+  const [srTreeOpen, setSrTreeOpen] = useState(false);
+  const getEditor = useCallback(() => editorRef.current, []);
 
   useEffect(() => {
     callbacksRef.current = {
@@ -330,6 +337,9 @@ export default function MonacoTextEditor({
     [path, readOnly],
   );
   const resource = useMemo(() => modelUri(workspaceId, path), [path, workspaceId]);
+  /** The model's URI as Monaco spells it: how the SR language support names the file. */
+  const srDoc = useMemo(() => monaco.Uri.parse(resource).toString(), [resource]);
+  const srLanguage = isSrLanguage(status.language) ? status.language : undefined;
   const openResources = useMemo(
     () => openPaths.map((openPath) => modelUri(workspaceId, openPath)),
     [openPaths, workspaceId],
@@ -401,20 +411,25 @@ export default function MonacoTextEditor({
   const markerCount = status.errors + status.warnings;
   return (
     <div className="muxus-monaco" data-theme={dark ? 'dark' : 'light'}>
-      <div className="muxus-monaco__editor">
-        <Editor
-          height="100%"
-          path={resource}
-          language={language}
-          value={value}
-          theme={dark ? 'vs-dark' : 'light'}
-          keepCurrentModel
-          saveViewState
-          options={options}
-          onChange={handleChange}
-          onMount={handleMount}
-          loading=""
-        />
+      <div className="muxus-monaco__body">
+        <div className="muxus-monaco__editor">
+          <Editor
+            height="100%"
+            path={resource}
+            language={language}
+            value={value}
+            theme={dark ? 'vs-dark' : 'light'}
+            keepCurrentModel
+            saveViewState
+            options={options}
+            onChange={handleChange}
+            onMount={handleMount}
+            loading=""
+          />
+        </div>
+        {srLanguage === 'sros' && srTreeOpen ? (
+          <SrTreePanel doc={srDoc} editor={getEditor} onClose={() => setSrTreeOpen(false)} />
+        ) : null}
       </div>
       <footer className="muxus-monaco__status" aria-label="Editor status">
         <button
@@ -445,6 +460,16 @@ export default function MonacoTextEditor({
           </button>
         ) : null}
         <span className="muxus-monaco__status-spacer" />
+        {srLanguage ? (
+          <SrLanguageStatus
+            language={srLanguage}
+            doc={srDoc}
+            editor={getEditor}
+            readOnly={readOnly}
+            treeOpen={srTreeOpen}
+            onToggleTree={() => setSrTreeOpen((open) => !open)}
+          />
+        ) : null}
         <button
           type="button"
           className={`muxus-monaco__status-button${status.wordWrap ? ' is-active' : ''}`}
