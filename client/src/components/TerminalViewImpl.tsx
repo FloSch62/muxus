@@ -56,8 +56,10 @@ import {
 import { useSavedHostProfiles, useSshConfig } from '../api/queries.js';
 import { diagnoseConnection } from '../api/diagnostics.js';
 import {
+  clipboardHoldsOnlyImageHint,
   copyToClipboard,
   readClipboardContent,
+  refreshClipboardImageHint,
 } from '../clipboard.js';
 import { openCompare, terminalCompareText } from '../compare-sources.js';
 import { loadCompareDialog, loadMonacoTextEditor, loadRemoteEditorWorkspace } from '../lazy-features.js';
@@ -142,6 +144,7 @@ import { normalizeTerminalKeyboardInput } from '../terminal/keyboard-input.js';
 import { heldOptionIsMeta, watchOptionKeys } from '../terminal/mac-option-key.js';
 import {
   rightClickOwnedByProgram,
+  rightClickTakenFromProgram,
   terminalRightClickIntent,
   xtermRightClickSelectsWord,
 } from '../terminal/right-click.js';
@@ -357,6 +360,8 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
   const searchInputRef = useRef<HTMLInputElement>(null);
   /** xterm's native default is enabled on macOS and disabled elsewhere. */
   const rightClickSelectsWordDefaultRef = useRef(false);
+  /** The right click being handled was kept from the program to paste a picture. */
+  const rightClickTakenRef = useRef(false);
   const lastSearchRequestRef = useRef(tab.searchRequest);
   /** Per-tab zoom offset added to the preference font size. */
   const zoomRef = useRef(0);
@@ -708,11 +713,42 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
     );
   };
 
+  // Decided as the button goes down: xterm reports the press to the program
+  // from its own mousedown listener, which this capture handler comes before.
+  const takeRightClickForImage = (e: React.MouseEvent) => {
+    rightClickTakenRef.current = false;
+    const term = termRef.current;
+    if (!term) return;
+    const taken = rightClickTakenFromProgram({
+      programOwnsClick: programOwnsRightClick(term, e),
+      intent: terminalRightClickIntent(
+        usePrefsStore.getState().rightClickAction,
+        terminalSelectionText(term),
+      ),
+      clipboardHoldsOnlyImage: clipboardHoldsOnlyImageHint(),
+    });
+    if (!taken) return;
+    rightClickTakenRef.current = true;
+    e.stopPropagation();
+    // xterm would have focused the terminal on the press.
+    term.focus();
+  };
+
+  /** Keep the clipboard check fresh where a program reads the mouse. */
+  const noteClipboardBeforeRightClick = () => {
+    const term = termRef.current;
+    if (!term || term.modes.mouseTrackingMode === 'none') return;
+    if (usePrefsStore.getState().rightClickAction === 'menu') return;
+    refreshClipboardImageHint();
+  };
+
   const onContextMenu = (e: React.MouseEvent) => {
     e.preventDefault();
     const term = termRef.current;
     if (!term) return;
-    if (programOwnsRightClick(term, e)) return;
+    const taken = rightClickTakenRef.current;
+    rightClickTakenRef.current = false;
+    if (!taken && programOwnsRightClick(term, e)) return;
     const intent = terminalRightClickIntent(
       usePrefsStore.getState().rightClickAction,
       terminalSelectionText(term),
@@ -2215,9 +2251,13 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
       <Box
         ref={containerRef}
         onMouseDownCapture={(event) => {
+          if (event.button !== 2) return;
+          takeRightClickForImage(event);
           // Firefox runs xterm's right-click handler on mousedown.
-          if (event.button === 2) prepareRightClick(event);
+          prepareRightClick(event);
         }}
+        onPointerEnter={noteClipboardBeforeRightClick}
+        onPointerMove={noteClipboardBeforeRightClick}
         onContextMenuCapture={prepareRightClick}
         onContextMenu={onContextMenu}
         sx={{
