@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   rightClickOwnedByProgram,
+  rightClickTakenFromProgram,
   terminalRightClickIntent,
   xtermRightClickSelectsWord,
 } from '../../../client/src/terminal/right-click.js';
@@ -78,6 +79,51 @@ describe('terminal right click', () => {
       expect(rightClickOwnedByProgram({ ...mac, altKey: true })).toBe(true);
       expect(
         rightClickOwnedByProgram({ ...mac, altKey: true, macOptionClickForcesSelection: true }),
+      ).toBe(false);
+    });
+
+    it('takes a pasting click from the program when the clipboard holds only a picture', () => {
+      const paste = terminalRightClickIntent('paste', '');
+      expect(
+        rightClickTakenFromProgram({ programOwnsClick: true, intent: paste, clipboardHoldsOnlyImage: true }),
+      ).toBe(true);
+      expect(
+        rightClickTakenFromProgram({
+          programOwnsClick: true,
+          intent: terminalRightClickIntent('copy-paste', ''),
+          clipboardHoldsOnlyImage: true,
+        }),
+      ).toBe(true);
+    });
+
+    it('leaves text, menus and copies to the program', () => {
+      const paste = terminalRightClickIntent('paste', '');
+      expect(
+        rightClickTakenFromProgram({ programOwnsClick: true, intent: paste, clipboardHoldsOnlyImage: false }),
+      ).toBe(false);
+      expect(
+        rightClickTakenFromProgram({
+          programOwnsClick: true,
+          intent: terminalRightClickIntent('menu', ''),
+          clipboardHoldsOnlyImage: true,
+        }),
+      ).toBe(false);
+      expect(
+        rightClickTakenFromProgram({
+          programOwnsClick: true,
+          intent: terminalRightClickIntent('copy-paste', 'selected'),
+          clipboardHoldsOnlyImage: true,
+        }),
+      ).toBe(false);
+    });
+
+    it('has nothing to take when the click is Muxus\'s already', () => {
+      expect(
+        rightClickTakenFromProgram({
+          programOwnsClick: false,
+          intent: terminalRightClickIntent('paste', ''),
+          clipboardHoldsOnlyImage: true,
+        }),
       ).toBe(false);
     });
   });

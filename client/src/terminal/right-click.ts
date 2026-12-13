@@ -52,3 +52,18 @@ export function terminalRightClickIntent(
   if (action === 'copy-paste' && selection) return { kind: 'copy', selection };
   return { kind: 'paste' };
 }
+
+/**
+ * A program that reads the mouse and pastes on a right click reads the
+ * clipboard as text, so it finds nothing in a copied picture. When the click
+ * would paste and the clipboard holds a picture and no text, it is kept from
+ * the program and Muxus pastes the picture's path instead, the way Shift with
+ * the right click does.
+ */
+export function rightClickTakenFromProgram(click: {
+  programOwnsClick: boolean;
+  intent: TerminalRightClickIntent;
+  clipboardHoldsOnlyImage: boolean;
+}): boolean {
+  return click.programOwnsClick && click.intent.kind === 'paste' && click.clipboardHoldsOnlyImage;
+}

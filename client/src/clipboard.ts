@@ -18,6 +18,44 @@ export async function readFromClipboard(): Promise<string | null> {
   }
 }
 
+// Whether the clipboard held a picture and no text when last asked. A right
+// click has to be decided as it happens, before the clipboard could be read,
+// so terminals ask ahead: when the window gains focus and while the pointer
+// moves over them.
+const IMAGE_HINT_INTERVAL_MS = 250;
+let imageHint = false;
+let imageHintAskedAt = Number.NEGATIVE_INFINITY;
+let imageHintRequest = 0;
+let imageHintWatchesFocus = false;
+
+/** What the last check found: a paste would bring a picture. Always false outside the desktop app. */
+export function clipboardHoldsOnlyImageHint(): boolean {
+  return imageHint;
+}
+
+/** Ask the desktop app again, at most every quarter second unless forced. */
+export function refreshClipboardImageHint(force = false): void {
+  const desktop = window.muxusDesktop;
+  if (!desktop?.clipboardHoldsOnlyImage) return;
+  if (!imageHintWatchesFocus) {
+    imageHintWatchesFocus = true;
+    // Pictures are mostly copied in another program, such as a screenshot tool.
+    window.addEventListener('focus', () => refreshClipboardImageHint(true));
+  }
+  const now = Date.now();
+  if (!force && now - imageHintAskedAt < IMAGE_HINT_INTERVAL_MS) return;
+  imageHintAskedAt = now;
+  const request = ++imageHintRequest;
+  void desktop.clipboardHoldsOnlyImage().then(
+    (onlyImage) => {
+      if (request === imageHintRequest) imageHint = onlyImage === true;
+    },
+    () => {
+      if (request === imageHintRequest) imageHint = false;
+    },
+  );
+}
+
 /** Capture one clipboard snapshot; the packaged app reads text and image in the main process. */
 export async function readClipboardContent(): Promise<ClipboardContent> {
   if (window.muxusDesktop?.readClipboardContent) {
@@ -38,6 +76,7 @@ export async function copyToClipboard(text: string): Promise<boolean> {
   if (navigator.clipboard?.writeText) {
     try {
       await navigator.clipboard.writeText(text);
+      imageHint = false;
       return true;
     } catch {
       // Permission denied or transient failure — try the legacy path.
@@ -53,6 +92,7 @@ export async function copyToClipboard(text: string): Promise<boolean> {
     textarea.select();
     const ok = document.execCommand('copy');
     textarea.remove();
+    if (ok) imageHint = false;
     return ok;
   } catch {
     return false;

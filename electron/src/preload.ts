@@ -199,6 +199,10 @@ contextBridge.exposeInMainWorld('muxusDesktop', {
   readClipboardContent(): Promise<DesktopClipboardContent | undefined> {
     return ipcRenderer.invoke('muxus:read-clipboard-content');
   },
+  /** Whether the clipboard holds a picture and no text, so a paste would bring the picture. */
+  clipboardHoldsOnlyImage(): Promise<boolean> {
+    return ipcRenderer.invoke('muxus:clipboard-holds-only-image');
+  },
   /** Open a native single-file picker and return only the user-selected path. */
   selectPrivateKey(): Promise<string | undefined> {
     return ipcRenderer.invoke('muxus:select-private-key');

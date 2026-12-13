@@ -72,6 +72,8 @@ declare global {
       onUpdateState(callback: (state: DesktopUpdateState) => void): () => void;
       /** Capture OS clipboard text or a validated PNG in one main-process snapshot. */
       readClipboardContent(): Promise<DesktopClipboardContent | undefined>;
+      /** Whether the clipboard holds a picture and no text, so a paste would bring the picture. */
+      clipboardHoldsOnlyImage?(): Promise<boolean>;
       /** Choose an SSH private key with the operating system's file picker. */
       selectPrivateKey(): Promise<string | undefined>;
       /** Pick a KeePass database, its key file, or a password store folder. */

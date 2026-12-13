@@ -144,7 +144,10 @@ expression options. Every match is marked in the scrollbar.
 - **Right-click** is configurable: copy-selection-otherwise-paste (the terminal
   convention), always paste, or a context menu. A program that reads the mouse, such as
   tmux with mouse on or a full-screen TUI, gets the right click instead; hold ++shift++
-  to use the Muxus action there (on macOS the program always gets it).
+  to use the Muxus action there (on macOS the program always gets it). A copied picture is
+  the exception in the desktop app: such a program can paste only text, so a right click
+  that would paste stays with Muxus, which pastes the path of the picture, saved as a file
+  where the session runs.
 - **Select all** ++ctrl+shift+a++, **copy all output** and **clear scrollback**
   ++ctrl+shift+k++ are in the terminal-actions menu.
 - **Save output as text…** and **Save output as HTML…** write what the terminal holds, the

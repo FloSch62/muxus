@@ -926,6 +926,14 @@ ipcMain.handle(
   },
 );
 
+// Whether a paste would bring a picture: a PNG and no text, the order the
+// read above takes. Cheap enough to ask before each right click.
+ipcMain.handle('muxus:clipboard-holds-only-image', async (event): Promise<boolean> => {
+  if (!isManagedWindowSender(event)) return false;
+  if (!(await clipboard.has('image/png'))) return false;
+  return !(await clipboard.readText());
+});
+
 ipcMain.handle('muxus:select-private-key', async (event): Promise<string | undefined> => {
   const win = senderWindow(event);
   if (!win) return undefined;
