@@ -1,5 +1,7 @@
 import type {
   GitFileVersion,
+  SourceControlAction,
+  SourceControlActionResponse,
   SourceControlCommitResponse,
   SourceControlFileResponse,
   SourceControlStatusResponse,
@@ -37,4 +39,14 @@ export function fetchSourceControlCommit(
   hash: string,
 ): Promise<SourceControlCommitResponse> {
   return post('/api/source-control/commit', { target, root, hash });
+}
+
+/** Does `action` in the repository at `root`, then reads `folders` again. */
+export function runSourceControlAction(
+  target: SourceControlTarget,
+  root: string,
+  action: SourceControlAction,
+  folders: readonly string[],
+): Promise<SourceControlActionResponse> {
+  return post('/api/source-control/action', { target, root, action, folders });
 }
