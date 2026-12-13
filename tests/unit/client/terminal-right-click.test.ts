@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  rightClickOwnedByProgram,
   terminalRightClickIntent,
   xtermRightClickSelectsWord,
 } from '../../../client/src/terminal/right-click.js';
@@ -42,5 +43,42 @@ describe('terminal right click', () => {
       selection: 'selected when opened',
     });
     expect(terminalRightClickIntent('menu', '')).toEqual({ kind: 'menu', selection: '' });
+  });
+
+  it('never lets xterm select a word for a click the program owns', () => {
+    expect(xtermRightClickSelectsWord(true, 'menu', false, true)).toBe(false);
+  });
+
+  describe('programs with mouse reporting on', () => {
+    const click = {
+      mouseTrackingMode: 'vt200',
+      shiftKey: false,
+      altKey: false,
+      isMac: false,
+      macOptionClickForcesSelection: false,
+    };
+
+    it('leaves the click to Muxus when no program asked for the mouse', () => {
+      expect(rightClickOwnedByProgram({ ...click, mouseTrackingMode: 'none' })).toBe(false);
+    });
+
+    it('gives a plain right click to the program in every tracking mode', () => {
+      for (const mouseTrackingMode of ['x10', 'vt200', 'drag', 'any']) {
+        expect(rightClickOwnedByProgram({ ...click, mouseTrackingMode })).toBe(true);
+      }
+    });
+
+    it('takes the click back with Shift on Linux and Windows', () => {
+      expect(rightClickOwnedByProgram({ ...click, shiftKey: true })).toBe(false);
+    });
+
+    it('takes it back on macOS only with Option when Option-click forces selection', () => {
+      const mac = { ...click, isMac: true };
+      expect(rightClickOwnedByProgram({ ...mac, shiftKey: true })).toBe(true);
+      expect(rightClickOwnedByProgram({ ...mac, altKey: true })).toBe(true);
+      expect(
+        rightClickOwnedByProgram({ ...mac, altKey: true, macOptionClickForcesSelection: true }),
+      ).toBe(false);
+    });
   });
 });

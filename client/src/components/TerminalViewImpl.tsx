@@ -141,6 +141,7 @@ import { bufferText } from '../terminal/buffer-text.js';
 import { normalizeTerminalKeyboardInput } from '../terminal/keyboard-input.js';
 import { heldOptionIsMeta, watchOptionKeys } from '../terminal/mac-option-key.js';
 import {
+  rightClickOwnedByProgram,
   terminalRightClickIntent,
   xtermRightClickSelectsWord,
 } from '../terminal/right-click.js';
@@ -687,13 +688,23 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
   // (copy the selection when there is one, otherwise paste), always paste,
   // or a context menu. Paste goes through term.paste() so bracketed-paste
   // mode reaches the remote shell intact.
-  const prepareRightClick = () => {
+  const programOwnsRightClick = (term: Terminal, e: React.MouseEvent) =>
+    rightClickOwnedByProgram({
+      mouseTrackingMode: term.modes.mouseTrackingMode,
+      shiftKey: e.shiftKey,
+      altKey: e.altKey,
+      isMac: IS_MAC,
+      macOptionClickForcesSelection: term.options.macOptionClickForcesSelection ?? false,
+    });
+
+  const prepareRightClick = (e: React.MouseEvent) => {
     const term = termRef.current;
     if (!term) return;
     term.options.rightClickSelectsWord = xtermRightClickSelectsWord(
       rightClickSelectsWordDefaultRef.current,
       usePrefsStore.getState().rightClickAction,
       term.hasSelection(),
+      programOwnsRightClick(term, e),
     );
   };
 
@@ -701,6 +712,7 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
     e.preventDefault();
     const term = termRef.current;
     if (!term) return;
+    if (programOwnsRightClick(term, e)) return;
     const intent = terminalRightClickIntent(
       usePrefsStore.getState().rightClickAction,
       terminalSelectionText(term),
@@ -2196,7 +2208,7 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
         ref={containerRef}
         onMouseDownCapture={(event) => {
           // Firefox runs xterm's right-click handler on mousedown.
-          if (event.button === 2) prepareRightClick();
+          if (event.button === 2) prepareRightClick(event);
         }}
         onContextMenuCapture={prepareRightClick}
         onContextMenu={onContextMenu}
