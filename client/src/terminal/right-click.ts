@@ -9,8 +9,33 @@ export function xtermRightClickSelectsWord(
   platformDefault: boolean,
   action: RightClickAction,
   hasSelection: boolean,
+  programOwnsClick = false,
 ): boolean {
-  return platformDefault && action === 'menu' && !hasSelection;
+  return platformDefault && action === 'menu' && !hasSelection && !programOwnsClick;
+}
+
+export interface RightClickContext {
+  /** xterm's `modes.mouseTrackingMode`. */
+  mouseTrackingMode: string;
+  shiftKey: boolean;
+  altKey: boolean;
+  isMac: boolean;
+  macOptionClickForcesSelection: boolean;
+}
+
+/**
+ * A program that turned on mouse reporting (a full-screen TUI, tmux with mouse on,
+ * vim with mouse=a) gets the right click from xterm itself. Acting on it here
+ * as well would paste twice or open two menus, so the click is the program's
+ * unless the modifier that makes xterm keep the click to itself is held:
+ * Shift, or on macOS Option when Option-click forces selection.
+ */
+export function rightClickOwnedByProgram(click: RightClickContext): boolean {
+  if (click.mouseTrackingMode === 'none') return false;
+  const forced = click.isMac
+    ? click.altKey && click.macOptionClickForcesSelection
+    : click.shiftKey;
+  return !forced;
 }
 
 export type TerminalRightClickIntent =
