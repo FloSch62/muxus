@@ -31,6 +31,7 @@ import { showToast } from '../state/toast.js';
 import { isInAppUpdater } from '../update-notice.js';
 import { DesktopUpdateRow, useDesktopUpdate } from './DesktopUpdateControls.js';
 import { SettingRow, SettingsGroup, StatusText } from './SettingsLayout.js';
+import { TroubleshootingSettings } from './TroubleshootingSettings.js';
 
 const LINKS = {
   source: 'https://github.com/FloSch62/muxus',
@@ -104,6 +105,8 @@ export function AboutSection() {
           ))}
         </Box>
       </SettingsGroup>
+
+      <TroubleshootingSettings />
 
       <SettingsGroup title="Made by">
         <SettingRow

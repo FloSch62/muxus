@@ -10,7 +10,7 @@ Alt + left-click an underlined file path in a local or SSH terminal to open it i
 SSH sessions use that session's live SFTP transport; files in local terminals are read and
 saved directly on the machine running Muxus. The modifier can be changed to Ctrl on Linux
 and Windows, Cmd on macOS, or a direct click in
-**Settings → Terminal → Open terminal file links**.
+**Settings → Input & clipboard → Open terminal links**.
 Clicking a file in the [file browser](files.md#opening-files) opens the same editor.
 
 <figure markdown="span">

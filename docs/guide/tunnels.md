@@ -77,7 +77,7 @@ The lower section lists each connected host and the forwards running on it:
 A server started in a terminal prints where it listens as the host sees it:
 `http://localhost:3000`, `http://0.0.0.0:8001`. On a far host that address leads nowhere
 on this computer. When you open such a link in the terminal, with ++alt++ and a click
-unless you [chose another gesture](settings.md#terminal), Muxus forwards that port of the
+unless you [chose another gesture](settings.md#input-clipboard), Muxus forwards that port of the
 host over the tab's SSH connection first and opens the link where the forward answers.
 
 - The forward takes the same port number here where that is free, so the address in the

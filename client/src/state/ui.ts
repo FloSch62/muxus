@@ -53,16 +53,18 @@ export type SharedSessionsDialogState =
 
 export const SETTINGS_SECTIONS = [
   'appearance',
-  'terminal',
-  'local-shells',
-  'logging',
-  'highlighting',
-  'behavior',
-  'x11',
+  'tabs',
+  'sidebar',
   'keyboard',
+  'terminal',
+  'input',
+  'highlighting',
+  'local-shells',
+  'ssh',
+  'rex',
   'passwords',
+  'logging',
   'data',
-  'debug',
   'about',
 ] as const;
 

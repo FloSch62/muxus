@@ -54,8 +54,9 @@ By default, restore brings the whole workspace back:
 The reconnect setting also covers a session lost mid-flight: a dropped connection redials
 a few times with growing delays before falling back to *press any key to reconnect*.
 
-Both behaviours have switches in Settings → Behavior. Turning **Automatically reconnect
-remote sessions** off restores remote tabs without dialling them, so a large layout does
+Both behaviours have switches: **Automatically reconnect remote sessions** in Settings →
+SSH, and **Restore terminal history** in Settings → History & logging. Turning
+**Automatically reconnect remote sessions** off restores remote tabs without dialling them, so a large layout does
 not trigger a set of simultaneous logins and 2FA prompts. Reconnect them individually from
 the tab menu, or use the workspace dialog to reconnect selected sessions or all of them.
 **Force reconnect all** replaces every SSH, Telnet, serial and remote desktop session in the
@@ -90,7 +91,7 @@ restores each group whose layout still contains at least two of its tabs.
 
 Workspaces are stored in the local SQLite database, next to folders, colours and saved
 tunnels. They are not written to `ssh_config` and are not sent off the machine. A
-[backup](settings.md#backup-data) holds their tabs and panes, without the terminal
+[backup](settings.md#backup-import) holds their tabs and panes, without the terminal
 history. Terminal
 history snapshots live in the same local database and are dropped when their tab leaves
 every stored workspace; disable **Restore terminal history** to keep scrollback out of

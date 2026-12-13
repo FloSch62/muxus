@@ -82,7 +82,7 @@ Closing is ++ctrl+shift+w++ (++cmd+w++ on macOS), and tabs use ++alt+1++ … ++a
 
 No. A split continues the current session over the same SSH connection, so there is no
 second login and no second 2FA prompt. This is configurable in
-[Settings → Keyboard](../guide/settings.md#keyboard).
+[Settings → Tabs & panes](../guide/settings.md#tabs-panes).
 
 ### Can I keep a tunnel open without a terminal?
 

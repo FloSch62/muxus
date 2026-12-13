@@ -10,6 +10,7 @@ import FormControl from '@mui/material/FormControl';
 import FormControlLabel from '@mui/material/FormControlLabel';
 import IconButton from '@mui/material/IconButton';
 import InputAdornment from '@mui/material/InputAdornment';
+import ListSubheader from '@mui/material/ListSubheader';
 import MenuItem from '@mui/material/MenuItem';
 import Select from '@mui/material/Select';
 import Skeleton from '@mui/material/Skeleton';
@@ -23,21 +24,20 @@ import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Typography from '@mui/material/Typography';
 import { alpha, useTheme, type Theme } from '@mui/material/styles';
-import ArticleOutlinedIcon from '@mui/icons-material/ArticleOutlined';
-import BugReportOutlinedIcon from '@mui/icons-material/BugReportOutlined';
 import CloseIcon from '@mui/icons-material/Close';
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 import CodeOutlinedIcon from '@mui/icons-material/CodeOutlined';
-import DesktopWindowsOutlinedIcon from '@mui/icons-material/DesktopWindowsOutlined';
-import DownloadOutlinedIcon from '@mui/icons-material/DownloadOutlined';
+import ContentPasteOutlinedIcon from '@mui/icons-material/ContentPasteOutlined';
 import HighlightOutlinedIcon from '@mui/icons-material/HighlightOutlined';
 import HistoryOutlinedIcon from '@mui/icons-material/HistoryOutlined';
 import KeyboardOutlinedIcon from '@mui/icons-material/KeyboardOutlined';
+import LanOutlinedIcon from '@mui/icons-material/LanOutlined';
+import LayersOutlinedIcon from '@mui/icons-material/LayersOutlined';
 import BackupOutlinedIcon from '@mui/icons-material/BackupOutlined';
 import PaletteOutlinedIcon from '@mui/icons-material/PaletteOutlined';
 import PasswordOutlinedIcon from '@mui/icons-material/PasswordOutlined';
+import TabOutlinedIcon from '@mui/icons-material/TabOutlined';
 import TerminalIcon from '@mui/icons-material/Terminal';
-import TuneOutlinedIcon from '@mui/icons-material/TuneOutlined';
 import VerticalAlignBottomIcon from '@mui/icons-material/VerticalAlignBottom';
 import VerticalAlignTopIcon from '@mui/icons-material/VerticalAlignTop';
 import ViewSidebarOutlinedIcon from '@mui/icons-material/ViewSidebarOutlined';
@@ -47,7 +47,6 @@ import {
   sessionLogFilePatternError,
 } from '@muxus/shared';
 import { parsePasteDelay, PASTE_DELAY_MAX } from '../terminal/paste-pacing.js';
-import { fetchAppLogs, formatLogEntry } from '../api/logs.js';
 import {
   useSaveSessionHistorySettings,
   useSaveSessionLogFileSettings,
@@ -101,8 +100,7 @@ import {
   type ThemeMode,
 } from '../state/prefs.js';
 import type { FileOpenGesture } from '../sftp-view.js';
-import { exportFilename, saveTextFile } from '../save-file.js';
-import { showErrorToast, showToast } from '../state/toast.js';
+import { showToast } from '../state/toast.js';
 import { confirmAction } from '../state/dialogs.js';
 import { useUiStore, type SettingsSection, type SettingsTarget } from '../state/ui.js';
 import { terminalScheme } from '../terminal/palette.js';
@@ -117,7 +115,6 @@ import {
   terminalFontIsAvailable,
 } from '../terminal/font-catalog.js';
 import { AboutSection } from './AboutSection.js';
-import { chordSx } from './chord-style.js';
 import { CustomTerminalSchemeSettings } from './CustomTerminalSchemeSettings.js';
 import { HighlightProfilesSection } from './HighlightProfilesSection.js';
 import { LayoutPreview } from './LayoutPreview.js';
@@ -133,35 +130,61 @@ import {
   type SettingsFocusTarget,
 } from './SettingsLayout.js';
 import { SettingsSearch, type SettingsSectionInfo } from './SettingsSearch.js';
+import { ShortcutSettings } from './ShortcutEditor.js';
 import { TerminalSchemeSelect } from './TerminalSchemeSelect.js';
 import { SourceControlOffHosts } from './source-control-hosts.js';
 import { DataTransferSection } from './DataTransferSection.js';
 import { MobaXtermImportDialog } from './MobaXtermImportDialog.js';
 import { PasswordVaultSection } from './PasswordVaultSection.js';
-import { X11Section } from './X11Section.js';
+import { X11Settings } from './X11Settings.js';
 import { SecureCrtImportDialog } from './SecureCrtImportDialog.js';
 
-const SECTIONS: SettingsSectionInfo[] = [
-  { id: 'appearance', label: 'Appearance', icon: PaletteOutlinedIcon },
-  { id: 'terminal', label: 'Terminal', icon: TerminalIcon },
-  { id: 'local-shells', label: 'Local shells', icon: CodeOutlinedIcon },
-  { id: 'logging', label: 'Session logging', icon: HistoryOutlinedIcon },
-  { id: 'highlighting', label: 'Highlighting', icon: HighlightOutlinedIcon },
-  { id: 'behavior', label: 'Behavior', icon: TuneOutlinedIcon },
-  { id: 'x11', label: 'X11 forwarding', icon: DesktopWindowsOutlinedIcon },
-  { id: 'keyboard', label: 'Keyboard', icon: KeyboardOutlinedIcon },
-  { id: 'passwords', label: 'Passwords', icon: PasswordOutlinedIcon },
-  { id: 'data', label: 'Backup & data', icon: BackupOutlinedIcon },
-  { id: 'debug', label: 'Debug', icon: BugReportOutlinedIcon },
-  { id: 'about', label: 'About', icon: InfoOutlinedIcon },
+/** The section list, under headings by what a setting is about. */
+const SECTION_GROUPS: ReadonlyArray<{ heading?: string; sections: SettingsSectionInfo[] }> = [
+  {
+    heading: 'Interface',
+    sections: [
+      { id: 'appearance', label: 'Appearance', icon: PaletteOutlinedIcon },
+      { id: 'tabs', label: 'Tabs & panes', icon: TabOutlinedIcon },
+      { id: 'sidebar', label: 'Sidebar & files', icon: ViewSidebarOutlinedIcon },
+      { id: 'keyboard', label: 'Keyboard', icon: KeyboardOutlinedIcon },
+    ],
+  },
+  {
+    heading: 'Terminal',
+    sections: [
+      { id: 'terminal', label: 'Display', icon: TerminalIcon },
+      { id: 'input', label: 'Input & clipboard', icon: ContentPasteOutlinedIcon },
+      { id: 'highlighting', label: 'Highlighting', icon: HighlightOutlinedIcon },
+      { id: 'local-shells', label: 'Local shells', icon: CodeOutlinedIcon },
+    ],
+  },
+  {
+    heading: 'Connections',
+    sections: [
+      { id: 'ssh', label: 'SSH', icon: LanOutlinedIcon },
+      { id: 'rex', label: 'Rex & tmux', icon: LayersOutlinedIcon },
+      { id: 'passwords', label: 'Passwords', icon: PasswordOutlinedIcon },
+    ],
+  },
+  {
+    heading: 'Data',
+    sections: [
+      { id: 'logging', label: 'History & logging', icon: HistoryOutlinedIcon },
+      { id: 'data', label: 'Backup & import', icon: BackupOutlinedIcon },
+    ],
+  },
+  { sections: [{ id: 'about', label: 'About', icon: InfoOutlinedIcon }] },
 ];
+
+const SECTIONS: SettingsSectionInfo[] = SECTION_GROUPS.flatMap((group) => group.sections);
 
 const TERMINAL_FILE_LINK_ACTIVATION_OPTIONS = terminalFileLinkActivationOptions(IS_MAC);
 
 /** The selected section: a primary tint and primary text. No indicator bar, no weight jump. */
 const NAV_TAB_SX = {
-  minHeight: 34,
-  py: 0.75,
+  minHeight: 32,
+  py: 0.625,
   px: 1.25,
   mx: 1,
   my: 0.125,
@@ -352,41 +375,68 @@ export function SettingsBody({
             }}
           />
         </Box>
-        <Tabs
-          orientation="vertical"
-          value={navigation.section}
-          onChange={(_event, next: SettingsSection) => navigation.pick(next)}
+        <Box
+          component="nav"
           aria-label="Settings sections"
-          variant="scrollable"
-          slotProps={{ indicator: { sx: { display: 'none' } } }}
-          sx={{ flex: 1, minHeight: 0, pb: 1 }}
+          sx={{ flex: 1, minHeight: 0, overflowY: 'auto', pb: 1 }}
         >
-          {SECTIONS.map(({ id, label, icon: Icon }) => (
-            <Tab
-              key={id}
-              value={id}
-              icon={<Icon />}
-              iconPosition="start"
-              sx={NAV_TAB_SX}
-              label={
-                id === 'logging' && navigation.loggingDirty ? (
-                  <Box component="span" sx={{ display: 'flex', alignItems: 'center', gap: 1, width: '100%' }}>
-                    {label}
-                    <Tooltip title="Unsaved changes">
-                      <Box
-                        component="span"
-                        aria-label="Unsaved changes"
-                        sx={{ ml: 'auto', width: 7, height: 7, borderRadius: '50%', bgcolor: 'warning.main' }}
-                      />
-                    </Tooltip>
-                  </Box>
-                ) : (
-                  label
-                )
-              }
-            />
+          {SECTION_GROUPS.map(({ heading, sections }) => (
+            <Box key={heading ?? sections[0]!.id} sx={{ mt: heading ? 0.75 : 1 }}>
+              {heading ? (
+                <Typography
+                  component="h3"
+                  sx={{
+                    px: 2.25,
+                    pt: 0.25,
+                    pb: 0.25,
+                    fontSize: 10.5,
+                    fontWeight: 600,
+                    letterSpacing: '0.06em',
+                    textTransform: 'uppercase',
+                    color: 'text.disabled',
+                  }}
+                >
+                  {heading}
+                </Typography>
+              ) : null}
+              <Tabs
+                orientation="vertical"
+                // Each heading holds its own tab list; only the open section's is selected.
+                value={sections.some((s) => s.id === navigation.section) ? navigation.section : false}
+                onChange={(_event, next: SettingsSection) => navigation.pick(next)}
+                aria-label={heading ?? 'More settings'}
+                slotProps={{ indicator: { sx: { display: 'none' } } }}
+                sx={{ minHeight: 0 }}
+              >
+                {sections.map(({ id, label, icon: Icon }) => (
+                  <Tab
+                    key={id}
+                    value={id}
+                    icon={<Icon />}
+                    iconPosition="start"
+                    sx={NAV_TAB_SX}
+                    label={
+                      id === 'logging' && navigation.loggingDirty ? (
+                        <Box component="span" sx={{ display: 'flex', alignItems: 'center', gap: 1, width: '100%' }}>
+                          {label}
+                          <Tooltip title="Unsaved changes">
+                            <Box
+                              component="span"
+                              aria-label="Unsaved changes"
+                              sx={{ ml: 'auto', width: 7, height: 7, borderRadius: '50%', bgcolor: 'warning.main' }}
+                            />
+                          </Tooltip>
+                        </Box>
+                      ) : (
+                        label
+                      )
+                    }
+                  />
+                ))}
+              </Tabs>
+            </Box>
           ))}
-        </Tabs>
+        </Box>
       </Box>
       <Box
         sx={{
@@ -414,35 +464,40 @@ export function SettingsBody({
             inputProps={{ 'aria-label': 'Settings section' }}
             onChange={(event) => navigation.pick(event.target.value as SettingsSection)}
           >
-            {SECTIONS.map((s) => (
-              <MenuItem key={s.id} value={s.id}>
-                {s.label}
-              </MenuItem>
-            ))}
+            {SECTION_GROUPS.flatMap(({ heading, sections }) => [
+              ...(heading ? [<ListSubheader key={heading}>{heading}</ListSubheader>] : []),
+              ...sections.map((s) => (
+                <MenuItem key={s.id} value={s.id}>
+                  {s.label}
+                </MenuItem>
+              )),
+            ])}
           </Select>
         </FormControl>
         <SettingsFocusContext.Provider value={navigation.focusSetting}>
           <Box sx={{ maxWidth: 760 }}>
             {navigation.section === 'appearance' && <AppearanceSection />}
+            {navigation.section === 'tabs' && <TabsSection />}
+            {navigation.section === 'sidebar' && <SidebarSection />}
+            {navigation.section === 'keyboard' && <KeyboardSection />}
             {navigation.section === 'terminal' && <TerminalSection />}
+            {navigation.section === 'input' && <TerminalInputSection />}
+            {navigation.section === 'highlighting' && <HighlightProfilesSection />}
             {navigation.section === 'local-shells' && (
               <LocalShellProfilesSection focusItem={navigation.focusItem} />
             )}
+            {navigation.section === 'ssh' && <SshSection />}
+            {navigation.section === 'rex' && <RexSection />}
+            {navigation.section === 'passwords' && <PasswordVaultSection />}
             {navigation.section === 'logging' && (
               <SessionLoggingSection onDirtyChange={navigation.setLoggingDirty} />
             )}
-            {navigation.section === 'highlighting' && <HighlightProfilesSection />}
-            {navigation.section === 'behavior' && <BehaviorSection />}
-            {navigation.section === 'x11' && <X11Section />}
-            {navigation.section === 'keyboard' && <KeyboardSection />}
-            {navigation.section === 'passwords' && <PasswordVaultSection />}
             {navigation.section === 'data' && (
               <DataTransferSection
                 onImportMobaXterm={() => onImport('mobaxterm')}
                 onImportSecureCrt={() => onImport('securecrt')}
               />
             )}
-            {navigation.section === 'debug' && <DebugSection />}
             {navigation.section === 'about' && <AboutSection />}
           </Box>
         </SettingsFocusContext.Provider>
@@ -586,47 +641,13 @@ function RowSlider({
 
 function AppearanceSection() {
   const prefs = usePrefsStore();
-  const effectiveThemeMode = useTheme().palette.mode;
-  const [installedFontFamilies, setInstalledFontFamilies] = useState<readonly string[]>();
-  const [fontCatalogLoading, setFontCatalogLoading] = useState(
-    () => window.muxusDesktop?.listLocalFontFamilies !== undefined,
-  );
-  useEffect(() => {
-    let active = true;
-    void readInstalledTerminalFontFamilies()
-      .then((families) => {
-        if (active) setInstalledFontFamilies(families);
-      })
-      .finally(() => {
-        if (active) setFontCatalogLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
-  const fontFamilies = useMemo(
-    () => terminalFontFamilies(installedFontFamilies),
-    [installedFontFamilies],
-  );
-  const selectedFontAvailable = terminalFontIsAvailable(
-    prefs.fontFamily,
-    installedFontFamilies,
-  );
   const zoomInChord = useChordLabel('terminal.zoom-in');
   const zoomOutChord = useChordLabel('terminal.zoom-out');
-  const customSchemes = useCustomTerminalSchemes();
-  const schemeTheme = terminalScheme(
-    terminalSchemeIdForMode(prefs, effectiveThemeMode),
-    customSchemes,
-  ).theme;
-  const schemeForeground = schemeTheme.foreground ?? '#cccccc';
-  const schemeBackground = schemeTheme.background ?? '#1e1e1e';
-  const dimStrength = clampInactivePaneDimStrength(prefs.inactivePaneDimStrength);
 
   return (
     <SettingsPage
       title="Appearance"
-      description="How Muxus and its terminals look on this machine. Changes apply to open terminals right away."
+      description="How the Muxus window looks on this machine: its theme and scale, where the sidebar and command bar sit, and the status bar."
     >
       <SettingsGroup title="Window">
         <SettingRow
@@ -730,7 +751,391 @@ function AppearanceSection() {
           </Box>
         </SettingRow>
       </SettingsGroup>
+    </SettingsPage>
+  );
+}
 
+/** The layout toggles share one width so the groups line up; "Terminal" is the longest label. */
+const layoutToggleSx = { px: 1.5, gap: 0.75, minWidth: 102 } as const;
+
+/** Where the sidebar and the command bar dock, beside a live miniature. */
+function LayoutSettings() {
+  const sidebarPosition = usePrefsStore((s) => s.sidebarPosition);
+  const commandBarPosition = usePrefsStore((s) => s.commandBarPosition);
+  const showCommandBar = usePrefsStore((s) => s.showCommandBar);
+  // The same rule as the bar itself: it shows once there is a button or a group.
+  const hasCommandButtons = usePrefsStore(
+    (s) => s.commandButtons.length > 0 || s.commandButtonGroups.length > 1,
+  );
+  const set = usePrefsStore((s) => s.set);
+  const commandBarNote = !showCommandBar
+    ? 'Turned off. Switch it back on from the saved command buttons control in the top bar.'
+    : !hasCommandButtons
+      ? 'Appears once a command button has been saved.'
+      : 'Holds your saved command buttons.';
+
+  return (
+    <Box>
+      <SettingsGroup title="Layout" flush>
+        <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center' }}>
+          <Box sx={{ p: 2, pr: { xs: 2, sm: 0.5 } }}>
+            <LayoutPreview
+              sidebarPosition={sidebarPosition}
+              commandBarPosition={commandBarPosition}
+            />
+          </Box>
+          <Box sx={{ flex: '1 1 300px', minWidth: 0 }}>
+            <SettingRow
+              label="Sidebar"
+              description="The rail and its panels: hosts, files, containers and tunnels."
+              control={
+                <ToggleButtonGroup
+                  exclusive
+                  size="small"
+                  aria-label="Sidebar"
+                  value={sidebarPosition}
+                  onChange={(_e, value: SidebarPosition | null) => {
+                    if (value) set({ sidebarPosition: value });
+                  }}
+                >
+                  <ToggleButton value="left" sx={layoutToggleSx}>
+                    {/* The glyph draws its panel on the right; mirrored, it shows the left. */}
+                    <ViewSidebarOutlinedIcon fontSize="small" sx={{ transform: 'scaleX(-1)' }} />
+                    Left
+                  </ToggleButton>
+                  <ToggleButton value="right" sx={layoutToggleSx}>
+                    <ViewSidebarOutlinedIcon fontSize="small" />
+                    Right
+                  </ToggleButton>
+                </ToggleButtonGroup>
+              }
+            />
+            <SettingRow
+              label="Command bar"
+              description={commandBarNote}
+              control={
+                <ToggleButtonGroup
+                  exclusive
+                  size="small"
+                  aria-label="Command bar"
+                  value={commandBarPosition}
+                  onChange={(_e, value: CommandBarPosition | null) => {
+                    if (value) set({ commandBarPosition: value });
+                  }}
+                >
+                  <ToggleButton value="top" sx={layoutToggleSx}>
+                    <VerticalAlignTopIcon fontSize="small" />
+                    Top
+                  </ToggleButton>
+                  <ToggleButton value="bottom" sx={layoutToggleSx}>
+                    <VerticalAlignBottomIcon fontSize="small" />
+                    Bottom
+                  </ToggleButton>
+                </ToggleButtonGroup>
+              }
+            />
+          </Box>
+        </Box>
+      </SettingsGroup>
+      <Typography variant="caption" color="textSecondary" component="p" sx={{ mt: 1, mb: 0 }}>
+        Right-click empty space in the sidebar, or the command bar itself, to move either one
+        without opening Settings.
+      </Typography>
+    </Box>
+  );
+}
+
+function TabsSection() {
+  const prefs = usePrefsStore();
+  const dimStrength = clampInactivePaneDimStrength(prefs.inactivePaneDimStrength);
+
+  return (
+    <SettingsPage
+      title="Tabs & panes"
+      description="When tabs close, what they show, and how split panes start and look."
+    >
+      <SettingsGroup title="Tabs">
+        <SettingRow
+          label="Confirm before closing a live session"
+          labelFor="settings-confirm-close"
+          description="Closing a connected tab ends its shell."
+          control={
+            <Switch
+              id="settings-confirm-close"
+              size="small"
+              checked={prefs.confirmCloseConnected}
+              onChange={(e) => prefs.set({ confirmCloseConnected: e.target.checked })}
+            />
+          }
+        />
+        <SettingRow
+          label="Close the tab when its shell exits"
+          labelFor="settings-close-tab-on-exit"
+          description="After exit, logout or Ctrl+D, the tab closes instead of offering to reconnect. A shell that exits with an error, a lost connection, a serial console and a pinned tab stay open."
+          control={
+            <Switch
+              id="settings-close-tab-on-exit"
+              size="small"
+              checked={prefs.closeTabOnCleanExit}
+              onChange={(e) => prefs.set({ closeTabOnCleanExit: e.target.checked })}
+            />
+          }
+        />
+        <SettingRow
+          label="Show program status on tabs"
+          labelFor="settings-program-status"
+          description="Programs that report their state with OSC 7501, such as coding agents and long builds, mark their tab while they work, when they wait for you, and when they finish or fail."
+          control={
+            <Switch
+              id="settings-program-status"
+              size="small"
+              checked={prefs.showProgramStatus}
+              onChange={(e) => prefs.set({ showProgramStatus: e.target.checked })}
+            />
+          }
+        />
+        <SettingRow
+          label="Show tab numbers"
+          description="Tabs are numbered across the whole window and update when tabs or panes move."
+          control={
+            <RowSelect<TabNumberVisibility>
+              id="settings-tab-numbers"
+              label="Show tab numbers"
+              width={200}
+              value={prefs.tabNumberVisibility}
+              onChange={(value) => prefs.set({ tabNumberVisibility: value })}
+              options={[
+                ['shortcut', IS_MAC ? 'While ⌘ is held' : 'While Alt is held'],
+                ['always', 'Always'],
+              ]}
+            />
+          }
+        />
+      </SettingsGroup>
+
+      <SettingsGroup title="Split panes">
+        <SettingRow
+          label="New splits continue the current session"
+          labelFor="settings-split-inherits"
+          description="Splitting opens a second session on the same host (SSH reuses the live connection). Off: the new pane asks what to start. Serial consoles always ask."
+          control={
+            <Switch
+              id="settings-split-inherits"
+              size="small"
+              checked={prefs.splitInheritsSession}
+              onChange={(e) => prefs.set({ splitInheritsSession: e.target.checked })}
+            />
+          }
+        />
+        <SettingRow
+          label="Dim inactive panes"
+          labelFor="settings-dim-inactive"
+          description="Fades every pane except the focused one. Multi-exec panes stay emphasized."
+          control={
+            <Switch
+              id="settings-dim-inactive"
+              size="small"
+              checked={prefs.dimInactivePanes}
+              onChange={(event) => prefs.set({ dimInactivePanes: event.target.checked })}
+            />
+          }
+        />
+        <SettingRow
+          label="Dimming strength"
+          disabled={!prefs.dimInactivePanes}
+          control={
+            <RowSlider
+              label="Inactive pane dimming strength"
+              min={MIN_INACTIVE_PANE_DIM_STRENGTH * 100}
+              max={MAX_INACTIVE_PANE_DIM_STRENGTH * 100}
+              step={5}
+              value={dimStrength * 100}
+              display={`${Math.round(dimStrength * 100)}%`}
+              disabled={!prefs.dimInactivePanes}
+              onChange={(value) => prefs.set({ inactivePaneDimStrength: value / 100 })}
+            />
+          }
+        />
+        <SettingRow
+          label="Outline the focused pane"
+          labelFor="settings-active-pane-border"
+          description="A thin accent outline around the pane that has focus."
+          control={
+            <Switch
+              id="settings-active-pane-border"
+              size="small"
+              checked={prefs.activePaneBorder}
+              onChange={(event) => prefs.set({ activePaneBorder: event.target.checked })}
+            />
+          }
+        />
+      </SettingsGroup>
+    </SettingsPage>
+  );
+}
+
+function SidebarSection() {
+  const prefs = usePrefsStore();
+
+  return (
+    <SettingsPage
+      title="Sidebar & files"
+      description="How the sidebar opens hosts and files, what it looks for on hosts, and its source control view."
+    >
+      <SettingsGroup title="Sessions sidebar">
+        <SettingRow
+          label="Open hosts with"
+          description="With double-click, a single click selects a host, as in a file manager. Local terminals open the same way, and Enter opens either way."
+          control={
+            <RowSelect<SidebarOpenGesture>
+              id="settings-sidebar-open-gesture"
+              label="Open hosts with"
+              value={prefs.sidebarOpenGesture}
+              onChange={(sidebarOpenGesture) => prefs.set({ sidebarOpenGesture })}
+              options={SIDEBAR_OPEN_GESTURE_OPTIONS}
+            />
+          }
+        />
+        <SettingRow
+          label="Find containers, clusters and VMs"
+          labelFor="settings-discover-environments"
+          description="When an SSH session connects, and for this computer when Muxus starts, ask docker, podman, kubectl, pvesh and virsh what runs there, and count it beside the host. Hosts that cannot run commands, such as routers, are never asked."
+          control={
+            <Switch
+              id="settings-discover-environments"
+              size="small"
+              checked={prefs.discoverEnvironments}
+              onChange={(e) => prefs.set({ discoverEnvironments: e.target.checked })}
+            />
+          }
+        />
+        <SettingRow
+          label="Refresh containers, clusters and VMs"
+          description="How often hosts with a connected session, and this computer, are asked again. The host editor can switch finding them on or off for one host."
+          control={
+            <RowSelect<number>
+              id="settings-environment-refresh"
+              label="Refresh containers, clusters and VMs"
+              value={prefs.environmentRefreshSeconds}
+              onChange={(environmentRefreshSeconds) => prefs.set({ environmentRefreshSeconds })}
+              options={ENVIRONMENT_REFRESH_OPTIONS}
+            />
+          }
+        />
+      </SettingsGroup>
+
+      <SettingsGroup title="File browser">
+        <SettingRow
+          label="Open files and folders with"
+          description="A single click shows a file in a temporary tab that the next file takes over; a double-click keeps it. With double-click, a single click only selects, as in a file manager. Ctrl-click and Shift-click select either way."
+          control={
+            <RowSelect<FileOpenGesture>
+              id="settings-file-browser-open-gesture"
+              label="Open files and folders with"
+              value={prefs.fileBrowserOpenGesture}
+              onChange={(fileBrowserOpenGesture) => prefs.set({ fileBrowserOpenGesture })}
+              options={SIDEBAR_OPEN_GESTURE_OPTIONS}
+            />
+          }
+        />
+      </SettingsGroup>
+
+      <SettingsGroup title="Source control">
+        <SettingRow
+          label="Show source control"
+          labelFor="settings-source-control"
+          description="A sidebar view of the git repositories the open sessions are in: where each terminal is, and where its file browser was left. It only reads, and only while it is on screen. Turned off, git is never run."
+          control={
+            <Switch
+              id="settings-source-control"
+              size="small"
+              checked={prefs.sourceControlEnabled}
+              onChange={(e) => prefs.set({ sourceControlEnabled: e.target.checked })}
+            />
+          }
+        />
+        <SettingRow
+          label="Read repositories on SSH hosts"
+          labelFor="settings-source-control-remote"
+          disabled={!prefs.sourceControlEnabled}
+          description="Run git on the hosts SSH sessions are connected to, over the session's own connection. Off, only this computer's folders are read. Hosts that cannot run commands, such as routers, are never asked."
+          control={
+            <Switch
+              id="settings-source-control-remote"
+              size="small"
+              disabled={!prefs.sourceControlEnabled}
+              checked={prefs.sourceControlRemote}
+              onChange={(e) => prefs.set({ sourceControlRemote: e.target.checked })}
+            />
+          }
+        />
+        <SettingRow
+          label="Refresh source control"
+          disabled={!prefs.sourceControlEnabled}
+          description="How often git is read again while the view is on screen and the window has focus. It is always read when the view opens, when a session changes folder and when the window gets focus back."
+          control={
+            <RowSelect<number>
+              id="settings-source-control-refresh"
+              label="Refresh source control"
+              value={prefs.sourceControlRefreshSeconds}
+              onChange={(sourceControlRefreshSeconds) => prefs.set({ sourceControlRefreshSeconds })}
+              options={SOURCE_CONTROL_REFRESH_OPTIONS}
+            />
+          }
+        />
+        <SettingRow
+          label="Hosts without source control"
+          disabled={!prefs.sourceControlEnabled}
+          description="Hosts git is never run on. Turn one off from its menu in the source control view or in its editor, under Advanced; remove it here to follow this page again."
+          stacked
+          control={<SourceControlOffHosts disabled={!prefs.sourceControlEnabled} />}
+        />
+      </SettingsGroup>
+    </SettingsPage>
+  );
+}
+
+function TerminalSection() {
+  const prefs = usePrefsStore();
+  const effectiveThemeMode = useTheme().palette.mode;
+  const [installedFontFamilies, setInstalledFontFamilies] = useState<readonly string[]>();
+  const [fontCatalogLoading, setFontCatalogLoading] = useState(
+    () => window.muxusDesktop?.listLocalFontFamilies !== undefined,
+  );
+  useEffect(() => {
+    let active = true;
+    void readInstalledTerminalFontFamilies()
+      .then((families) => {
+        if (active) setInstalledFontFamilies(families);
+      })
+      .finally(() => {
+        if (active) setFontCatalogLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+  const fontFamilies = useMemo(
+    () => terminalFontFamilies(installedFontFamilies),
+    [installedFontFamilies],
+  );
+  const selectedFontAvailable = terminalFontIsAvailable(
+    prefs.fontFamily,
+    installedFontFamilies,
+  );
+  const customSchemes = useCustomTerminalSchemes();
+  const schemeTheme = terminalScheme(
+    terminalSchemeIdForMode(prefs, effectiveThemeMode),
+    customSchemes,
+  ).theme;
+  const schemeForeground = schemeTheme.foreground ?? '#cccccc';
+  const schemeBackground = schemeTheme.background ?? '#1e1e1e';
+
+  return (
+    <SettingsPage
+      title="Terminal display"
+      description="How terminals look. Changes apply to open terminals right away."
+    >
       <SettingsGroup title="Terminal colors">
         <SettingRow
           label="Light terminal theme"
@@ -875,152 +1280,6 @@ function AppearanceSection() {
         />
       </SettingsGroup>
 
-      <SettingsGroup title="Split panes">
-        <SettingRow
-          label="Dim inactive panes"
-          labelFor="settings-dim-inactive"
-          description="Fades every pane except the focused one. Multi-exec panes stay emphasized."
-          control={
-            <Switch
-              id="settings-dim-inactive"
-              size="small"
-              checked={prefs.dimInactivePanes}
-              onChange={(event) => prefs.set({ dimInactivePanes: event.target.checked })}
-            />
-          }
-        />
-        <SettingRow
-          label="Dimming strength"
-          disabled={!prefs.dimInactivePanes}
-          control={
-            <RowSlider
-              label="Inactive pane dimming strength"
-              min={MIN_INACTIVE_PANE_DIM_STRENGTH * 100}
-              max={MAX_INACTIVE_PANE_DIM_STRENGTH * 100}
-              step={5}
-              value={dimStrength * 100}
-              display={`${Math.round(dimStrength * 100)}%`}
-              disabled={!prefs.dimInactivePanes}
-              onChange={(value) => prefs.set({ inactivePaneDimStrength: value / 100 })}
-            />
-          }
-        />
-        <SettingRow
-          label="Outline the focused pane"
-          labelFor="settings-active-pane-border"
-          description="A thin accent outline around the pane that has focus."
-          control={
-            <Switch
-              id="settings-active-pane-border"
-              size="small"
-              checked={prefs.activePaneBorder}
-              onChange={(event) => prefs.set({ activePaneBorder: event.target.checked })}
-            />
-          }
-        />
-      </SettingsGroup>
-    </SettingsPage>
-  );
-}
-
-/** The layout toggles share one width so the groups line up; "Terminal" is the longest label. */
-const layoutToggleSx = { px: 1.5, gap: 0.75, minWidth: 102 } as const;
-
-/** Where the sidebar and the command bar dock, beside a live miniature. */
-function LayoutSettings() {
-  const sidebarPosition = usePrefsStore((s) => s.sidebarPosition);
-  const commandBarPosition = usePrefsStore((s) => s.commandBarPosition);
-  const showCommandBar = usePrefsStore((s) => s.showCommandBar);
-  // The same rule as the bar itself: it shows once there is a button or a group.
-  const hasCommandButtons = usePrefsStore(
-    (s) => s.commandButtons.length > 0 || s.commandButtonGroups.length > 1,
-  );
-  const set = usePrefsStore((s) => s.set);
-  const commandBarNote = !showCommandBar
-    ? 'Turned off. Switch it back on from the saved command buttons control in the top bar.'
-    : !hasCommandButtons
-      ? 'Appears once a command button has been saved.'
-      : 'Holds your saved command buttons.';
-
-  return (
-    <Box>
-      <SettingsGroup title="Layout" flush>
-        <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center' }}>
-          <Box sx={{ p: 2, pr: { xs: 2, sm: 0.5 } }}>
-            <LayoutPreview
-              sidebarPosition={sidebarPosition}
-              commandBarPosition={commandBarPosition}
-            />
-          </Box>
-          <Box sx={{ flex: '1 1 300px', minWidth: 0 }}>
-            <SettingRow
-              label="Sidebar"
-              description="The rail and its panels: hosts, files, containers and tunnels."
-              control={
-                <ToggleButtonGroup
-                  exclusive
-                  size="small"
-                  aria-label="Sidebar"
-                  value={sidebarPosition}
-                  onChange={(_e, value: SidebarPosition | null) => {
-                    if (value) set({ sidebarPosition: value });
-                  }}
-                >
-                  <ToggleButton value="left" sx={layoutToggleSx}>
-                    {/* The glyph draws its panel on the right; mirrored, it shows the left. */}
-                    <ViewSidebarOutlinedIcon fontSize="small" sx={{ transform: 'scaleX(-1)' }} />
-                    Left
-                  </ToggleButton>
-                  <ToggleButton value="right" sx={layoutToggleSx}>
-                    <ViewSidebarOutlinedIcon fontSize="small" />
-                    Right
-                  </ToggleButton>
-                </ToggleButtonGroup>
-              }
-            />
-            <SettingRow
-              label="Command bar"
-              description={commandBarNote}
-              control={
-                <ToggleButtonGroup
-                  exclusive
-                  size="small"
-                  aria-label="Command bar"
-                  value={commandBarPosition}
-                  onChange={(_e, value: CommandBarPosition | null) => {
-                    if (value) set({ commandBarPosition: value });
-                  }}
-                >
-                  <ToggleButton value="top" sx={layoutToggleSx}>
-                    <VerticalAlignTopIcon fontSize="small" />
-                    Top
-                  </ToggleButton>
-                  <ToggleButton value="bottom" sx={layoutToggleSx}>
-                    <VerticalAlignBottomIcon fontSize="small" />
-                    Bottom
-                  </ToggleButton>
-                </ToggleButtonGroup>
-              }
-            />
-          </Box>
-        </Box>
-      </SettingsGroup>
-      <Typography variant="caption" color="textSecondary" component="p" sx={{ mt: 1, mb: 0 }}>
-        Right-click empty space in the sidebar, or the command bar itself, to move either one
-        without opening Settings.
-      </Typography>
-    </Box>
-  );
-}
-
-function TerminalSection() {
-  const prefs = usePrefsStore();
-
-  return (
-    <SettingsPage
-      title="Terminal"
-      description="How terminals behave. Changes apply to open terminals too."
-    >
       <SettingsGroup title="Cursor">
         <SettingRow
           label="Cursor style"
@@ -1060,6 +1319,51 @@ function TerminalSection() {
         />
       </SettingsGroup>
 
+      <SettingsGroup title="Buffer & rendering">
+        <SettingRow
+          label="Scrollback lines"
+          labelFor="settings-scrollback"
+          description="How much output each terminal keeps above the screen."
+          control={
+            <TextField
+              id="settings-scrollback"
+              type="number"
+              value={prefs.scrollback}
+              onChange={(e) => {
+                const v = Number(e.target.value);
+                if (Number.isInteger(v) && v >= 0 && v <= 1_000_000) prefs.set({ scrollback: v });
+              }}
+              slotProps={{ htmlInput: { min: 0, max: 1_000_000 } }}
+              sx={{ width: 140 }}
+            />
+          }
+        />
+        <SettingRow
+          label="GPU renderer (WebGL)"
+          labelFor="settings-webgl"
+          description="Paints terminals on the GPU instead of the DOM: smoother under heavy output, slightly more CPU while idle. Where WebGL is unavailable, terminals keep the standard renderer."
+          control={
+            <Switch
+              id="settings-webgl"
+              size="small"
+              checked={prefs.webglRenderer}
+              onChange={(e) => prefs.set({ webglRenderer: e.target.checked })}
+            />
+          }
+        />
+      </SettingsGroup>
+    </SettingsPage>
+  );
+}
+
+function TerminalInputSection() {
+  const prefs = usePrefsStore();
+
+  return (
+    <SettingsPage
+      title="Input & clipboard"
+      description="What clicks, selections and pastes do in a terminal. Changes apply to open terminals too."
+    >
       <SettingsGroup title="Clipboard & mouse">
         <SettingRow
           label="Right-click"
@@ -1191,40 +1495,6 @@ function TerminalSection() {
           }
         />
       </SettingsGroup>
-
-      <SettingsGroup title="Buffer & rendering">
-        <SettingRow
-          label="Scrollback lines"
-          labelFor="settings-scrollback"
-          description="How much output each terminal keeps above the screen."
-          control={
-            <TextField
-              id="settings-scrollback"
-              type="number"
-              value={prefs.scrollback}
-              onChange={(e) => {
-                const v = Number(e.target.value);
-                if (Number.isInteger(v) && v >= 0 && v <= 1_000_000) prefs.set({ scrollback: v });
-              }}
-              slotProps={{ htmlInput: { min: 0, max: 1_000_000 } }}
-              sx={{ width: 140 }}
-            />
-          }
-        />
-        <SettingRow
-          label="GPU renderer (WebGL)"
-          labelFor="settings-webgl"
-          description="Paints terminals on the GPU instead of the DOM: smoother under heavy output, slightly more CPU while idle. Where WebGL is unavailable, terminals keep the standard renderer."
-          control={
-            <Switch
-              id="settings-webgl"
-              size="small"
-              checked={prefs.webglRenderer}
-              onChange={(e) => prefs.set({ webglRenderer: e.target.checked })}
-            />
-          }
-        />
-      </SettingsGroup>
     </SettingsPage>
   );
 }
@@ -1270,7 +1540,7 @@ const REX_OPEN_LINK_OPTIONS = [
   ['never', 'Never'],
 ] as const satisfies ReadonlyArray<readonly [RexOpenLinks, string]>;
 
-function BehaviorSection() {
+function SshSection() {
   const prefs = usePrefsStore();
   const keepaliveOptions: Array<readonly [number, string]> = [
     [0, 'SSH configuration only'],
@@ -1292,158 +1562,85 @@ function BehaviorSection() {
 
   return (
     <SettingsPage
-      title="Behavior"
-      description="How tabs close, how sidebar entries open, where new SSH hosts are saved, what a new SSH session reports, and how sessions come back after a restart or a dropped connection."
+      title="SSH"
+      description="Where new hosts are saved, what a new session reports, how connections stay up and come back, X11 forwarding, and which program opens ssh:// links."
     >
-      <SettingsGroup title="Tabs">
+      <SettingsGroup title="New hosts">
         <SettingRow
-          label="Confirm before closing a live session"
-          labelFor="settings-confirm-close"
-          description="Closing a connected tab ends its shell."
+          label="Save new SSH hosts in"
+          description="The host editor starts with this choice, and each new host can still pick the other. OpenSSH config also works with ssh in any terminal."
           control={
-            <Switch
-              id="settings-confirm-close"
-              size="small"
-              checked={prefs.confirmCloseConnected}
-              onChange={(e) => prefs.set({ confirmCloseConnected: e.target.checked })}
-            />
-          }
-        />
-        <SettingRow
-          label="Close the tab when its shell exits"
-          labelFor="settings-close-tab-on-exit"
-          description="After exit, logout or Ctrl+D, the tab closes instead of offering to reconnect. A shell that exits with an error, a lost connection, a serial console and a pinned tab stay open."
-          control={
-            <Switch
-              id="settings-close-tab-on-exit"
-              size="small"
-              checked={prefs.closeTabOnCleanExit}
-              onChange={(e) => prefs.set({ closeTabOnCleanExit: e.target.checked })}
-            />
-          }
-        />
-        <SettingRow
-          label="Show program status on tabs"
-          labelFor="settings-program-status"
-          description="Programs that report their state with OSC 7501, such as coding agents and long builds, mark their tab while they work, when they wait for you, and when they finish or fail."
-          control={
-            <Switch
-              id="settings-program-status"
-              size="small"
-              checked={prefs.showProgramStatus}
-              onChange={(e) => prefs.set({ showProgramStatus: e.target.checked })}
+            <RowSelect<NewSshHostStorage>
+              id="settings-new-ssh-host-storage"
+              label="Save new SSH hosts in"
+              value={prefs.newSshHostStorage}
+              onChange={(newSshHostStorage) => prefs.set({ newSshHostStorage })}
+              options={NEW_SSH_HOST_STORAGE_OPTIONS}
             />
           }
         />
       </SettingsGroup>
-      <SettingsGroup title="Sessions sidebar">
+
+      <SettingsGroup title="Connecting">
         <SettingRow
-          label="Open hosts with"
-          description="With double-click, a single click selects a host, as in a file manager. Local terminals open the same way, and Enter opens either way."
-          control={
-            <RowSelect<SidebarOpenGesture>
-              id="settings-sidebar-open-gesture"
-              label="Open hosts with"
-              value={prefs.sidebarOpenGesture}
-              onChange={(sidebarOpenGesture) => prefs.set({ sidebarOpenGesture })}
-              options={SIDEBAR_OPEN_GESTURE_OPTIONS}
-            />
-          }
-        />
-        <SettingRow
-          label="Find containers, clusters and VMs"
-          labelFor="settings-discover-environments"
-          description="When an SSH session connects, and for this computer when Muxus starts, ask docker, podman, kubectl, pvesh and virsh what runs there, and count it beside the host. Hosts that cannot run commands, such as routers, are never asked."
+          label="Show a summary when an SSH session connects"
+          labelFor="settings-ssh-session-summary"
+          description="Prints the route, server, login method and encryption above the remote shell, and whether compression, the SFTP browser, X11 and agent forwarding are active."
           control={
             <Switch
-              id="settings-discover-environments"
+              id="settings-ssh-session-summary"
               size="small"
-              checked={prefs.discoverEnvironments}
-              onChange={(e) => prefs.set({ discoverEnvironments: e.target.checked })}
+              checked={prefs.sshSessionSummary}
+              onChange={(e) => prefs.set({ sshSessionSummary: e.target.checked })}
             />
           }
         />
         <SettingRow
-          label="Refresh containers, clusters and VMs"
-          description="How often hosts with a connected session, and this computer, are asked again. The host editor can switch finding them on or off for one host."
+          label="SSH keepalive interval"
+          description="Keeps idle SSH connections alive through firewalls and NAT. A host's ServerAliveInterval takes precedence; changes apply on reconnect."
           control={
             <RowSelect<number>
-              id="settings-environment-refresh"
-              label="Refresh containers, clusters and VMs"
-              value={prefs.environmentRefreshSeconds}
-              onChange={(environmentRefreshSeconds) => prefs.set({ environmentRefreshSeconds })}
-              options={ENVIRONMENT_REFRESH_OPTIONS}
+              id="settings-ssh-keepalive"
+              label="SSH keepalive interval"
+              width={250}
+              value={prefs.sshKeepaliveIntervalSeconds}
+              onChange={(sshKeepaliveIntervalSeconds) => prefs.set({ sshKeepaliveIntervalSeconds })}
+              options={keepaliveOptions}
             />
           }
         />
       </SettingsGroup>
-      <SettingsGroup title="File browser">
+
+      <SettingsGroup title="Staying connected">
         <SettingRow
-          label="Open files and folders with"
-          description="A single click shows a file in a temporary tab that the next file takes over; a double-click keeps it. With double-click, a single click only selects, as in a file manager. Ctrl-click and Shift-click select either way."
-          control={
-            <RowSelect<FileOpenGesture>
-              id="settings-file-browser-open-gesture"
-              label="Open files and folders with"
-              value={prefs.fileBrowserOpenGesture}
-              onChange={(fileBrowserOpenGesture) => prefs.set({ fileBrowserOpenGesture })}
-              options={SIDEBAR_OPEN_GESTURE_OPTIONS}
-            />
-          }
-        />
-      </SettingsGroup>
-      <SettingsGroup title="Source control">
-        <SettingRow
-          label="Show source control"
-          labelFor="settings-source-control"
-          description="A sidebar view of the git repositories the open sessions are in: where each terminal is, and where its file browser was left. It only reads, and only while it is on screen. Turned off, git is never run."
+          label="Automatically reconnect remote sessions"
+          labelFor="settings-auto-reconnect"
+          description="Restoring a workspace dials its SSH, Telnet, serial and remote desktop tabs, and a dropped connection redials a few times before waiting for a key press. Off: remote tabs wait until asked."
           control={
             <Switch
-              id="settings-source-control"
+              id="settings-auto-reconnect"
               size="small"
-              checked={prefs.sourceControlEnabled}
-              onChange={(e) => prefs.set({ sourceControlEnabled: e.target.checked })}
+              checked={prefs.autoReconnectRemote}
+              onChange={(e) => prefs.set({ autoReconnectRemote: e.target.checked })}
             />
           }
-        />
-        <SettingRow
-          label="Read repositories on SSH hosts"
-          labelFor="settings-source-control-remote"
-          disabled={!prefs.sourceControlEnabled}
-          description="Run git on the hosts SSH sessions are connected to, over the session's own connection. Off, only this computer's folders are read. Hosts that cannot run commands, such as routers, are never asked."
-          control={
-            <Switch
-              id="settings-source-control-remote"
-              size="small"
-              disabled={!prefs.sourceControlEnabled}
-              checked={prefs.sourceControlRemote}
-              onChange={(e) => prefs.set({ sourceControlRemote: e.target.checked })}
-            />
-          }
-        />
-        <SettingRow
-          label="Refresh source control"
-          disabled={!prefs.sourceControlEnabled}
-          description="How often git is read again while the view is on screen and the window has focus. It is always read when the view opens, when a session changes folder and when the window gets focus back."
-          control={
-            <RowSelect<number>
-              id="settings-source-control-refresh"
-              label="Refresh source control"
-              value={prefs.sourceControlRefreshSeconds}
-              onChange={(sourceControlRefreshSeconds) => prefs.set({ sourceControlRefreshSeconds })}
-              options={SOURCE_CONTROL_REFRESH_OPTIONS}
-            />
-          }
-        />
-        <SettingRow
-          label="Hosts without source control"
-          disabled={!prefs.sourceControlEnabled}
-          description="Hosts git is never run on. Turn one off from its menu in the source control view or in its editor, under Advanced; remove it here to follow this page again."
-          stacked
-          control={<SourceControlOffHosts disabled={!prefs.sourceControlEnabled} />}
         />
       </SettingsGroup>
-      <SettingsGroup title="Rex and tmux sessions">
+      <X11Settings />
+      <LinkHandlerSettings />
+    </SettingsPage>
+  );
+}
+
+function RexSection() {
+  const prefs = usePrefsStore();
+
+  return (
+    <SettingsPage
+      title="Rex & tmux"
+      description="Terminal sessions that keep running on their host when their tab closes, and that every client can open again."
+    >
+      <SettingsGroup title="Sessions">
         <SettingRow
           label="Keep Rex and tmux sessions up to date"
           labelFor="settings-rex-stay-connected"
@@ -1471,19 +1668,6 @@ function BehaviorSection() {
           }
         />
         <SettingRow
-          label="Links programs ask to open"
-          description="A program in a Rex terminal can ask for a link to be opened on this computer, with rex open or as its browser: the sign-in page of a command-line tool, the address of a server it started. Ask first shows the link and where it leads before the browser opens. A port of a far host the link needs is forwarded to this computer for it. Never tells the program that it was not opened."
-          control={
-            <RowSelect<RexOpenLinks>
-              id="settings-rex-open-links"
-              label="Links programs ask to open"
-              value={prefs.rexOpenLinks}
-              onChange={(rexOpenLinks) => prefs.set({ rexOpenLinks })}
-              options={REX_OPEN_LINK_OPTIONS}
-            />
-          }
-        />
-        <SettingRow
           label="Confirm before ending a Rex or tmux session or terminal"
           labelFor="settings-confirm-rex-end"
           description="Ending a session, closing one of its windows or closing a terminal ends the programs in it, on the host and for every client. Closing a tab never asks: it only detaches."
@@ -1497,135 +1681,36 @@ function BehaviorSection() {
           }
         />
       </SettingsGroup>
-      <SettingsGroup title="New hosts">
+
+      <SettingsGroup title="Opening links">
         <SettingRow
-          label="Save new SSH hosts in"
-          description="The host editor starts with this choice, and each new host can still pick the other. OpenSSH config also works with ssh in any terminal."
+          label="Links programs ask to open"
+          description="A program in a Rex terminal can ask for a link to be opened on this computer, with rex open or as its browser: the sign-in page of a command-line tool, the address of a server it started. Ask first shows the link and where it leads before the browser opens. A port of a far host the link needs is forwarded to this computer for it. Never tells the program that it was not opened."
           control={
-            <RowSelect<NewSshHostStorage>
-              id="settings-new-ssh-host-storage"
-              label="Save new SSH hosts in"
-              value={prefs.newSshHostStorage}
-              onChange={(newSshHostStorage) => prefs.set({ newSshHostStorage })}
-              options={NEW_SSH_HOST_STORAGE_OPTIONS}
+            <RowSelect<RexOpenLinks>
+              id="settings-rex-open-links"
+              label="Links programs ask to open"
+              value={prefs.rexOpenLinks}
+              onChange={(rexOpenLinks) => prefs.set({ rexOpenLinks })}
+              options={REX_OPEN_LINK_OPTIONS}
             />
           }
         />
       </SettingsGroup>
-      <SettingsGroup title="Connecting">
-        <SettingRow
-          label="Show a summary when an SSH session connects"
-          labelFor="settings-ssh-session-summary"
-          description="Prints the route, server, login method and encryption above the remote shell, and whether compression, the SFTP browser, X11 and agent forwarding are active."
-          control={
-            <Switch
-              id="settings-ssh-session-summary"
-              size="small"
-              checked={prefs.sshSessionSummary}
-              onChange={(e) => prefs.set({ sshSessionSummary: e.target.checked })}
-            />
-          }
-        />
-      </SettingsGroup>
-      <SettingsGroup title="Restore & reconnect">
-        <SettingRow
-          label="SSH keepalive interval"
-          description="Keeps idle SSH connections alive through firewalls and NAT. A host's ServerAliveInterval takes precedence; changes apply on reconnect."
-          control={
-            <RowSelect<number>
-              id="settings-ssh-keepalive"
-              label="SSH keepalive interval"
-              width={250}
-              value={prefs.sshKeepaliveIntervalSeconds}
-              onChange={(sshKeepaliveIntervalSeconds) => prefs.set({ sshKeepaliveIntervalSeconds })}
-              options={keepaliveOptions}
-            />
-          }
-        />
-        <SettingRow
-          label="Automatically reconnect remote sessions"
-          labelFor="settings-auto-reconnect"
-          description="Restoring a workspace dials its SSH, Telnet, serial and remote desktop tabs, and a dropped connection redials a few times before waiting for a key press. Off: remote tabs wait until asked."
-          control={
-            <Switch
-              id="settings-auto-reconnect"
-              size="small"
-              checked={prefs.autoReconnectRemote}
-              onChange={(e) => prefs.set({ autoReconnectRemote: e.target.checked })}
-            />
-          }
-        />
-        <SettingRow
-          label="Restore terminal history"
-          labelFor="settings-restore-scrollback"
-          description="Recent output is saved locally every few seconds and shown again above the new session after a restore or reconnect."
-          control={
-            <Switch
-              id="settings-restore-scrollback"
-              size="small"
-              checked={prefs.restoreScrollback}
-              onChange={(e) => prefs.set({ restoreScrollback: e.target.checked })}
-            />
-          }
-        />
-      </SettingsGroup>
-      <LinkHandlerSettings />
     </SettingsPage>
   );
 }
 
-/** Split behavior plus the entry point to the full shortcut editor. */
+/** Every shortcut, editable in place, and on a Mac what the Option key sends. */
 function KeyboardSection() {
-  const splitInheritsSession = usePrefsStore((s) => s.splitInheritsSession);
-  const tabNumberVisibility = usePrefsStore((s) => s.tabNumberVisibility);
   const macOptionAsMeta = usePrefsStore((s) => s.macOptionAsMeta);
   const set = usePrefsStore((s) => s.set);
-  const setShortcutsOpen = useUiStore((s) => s.setShortcutsOpen);
-  const keybindings = usePrefsStore((s) => s.keybindings);
-  const customCount = Object.keys(keybindings).length;
-  const splitChord = useChordLabel('pane.split.right');
-  const focusChord = useChordLabel('pane.focus.right');
-  const numberedTabChord = useChordLabel('tab.select.1');
-  const moveChord = useChordLabel('tab.to-pane.right');
-  const zoomChord = useChordLabel('pane.zoom');
 
   return (
     <SettingsPage
       title="Keyboard"
-      description="How splits and numbered tabs behave, and every shortcut in one place."
+      description="Every shortcut, by what it acts on. Click a chord to record another, + adds a second one, and the arrow restores the default."
     >
-      <SettingsGroup title="Panes & tabs">
-        <SettingRow
-          label="New splits continue the current session"
-          labelFor="settings-split-inherits"
-          description="Splitting opens a second session on the same host (SSH reuses the live connection). Off: the new pane asks what to start. Serial consoles always ask."
-          control={
-            <Switch
-              id="settings-split-inherits"
-              size="small"
-              checked={splitInheritsSession}
-              onChange={(e) => set({ splitInheritsSession: e.target.checked })}
-            />
-          }
-        />
-        <SettingRow
-          label="Show tab numbers"
-          description="Tabs are numbered across the whole window and update when tabs or panes move."
-          control={
-            <RowSelect<TabNumberVisibility>
-              id="settings-tab-numbers"
-              label="Show tab numbers"
-              width={200}
-              value={tabNumberVisibility}
-              onChange={(value) => set({ tabNumberVisibility: value })}
-              options={[
-                ['shortcut', IS_MAC ? 'While ⌘ is held' : 'While Alt is held'],
-                ['always', 'Always'],
-              ]}
-            />
-          }
-        />
-      </SettingsGroup>
       {IS_MAC && (
         <SettingsGroup title="Terminal input">
           <SettingRow
@@ -1649,37 +1734,8 @@ function KeyboardSection() {
           />
         </SettingsGroup>
       )}
-      <SettingsGroup
-        title="Layout keys"
-        action={
-          <Button size="small" startIcon={<KeyboardOutlinedIcon />} onClick={() => setShortcutsOpen(true)}>
-            All shortcuts{customCount > 0 ? ` · ${customCount} customized` : ''}
-          </Button>
-        }
-      >
-        <KeyboardSummaryRow label="Split the focused pane in any direction" chord={splitChord} />
-        <KeyboardSummaryRow label="Move focus between panes" chord={focusChord} />
-        <KeyboardSummaryRow label="Jump to a window-wide numbered tab" chord={numberedTabChord} />
-        <KeyboardSummaryRow label="Send the current tab to another pane" chord={moveChord} />
-        <KeyboardSummaryRow label="Zoom a pane / restore the layout" chord={zoomChord} />
-      </SettingsGroup>
+      <ShortcutSettings />
     </SettingsPage>
-  );
-}
-
-function KeyboardSummaryRow({ label, chord }: { label: string; chord?: string }) {
-  return (
-    <Box
-      className="settings-row"
-      sx={{ display: 'flex', alignItems: 'center', gap: 2, px: 2, py: 1 }}
-    >
-      <Typography variant="body2" sx={{ flex: 1, minWidth: 0 }}>
-        {label}
-      </Typography>
-      <Typography variant="caption" sx={chordSx()}>
-        {chord ?? 'Unbound'}
-      </Typography>
-    </Box>
   );
 }
 
@@ -1718,6 +1774,8 @@ function SaveBar({
 }
 
 function SessionLoggingSection({ onDirtyChange }: { onDirtyChange: (dirty: boolean) => void }) {
+  const restoreScrollback = usePrefsStore((s) => s.restoreScrollback);
+  const setPrefs = usePrefsStore((s) => s.set);
   const { data: policy, isLoading } = useSessionLoggingPolicy('*');
   const {
     data: localPolicy,
@@ -1768,9 +1826,24 @@ function SessionLoggingSection({ onDirtyChange }: { onDirtyChange: (dirty: boole
 
   return (
     <SettingsPage
-      title="Session logging"
-      description="Record terminal sessions to search and replay them later, or write them to plain-text log files. Off by default. Unlike the rest of Settings, changes here apply once saved, and only to sessions opened afterwards."
+      title="History & logging"
+      description="Recent output brought back after a restart, and recorded sessions to search and replay later or write to plain-text log files. Recording is off by default. Unlike the rest of Settings, recording and log file changes apply once saved, and only to sessions opened afterwards."
     >
+      <SettingsGroup title="Terminal history">
+        <SettingRow
+          label="Restore terminal history"
+          labelFor="settings-restore-scrollback"
+          description="Recent output is saved locally every few seconds and shown again above the new session after a restore or reconnect."
+          control={
+            <Switch
+              id="settings-restore-scrollback"
+              size="small"
+              checked={restoreScrollback}
+              onChange={(e) => setPrefs({ restoreScrollback: e.target.checked })}
+            />
+          }
+        />
+      </SettingsGroup>
       <SettingsGroup
         title="Default policy"
         description="Inherited by every host without a logging setting of its own."
@@ -2101,74 +2174,6 @@ function HistoryStorageSettings({ onDirtyChange }: { onDirtyChange: (dirty: bool
         }
       />
     </SettingsGroup>
-  );
-}
-
-function DebugSection() {
-  const debugMode = usePrefsStore((s) => s.debugMode);
-  const set = usePrefsStore((s) => s.set);
-  const setLogViewerOpen = useUiStore((s) => s.setLogViewerOpen);
-
-  const exportLogs = () => {
-    fetchAppLogs()
-      .then((logs) => {
-        saveTextFile(
-          exportFilename('debug log', 'log'),
-          [
-            `# Muxus diagnostic log — exported ${new Date().toISOString()}`,
-            `# ${logs.entries.length} entries, debug logging ${logs.debugEnabled ? 'on' : 'off'}`,
-            ...logs.entries.map(formatLogEntry),
-          ].join('\n'),
-        );
-      })
-      .catch(showErrorToast);
-  };
-
-  return (
-    <SettingsPage
-      title="Debug"
-      description="Muxus keeps its own log in memory on this machine. It never leaves it unless you export it, for example to attach to a bug report."
-    >
-      <SettingsGroup>
-        <SettingRow
-          label="Capture verbose diagnostic logs"
-          labelFor="settings-debug-mode"
-          description="Records connection-level detail: every dial, authentication step, SSH agent wait and the raw error behind a failure. Warnings and errors are always captured, even while this is off."
-          control={
-            <Switch
-              id="settings-debug-mode"
-              size="small"
-              checked={debugMode}
-              onChange={(e) => set({ debugMode: e.target.checked })}
-            />
-          }
-        />
-        <SettingRow
-          label="Application log"
-          description="App startup and every connection attempt since launch. If the desktop app fails to start at all, its shell also writes logs/main.log in the app data directory."
-          control={
-            <>
-              <Button
-                variant="outlined"
-                size="small"
-                startIcon={<ArticleOutlinedIcon />}
-                onClick={() => setLogViewerOpen(true)}
-              >
-                View logs
-              </Button>
-              <Button
-                variant="outlined"
-                size="small"
-                startIcon={<DownloadOutlinedIcon />}
-                onClick={exportLogs}
-              >
-                Export logs
-              </Button>
-            </>
-          }
-        />
-      </SettingsGroup>
-    </SettingsPage>
   );
 }
 

@@ -17,7 +17,7 @@ session runs, see [log files](#log-files).
 !!! info "Disabled by default"
 
     A fresh install records nothing. Enable it globally in
-    [Settings → Session logging](settings.md#session-logging), or per host in the
+    [Settings → History & logging](settings.md#history-logging), or per host in the
     [host editor](adding-hosts.md#session-logging-highlighting).
 
 ## What is recorded
@@ -136,7 +136,7 @@ input recording in the terminal-actions menu apply to the log file as well as to
     output pushes them up, or when logging stops. Everything above them is in the file within
     a fraction of a second.
 
-The log file settings are in [Settings → Session logging](settings.md#session-logging):
+The log file settings are in [Settings → History & logging](settings.md#history-logging):
 
 | Setting | Default |
 | --- | --- |
@@ -173,4 +173,4 @@ worker, so while one of them floods it, other recorded tabs can pause briefly wh
 print. If the worker writes nothing for five seconds while a terminal waits, or storage is
 exhausted, logging suspends itself and the terminal continues to operate. Usage, quota,
 retention and the storage location are shown and adjustable in
-[Settings → Session logging](settings.md#session-logging).
+[Settings → History & logging](settings.md#history-logging).

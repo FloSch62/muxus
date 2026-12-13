@@ -9,6 +9,7 @@ import SearchIcon from '@mui/icons-material/Search';
 import { useAppInfo } from '../api/queries.js';
 import { IS_MAC } from '../platform.js';
 import { searchSettings, type SettingsSearchEntry } from '../settings-search.js';
+import { ALL_SETTINGS_SEARCH_ENTRIES } from '../settings-search-shortcuts.js';
 import type { SettingsSection } from '../state/ui.js';
 
 export interface SettingsSectionInfo {
@@ -43,7 +44,7 @@ export function SettingsSearch({
         desktop: !!window.muxusDesktop,
         mac: IS_MAC,
         platform,
-      }),
+      }, ALL_SETTINGS_SEARCH_ENTRIES),
     [byId, platform, query],
   );
 

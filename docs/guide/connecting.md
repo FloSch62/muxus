@@ -141,7 +141,7 @@ password as usual. An entry supplies the password only; the user name still come
 the host. Hosts set to connect with the
 [system OpenSSH program](adding-hosts.md) are not covered, because `ssh` asks for the
 password itself. KeePass databases that need a hardware key (YubiKey challenge-response)
-cannot be opened. A [backup](settings.md#backup-data) keeps the connected managers and
+cannot be opened. A [backup](settings.md#backup-import) keeps the connected managers and
 which entry each host and folder uses, never a password. See the
 [security model](../reference/security.md#external-password-managers).
 
@@ -220,7 +220,7 @@ Each consumer holds its own lease on the transport:
 ## Connection summary
 
 With **Show a summary when an SSH session connects** turned on in
-[Settings → Behavior](settings.md#behavior), every new SSH session starts with what the
+[Settings → SSH](settings.md#ssh), every new SSH session starts with what the
 connection ended up with:
 
 ```text
@@ -245,7 +245,7 @@ running on the connection are listed last.
 
 ## Connection loss
 
-Muxus sends an SSH keepalive after 30 idle seconds by default. Settings → Behavior changes
+Muxus sends an SSH keepalive after 30 idle seconds by default. Settings → SSH changes
 that fallback interval, while an explicit `ServerAliveInterval` in the matching OpenSSH
 configuration takes precedence:
 

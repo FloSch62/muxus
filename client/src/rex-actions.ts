@@ -23,7 +23,7 @@ function plural(count: number, noun: string): string {
 /**
  * The question before something ends on a server, which a person who ends
  * sessions all day can turn off from the question itself. The setting that
- * brings it back is under Behavior.
+ * brings it back is under Settings → Rex & tmux.
  */
 function confirmEndingOnServer(options: Pick<ConfirmOptions, 'title' | 'description' | 'confirmLabel'>): Promise<boolean> {
   if (!usePrefsStore.getState().confirmRexEnd) return Promise.resolve(true);

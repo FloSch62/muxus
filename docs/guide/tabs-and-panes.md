@@ -18,7 +18,7 @@ running session.
 ++ctrl+shift+left++ / ++ctrl+shift+right++ / ++ctrl+shift+up++ / ++ctrl+shift+down++ splits
 the focused pane toward that side. The new pane **continues the current session**: the SSH
 connection is reused, so there is no second login and no second 2FA prompt. This is
-configurable in [Settings → Keyboard](settings.md#keyboard); with it off, the new pane asks
+configurable in [Settings → Tabs & panes](settings.md#tabs-panes); with it off, the new pane asks
 what to start. Serial consoles always ask, because a serial port supports one reader.
 
 ++alt+shift+equal++ and ++alt+shift+minus++ are alternative chords for the two most common
@@ -91,11 +91,11 @@ serial, a remote desktop, or a remote editor.
 - **New tab**: ++ctrl+shift+t++, or the **+** in the strip.
 - **Close**: ++ctrl+shift+w++ (++cmd+w++ on macOS). Not ++ctrl+w++, which deletes a word in
   the shell. With **Close the tab when its shell exits** under
-  [Settings → Behavior](settings.md#behavior), `exit` or ++ctrl+d++ closes the tab too.
+  [Settings → Tabs & panes](settings.md#tabs-panes), `exit` or ++ctrl+d++ closes the tab too.
 - **Switch**: hold ++alt++ to reveal each tab's window-wide number, then use ++alt+1++ …
   ++alt+9++ to activate that exact tab wherever it lives. On macOS the key is ++cmd++:
   hold it for the numbers and use ++cmd+1++ … ++cmd+9++, because ++option++ with a number
-  types a character on many keyboards. **Settings → Keyboard** can keep the numbers visible
+  types a character on many keyboards. **Settings → Tabs & panes** can keep the numbers visible
   all the time. ++ctrl+pgup++ / ++ctrl+pgdn++ still cycle within the focused pane.
 - **Reorder or move**: ++ctrl+shift+pgup++ / ++ctrl+shift+pgdn++ reorders in the current
   strip. Drag a tab to an exact position in this strip, another split, or another Muxus
@@ -148,7 +148,7 @@ Hover the mark for what the program reported. Working and waiting end at the nex
 prompt or when the session ends. When several programs in one tab report, the tab shows the
 most urgent one. Muxus answers the protocol's support query only while the feature is on;
 turn it off with **Show program status on tabs** under
-[Settings → Behavior](settings.md#behavior).
+[Settings → Tabs & panes](settings.md#tabs-panes).
 
 Tab numbers follow depth-first split-tree order: at every split the left or top branch comes
 before the right or bottom branch, then tabs are numbered left-to-right inside each strip.

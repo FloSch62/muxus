@@ -75,7 +75,7 @@ Dark**.
 
 ### Custom colour schemes
 
-**Settings → Appearance → Custom color schemes** holds schemes of your own. **New** starts
+**Settings → Display → Custom color schemes** holds schemes of your own. **New** starts
 one as a copy of any built-in or custom scheme; **Import** reads one or more colour scheme
 files, in any of three formats:
 
@@ -92,7 +92,7 @@ and edits the background, text, cursor and selection colours and the sixteen ANS
 colours; changes reach open terminals as you make them.
 
 Custom schemes are listed first in the light and dark terminal theme pickers and in each
-host's terminal appearance, and they are part of a [backup](settings.md#backup-data).
+host's terminal appearance, and they are part of a [backup](settings.md#backup-import).
 **Export scheme** writes a file to share with another Muxus installation; importing it
 again updates the scheme in place. Deleting a scheme returns a terminal theme that used
 it to its default, and hosts assigned to it follow the application setting again.
@@ -106,11 +106,10 @@ strip and sidebar are hidden in focus mode. The same section chooses the
 [paste pacing](#pasting-into-slow-consoles), its [anti-idle](#keeping-idle-sessions-open) and its
 [keys and echo](#keys-and-echo).
 
-Scheme, font family, size and line height are in
-[Settings → Appearance](settings.md#appearance). Cursor style (block, underline, bar),
-blink, clipboard behaviour and scrollback length are in
-[Settings → Terminal](settings.md#terminal). Changes apply to every open terminal
-immediately.
+Scheme, font family, size, line height, cursor style (block, underline, bar), blink and
+scrollback length are in [Settings → Display](settings.md#terminal-display). Clicks, the
+clipboard and pastes are in [Settings → Input & clipboard](settings.md#input-clipboard).
+Changes apply to every open terminal immediately.
 
 ## Local shell profiles
 
@@ -160,7 +159,7 @@ expression options. Every match is marked in the scrollbar.
 
     Pasting text that would run several shell commands opens a preview first, so a stray
     newline in a copied snippet cannot execute part of a script before it is read. It is a
-    [setting](settings.md#terminal), and it is on by default.
+    [setting](settings.md#input-clipboard), and it is on by default.
 
 ### Invisible and look-alike characters
 
@@ -180,7 +179,7 @@ the rest, and opens for a single-line paste too when it contains one:
 **Replace with ASCII** changes only the listed characters, in the preview, so the result
 can be read and edited before **Paste** sends it. Words written entirely in Cyrillic or
 Greek are left alone. Opening the preview for these characters is a
-[setting](settings.md#terminal), on by default.
+[setting](settings.md#input-clipboard), on by default.
 
 ### Pasting into slow consoles
 
@@ -193,7 +192,7 @@ paste in at a set pace instead:
 - **Delay after each character**, optional, for devices that cannot keep up within a line.
 
 Both are 0 by default, which sends a paste at once. The defaults are under
-[Settings → Terminal](settings.md#terminal), and a host can set its own under **Terminal
+[Settings → Input & clipboard](settings.md#input-clipboard), and a host can set its own under **Terminal
 appearance** in its editor: an empty field follows the settings, and 0 turns pacing off for
 that host. The [bulk editor](hosts.md#editing-several-hosts-at-once) sets them on many hosts
 at once. Local terminals use the settings. [Command buttons](commands.md#command-buttons) are
@@ -277,7 +276,7 @@ sessions too.
 
 Waiting for the prompt is off by default and is available for SSH, Telnet and serial hosts.
 The [bulk editor](hosts.md#editing-several-hosts-at-once) sets it on many hosts at once, and
-it is part of a [backup](settings.md#backup-data).
+it is part of a [backup](settings.md#backup-import).
 
 ### Sending a text file
 
@@ -332,7 +331,7 @@ that is, only when input capture is on.
 Anti-idle is off by default and is available for SSH, Telnet and serial hosts. The setting
 is read when a session connects, so a change applies to sessions opened or reconnected after
 saving. The [bulk editor](hosts.md#editing-several-hosts-at-once) sets it on many hosts at
-once, and it is part of a [backup](settings.md#backup-data).
+once, and it is part of a [backup](settings.md#backup-import).
 
 ### Dropping files
 

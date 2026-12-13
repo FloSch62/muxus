@@ -329,7 +329,7 @@ which also offers **Open as text**.
 
 ### Opening with a double-click
 
-**Settings → Behavior → File browser → Open files and folders with** chooses between a
+**Settings → Sidebar & files → File browser → Open files and folders with** chooses between a
 **Single click** (the default) and a **Double-click**. With a double-click, a click only
 selects, as in a file manager, and a double-click opens a folder or opens a file to stay.
 ++ctrl++ + click and ++shift++ + click select either way.

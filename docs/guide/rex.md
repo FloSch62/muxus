@@ -206,7 +206,7 @@ attaches, as described under [Opening a session](#opening-a-session).
 closed until you ask for the host again. Tabs keep their own connection, and the list
 stays current through it while one is open.
 
-**Settings → Behavior → Keep Rex and tmux sessions up to date** turns the background connections
+**Settings → Rex & tmux → Keep Rex and tmux sessions up to date** turns the background connections
 off. The list then follows the tabs you have open and the hosts you connect to by hand.
 
 ## Opening a session
@@ -251,7 +251,7 @@ splitting the pane of a Rex tab asks the server for a new terminal on that side 
 one you are in, and opens it in the new pane. The split exists on the server too, so
 another client sees the same two terminals side by side. **Duplicate** opens a new
 terminal in a window of its own in the same session. With
-[Settings → Keyboard](settings.md#keyboard) → **New splits continue the current session**
+[Settings → Tabs & panes](settings.md#tabs-panes) → **New splits continue the current session**
 off, a split opens an empty pane as it does for any other tab.
 
 ## Links a program asks to open
@@ -282,7 +282,7 @@ Muxus opens such a link in the browser of this computer, after asking:
   handed over. With **Open in the browser** it is told once the page was opened, and why
   not when a port could not be forwarded.
 
-[Settings → Behavior](settings.md#behavior) → **Links programs ask to open** chooses
+[Settings → Rex & tmux](settings.md#rex-tmux) → **Links programs ask to open** chooses
 between **Ask first** (the default), **Open in the browser** and **Never**, which tells
 the program that links are turned off, so it can print the link instead.
 
@@ -316,7 +316,7 @@ again tomorrow, and you are back in the same terminal with the same program runn
 
 ## New terminals as Rex sessions
 
-[Settings → Behavior](settings.md#behavior) → **New terminals** decides what opening a
+[Settings → Rex & tmux](settings.md#rex-tmux) → **New terminals** decides what opening a
 terminal starts, and what the :material-plus: on a row does:
 
 | New terminals | A click on a host, and every other way to open a terminal | The :material-plus: on a row |
@@ -349,7 +349,7 @@ Rex on is a Rex session:
   virtual machine, the connection the file browser opens for itself and every host that
   is not an SSH host are left as they are.
 
-The choice is one for the whole app, is kept in [backups](settings.md#backup-data) and
+The choice is one for the whole app, is kept in [backups](settings.md#backup-import) and
 applies to every window.
 
 ## Coming back
@@ -393,7 +393,7 @@ A new terminal split off from one that is open in a tab opens in a pane beside t
 Ending a session, closing a window and closing a terminal end the programs in them, so
 Muxus asks first. The tabs that showed them close. Tick **Don't ask again** in the
 question to end them without it from then on;
-[**Confirm before ending a Rex or tmux session or terminal**](settings.md#behavior) brings it
+[**Confirm before ending a Rex or tmux session or terminal**](settings.md#rex-tmux) brings it
 back.
 
 ## Sharing a terminal with other clients

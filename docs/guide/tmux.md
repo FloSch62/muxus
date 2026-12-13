@@ -95,7 +95,7 @@ does **New terminal** in the session's menu. In the Workloads panel a terminal h
 terminal to the right** and **New terminal below**.
 
 tmux refuses to split a pane that is too small to be halved, and Muxus says so. With
-[Settings → Keyboard](settings.md#keyboard) → **New splits continue the current session**
+[Settings → Tabs & panes](settings.md#tabs-panes) → **New splits continue the current session**
 off, a split opens an empty pane as it does for any other tab.
 
 ## Sizes
@@ -148,7 +148,7 @@ These act in tmux, so the changes are there for every client:
 
 Ending a session, closing a window and closing a terminal end the programs in them, so
 Muxus asks first, and the tabs that showed them close.
-[**Confirm before ending a Rex or tmux session or terminal**](settings.md#behavior)
+[**Confirm before ending a Rex or tmux session or terminal**](settings.md#rex-tmux)
 turns the question off and on.
 
 ## Connecting straight into tmux
@@ -158,7 +158,7 @@ first tmux session instead of opening a login shell, and starts a session when t
 none. Reconnect, or open the host this way again tomorrow, and you are back in the same
 shell.
 
-[Settings → Behavior](settings.md#behavior) → **New terminals** → **tmux sessions, where
+[Settings → Rex & tmux](settings.md#rex-tmux) → **New terminals** → **tmux sessions, where
 available** makes every new terminal on a host with tmux a tmux session of its own, as
 [**Rex sessions, where available**](rex.md#new-terminals-as-rex-sessions) does for Rex.
 Each of the two applies where its server was found, and with **Ask** the
