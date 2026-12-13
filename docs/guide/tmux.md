@@ -7,8 +7,13 @@ icon: lucide/square-split-horizontal
 [tmux](https://github.com/tmux/tmux/wiki) keeps shells and the programs in them running
 on a host, in sessions, whether or not a terminal is attached to them. Muxus lists the
 tmux sessions of a host in the sidebar, beneath the host, and opens their panes as tabs.
-Closing a tab, or losing the connection, leaves the pane running, and opening it again
-shows its screen as it is now.
+By default, **×** on a connected tab or pane offers **Detach** to keep the tmux pane
+running and **End terminal** to stop only that pane. For one-click detach, set
+**Close button on tabs and panes** to **Detach** in [Settings → Rex & tmux](settings.md#rex-tmux).
+
+For the whole group, open **…** beside the session name. **Detach session** closes
+its tabs in this window and leaves tmux running. **End session…** ends that tmux
+session for everyone.
 
 It works the way [Rex sessions](rex.md) do, and where this page says nothing, that page
 applies: the rows in the sidebar, staying up to date, closing tabs and coming back to

@@ -7,7 +7,7 @@ icon: lucide/square-terminal
 [Rex](https://www.superlogical.com/rex/) is a terminal server: it keeps shells and the
 programs in them running on a host, grouped into sessions, whether or not anything is
 looking at them. Muxus lists those sessions in the sidebar, beneath the host they run on,
-and opens their terminals as tabs. Closing a tab, or losing the connection, leaves the
+and opens their terminals as tabs. Detaching a tab or losing the connection leaves the
 terminal running, and opening it again shows its screen as it is now.
 
 Muxus is a client only. It does not ship Rex and installs nothing: you install Rex
@@ -66,7 +66,7 @@ opens.
   is left out: the row is beneath its host already, with the directory beside it.
 - A session that has several tabs open in this window shows their number.
 - The small Rex mark at the end of a row tells a Rex session from an ordinary tab to the
-  host: the session keeps running when its tab closes.
+  host: the session keeps running when you detach its tabs.
 
 A narrow sidebar keeps the names. What follows a name is left out, whole, when there is
 no room for it, and the colour of the mark still says what the program reports.
@@ -292,19 +292,26 @@ the program so.
 
 ## Closing tabs
 
-**Closing a tab detaches.** The terminal and its program keep running on the host. The
-same holds when the connection drops or Muxus quits.
+By default, **×** on a connected tab or pane offers **Detach** and **End terminal**.
+Detach keeps the terminal running so you can reconnect later. End terminal stops the
+program in that terminal for everyone. Other terminals in the session keep running.
 
-A session opened with its layout is several tabs, and they close together:
+Use the gear beside the title to set what **×** does in [Settings → Rex & tmux](settings.md#rex-tmux).
+You can always detach directly by middle-clicking the tab, pressing ++ctrl+shift+w++ or
+choosing **Detach tab** from the tab's right-click menu. Losing the connection or quitting
+Muxus also leaves the terminal running.
+
+You can detach several tabs together from the sidebar or tab menu.
 
 - The :material-close: on the session's row closes its tabs.
-- The context menu of one of its tabs has **Close the tabs of this Rex session**.
+- Right-click a tab and choose **Detach all … tabs of this Rex session**.
 - The :material-close: on a host's row closes every tab open to the host. Its Rex
   sessions keep running. An ordinary session to the host ends with its tab, so Muxus asks
   first when one is still connected.
 
-Closing the tab of a Rex session ends nothing on the server. To end a terminal or a
-session, see [Managing sessions](#managing-sessions).
+From the group's **…** menu, **Detach session** closes all its tabs in this window.
+**End session…** stops the whole Rex session for everyone. You can also
+[manage sessions](#managing-sessions) from the sidebar.
 
 ## Connecting straight into Rex
 

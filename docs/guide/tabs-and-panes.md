@@ -4,8 +4,70 @@ icon: lucide/columns-3
 
 # Tabs & panes
 
-Panes split in any direction, tabs move between them, and layout changes do not disturb a
-running session.
+The strip groups terminals, tools, desktops and workbenches by target. Each persistent session gets
+its own group, whether Rex or tmux keeps it running. A [workspace](workspaces.md) holds
+all the groups in a window, including the ones currently out of view.
+
+The label under the group name identifies **Normal**, **tmux** and **Rex** terminals.
+For desktops, workbenches and consoles, it shows the protocol.
+
+Closing an RDP or VNC desktop, a gNMI or NETCONF workbench, or a Telnet or serial
+console disconnects that tab. The [Tabs & panes settings](settings.md#tabs-panes)
+let you control the disconnect prompt separately from the terminal warning.
+
+By default, **×** on a connected tmux or Rex tab or pane asks what to do. Choose
+**Detach** to leave the terminal running, or **End terminal** to stop just that terminal
+for everyone. Press ++enter++ to detach or ++esc++ to keep the tab open.
+
+For one-click detach, set **Close button on tabs and panes** to **Detach** in
+[Settings → Rex & tmux](settings.md#rex-tmux). The tab's right-click menu always offers
+both actions.
+
+Use the **…** beside a Rex or tmux group name to act on the whole session.
+
+- **Detach session** closes the group's tabs in this window. The session keeps running.
+- **End session…** stops the whole session for everyone, including terminals you
+  haven't opened here. At least one tab in the group must be connected.
+
+## Starting a session
+
+Use **+** or ++ctrl+shift+t++ to search hosts and sessions, or enter a destination such
+as `user@host:2222`. Choose a target and then what to open. You can start with a shell,
+files, port forwarding, source control, workloads or a host monitor, depending on the
+target. When the host has a session server, the shell selector also offers it.
+
+For a saved host, Muxus offers the matching [RDP or VNC desktop](remote-desktop.md),
+[gNMI or NETCONF workbench](netconf-gnmi.md), or Telnet or serial console.
+Web hosts open in a separate window.
+
+## Comparing hosts
+
+1. Open a session on the first host.
+2. Choose **Add pane → Another host** and pick a side.
+3. Choose the second host and its session or tool. If the group is already open, **Show open
+   panes alongside** brings it into view with its current layout.
+
+You can also open a background group's **…** menu and choose **Show alongside**.
+When groups share the screen, choose **… → Remove from split** on the group you want
+to put in the background. Its tabs stay open and **Show alongside** brings its panes
+back. Selecting a background group replaces the focused group and leaves its neighbours
+in place.
+
+## Arranging panes
+
+**Add pane** starts on the focused target. Choose a side and a tool, for example
+**Below → SFTP** to browse the host's files under its shell. From a persistent session,
+host tools open in the underlying target's group.
+
+**Layout** previews the result before you choose. **Visible groups** rearranges whole
+groups in the workspace. The section named for the focused group rearranges its panes.
+**View as tabs** shows one member at a time. Click the group name or choose **Show splits**
+to restore the split layout with the last-used pane focused. This also works when a
+pane is maximized. Drag a pane header onto another to swap positions. Dragging between
+hosts swaps the two groups together with their panes.
+
+Turn off **Group tabs by target and session** in [Settings → Tabs & panes](settings.md#tabs-panes)
+for independent strips in each pane, as shown here.
 
 <figure markdown="span">
   ![Three panes, each with its own tab strip](../assets/screenshots/panes.png#only-light){ .shadow }
@@ -16,13 +78,14 @@ running session.
 ## Splitting
 
 ++ctrl+shift+left++ / ++ctrl+shift+right++ / ++ctrl+shift+up++ / ++ctrl+shift+down++ splits
-the focused pane toward that side. The new pane **continues the current session**: the SSH
-connection is reused, so there is no second login and no second 2FA prompt. This is
-configurable in [Settings → Tabs & panes](settings.md#tabs-panes); with it off, the new pane asks
-what to start. Serial consoles always ask, because a serial port supports one reader.
+the focused pane toward that side. SSH can reuse the connection. For RDP, VNC, gNMI,
+NETCONF and Telnet, the new pane starts a separate connection to the same target.
+Turn off **New splits continue the current session** in
+[Settings → Tabs & panes](settings.md#tabs-panes) to choose what to start.
+Serial consoles always ask because a serial port supports one reader.
 
 ++alt+shift+equal++ and ++alt+shift+minus++ are alternative chords for the two most common
-splits on Windows and Linux, and the tab strip has split buttons for the mouse.
+splits on Windows and Linux, and **Add pane** offers the same directions with the mouse.
 
 ## Moving around
 
@@ -30,7 +93,7 @@ splits on Windows and Linux, and the tab strip has split buttons for the mouse.
 | --- | --- |
 | ++alt+left++ / ++alt+right++ / ++alt+up++ / ++alt+down++ (++cmd+option++ and an arrow on macOS) | Focus the pane in that direction, geometrically |
 | ++ctrl+shift+o++ | Focus the next pane |
-| ++alt+shift+left++ … | Send the current tab to the neighbouring pane, splitting one off when there is none |
+| ++alt+shift+left++ … | Swap neighbouring panes or groups in grouped mode, or move a tab between independent strips |
 | ++ctrl+shift+z++ | Zoom the focused pane to the whole canvas, and back |
 | ++ctrl+shift+period++ / ++ctrl+shift+comma++ | Grow / shrink the focused pane |
 | ++ctrl+shift+x++ | Close the pane |
@@ -43,7 +106,11 @@ splits on Windows and Linux, and the tab strip has split buttons for the mouse.
     every pane, focus moves with ++cmd+option+left++ … instead.
 
 Drag a divider to resize it, double-click it to even the split, or give it focus and use
-the arrows. **Even out panes** in the pane menu balances the whole layout.
+the arrows. **Balance splits** in **Layout** evens out the layout.
+
+## Independent tab strips
+
+The following tiling commands describe the window with grouping disabled.
 
 **Arrange tabs**, the button after the split buttons in each tab strip, lays out all the
 tabs of the window at once, and keeps them that way. The pane menu offers the same, also in
@@ -79,8 +146,8 @@ keyboard sheet.
 
 ## Tabs
 
-Each pane has a browser-style tab strip. A tab is one session: local shell, SSH, Telnet,
-serial, a remote desktop, or a remote editor.
+A tab opens a session or a tool. To save space in the strip, open the active group's
+**…** menu and choose **Hide tab labels**. **Show tab labels** brings them back.
 
 <figure markdown="span">
   ![The tab context menu](../assets/screenshots/tab-menu.png#only-light){ .shadow }
@@ -89,14 +156,14 @@ serial, a remote desktop, or a remote editor.
 </figure>
 
 - **New tab**: ++ctrl+shift+t++, or the **+** in the strip.
-- **Close**: ++ctrl+shift+w++ (++cmd+w++ on macOS). Not ++ctrl+w++, which deletes a word in
-  the shell. With **Close the tab when its shell exits** under
+- **Close** with ++ctrl+shift+w++ (++cmd+w++ on macOS). For tmux and Rex this shortcut
+  detaches the tab, as does a middle-click. With **Close the tab when its shell exits** under
   [Settings → Tabs & panes](settings.md#tabs-panes), `exit` or ++ctrl+d++ closes the tab too.
 - **Switch**: hold ++alt++ to reveal each tab's window-wide number, then use ++alt+1++ …
   ++alt+9++ to activate that exact tab wherever it lives. On macOS the key is ++cmd++:
   hold it for the numbers and use ++cmd+1++ … ++cmd+9++, because ++option++ with a number
   types a character on many keyboards. **Settings → Tabs & panes** can keep the numbers visible
-  all the time. ++ctrl+pgup++ / ++ctrl+pgdn++ still cycle within the focused pane.
+  all the time. ++ctrl+pgup++ / ++ctrl+pgdn++ cycle through grouped tabs across the window, or within the focused independent strip.
 - **Reorder or move**: ++ctrl+shift+pgup++ / ++ctrl+shift+pgdn++ reorders in the current
   strip. Drag a tab to an exact position in this strip, another split, or another Muxus
   window. A cross-window drop hands off the live terminal and restores its scrollback.
@@ -150,15 +217,16 @@ most urgent one. Muxus answers the protocol's support query only while the featu
 turn it off with **Show program status on tabs** under
 [Settings → Tabs & panes](settings.md#tabs-panes).
 
-Tab numbers follow depth-first split-tree order: at every split the left or top branch comes
-before the right or bottom branch, then tabs are numbered left-to-right inside each strip.
+Grouped tabs are numbered in group order, including background groups. With independent
+strips, the left or top branch comes first at every split, then tabs are numbered from left
+to right in each strip.
 Splitting, moving, reordering or closing tabs and panes recalculates the sequence immediately.
 Every tab displays its sequential number; the first nine have default single-digit shortcuts.
 
 ## Interaction between panes and tabs
 
 - Closing the **last tab of a split pane** closes the pane.
-- Moving a tab toward a direction where **no pane exists** splits one off.
+- In independent strips, moving a tab toward an empty side creates a pane.
 - Layout changes never remount a terminal, so the shell, scrollback and SSH channel survive
   every split, close and move.
 - Dragging a connected tab between **Muxus windows** transfers ownership of its running

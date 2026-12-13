@@ -87,9 +87,9 @@ than its rules need. Each panel keeps its place while another is in front.
 
 ## Pane canvas
 
-The centre of the window is a canvas of resizable panes. Each pane owns a **tab strip**,
-and each tab is one session: a local shell, SSH, Telnet, serial, a remote desktop, or a
-remote editor.
+A strip above the canvas groups tabs by target or persistent session. **Add pane** opens
+a terminal or a tool alongside the focused pane. Choose **Another host** to split across
+servers. **Layout** arranges visible groups or the panes of the focused group.
 
 - Drag the gap between two panes, double-click it to even them out, or move it with the
   keyboard once it has focus. The gap shows a line while the pointer is on it.
@@ -102,8 +102,8 @@ remote editor.
 - Double-click a tab to rename it. The right-click menu has close, duplicate, colour flags,
   open in a new window and reconnect.
 
-Panes and tabs form one system: closing the last tab of a split pane closes the pane, and
-moving a tab toward a direction with no pane splits one off.
+For independent tab strips on each pane, turn off **Group tabs by target and session**
+in **Settings → Tabs & panes**.
 
 [More on tabs & panes :octicons-arrow-right-24:](tabs-and-panes.md)
 
@@ -165,9 +165,8 @@ desktop tabs show no statistics.
 
 ## Empty panes
 
-A pane with no tabs shows the empty state, which offers to add a host or open a local
-terminal. The sidebar's **Local terminal** row starts a PTY running the login shell in a
-new tab, which is also what a fresh window provides.
+**Start a session** lets you search for a host, add one, resume a session or use this
+computer. Choose a shell or an available tool to open it directly.
 
 ## Taskbar and Dock
 
