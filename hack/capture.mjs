@@ -149,15 +149,12 @@ async function isBlank(path) {
 /** Click a host in the sidebar and wait until its shell has drawn a prompt. */
 async function connect(page, alias) {
   await page.locator(`[role="treeitem"][aria-label="${alias}"]`).first().click();
-  await page.waitForSelector('.xterm-rows', { timeout: 25_000 }).catch(async (err) => {
+  const rows = page.locator('[data-pane-focused="true"] .xterm-rows');
+  await rows.waitFor({ timeout: 25_000 }).catch(async (err) => {
     await page.screenshot({ path: `${OUT}/../debug-${alias}${SUFFIX}.png` });
     throw new Error(`${err.message.split('\n')[0]} — body: ${(await page.locator('body').innerText()).slice(0, 200).replace(/\n/g, ' | ')}`);
   });
-  await page.waitForFunction(
-    () => /[$#] $|\$ $/.test(document.querySelector('.xterm-rows')?.innerText ?? ''),
-    undefined,
-    { timeout: 20_000 },
-  ).catch(() => undefined);
+  await rows.filter({ hasText: /[$#]\s*$/ }).waitFor({ timeout: 20_000 }).catch(() => undefined);
   await wait(700);
 }
 
@@ -307,8 +304,22 @@ add('remote-desktop', async () => {
   await page.close_();
 });
 
-add('panes', async () => {
+add('grouped-panes', async () => {
   const page = await open();
+  await connect(page, 'web-02');
+  await connect(page, 'web-01');
+  await run(page, 'status');
+  await run(page, 'll conf/');
+  await page.getByRole('button', { name: 'Add pane', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: /SFTP/ }).click();
+  await page.getByText('docker-compose.yml', { exact: true }).first().waitFor();
+  const strip = await page.getByRole('tablist', { name: 'Session tabs' }).boundingBox();
+  await shot(page, 'grouped-panes', { clip: { ...strip, width: VIEW.width - strip.x, height: 490 } });
+  await page.close_();
+});
+
+add('panes', async () => {
+  const page = await open({ groupTabs: false });
   await connect(page, 'web-01');
   await run(page, 'status', 600);
   await page.keyboard.press('Control+Shift+ArrowRight');

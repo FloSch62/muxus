@@ -8,6 +8,12 @@ The strip groups terminals, tools, desktops and workbenches by target. Each pers
 its own group, whether Rex or tmux keeps it running. A [workspace](workspaces.md) holds
 all the groups in a window, including the ones currently out of view.
 
+<figure markdown="span">
+  ![The web-01 group with a terminal beside its SFTP browser](../assets/screenshots/grouped-panes.png#only-light){ .shadow }
+  ![The web-01 group with a terminal beside its SFTP browser](../assets/screenshots/grouped-panes-dark.png#only-dark){ .shadow }
+  <figcaption>Click web-02 to switch hosts. Click web-01 to bring both panes back.</figcaption>
+</figure>
+
 The label under the group name identifies **Normal**, **tmux** and **Rex** terminals.
 For desktops, workbenches and consoles, it shows the protocol.
 
