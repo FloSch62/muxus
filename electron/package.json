@@ -3,7 +3,7 @@
   "version": "0.16.6",
   "private": true,
   "description": "Muxus desktop app",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "homepage": "https://github.com/FloSch62/muxus",
   "author": {
     "name": "Florian Schwarz",

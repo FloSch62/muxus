@@ -154,7 +154,7 @@ export function AboutSection() {
       <Typography variant="caption" color="textSecondary" sx={{ textAlign: 'center', mt: -0.5 }}>
         Released under the{' '}
         <Link href={LINKS.license} target="_blank" rel="noreferrer" color="inherit" underline="always">
-          MIT license
+          Apache License 2.0
         </Link>
         .
       </Typography>

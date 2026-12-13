@@ -3,7 +3,7 @@
   "version": "0.16.6",
   "private": true,
   "description": "SSH engine for Muxus: transport, channels, SFTP and port forwards on russh, as a Node addon",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "main": "index.cjs",
   "types": "index.d.ts",
   "files": [
