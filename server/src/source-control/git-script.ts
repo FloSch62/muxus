@@ -11,6 +11,8 @@ import {
   type GitRemote,
   type GitRepository,
   type GitStash,
+  type SourceControlAction,
+  type SourceControlActionResponse,
   type SourceControlCommitResponse,
   type SourceControlFileResponse,
   type SourceControlStatusResponse,
@@ -22,12 +24,15 @@ import {
  * sessions. One script answers for every folder on a host, so a refresh costs
  * one round trip however many sessions are open there.
  *
- * The scripts only read. `GIT_OPTIONAL_LOCKS=0` keeps `git status` from
+ * The readings take no lock: `GIT_OPTIONAL_LOCKS=0` keeps `git status` from
  * taking the index lock to refresh it, so a commit typed in a terminal at the
  * same moment never finds the repository locked. External diff and textconv
  * drivers are not run. The scripts print what git says under
  * `@@muxus-git:<name>` markers; everything is interpreted here, where it can
  * be tested.
+ *
+ * An action (stage, commit, push) runs in the same script as the reading
+ * after it, so a click costs one round trip.
  */
 
 /** Changed files listed per repository; a tree with more is cut off and says so. */
@@ -123,6 +128,166 @@ mxg_folder() {
 export function gitStatusScript(folders: readonly string[]): string {
   const calls = folders.map((folder) => `mxg_folder ${shellQuote(folder)}\n`).join('');
   return `${PRELUDE}${STATUS_FUNCTIONS}${calls}mxg end\n`;
+}
+
+/** The lines of what an action printed that are kept: the end, where git says why it failed. */
+const ACTION_OUTPUT_LINES = 200;
+
+/**
+ * Nothing an action runs may wait for a person: no editor opens for a merge
+ * or a rebase, and no credential is asked for on a terminal that is not
+ * there. A host that wants a password a helper does not have fails instead.
+ */
+const ACTION_ENV = `GIT_EDITOR=:
+GIT_SEQUENCE_EDITOR=:
+GIT_MERGE_AUTOEDIT=no
+export GIT_EDITOR GIT_SEQUENCE_EDITOR GIT_MERGE_AUTOEDIT
+gl() { g --literal-pathspecs "$@"; }
+`;
+
+function quoted(paths: readonly string[]): string {
+  return paths.map(shellQuote).join(' ');
+}
+
+const HAS_HEAD = `g rev-parse -q --verify HEAD >/dev/null 2>&1`;
+
+/** Push the branch; one without an upstream is published to `remote` and tracks it. */
+function pushCommand(remote: string | undefined): string {
+  if (!remote) return 'g push';
+  return `if g rev-parse -q --verify '@{u}' >/dev/null 2>&1; then g push; else g push -u ${shellQuote(remote)} HEAD; fi`;
+}
+
+function fail(message: string): string {
+  return `{ printf '%s\\n' ${shellQuote(message)}; false; }`;
+}
+
+/**
+ * The commands of an action, run in the repository's root. A list of no paths
+ * does nothing: given none, git would take every file.
+ */
+export function actionCommands(action: SourceControlAction): string {
+  switch (action.kind) {
+    case 'stage':
+      if (action.paths === 'all') return 'g add -A .';
+      return action.paths.length > 0 ? `gl add -A -- ${quoted(action.paths)}` : 'true';
+    case 'unstage': {
+      if (action.paths !== 'all' && action.paths.length === 0) return 'true';
+      const all = action.paths === 'all';
+      const paths = all ? '' : ` -- ${quoted(action.paths as string[])}`;
+      // Before the first commit there is nothing to reset to: the index is emptied instead.
+      return `if ${HAS_HEAD}; then ${all ? 'g reset -q' : `gl reset -q${paths}`}; else ${
+        all ? 'g rm -r -q --cached .' : `gl rm -r -q --cached${paths}`
+      }; fi`;
+    }
+    case 'discard': {
+      const steps: string[] = [];
+      if (action.tracked === 'all') steps.push('g checkout -q -- .');
+      else if (action.tracked.length > 0) steps.push(`gl checkout -q -- ${quoted(action.tracked)}`);
+      if (action.untracked === 'all') steps.push('g clean -f -d -q');
+      else if (action.untracked.length > 0) steps.push(`gl clean -f -d -q -- ${quoted(action.untracked)}`);
+      return steps.length > 0 ? steps.join(' && ') : 'true';
+    }
+    case 'commit': {
+      const flags = action.amend ? ' --amend' : '';
+      const commit =
+        action.message.trim() === ''
+          ? `g commit -q${flags} --no-edit`
+          : `printf '%s' ${shellQuote(action.message)} | g commit -q${flags} -F -`;
+      return [action.all ? 'g add -A .' : '', commit, action.push ? `{ ${pushCommand(action.remote)}; }` : '']
+        .filter(Boolean)
+        .join(' && ');
+    }
+    case 'undo-commit':
+      return `if g rev-parse -q --verify 'HEAD^1' >/dev/null 2>&1; then g reset -q --soft 'HEAD^1'; else ${fail(
+        'This is the first commit: there is no commit before it to go back to.',
+      )}; fi`;
+    case 'fetch':
+      return 'g fetch';
+    case 'pull':
+      return 'g pull';
+    case 'push':
+      return pushCommand(action.remote);
+    case 'sync':
+      return 'g pull && g push';
+    case 'stash': {
+      const untracked = action.untracked ? ' -u' : '';
+      const message = action.message?.trim();
+      if (!message) return `g stash${untracked}`;
+      // `stash push -m` came with git 2.13; `stash save` is what older hosts have.
+      // Patterns open with `(`, or an old bash ends the `$(...)` around them at their `)`.
+      const save = `g stash save${untracked} ${shellQuote(message.startsWith('-') ? ` ${message}` : message)}`;
+      return `case "$(git --version)" in ('git version 1.'*|'git version 2.'[0-9].*|'git version 2.1'[0-2].*) ${save} ;; (*) g stash push${untracked} -m ${shellQuote(message)} ;; esac`;
+    }
+    case 'stash-apply':
+    case 'stash-pop':
+    case 'stash-drop': {
+      const verb = action.kind.slice('stash-'.length);
+      const ref = shellQuote(action.stash.ref);
+      // The list moves when a stash is added or dropped elsewhere; the one meant must still be there.
+      return `if [ "$(g rev-parse -q --verify ${ref} 2>/dev/null)" = ${shellQuote(action.stash.hash)} ]; then g stash ${verb} -q ${ref}; else ${fail(
+        'The stashes have changed since they were listed. Look again and retry.',
+      )}; fi`;
+    }
+    case 'continue':
+      switch (action.operation) {
+        case 'merge':
+          return 'g commit -q --no-edit';
+        case 'bisect':
+          return fail('A bisect is finished with Reset.');
+        default:
+          return `g ${action.operation} --continue`;
+      }
+    case 'abort':
+      return action.operation === 'bisect' ? 'g bisect reset' : `g ${action.operation} --abort`;
+  }
+}
+
+/**
+ * Runs an action in the repository at `root`, then reads `folders` as
+ * {@link gitStatusScript} does. What the action prints is kept apart, each
+ * line behind a `|`, so nothing it says is taken for a marker.
+ */
+export function gitActionScript(root: string, action: SourceControlAction, folders: readonly string[]): string {
+  const top = shellQuote(root);
+  const calls = folders.map((folder) => `mxg_folder ${shellQuote(folder)}\n`).join('');
+  return `${PRELUDE}${ACTION_ENV}${STATUS_FUNCTIONS}(
+cd ${top} 2>/dev/null && [ "$(g rev-parse --show-toplevel 2>/dev/null)" = ${top} ] || { mxg action-gone; exit 0; }
+out=$( { ${actionCommands(action)}
+} </dev/null 2>&1 )
+code=$?
+mxg action-exit; printf '%s\\n' "$code"
+mxg action-output; printf '%s\\n' "$out" | tail -n ${ACTION_OUTPUT_LINES} | sed 's/^/|/'
+)
+${calls}mxg end
+`;
+}
+
+/** What {@link gitActionScript} printed: how the action went, and the folders after it. */
+export function parseGitAction(output: string, timeoutMessage: string): SourceControlActionResponse {
+  const parts = sections(output);
+  const status = parseGitStatus(output);
+  if (status.status === 'no-git') return { ok: false, output: 'git is not installed there.', status };
+  // Nothing ran, so the view keeps what it last read.
+  if (status.status !== 'ok') return { ok: false, output: status.message };
+  if (parts.some((part) => part.name === 'action-gone')) {
+    return { ok: false, output: 'The repository is no longer there.', status };
+  }
+  const exit = parts.filter((part) => part.name === 'action-exit').at(-1);
+  const said = parts
+    .filter((part) => part.name === 'action-output')
+    .at(-1)
+    ?.lines.filter((line) => line.startsWith('|'))
+    .map((line) => line.slice(1))
+    .join('\n')
+    .replace(/^\s+|\s+$/g, '');
+  if (!exit) return { ok: false, output: said || timeoutMessage };
+  const code = Number(nonEmpty(exit.lines)[0]);
+  const finished = parts.some((part) => part.name === 'end');
+  return {
+    ok: code === 0,
+    output: said ?? '',
+    ...(finished ? { status } : {}),
+  };
 }
 
 /** Revision syntax for one file: `HEAD:path`, `:path` for the index. */

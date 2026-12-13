@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import type { GitFileChange, SessionProfile } from '@muxus/shared';
 import {
+  canDiscard,
+  canStage,
+  canUnstage,
+  changePaths,
+  commitPlan,
+  discardAction,
+  discardQuestion,
+  gitOutputSummary,
+  syncPlan,
   changeGroups,
   commitAge,
   commitDiff,
@@ -196,5 +205,91 @@ describe('comparisons as editor tabs', () => {
     expect(parseDiffTabPath('/srv/app/src/app.ts')).toBeUndefined();
     expect(parseDiffTabPath('C:\\Users\\me\\app.ts')).toBeUndefined();
     expect(parseDiffTabPath('git-diff:{broken')).toBeUndefined();
+  });
+});
+
+describe('source control actions', () => {
+  const modified: GitFileChange = { path: 'src/a.ts', area: 'unstaged', kind: 'modified' };
+  const staged: GitFileChange = { path: 'src/a.ts', area: 'staged', kind: 'modified' };
+  const renamed: GitFileChange = { path: 'b.ts', origPath: 'a.ts', area: 'staged', kind: 'renamed' };
+  const fresh: GitFileChange = { path: 'new.txt', area: 'untracked', kind: 'untracked' };
+  const folder: GitFileChange = { path: 'build/', area: 'untracked', kind: 'untracked' };
+  const conflict: GitFileChange = { path: 'c.ts', area: 'conflict', kind: 'conflict' };
+  const submodule: GitFileChange = { path: 'vendor/lib', area: 'unstaged', kind: 'modified', submodule: true };
+
+  it('offers each change what can be done to it', () => {
+    expect([modified, staged, fresh, conflict].map(canStage)).toEqual([true, false, true, true]);
+    expect([modified, staged, fresh, conflict].map(canUnstage)).toEqual([false, true, false, false]);
+    expect([modified, staged, fresh, conflict, submodule].map(canDiscard)).toEqual([true, false, true, false, false]);
+  });
+
+  it('names a rename by both its paths', () => {
+    expect(changePaths([renamed, staged])).toEqual(['b.ts', 'a.ts', 'src/a.ts']);
+  });
+
+  it('splits a discard into files restored and files deleted', () => {
+    expect(discardAction([modified, fresh, folder])).toEqual({
+      kind: 'discard',
+      tracked: ['src/a.ts'],
+      untracked: ['new.txt', 'build/'],
+    });
+  });
+
+  it('says what a discard will do before it is done', () => {
+    expect(discardQuestion([fresh])).toMatchObject({ title: 'Delete “new.txt”?', confirmLabel: 'Delete file' });
+    expect(discardQuestion([folder])).toMatchObject({ title: 'Delete the folder “build/”?' });
+    expect(discardQuestion([modified])).toMatchObject({ title: 'Discard the changes to “a.ts”?' });
+    expect(discardQuestion([modified, fresh, folder])).toMatchObject({
+      title: 'Discard 3 changes?',
+      description: expect.stringContaining('2 files git does not track are deleted'),
+    });
+  });
+
+  it('commits what is staged, or every change when nothing is', () => {
+    expect(commitPlan({ changes: [staged, fresh] }, 'msg')).toMatchObject({ all: false, label: 'Commit', disabled: false });
+    expect(commitPlan({ changes: [modified, fresh] }, 'msg')).toMatchObject({ all: true, label: 'Commit all' });
+    expect(commitPlan({ changes: [staged] }, '  ')).toMatchObject({ disabled: false, needsMessage: true });
+    expect(commitPlan({ changes: [staged, conflict], operation: 'merge' }, 'msg')).toMatchObject({ disabled: true });
+    // A merge brings its own message.
+    expect(commitPlan({ changes: [staged], operation: 'merge' }, '')).toMatchObject({
+      disabled: false,
+      needsMessage: false,
+      all: false,
+    });
+  });
+
+  it('publishes a branch without upstream, and syncs one that has one', () => {
+    const remotes = [{ name: 'origin', url: 'x' }];
+    expect(syncPlan({ head: { branch: 'feat' }, remotes }, 'origin')).toMatchObject({
+      label: 'Publish branch',
+      action: { kind: 'push', remote: 'origin' },
+    });
+    expect(syncPlan({ head: { branch: 'feat' }, remotes: [] }, undefined)).toBeUndefined();
+    const tracked = { branch: 'main', upstream: 'origin/main' };
+    expect(syncPlan({ head: { ...tracked, ahead: 2, behind: 0 }, remotes }, 'origin')).toMatchObject({
+      label: 'Push ↑2',
+      action: { kind: 'push' },
+    });
+    expect(syncPlan({ head: { ...tracked, ahead: 0, behind: 1 }, remotes }, 'origin')).toMatchObject({
+      action: { kind: 'pull' },
+    });
+    expect(syncPlan({ head: { ...tracked, ahead: 1, behind: 1 }, remotes }, 'origin')).toMatchObject({
+      label: 'Sync ↓1 ↑1',
+      action: { kind: 'sync' },
+    });
+    expect(syncPlan({ head: { ...tracked, ahead: 0, behind: 0 }, remotes }, 'origin')).toBeUndefined();
+    expect(syncPlan({ head: { oid: 'abc' }, remotes }, 'origin')).toBeUndefined();
+  });
+
+  it('finds the line of git output that says what went wrong', () => {
+    expect(
+      gitOutputSummary(
+        'To github.com:me/repo.git\n ! [rejected]        main -> main (fetch first)\nerror: failed to push some refs\nhint: Updates were rejected',
+      ),
+    ).toBe('failed to push some refs');
+    expect(gitOutputSummary('hint: something\nnothing to commit, working tree clean')).toBe(
+      'nothing to commit, working tree clean',
+    );
+    expect(gitOutputSummary('')).toBe('');
   });
 });

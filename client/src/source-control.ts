@@ -4,7 +4,9 @@ import {
   type GitChangeKind,
   type GitFileChange,
   type GitFileVersion,
+  type GitOperation,
   type GitRepository,
+  type SourceControlAction,
   type SourceControlTarget,
 } from '@muxus/shared';
 import type { SessionProfile } from '@muxus/shared';
@@ -463,4 +465,253 @@ export function parseDiffTabPath(path: string): DiffTab | undefined {
 /** The file a comparison shows, for its icon: the changed side, else the one before. */
 export function diffTabFile(tab: DiffTab): string {
   return tab.request.modified?.path ?? tab.request.original?.path ?? '';
+}
+
+// --- actions ---------------------------------------------------------------
+
+/** A change that `+` takes into the index: one not staged, a new file, or a conflict to mark resolved. */
+export function canStage(change: Pick<GitFileChange, 'area'>): boolean {
+  return change.area === 'unstaged' || change.area === 'untracked' || change.area === 'conflict';
+}
+
+export function canUnstage(change: Pick<GitFileChange, 'area'>): boolean {
+  return change.area === 'staged';
+}
+
+/** A change that can be thrown away: one not staged, or a file git does not track. A submodule is its own repository. */
+export function canDiscard(change: Pick<GitFileChange, 'area' | 'submodule'>): boolean {
+  return (change.area === 'unstaged' || change.area === 'untracked') && !change.submodule;
+}
+
+/** The paths an action on these changes names: a rename by both its names, so it moves as one. */
+export function changePaths(changes: readonly Pick<GitFileChange, 'path' | 'origPath'>[]): string[] {
+  const paths = changes.flatMap((change) => (change.origPath ? [change.path, change.origPath] : [change.path]));
+  return [...new Set(paths)];
+}
+
+/** Throwing changes away: tracked files back to what is staged, untracked ones deleted. */
+export function discardAction(changes: readonly GitFileChange[]): Extract<SourceControlAction, { kind: 'discard' }> {
+  const of = (area: GitChangeArea) => changePaths(changes.filter((change) => change.area === area));
+  return { kind: 'discard', tracked: of('unstaged'), untracked: of('untracked') };
+}
+
+/** What discarding these changes will do, asked before it is done. */
+export function discardQuestion(changes: readonly GitFileChange[]): {
+  title: string;
+  description: string;
+  confirmLabel: string;
+} {
+  const tracked = changes.filter((change) => change.area === 'unstaged');
+  const untracked = changes.filter((change) => change.area === 'untracked');
+  const lost = 'This cannot be undone.';
+  if (changes.length === 1) {
+    const change = changes[0]!;
+    const { name } = splitChangePath(change.path);
+    if (change.area === 'untracked') {
+      return change.path.endsWith('/')
+        ? {
+            title: `Delete the folder “${name}”?`,
+            description: `git does not track it, so it is deleted with everything in it. ${lost}`,
+            confirmLabel: 'Delete folder',
+          }
+        : {
+            title: `Delete “${name}”?`,
+            description: `git does not track it, so it is deleted. ${lost}`,
+            confirmLabel: 'Delete file',
+          };
+    }
+    return {
+      title: `Discard the changes to “${name}”?`,
+      description:
+        change.kind === 'deleted'
+          ? 'The file is brought back as it is staged, or as it was in the last commit.'
+          : `It goes back to what is staged, or to the last commit. ${lost}`,
+      confirmLabel: change.kind === 'deleted' ? 'Restore file' : 'Discard changes',
+    };
+  }
+  const parts = [
+    tracked.length > 0
+      ? `${count(tracked.length, 'file')} ${tracked.length === 1 ? 'goes' : 'go'} back to what is staged, or to the last commit.`
+      : '',
+    untracked.length > 0
+      ? `${count(untracked.length, 'file')} git does not track ${untracked.length === 1 ? 'is' : 'are'} deleted.`
+      : '',
+  ].filter(Boolean);
+  return {
+    title: `Discard ${count(changes.length, 'change')}?`,
+    description: `${parts.join(' ')} ${lost}`,
+    confirmLabel: 'Discard all',
+  };
+}
+
+function count(n: number, noun: string): string {
+  return `${n} ${noun}${n === 1 ? '' : 's'}`;
+}
+
+/**
+ * What the commit button does: commit what is staged, or, with nothing
+ * staged, every change. It stays clickable without a message, which it then
+ * asks for.
+ */
+export function commitPlan(
+  repo: Pick<GitRepository, 'changes' | 'operation'>,
+  message: string,
+): { all: boolean; label: string; disabled: boolean; needsMessage: boolean; hint: string } {
+  const staged = repo.changes.some((change) => change.area === 'staged');
+  const changed = repo.changes.some((change) => change.area !== 'conflict');
+  const conflicts = repo.changes.some((change) => change.area === 'conflict');
+  // A merge, cherry-pick or revert brings its own message, which an empty box keeps.
+  const ownMessage = repo.operation === 'merge' || repo.operation === 'cherry-pick' || repo.operation === 'revert';
+  const all = !staged && changed && !ownMessage;
+  const empty = message.trim() === '';
+  const hint = conflicts
+    ? 'Resolve the conflicts and stage the files first.'
+    : !staged && !changed && !ownMessage
+      ? 'There is nothing to commit.'
+      : all
+        ? 'Nothing is staged: every change is staged and committed, files git does not track included.'
+        : 'Commit the staged changes.';
+  return {
+    all,
+    label: all ? 'Commit all' : 'Commit',
+    disabled: conflicts || (!staged && !changed && !ownMessage),
+    needsMessage: empty && !ownMessage,
+    hint,
+  };
+}
+
+/** The button a clean repository shows: bring its branch and upstream together. */
+export function syncPlan(
+  repo: Pick<GitRepository, 'head' | 'remotes'>,
+  remote: string | undefined,
+): { action: SourceControlAction; label: string; hint: string } | undefined {
+  const { head } = repo;
+  if (!head.branch) return undefined;
+  if (!head.upstream) {
+    return remote
+      ? {
+          action: { kind: 'push', remote },
+          label: 'Publish branch',
+          hint: `Push ${head.branch} to ${remote} and track it there.`,
+        }
+      : undefined;
+  }
+  const ahead = head.ahead ?? 0;
+  const behind = head.behind ?? 0;
+  if (ahead > 0 && behind > 0) {
+    return {
+      action: { kind: 'sync' },
+      label: `Sync ↓${behind} ↑${ahead}`,
+      hint: `Pull ${count(behind, 'commit')} from ${head.upstream}, then push ${count(ahead, 'commit')}.`,
+    };
+  }
+  if (ahead > 0) {
+    return {
+      action: { kind: 'push' },
+      label: `Push ↑${ahead}`,
+      hint: `Push ${count(ahead, 'commit')} to ${head.upstream}.`,
+    };
+  }
+  if (behind > 0) {
+    return {
+      action: { kind: 'pull' },
+      label: `Pull ↓${behind}`,
+      hint: `Pull ${count(behind, 'commit')} from ${head.upstream}.`,
+    };
+  }
+  return undefined;
+}
+
+/** What is said while an action that takes a while runs; quick ones say nothing. */
+export function actionProgress(action: SourceControlAction): string | undefined {
+  switch (action.kind) {
+    case 'commit':
+      return action.push ? 'Committing and pushing…' : 'Committing…';
+    case 'fetch':
+      return 'Fetching…';
+    case 'pull':
+      return 'Pulling…';
+    case 'push':
+      return 'Pushing…';
+    case 'sync':
+      return 'Syncing…';
+    case 'continue':
+      return 'Continuing…';
+    default:
+      return undefined;
+  }
+}
+
+const ACTION_NAMES: Record<SourceControlAction['kind'], string> = {
+  stage: 'Stage',
+  unstage: 'Unstage',
+  discard: 'Discard',
+  commit: 'Commit',
+  'undo-commit': 'Undo commit',
+  fetch: 'Fetch',
+  pull: 'Pull',
+  push: 'Push',
+  sync: 'Sync',
+  stash: 'Stash',
+  'stash-apply': 'Apply stash',
+  'stash-pop': 'Pop stash',
+  'stash-drop': 'Drop stash',
+  continue: 'Continue',
+  abort: 'Abort',
+};
+
+/** `Push failed`, said above what git answered. */
+export function actionFailure(action: SourceControlAction): string {
+  return `${ACTION_NAMES[action.kind]} failed`;
+}
+
+/** What a network action did, said once it is done; local ones show for themselves. */
+export function actionSuccess(action: SourceControlAction, branch: string | undefined): string | undefined {
+  const on = branch ? ` ${branch}` : '';
+  switch (action.kind) {
+    case 'fetch':
+      return 'Fetched.';
+    case 'pull':
+      return `Pulled${on}.`;
+    case 'push':
+      return action.remote ? `Published${on} to ${action.remote}.` : `Pushed${on}.`;
+    case 'sync':
+      return `Synced${on}.`;
+    case 'commit':
+      return action.push ? `Committed and pushed${on}.` : undefined;
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * The line of git's answer that says what went wrong: its first `error:` or
+ * `fatal:`, else its first line that is not a hint.
+ */
+export function gitOutputSummary(output: string): string {
+  const lines = output
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const reason =
+    lines.find((line) => /^(fatal|error):/i.test(line)) ??
+    lines.find((line) => !/^hint:/i.test(line)) ??
+    '';
+  return reason.replace(/^(fatal|error):\s*/i, '');
+}
+
+/** What finishes or abandons the operation under way. */
+export function operationActions(operation: GitOperation): { continue?: string; abort: string } {
+  switch (operation) {
+    case 'merge':
+      return { abort: 'Abort merge' };
+    case 'rebase':
+      return { continue: 'Continue', abort: 'Abort rebase' };
+    case 'cherry-pick':
+      return { continue: 'Continue', abort: 'Abort' };
+    case 'revert':
+      return { continue: 'Continue', abort: 'Abort' };
+    case 'bisect':
+      return { abort: 'Reset' };
+  }
 }

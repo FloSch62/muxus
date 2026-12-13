@@ -1,7 +1,7 @@
 /**
  * Source control: the git repositories that the folders open in a window's
- * sessions belong to, read on the computer or the host each folder is on.
- * Reading only: nothing here changes a repository.
+ * sessions belong to, read on the computer or the host each folder is on,
+ * and what the view does to them: stage, discard, commit, push, stash.
  */
 
 /** Where a folder is: this computer, or the far end of a live SSH connection. */
@@ -156,6 +156,82 @@ export interface SourceControlCommitResponse {
   parent?: string;
   files: GitFileChange[];
   truncated?: boolean;
+}
+
+/** A stash as an action names it: its place in the list, and the commit that must still be there. */
+export interface GitStashRef {
+  ref: string;
+  hash: string;
+}
+
+/**
+ * Something the view does to a repository. Paths are relative to its root,
+ * as the status lists them; `'all'` is every change git sees, listed or not.
+ */
+export type SourceControlAction =
+  /** Into the index: changes, new files, deletions, and conflicts marked resolved. */
+  | { kind: 'stage'; paths: string[] | 'all' }
+  | { kind: 'unstage'; paths: string[] | 'all' }
+  /**
+   * Back to what is staged, else the last commit, for `tracked`; `untracked`
+   * files and folders are deleted. Either may be empty.
+   */
+  | { kind: 'discard'; tracked: string[] | 'all'; untracked: string[] | 'all' }
+  | {
+      kind: 'commit';
+      /** Empty keeps the message there is: the commit amended, or a merge's. */
+      message: string;
+      /** Stage every change first, untracked files included. */
+      all?: boolean;
+      amend?: boolean;
+      /** Push once it is made. */
+      push?: boolean;
+      /** Where a branch without an upstream is published by that push. */
+      remote?: string;
+    }
+  /** The last commit taken back, its changes left staged. */
+  | { kind: 'undo-commit' }
+  | { kind: 'fetch' }
+  | { kind: 'pull' }
+  /** A branch without an upstream is published to `remote` and tracks it from then on. */
+  | { kind: 'push'; remote?: string }
+  /** Pull, then push. */
+  | { kind: 'sync' }
+  | { kind: 'stash'; untracked?: boolean; message?: string }
+  | { kind: 'stash-apply' | 'stash-pop' | 'stash-drop'; stash: GitStashRef }
+  /** Finish what is under way: a commit for a merge, `--continue` for the rest. */
+  | { kind: 'continue'; operation: GitOperation }
+  | { kind: 'abort'; operation: GitOperation };
+
+export type SourceControlActionKind = SourceControlAction['kind'];
+
+export interface SourceControlActionRequest {
+  target: SourceControlTarget;
+  root: string;
+  action: SourceControlAction;
+  /** The folders the view shows, read again once the action is done. */
+  folders: string[];
+}
+
+export interface SourceControlActionResponse {
+  ok: boolean;
+  /** What git said, its last lines; for a failure, why. */
+  output: string;
+  /** The folders as they are now; absent when the action did not finish. */
+  status?: SourceControlStatusResponse;
+}
+
+/** The longest commit message taken. */
+export const MAX_COMMIT_MESSAGE_LENGTH = 64 * 1024;
+
+/** A remote's name as git allows it, and nothing a shell or git could take for an option. */
+export function isGitRemoteName(name: string): boolean {
+  return /^[A-Za-z0-9_][A-Za-z0-9._/-]{0,199}$/.test(name) && !name.includes('..');
+}
+
+/** `stash@{n}`, the only stash names an action takes. */
+export function isGitStashRef(ref: string): boolean {
+  return /^stash@\{\d{1,6}\}$/.test(ref);
 }
 
 /** Files above this size are not compared, as the editor refuses larger ones. */

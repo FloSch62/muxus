@@ -263,7 +263,7 @@ export interface SystemOpenSshConnection extends SftpConnection {
   /** Whether scripts may run here; automatic readings ask first, as they do on a built-in connection. */
   runsCommands(): Promise<boolean>;
   /** Feed a script to the host's sh over the shared login and return what it prints. */
-  runScript: (script: string) => Promise<string>;
+  runScript: (script: string, timeoutMs?: number) => Promise<string>;
 }
 
 export interface SystemOpenSshLease {
@@ -316,7 +316,7 @@ export class SystemOpenSshSession implements TerminalTransport {
       muxKey: systemOpenSshMuxKey(profile),
       sftp: () => this.sftp(),
       runsCommands: () => this.runsCommands(),
-      runScript: (script) => this.runScript(script),
+      runScript: (script, timeoutMs) => this.runScript(script, timeoutMs),
       onClose: (listener) => {
         if (this.finished) {
           queueMicrotask(() => listener());
@@ -563,14 +563,14 @@ export class SystemOpenSshSession implements TerminalTransport {
     return pending;
   }
 
-  private async runScript(script: string): Promise<string> {
+  private async runScript(script: string, timeoutMs = SCRIPT_TIMEOUT_MS): Promise<string> {
     const { controlPath } = this;
     if (!controlPath) throw new Error('Commands are not available for this session.');
     await this.waitForLogin(controlPath);
     const { code, stdout, stderr } = await this.runJob(
       scriptSshArgs(this.profile, controlPath),
       script,
-      SCRIPT_TIMEOUT_MS,
+      timeoutMs,
     );
     if (code === SSH_OWN_FAILURE) throw new Error(stderr || 'ssh could not run the command.');
     return stdout;
