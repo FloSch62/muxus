@@ -822,22 +822,30 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
     term.loadAddon(fit);
     term.loadAddon(new Unicode11Addon());
     term.unicode.activeVersion = '11';
-    term.loadAddon(
-      new WebLinksAddon((event, uri) =>
-        openTerminalWebLink(
-          event,
-          uri,
-          () =>
-            terminalFileLinkActivationForPlatform(
-              usePrefsStore.getState().terminalFileLinkActivation,
-              IS_MAC,
-            ),
-          () => term.clearSelection(),
-          // As the tab is connected when the link is clicked, not when the terminal was made.
-          () => linkConnectionOf(useTabsStore.getState().tabs.find((candidate) => candidate.id === tab.id)),
-        ),
-      ),
-    );
+    const openWebLink = (event: MouseEvent, uri: string) =>
+      openTerminalWebLink(
+        event,
+        uri,
+        () =>
+          terminalFileLinkActivationForPlatform(
+            usePrefsStore.getState().terminalFileLinkActivation,
+            IS_MAC,
+          ),
+        () => term.clearSelection(),
+        // As the tab is connected when the link is clicked, not when the terminal was made.
+        () => linkConnectionOf(useTabsStore.getState().tabs.find((candidate) => candidate.id === tab.id)),
+      );
+    term.loadAddon(new WebLinksAddon(openWebLink));
+    // Links a program marks itself (OSC 8 hyperlinks) open the same way.
+    // xterm's own handler asks first and then opens an empty window to send
+    // on, which the desktop app refuses, so nothing opened. Their text need
+    // not show where they lead, so the address shows while the pointer is
+    // on one.
+    term.options.linkHandler = {
+      activate: openWebLink,
+      hover: (_event, uri) => term.element?.setAttribute('title', uri),
+      leave: () => term.element?.removeAttribute('title'),
+    };
     // xterm 6.1 streams Kitty APC payloads straight into ImageAddon's WASM
     // base64 decoder. This also handles Sixel and iTerm2 inline images.
     const image = new ImageAddon({

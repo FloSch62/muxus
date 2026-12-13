@@ -173,7 +173,9 @@ from anywhere in the app.
 - **Right-click**: copy-selection-otherwise-paste (the terminal convention), always paste,
   or a context menu.
 - **Open terminal links**: choose Alt or direct left click on every platform, plus Ctrl on
-  Linux and Windows or Cmd on macOS. The gesture applies to both file paths and web URLs.
+  Linux and Windows or Cmd on macOS. The gesture applies to both file paths and web URLs,
+  and to web links a program marks itself (OSC 8 hyperlinks). Their text need not be the
+  address, so pointing at one shows where it leads.
   A web link to a far host's own port, such as `http://localhost:3000`, has that port
   [forwarded first](tunnels.md#links-a-server-prints).
   Alt + left click is the default so ordinary clicks and double-clicks remain available for
