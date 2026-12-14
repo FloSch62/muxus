@@ -20,6 +20,30 @@ beforeEach(() => {
 });
 
 describe('hosts dropped on a pane', () => {
+  it('opens a host beside a background tab without disturbing the current split', () => {
+    const store = useTabsStore.getState;
+    store().setGrouped(true);
+    try {
+      const background = store().open({ kind: 'local' }, 'Logs');
+      const a = store().open({ kind: 'local' }, 'One');
+      const b = store().open({ kind: 'local' }, 'Two');
+      store().showBeside(b, 'down', a);
+      const firstSplit = store().root;
+      const router = { kind: 'ssh', entry: { alias: 'router' } as SshHostEntry } as const;
+      useHostDragStore.getState().setSource({
+        kind: 'host', hosts: [{ hostKey: managedHostKey(router), parentKey: '' }],
+      });
+      openDraggedHosts(store().activePaneId, [router], background);
+      const last = store().tabs.at(-1)!;
+      expect(last.title).toBe('router');
+      expect(panesInOrder(store().root).map((pane) => pane.activeTabId)).toEqual([background, last.id]);
+      store().activate(a);
+      expect(store().root).toEqual(firstSplit);
+    } finally {
+      store().setGrouped(false);
+    }
+  });
+
   it('open in that pane and end tiling, leaving the grid as it is', () => {
     for (const title of ['One', 'Two', 'Three']) {
       useTabsStore.getState().open({ kind: 'local' }, title);

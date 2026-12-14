@@ -126,6 +126,103 @@ export function flattenPaneLayout(root: PaneNode): FlatPaneLayout {
   return result;
 }
 
+/** The side of a rectangle a point is nearest to, in the rectangle's own proportions. */
+export function nearestEdge(rect: LayoutRect, x: number, y: number): PaneDirection {
+  const across = rect.width > 0 ? (x - rect.x) / rect.width : 0.5;
+  const down = rect.height > 0 ? (y - rect.y) / rect.height : 0.5;
+  const sides: [PaneDirection, number][] = [
+    ['right', 1 - across],
+    ['left', across],
+    ['down', 1 - down],
+    ['up', down],
+  ];
+  return sides.reduce((nearest, side) => (side[1] < nearest[1] ? side : nearest))[0];
+}
+
+/** The half of a rectangle that a pane added on that side takes. */
+export function halfRect(rect: LayoutRect, direction: PaneDirection): LayoutRect {
+  if (splitAxis(direction) === 'horizontal') {
+    const width = rect.width / 2;
+    return { ...rect, width, x: direction === 'left' ? rect.x : rect.x + width };
+  }
+  const height = rect.height / 2;
+  return { ...rect, height, y: direction === 'up' ? rect.y : rect.y + height };
+}
+
+/** Where something dragged over the canvas lands. Each place is drawn as the room it would take. */
+export type DropZone =
+  /** Along a whole side of the canvas, beside everything on screen. */
+  | { kind: 'edge'; direction: PaneDirection; rect: LayoutRect }
+  /** On a side of one pane: the two share its room. */
+  | { kind: 'side'; paneId: string; direction: PaneDirection; rect: LayoutRect }
+  /** On the pane itself: in its place. */
+  | { kind: 'center'; paneId: string; rect: LayoutRect };
+
+/** How many panes stand side by side along a side of the canvas: columns for left and right, rows for up and down. */
+function tracks(root: PaneNode, axis: SplitNode['direction']): number {
+  return root.type === 'split' && root.direction === axis
+    ? tracks(root.children[0], axis) + tracks(root.children[1], axis)
+    : 1;
+}
+
+/** The share of the canvas a pane takes along a whole side of it: that of one more column or row. */
+export function edgeShare(root: PaneNode, direction: PaneDirection): number {
+  return 1 / (tracks(root, splitAxis(direction)) + 1);
+}
+
+export function edgeRect(root: PaneNode, direction: PaneDirection): LayoutRect {
+  const share = edgeShare(root, direction);
+  const across = splitAxis(direction) === 'horizontal';
+  return {
+    x: direction === 'right' ? 1 - share : 0,
+    y: direction === 'down' ? 1 - share : 0,
+    width: across ? share : 1,
+    height: across ? 1 : share,
+  };
+}
+
+/**
+ * The place a point of the canvas stands for. The middle of a pane is the
+ * pane itself, the rest of it is its nearest side, and a band along the
+ * canvas's own border is that side of the whole canvas. `margin` is the width
+ * of that band, in the canvas's own proportions.
+ */
+export function dropZoneAt(
+  root: PaneNode,
+  x: number,
+  y: number,
+  margin?: { x: number; y: number },
+  heading?: string,
+): DropZone | undefined {
+  const { panes } = flattenPaneLayout(root);
+  if (heading) {
+    const target = panes.find(({ pane }) => pane.id === heading);
+    if (target) return { kind: 'center', paneId: heading, rect: target.rect };
+  }
+  if (margin && panes.length > 1) {
+    const borders: [PaneDirection, number][] = [
+      ['left', x / margin.x],
+      ['right', (1 - x) / margin.x],
+      ['up', y / margin.y],
+      ['down', (1 - y) / margin.y],
+    ];
+    const [direction, distance] = borders.reduce((nearest, side) => (side[1] < nearest[1] ? side : nearest));
+    if (distance < 1) {
+      return { kind: 'edge', direction, rect: edgeRect(root, direction) };
+    }
+  }
+  const entry = panes.find(
+    ({ rect }) => x >= rect.x && x <= rect.x + rect.width && y >= rect.y && y <= rect.y + rect.height,
+  );
+  if (!entry) return undefined;
+  const { rect, pane } = entry;
+  const across = rect.width > 0 ? (x - rect.x) / rect.width : 0.5;
+  const down = rect.height > 0 ? (y - rect.y) / rect.height : 0.5;
+  if (Math.abs(across - 0.5) < 0.25 && Math.abs(down - 0.5) < 0.25) return { kind: 'center', paneId: pane.id, rect };
+  const direction = nearestEdge(rect, x, y);
+  return { kind: 'side', paneId: pane.id, direction, rect: halfRect(rect, direction) };
+}
+
 export function findPane(root: PaneNode, paneId: string): PaneLeaf | undefined {
   if (root.type === 'pane') return root.id === paneId ? root : undefined;
   return findPane(root.children[0], paneId) ?? findPane(root.children[1], paneId);

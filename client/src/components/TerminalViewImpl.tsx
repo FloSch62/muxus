@@ -2210,7 +2210,22 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
           '& .xterm': { height: '100%', p: '8px 6px 6px 10px' },
           // xterm.css defaults the viewport to #000, which shows through the
           // .xterm padding as a black ring around the canvas.
-          '& .xterm .xterm-viewport': { backgroundColor: 'transparent' },
+          '& .xterm .xterm-viewport': {
+            backgroundColor: 'transparent',
+            // xterm scrolls with a scrollbar of its own. Its stylesheet still asks
+            // the browser for one here, which never moves and shows as an empty
+            // track with arrow buttons on Linux and Windows.
+            scrollbarWidth: 'none',
+            '&::-webkit-scrollbar': { display: 'none' },
+          },
+          // The slider fills the 14px the marks beside it need. Draw it as the
+          // slim rounded thumb every other list of the app scrolls with.
+          '& .xterm .xterm-scrollable-element > .xterm-scrollbar > .xterm-slider': {
+            boxSizing: 'border-box',
+            border: '4px solid transparent',
+            borderRadius: '7px',
+            backgroundClip: 'padding-box',
+          },
           // The DOM renderer lets each row overflow vertically (inline style),
           // but the box-drawing face overshoots the cell so lines meet at any
           // line height and relies on the row cutting that off. Without the

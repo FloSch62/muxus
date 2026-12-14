@@ -4,6 +4,7 @@ import ListItemButton from '@mui/material/ListItemButton';
 import CloseIcon from '@mui/icons-material/Close';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import { sessionServer, type SessionServer } from '@muxus/shared';
+import { beginSessionDrag, endSessionDrag } from '../../canvas-drop.js';
 import type { VisibleNode } from '../../host-tree.js';
 import { loadTerminalViewImpl } from '../../lazy-features.js';
 import { rexMostUrgent, rexStatusHint, rexStatusLabel, rexWhereabouts, serverName } from '../../rex-sessions.js';
@@ -11,10 +12,11 @@ import type { HostSessionRow, SessionNode } from '../../sidebar-sessions.js';
 import type { SidebarOpenGesture } from '../../state/prefs.js';
 import { useRexHostsStore } from '../../state/rex-hosts.js';
 import { useSessionDragStore } from '../../state/session-drag.js';
-import type { TabStatus } from '../../state/tabs.js';
+import { isOnScreen, useTabsStore, type TabStatus } from '../../state/tabs.js';
 import { statusTextColor } from '../../theme.js';
 import { EnvironmentLogo, rowMarkSize } from '../environments/environment-icons.js';
 import { RexStateIcon } from '../environments/RexStateIcon.js';
+import { tabDragHandlers } from '../tab-drag-handlers.js';
 import { clickOpensRow } from './row-clicks.js';
 import {
   RowAction,
@@ -141,6 +143,8 @@ export const SessionRow = memo(function SessionRow({
   const rexHost = data.kind === 'tab' ? undefined : data.host.key;
   const sessionId = data.kind === 'tab' ? undefined : data.session.id;
   const movable = !!onMove && data.kind === 'rex-session';
+  const transfer = useRef<ReturnType<typeof tabDragHandlers> | null>(null);
+  const openTab = data.kind === 'rex-session' ? data.tabIds[0] : data.tabId;
   const lastOfSession =
     data.kind === 'rex-session' ? !expanded : data.kind === 'rex-terminal' && row.posInSet === row.setSize;
   const dragged = useSessionDragStore(
@@ -231,19 +235,30 @@ export const SessionRow = memo(function SessionRow({
       aria-label={ariaLabel(node)}
       aria-current={data.current ? 'true' : undefined}
       aria-keyshortcuts={movable ? 'Alt+ArrowUp Alt+ArrowDown' : undefined}
-      draggable={movable || undefined}
-      onDragStart={
-        movable
-          ? (event: DragEvent<HTMLElement>) => {
-              // The tree drags hosts and folders; this one is the row's own.
-              event.stopPropagation();
-              event.dataTransfer.effectAllowed = 'move';
-              event.dataTransfer.setData('text/plain', node.label);
-              useSessionDragStore.getState().start({ host: rexHost!, session: sessionId! });
-            }
-          : undefined
-      }
-      onDragEnd={movable ? () => useSessionDragStore.getState().end() : undefined}
+      draggable
+      onDragStart={(event: DragEvent<HTMLElement>) => {
+        // Keep the session list's own reordering, and let an open row act as
+        // its tab when it leaves the list for the strip or a pane.
+        event.stopPropagation();
+        event.dataTransfer.effectAllowed = 'move';
+        if (movable) useSessionDragStore.getState().start({ host: rexHost!, session: sessionId! });
+        if (openTab) {
+          const state = useTabsStore.getState();
+          const group = data.kind === 'rex-session';
+          const tabId = group
+            ? data.tabIds.find((id) => id === state.activeId) ?? data.tabIds.find((id) => isOnScreen(state, id)) ?? openTab
+            : openTab;
+          const tab = state.tabs.find((item) => item.id === tabId);
+          if (!tab) return;
+          transfer.current = tabDragHandlers(tab);
+          transfer.current.onDragStart(event);
+        } else if (data.kind !== 'tab') beginSessionDrag(event.dataTransfer, data);
+      }}
+      onDragEnd={(event) => {
+        transfer.current?.onDragEnd(event);
+        transfer.current = null;
+        endSessionDrag();
+      }}
       onDragOver={sessionId ? dragOver : undefined}
       onDragLeave={
         sessionId

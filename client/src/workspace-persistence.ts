@@ -9,8 +9,8 @@ import { ApiError, apiFetch, authToken } from './api/http.js';
 import { useMultiExecStore } from './state/multi-exec.js';
 import { usePrefsStore } from './state/prefs.js';
 import { useTabsStore, type SessionTab } from './state/tabs.js';
-import { workspaceRoot, workspaceGroupFocus } from './state/tab-groups.js';
-import { serializeWorkspace, type PersistableTab } from './state/workspace-layout.js';
+import { layoutOf, workspaceRoot, workspaceGroupFocus } from './state/tab-groups.js';
+import { panesInOrder, serializeWorkspace, type PersistableTab } from './state/workspace-layout.js';
 import { useWorkspacesStore } from './state/workspaces.js';
 import { WorkspaceWindowSync } from './workspace-sync.js';
 import {
@@ -35,8 +35,25 @@ export type WorkspaceInitialSelection =
   | { kind: 'open'; id: string }
   | { kind: 'open-name'; name: string };
 
-function currentSnapshot(): WorkspaceSnapshot {
-  const { root, tabs, activePaneId, tiling, groups, stage } = useTabsStore.getState();
+function currentSnapshot(onlySplitOf?: string): WorkspaceSnapshot {
+  const state = useTabsStore.getState();
+  const { root, tiling } = state;
+  let { tabs, activePaneId, groups, stage, layouts } = state;
+  if (onlySplitOf) {
+    const split = layoutOf(layouts, onlySplitOf);
+    if (!groups || !split) throw new Error('This split is no longer available.');
+    const members = new Set(panesInOrder(split).map((pane) => pane.id));
+    tabs = tabs.filter((tab) => members.has(tab.id));
+    if (tabs.some((tab) => tab.newPane || (!tab.profile && !tab.view))) {
+      throw new Error('Choose a session for each pane before saving this split.');
+    }
+    groups = groups.filter((group) => members.has(group.key));
+    if (!tabs.some((tab) => tab.paneId === activePaneId)) {
+      activePaneId = tabs.find((tab) => tab.id === onlySplitOf)!.paneId;
+    }
+    stage = split;
+    layouts = [split];
+  }
   const sessionTabs = tabs.filter((tab): tab is SessionTab => tab.profile !== null);
   // The monitor is part of the layout too; a tab still choosing a session is not.
   const kept = tabs.flatMap((tab): PersistableTab[] =>
@@ -46,8 +63,8 @@ function currentSnapshot(): WorkspaceSnapshot {
         ? [{ id: tab.id, paneId: tab.paneId, title: tab.title, autoTitle: tab.autoTitle, view: tab.view, color: tab.color, pinned: tab.pinned }]
         : [],
   );
-  const layout = serializeWorkspace(groups ? workspaceRoot(groups, root, stage) : root, kept, activePaneId, tiling);
-  if (groups) layout.groupFocus = workspaceGroupFocus(groups, stage);
+  const layout = serializeWorkspace(groups ? workspaceRoot(groups, root, stage, layouts) : root, kept, activePaneId, tiling);
+  if (groups) layout.groupFocus = workspaceGroupFocus(groups, stage, tabs);
   const tabIds = new Set(sessionTabs.filter((tab) => !tab.tool).map((tab) => tab.id));
   const multiExecGroups = useMultiExecStore.getState().groups.flatMap((group) => {
     const ids = [...new Set(group.tabIds)].filter((id) => tabIds.has(id));
@@ -58,6 +75,14 @@ function currentSnapshot(): WorkspaceSnapshot {
     multiExecGroups,
     serialized: JSON.stringify({ layout, multiExecGroups }),
   };
+}
+
+function createWorkspaceCopy(name: string, { layout, multiExecGroups }: WorkspaceSnapshot) {
+  return apiFetch<WorkspaceRecord>('/api/workspaces', {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name: name.trim(), layout, multiExecGroups }),
+  });
 }
 
 /** Restores dial remote sessions too unless the preference turned that off. */
@@ -242,6 +267,15 @@ export class WorkspaceRuntime {
     this.sync.stop();
   }
 
+  /** A split is a copy. Keep autosave attached to the full window. */
+  async saveSplitAs(tabId: string, name: string): Promise<WorkspaceRecord> {
+    return this.withBusy(async () => {
+      const saved = await createWorkspaceCopy(name, currentSnapshot(tabId));
+      this.recordWorkspace(saved);
+      return saved;
+    });
+  }
+
   async saveAs(name: string): Promise<WorkspaceRecord> {
     return this.withBusy(async () => {
       const wasPaused = this.autoSavePaused;
@@ -249,15 +283,7 @@ export class WorkspaceRuntime {
       try {
         await this.flushNow();
         const snapshot = currentSnapshot();
-        const saved = await apiFetch<WorkspaceRecord>('/api/workspaces', {
-          method: 'PUT',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({
-            name: name.trim(),
-            layout: snapshot.layout,
-            multiExecGroups: snapshot.multiExecGroups,
-          }),
-        });
+        const saved = await createWorkspaceCopy(name, snapshot);
         const opened = await apiFetch<WorkspaceRecord>(
           `/api/workspaces/${encodeURIComponent(saved.id)}/open`,
           { method: 'POST' },
@@ -687,6 +713,7 @@ function runtime(): WorkspaceRuntime {
 }
 
 export const saveWorkspaceAs = (name: string) => runtime().saveAs(name);
+export const saveSplitAsWorkspace = (tabId: string, name: string) => runtime().saveSplitAs(tabId, name);
 export const saveWorkspace = () => runtime().save();
 export const renameWorkspace = (id: string, name: string) => runtime().rename(id, name);
 export const openWorkspace = (id: string) => runtime().open(id);

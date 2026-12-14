@@ -6,7 +6,7 @@ import {
   type TerminalTab,
   type TransferableTab,
 } from './state/tabs.js';
-import { findPane } from './state/workspace-layout.js';
+import { findPane, type PaneDirection } from './state/workspace-layout.js';
 import { showToast } from './state/toast.js';
 import { terminalHandle } from './terminal/terminal-registry.js';
 
@@ -215,11 +215,13 @@ export function completeTabTransfer(transferId: string): void {
   transferChannel()?.postMessage({ kind: 'complete', transferId } satisfies TransferMessage);
 }
 
+type TransferPlacement = 'before' | 'after' | { kind: 'center' } | { kind: 'side' | 'edge'; direction: PaneDirection };
+
 export function adoptTransferredTab(
   tab: TransferableTab,
   paneId: string,
   targetId?: string,
-  edge: 'before' | 'after' = 'after',
+  placement: TransferPlacement = 'after',
 ): boolean {
   const state = useTabsStore.getState();
   // A window shows each view of Muxus once: one arriving from another window
@@ -235,13 +237,28 @@ export function adoptTransferredTab(
     state.tabs.some((candidate) => candidate.id === tab.id) ||
     !findPane(state.root, paneId) ||
     (targetId !== undefined &&
-      !state.tabs.some((candidate) => candidate.id === targetId && candidate.paneId === paneId))
+      !state.tabs.some((candidate) => candidate.id === targetId && (state.groups || candidate.paneId === paneId)))
   ) {
     return false;
   }
-  const adopted = { ...tab, paneId } as TerminalTab;
-  // Dropped on a pane, the tab joins it: the layout is the user's from now on.
-  state.adoptTab(insertIntoPane(state.tabs, adopted, paneId, targetId, edge), tab.id);
+  if (state.groups) {
+    // Capture the destination before adoption brings the new tab to the front.
+    const target = targetId ?? findPane(state.root, paneId)?.activeTabId;
+    state.adoptTab([...state.tabs, { ...tab, paneId } as TerminalTab], tab.id);
+    const next = useTabsStore.getState();
+    if (typeof placement === 'string') {
+      if (targetId) next.reorderTab(tab.id, targetId, placement);
+    } else if (target) {
+      next.fillPane(tab.id, target, placement.kind === 'center' ? undefined : placement.direction, placement.kind === 'edge');
+    }
+    return true;
+  }
+  const destination = typeof placement !== 'string' && placement.kind === 'side'
+    ? state.split(paneId, placement.direction) : paneId;
+  if (!destination) return false;
+  const adopted = { ...tab, paneId: destination } as TerminalTab;
+  const edge = typeof placement === 'string' ? placement : 'after';
+  state.adoptTab(insertIntoPane(state.tabs, adopted, destination, targetId, edge), tab.id);
   return true;
 }
 
@@ -250,7 +267,7 @@ export async function receiveTabTransfer(
   transferId: string,
   paneId: string,
   targetId?: string,
-  edge: 'before' | 'after' = 'after',
+  placement: TransferPlacement = 'after',
 ): Promise<void> {
   const offered = await claimTabTransfer(transferId);
   if (!offered) {
@@ -274,7 +291,7 @@ export async function receiveTabTransfer(
         transferId: live ? transferId : undefined,
       }
     : { ...offered, transferId: undefined };
-  if (!adoptTransferredTab(incoming, paneId, targetId, edge)) {
+  if (!adoptTransferredTab(incoming, paneId, targetId, placement)) {
     transferChannel()?.postMessage({ kind: 'cancel', transferId } satisfies TransferMessage);
     showToast('warning', 'A tab with the same identity already exists in this window.');
     return;

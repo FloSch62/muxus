@@ -1,6 +1,6 @@
 import { isDesktopProfile, isManagementProfile, SESSION_SERVERS, type PaneTool, type SessionProfile } from '@muxus/shared';
-import { isEmptyTab, useTabsStore, type PaneDirection, type TerminalTab } from './state/tabs.js';
-import { groupKey, groupMembers, groupOf, keptSession, targetKey } from './state/tab-groups.js';
+import { isEmptyTab, isOnScreen, useTabsStore, type PaneDirection, type TerminalTab } from './state/tabs.js';
+import { groupKey, groupMates, keptSession, targetKey } from './state/tab-groups.js';
 import { canEndTabTerminal, rexSiblingProfile, sessionServersOf } from './rex-sessions.js';
 import { HOST_KIND_LABELS } from './hosts-table.js';
 import type { EnvironmentStatus } from './state/environments.js';
@@ -111,16 +111,17 @@ export interface PaneRequest {
 
 /**
  * Open the pane that asks what it should show. Beside a session it is a pane
- * of that session's group, which holds one such pane at a time; otherwise it
- * is the window's "New tab".
+ * on that side of it, and a host has one such pane at a time; otherwise it is
+ * the window's "New tab".
  */
 export function choosePane({ source, direction = 'right' }: PaneRequest): void {
   const state = useTabsStore.getState();
   const from = state.tabs.find((tab) => tab.id === source);
-  const group = state.groups && from?.profile ? groupOf(state.groups, from.paneId) : undefined;
-  if (from?.profile && group) {
-    const asking = groupMembers(group, state.tabs).find((tab) => tab.tool === 'new');
-    if (asking) state.activate(asking.id, { showSplits: true });
+  if (from?.profile && state.groups) {
+    const asking = groupMates(from, state.tabs).find((tab) => tab.tool === 'new');
+    // One that is already asking comes beside this tab, wherever it was left.
+    if (asking && !isOnScreen(state, asking.id)) state.showBeside(asking.id, direction, from.id);
+    else if (asking) state.activate(asking.id);
     else {
       state.openNewPane(
         { profile: hostProfile(from.profile), title: targetName(from), color: from.color },
@@ -133,6 +134,16 @@ export function choosePane({ source, direction = 'right' }: PaneRequest): void {
   const empty = state.tabs.find(isEmptyTab);
   if (empty) state.activate(empty.id);
   else state.openEmpty();
+}
+
+/** The tools a host's panes can show. Without file access only the ones that need none. */
+export function toolsOf(profile: SessionProfile, noFiles = false): Exclude<PaneTool, 'new'>[] {
+  if (profile.kind !== 'ssh' && profile.kind !== 'local') return [];
+  const list: Exclude<PaneTool, 'new'>[] = [];
+  if (!noFiles) list.push('files');
+  if (profile.kind === 'ssh') list.push('ports');
+  if (!noFiles) list.push('git', 'workloads', 'stats');
+  return list;
 }
 
 /** A serial console holds its port exclusively. Other profiles can open a second connection. */
@@ -168,14 +179,10 @@ export function openTool(
   const same = state.tabs.filter((item) => item.profile && targetKey(item.profile) === targetKey(host));
   const existing = same.find((item) => item.tool === tool);
   if (existing && (!split || tool === 'ports' || tool === 'stats' || tool === 'workloads')) {
-    if (replaceId) state.close(replaceId);
-    const group = state.groups && groupOf(state.groups, existing.paneId);
-    if (split && split.source !== existing.id && group) {
-      const source = state.tabs.find((item) => item.id === split.source);
-      if (source && state.groups && groupOf(state.groups, source.paneId) === group) {
-        state.activate(existing.id, { showSplits: true });
-        return;
-      }
+    if (replaceId) {
+      if (state.groups) state.showInPlace(existing.id, replaceId);
+      state.close(replaceId);
+    } else if (split && split.source !== existing.id && state.groups && !isOnScreen(state, existing.id)) {
       state.showBeside(existing.id, split.direction, split.source);
     }
     state.activate(existing.id);

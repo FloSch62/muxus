@@ -74,10 +74,11 @@ You can also use **Settings → Appearance → Layout**.
 
 | Action | How |
 | --- | --- |
-| Put two hosts side by side | Choose [Show tab groups](tabs-and-panes.md#comparing-hosts) and split the second group |
+| Put two hosts side by side | [Drag one tab onto the side of the other's pane](tabs-and-panes.md#comparing-hosts) |
 | Open another tool | Choose **Add pane to the right** or **Add pane below** |
 | Resize a split | Drag the divider. Double-click to even out the panes. |
-| Rearrange groups or panes | Open **Layout** |
+| Remove a pane and keep its tab | Drag its heading to the sidebar |
+| Rearrange panes or save the split as a workspace | Open **Layout** |
 | Rename a tab | Double-click its title |
 | Duplicate, flag, move or reconnect a tab | Right-click the tab |
 

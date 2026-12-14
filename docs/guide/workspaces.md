@@ -20,11 +20,16 @@ Click the workspace name in the top bar.
 
 | Choose | What happens |
 | --- | --- |
-| **Save as** | Give the current layout a new name |
+| **Save as** | Save all open tabs and splits under a new name |
 | **Save** | Replace the saved layout with the current one |
 | **Lock** | Keep the saved layout fixed until you choose **Save** or unlock it |
 | **Open** | Switch to another workspace |
 | **Startup workspace** | Choose the layout for new windows |
+
+To save a single split, choose **Layout → Save split as workspace…** or
+right-click one of its tabs. Give the copy a name and click **Save**.
+The copy keeps the panes in that split, their sizes and their positions.
+Your original workspace stays open.
 
 Muxus saves the active layout automatically, including when you switch or close
 the window. A locked workspace skips both automatic saves. Without a named
@@ -35,8 +40,8 @@ You can rename and delete workspaces in the same dialog.
 
 ## What restore does
 
-Muxus restores pane sizes, visible and background groups, tool types, selected
-tabs, titles and colours.
+Muxus restores pane sizes, splits (including background splits), standalone
+tabs, tool types, focus, titles and colours.
 
 | Tab | What returns |
 | --- | --- |

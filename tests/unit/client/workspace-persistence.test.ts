@@ -46,6 +46,45 @@ describe('workspace persistence', () => {
     vi.useRealTimers();
   });
 
+  it('saves just the requested split with its sizes, focus and input groups without switching workspaces', async () => {
+    const store = useTabsStore.getState;
+    store().setGrouped(true);
+    const runtime = new WorkspaceRuntime({ kind: 'blank' });
+    try {
+      const a = store().open({ kind: 'local' }, 'Logs');
+      const b = store().open({ kind: 'ssh', target: 'build' }, 'Build');
+      store().showBeside(b, 'down', a);
+      store().resizeSplit(store().root.id, 0.32);
+      const outside = store().open({ kind: 'local' }, 'Other');
+      useWorkspacesStore.setState({ activeId: 'original', activeName: 'Everything' });
+      useMultiExecStore.getState().saveGroup('All', [a, b, outside]);
+      useMultiExecStore.getState().saveGroup('Other', [a, outside]);
+      const fetchMock = vi.fn(async (_input: string, init: RequestInit) =>
+        json({ id: 'split-copy', ...JSON.parse(init.body as string) }));
+      vi.stubGlobal('fetch', fetchMock);
+      const saved = await runtime.saveSplitAs(b, '  Logs and build  ');
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(saved.name).toBe('Logs and build');
+      expect(saved.layout.root).toMatchObject({
+        type: 'split', direction: 'vertical', ratio: 0.32,
+        children: [{ tabs: [{ id: a }] }, { tabs: [{ id: b }] }],
+      });
+      expect(saved.layout.activePaneId).toBe(store().tabs.find((tab) => tab.id === b)!.paneId);
+      expect(saved.layout.groupFocus?.map((item) => item.tabId)).toEqual([a, b]);
+      expect(saved.multiExecGroups).toMatchObject([{ name: 'All', tabIds: [a, b] }]);
+      expect(useWorkspacesStore.getState()).toMatchObject({
+        activeId: 'original', workspaces: [{ id: 'split-copy' }],
+      });
+      expect(store().activeId).toBe(outside);
+      expect(store().tabs).toHaveLength(3);
+      await expect(runtime.saveSplitAs(outside, 'Missing')).rejects.toThrow('no longer available');
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    } finally {
+      runtime.stop();
+      store().setGrouped(false);
+    }
+  });
+
   it('keeps a secondary session window unsaved instead of loading the startup workspace', async () => {
     const sessionId = useTabsStore.getState().open({ kind: 'local' }, 'Independent shell');
     const fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {

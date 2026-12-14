@@ -1,4 +1,5 @@
 import { tabsInOrder, type SessionTab, type TerminalTab } from './state/tabs.js';
+import type { TabGroup } from './state/tab-groups.js';
 import type { PaneNode } from './state/workspace-layout.js';
 
 /**
@@ -22,8 +23,10 @@ export function hostSessionTabs(
   root: PaneNode,
   tabs: readonly TerminalTab[],
   hostKey: string,
+  groups?: readonly TabGroup[] | null,
+  headers = false,
 ): SessionTab[] {
-  return tabsInOrder(root, tabs).filter(
+  return tabsInOrder(root, tabs, groups, headers).filter(
     (tab): tab is SessionTab => tabHostKey(tab) === hostKey,
   );
 }

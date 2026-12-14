@@ -14,6 +14,7 @@ import AddIcon from '@mui/icons-material/Add';
 import CheckIcon from '@mui/icons-material/Check';
 import CloseFullscreenOutlinedIcon from '@mui/icons-material/CloseFullscreenOutlined';
 import CloseIcon from '@mui/icons-material/Close';
+import CropSquareOutlinedIcon from '@mui/icons-material/CropSquareOutlined';
 import ComputerOutlinedIcon from '@mui/icons-material/ComputerOutlined';
 import GridViewOutlinedIcon from '@mui/icons-material/GridViewOutlined';
 import KeyboardDoubleArrowLeftIcon from '@mui/icons-material/KeyboardDoubleArrowLeft';
@@ -21,30 +22,42 @@ import KeyboardDoubleArrowRightIcon from '@mui/icons-material/KeyboardDoubleArro
 import LinkOffIcon from '@mui/icons-material/LinkOff';
 import MoreHorizIcon from '@mui/icons-material/MoreHoriz';
 import OpenInFullOutlinedIcon from '@mui/icons-material/OpenInFullOutlined';
-import TabOutlinedIcon from '@mui/icons-material/TabOutlined';
+import SaveAsOutlinedIcon from '@mui/icons-material/SaveAsOutlined';
 import HorizontalSplitOutlinedIcon from '@mui/icons-material/HorizontalSplitOutlined';
 import VerticalSplitOutlinedIcon from '@mui/icons-material/VerticalSplitOutlined';
-import ViewColumnOutlinedIcon from '@mui/icons-material/ViewColumnOutlined';
 import ViewQuiltOutlinedIcon from '@mui/icons-material/ViewQuiltOutlined';
 import VisibilityOffOutlinedIcon from '@mui/icons-material/VisibilityOffOutlined';
+import SwapHorizRoundedIcon from '@mui/icons-material/SwapHorizRounded';
 import { useChordLabel } from '../keymap/hints.js';
 import { choosePane, closeButtonLabel, connectionProtocol, groupName, memberName } from '../pane-actions.js';
 import { askEndGroupSession } from '../rex-actions.js';
 import { canEndTabSession, serverName } from '../rex-sessions.js';
 import { requestCloseTabTerminal, requestCloseTabs } from '../session-actions.js';
+import { promptForText } from '../state/dialogs.js';
 import { usePrefsStore } from '../state/prefs.js';
-import { useTabsStore, type PaneNode, type SessionTab, type TerminalTab } from '../state/tabs.js';
+import { showErrorToast, showToast } from '../state/toast.js';
+import { useWorkspacesStore } from '../state/workspaces.js';
+import { nextWorkspaceName, saveSplitAsWorkspace } from '../workspace-persistence.js';
 import {
-  arrangeGroup,
+  canHidePane,
+  isOnScreen,
+  useTabsStore,
+  type PaneDirection,
+  type PaneNode,
+  type SessionTab,
+  type TerminalTab,
+} from '../state/tabs.js';
+import { tabTitleHint } from '../tab-titles.js';
+import {
+  arrangePanes,
   composeGroups,
-  groupMembers,
-  groupOf,
   keptSession,
+  layoutOf,
   type GroupLayout,
   type StripGroup,
-  type TabGroup,
+  type TabLabel,
 } from '../state/tab-groups.js';
-import { flattenPaneLayout } from '../state/workspace-layout.js';
+import { countPanes, flattenPaneLayout, panesInOrder } from '../state/workspace-layout.js';
 import { terminalHandle } from '../terminal/terminal-registry.js';
 import { statusTextColor } from '../theme.js';
 import { ChordHint, withChord } from './ChordHint.js';
@@ -52,65 +65,96 @@ import { EnvironmentLogo } from './environments/environment-icons.js';
 import { useSessionHostIcon } from './host-icon.js';
 import { LocalShellIcon } from './LocalShellIcon.js';
 import { offerPaneActionSlot, withdrawPaneActionSlot } from './pane-action-slots.js';
-import { paneIcon, viewTabIcon } from './pane-icons.js';
-import { STICKY_GROUP_WIDTH, TAB_COLOR_VAR, groupSurfaceSx } from './tab-style.js';
+import { paneIcon } from './pane-icons.js';
+import { STICKY_GROUP_WIDTH, TAB_COLOR_VAR, groupSurfaceSx, layoutAccent } from './tab-style.js';
+import { tabDragHandlers } from './tab-drag-handlers.js';
 
 /** Chrome text beside the tabs: their size, weight and tracking (see treeLabelSx). */
 const stripTextSx = { fontSize: 13, lineHeight: '16px', letterSpacing: -0.1 } as const;
 const groupButtonSx = { width: 27, height: 27, color: 'text.secondary' };
 
+export function TileDropHint({ action, ready = true }: { action: 'join' | 'swap' | 'separate'; ready?: boolean }) {
+  const Icon = action === 'join' ? VerticalSplitOutlinedIcon : action === 'swap' ? SwapHorizRoundedIcon : CropSquareOutlinedIcon;
+  return (
+    <Box
+      data-muxus-strip-drop={action}
+      sx={{
+        position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center',
+        gap: 0.5, borderRadius: '6px', zIndex: 2, pointerEvents: 'none', whiteSpace: 'nowrap',
+        bgcolor: ready ? 'primary.main' : 'sidebar', color: ready ? 'primary.contrastText' : 'text.secondary',
+        border: ready ? 0 : '1px dashed', fontSize: 12, fontWeight: 550,
+        ...(action === 'separate' && { inset: '4px 2px', minWidth: 94, left: 'auto', width: 'calc(100% - 4px)' }),
+      }}
+    >
+      <Icon sx={{ fontSize: 15 }} />
+      {action === 'join' ? 'Tile right' : action === 'swap' ? 'Swap' : 'Separate'}
+    </Box>
+  );
+}
+
+/** The filled cell is this tab's position in the actual layout. */
+export function TileMap({ label, id }: { label: TabLabel; id: string }) {
+  const { tile } = label;
+  if (!tile) return null;
+  return (
+    <Box
+      component="span"
+      data-muxus-tile-map={tile.index}
+      sx={(theme) => ({
+        display: 'flex',
+        color: layoutAccent(theme, tile.index),
+        flexShrink: 0,
+        opacity: tile.visible ? 1 : 0.8,
+      })}
+    >
+      <LayoutDiagram root={tile.root} active={id} width={21} />
+    </Box>
+  );
+}
+
 /** A pane layout in miniature. It takes the text color; the pane in `active` stands out. */
 export function LayoutDiagram({ root, active, width = 48 }: { root: PaneNode; active: string; width?: number }) {
   const { panes } = flattenPaneLayout(root);
+  const gap = width < 30 ? 2.5 : 1;
   return (
     <Box component="svg" aria-hidden viewBox="0 0 64 42" sx={{ width, flexShrink: 0, display: 'block' }}>
       {panes.map(({ rect, pane }) => (
         <rect
           key={pane.id}
-          x={rect.x * 64 + 1}
-          y={rect.y * 42 + 1}
-          width={Math.max(1, rect.width * 64 - 2)}
-          height={Math.max(1, rect.height * 42 - 2)}
+          x={rect.x * 64 + gap}
+          y={rect.y * 42 + gap}
+          width={Math.max(1, rect.width * 64 - 2 * gap)}
+          height={Math.max(1, rect.height * 42 - 2 * gap)}
           fill="currentColor"
-          rx={2}
-          opacity={active === pane.id ? 0.85 : 0.28}
+          rx={gap + 1}
+          opacity={active === pane.id ? 1 : 0.3}
         />
       ))}
     </Box>
   );
 }
 
-/** The first action is also available directly beside the group name. */
-const PLACEMENT_ACTIONS = {
-  single: [],
-  background: [
-    {
-      label: 'Show to the right',
-      Icon: VerticalSplitOutlinedIcon,
-      run: (group: TabGroup) => useTabsStore.getState().showBeside(group.focused, 'right'),
-    },
-    {
-      label: 'Show below',
-      Icon: HorizontalSplitOutlinedIcon,
-      run: (group: TabGroup) => useTabsStore.getState().showBeside(group.focused, 'down'),
-    },
-  ],
-  split: [
-    {
-      label: 'Move to background',
-      Icon: VisibilityOffOutlinedIcon,
-      run: (group: TabGroup) => useTabsStore.getState().removeGroupFromSplit(group.key),
-    },
-  ],
+/** Bring a tab into view beside the pane that has the keyboard. */
+const showBesideFocus = (tabId: string, direction: PaneDirection) => {
+  const state = useTabsStore.getState();
+  state.placeTabBeside(tabId, state.activePaneId, direction);
 };
 
-/** Standalone views share the same placement choices as session groups. */
-export function groupPlacementItems({ group, placement }: StripGroup, onClose?: () => void) {
-  return PLACEMENT_ACTIONS[placement].map(({ label, Icon, run }) => (
+interface PlacementAction {
+  label: string;
+  Icon: typeof VerticalSplitOutlinedIcon;
+  run: () => void;
+  /** Listed all the same, so that a menu reads alike wherever it is opened. */
+  disabled?: boolean;
+}
+
+function placementItems(actions: readonly PlacementAction[], onClose?: () => void) {
+  return actions.map(({ label, Icon, run, disabled }) => (
     <MenuItem
       key={label}
+      disabled={disabled}
       onClick={() => {
-        run(group);
+        run();
         onClose?.();
       }}
     >
@@ -120,6 +164,108 @@ export function groupPlacementItems({ group, placement }: StripGroup, onClose?: 
       <ListItemText>{label}</ListItemText>
     </MenuItem>
   ));
+}
+
+async function saveSplit(tabId: string) {
+  const { layouts, tabs } = useTabsStore.getState();
+  const split = layoutOf(layouts, tabId);
+  if (!split) return;
+  const { workspaces } = useWorkspacesStore.getState();
+  const byId = new Map(tabs.map((tab) => [tab.id, tab]));
+  const titles = panesInOrder(split).map((pane) => tabTitleHint(byId.get(pane.id)!));
+  const name = await promptForText({
+    title: 'Save split as workspace',
+    description: (
+      <Stack component="span" spacing={1}>
+        <Stack component="span" direction="row" spacing={1.5} sx={{ alignItems: 'center', color: 'text.primary' }}>
+          <LayoutDiagram root={split} active={tabId} />
+          <Box component="span" sx={{ overflowWrap: 'anywhere' }}>{titles.join(' · ')}</Box>
+        </Stack>
+        <span>Only these panes will be saved. Your current workspace will stay open.</span>
+      </Stack>
+    ),
+    label: 'Workspace name',
+    initialValue: nextWorkspaceName(workspaces),
+    confirmLabel: 'Save',
+    validate: (value) => {
+      if (value.trim().length > 200) return 'Use at most 200 characters.';
+      return workspaces.some((item) => item.name.toLocaleLowerCase() === value.trim().toLocaleLowerCase())
+        ? 'A workspace with this name already exists.' : null;
+    },
+  });
+  if (!name) return;
+  try {
+    const saved = await saveSplitAsWorkspace(tabId, name);
+    showToast('success', `Saved workspace “${saved.name}”.`);
+  } catch (error) {
+    showErrorToast(error);
+  }
+}
+
+function saveSplitAction(tabId: string): PlacementAction {
+  const { ready, busy } = useWorkspacesStore.getState();
+  return {
+    label: 'Save split as workspace…', Icon: SaveAsOutlinedIcon, disabled: !ready || busy,
+    run: () => void saveSplit(tabId),
+  };
+}
+
+/** Out of sight, a tab comes to a side of the pane in focus. */
+const showActions = (tabId: string): PlacementAction[] => [
+  { label: 'Show to the right', Icon: VerticalSplitOutlinedIcon, run: () => showBesideFocus(tabId, 'right') },
+  { label: 'Show below', Icon: HorizontalSplitOutlinedIcon, run: () => showBesideFocus(tabId, 'down') },
+];
+
+/**
+ * What the tabs of a host can do together about their place on screen: one of
+ * them comes into view, or those in view leave it or have it to themselves.
+ * The first is also the button beside the group's name.
+ */
+function groupActions({ members, front, placement }: StripGroup): PlacementAction[] {
+  if (placement === 'background') return showActions(front.id);
+  if (placement === 'single') return [];
+  const store = useTabsStore.getState;
+  const ids = members.map((tab) => tab.id);
+  return [
+    { label: 'Hide', Icon: VisibilityOffOutlinedIcon, run: () => void store().hidePanes(ids) },
+    { label: 'Show alone', Icon: CropSquareOutlinedIcon, run: () => store().showAlone(ids) },
+  ];
+}
+
+/**
+ * What a tab can do about its pane, in its own menu. Out of sight, it comes to
+ * a side of the pane in focus. In view, a pane can be added beside it, and it
+ * can have the view to itself or leave it while there is more on screen.
+ */
+export function tabPlacementItems(tab: TerminalTab, onClose?: () => void) {
+  const store = useTabsStore.getState;
+  const save = layoutOf(store().layouts, tab.id) ? [saveSplitAction(tab.id)] : [];
+  if (!isOnScreen(store(), tab.id)) return placementItems([...showActions(tab.id), ...save], onClose);
+  const alone = !canHidePane(store(), tab.id);
+  // A pane that is still asking is the one to answer first.
+  const addable = !!tab.profile && tab.tool !== 'new';
+  return placementItems(
+    [
+      ...(addable
+        ? [
+            {
+              label: 'Add pane to the right',
+              Icon: VerticalSplitOutlinedIcon,
+              run: () => choosePane({ source: tab.id, direction: 'right' }),
+            },
+            {
+              label: 'Add pane below',
+              Icon: HorizontalSplitOutlinedIcon,
+              run: () => choosePane({ source: tab.id, direction: 'down' }),
+            },
+          ]
+        : []),
+      { label: 'Show alone', Icon: CropSquareOutlinedIcon, disabled: alone, run: () => store().showAlone([tab.id]) },
+      { label: 'Hide pane', Icon: VisibilityOffOutlinedIcon, disabled: alone, run: () => void store().hidePanes([tab.id]) },
+      ...save,
+    ],
+    onClose,
+  );
 }
 
 /**
@@ -144,22 +290,28 @@ export function SessionTabGroup({
   children,
   headerRef,
   current,
+  labels,
+  dropEdge,
+  dropAction,
   toggleLabels,
 }: {
   entry: StripGroup;
-  /** The group's tab in front, which names the group. */
+  /** The tab the group is named after. */
   tab: SessionTab;
   children: ReactNode;
   headerRef?: Ref<HTMLDivElement>;
   current: boolean;
+  labels: ReadonlyMap<string, TabLabel>;
+  dropEdge?: 'before' | 'after';
+  dropAction?: 'join' | 'swap' | 'separate';
   toggleLabels: () => void;
 }) {
   const tabs = useTabsStore((s) => s.tabs);
   const unread = useTabsStore((s) => s.unreadOutputIds);
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
-  const { group, members, placement, expanded, color } = entry;
+  const { members, front, placement, expanded, color } = entry;
   const visible = placement !== 'background';
-  const action = PLACEMENT_ACTIONS[placement][0];
+  const action = groupActions(entry)[0];
   const kept = keptSession(tab.profile);
   const sessionTab = kept && (canEndTabSession(tab) ? tab : members.find(canEndTabSession));
   const label = groupName(tab);
@@ -167,12 +319,13 @@ export function SessionTabGroup({
     ? serverName(kept.kind) + ' session'
     : (connectionProtocol(tab.profile) ?? (tab.profile.kind === 'local' ? 'Local terminals' : 'SSH'));
   const hint = `${label} · ${kind}`;
-  const actionHint = visible ? `Move ${label} to the background` : `Show ${label} to the right`;
+  const actionHint = visible ? `Hide ${label}` : `Show ${label} to the right`;
   const store = useTabsStore.getState;
   return (
     <Stack
       direction="row"
       component="fieldset"
+      data-muxus-group={front.id}
       aria-label={hint}
       style={color ? ({ [TAB_COLOR_VAR]: color } as CSSProperties) : undefined}
       sx={(theme) => ({
@@ -184,13 +337,16 @@ export function SessionTabGroup({
         gap: '2px',
         borderRadius: '9px',
         ...groupSurfaceSx(theme, { current, colored: !!color, expanded }),
+        ...(dropEdge && { boxShadow: `inset ${dropEdge === 'before' ? 2 : -2}px 0 ${theme.palette.primary.main}` }),
       })}
     >
       <Stack
         ref={headerRef}
         data-muxus-group-header
+        data-muxus-layout={expanded ? undefined : labels.get(front.id)?.tile?.index}
         direction="row"
         sx={{
+          position: 'relative',
           alignItems: 'center',
           borderRadius: '7px',
           ...(expanded && {
@@ -217,11 +373,13 @@ export function SessionTabGroup({
           }),
         }}
       >
-        <Tooltip title={group.root.type === 'split' ? hint + ' · Show split layout' : hint}>
+        {dropAction && <TileDropHint action={dropAction} />}
+        <Tooltip title={`${hint} · Drag to reorder the group or place ${memberName(front, tabs)} in a pane`}>
           <ButtonBase
+            {...tabDragHandlers(front, { group: members.length > 1 })}
             onClick={() => {
-              store().activate(group.focused, { showSplits: true });
-              // The already active terminal won't get a new activation event after zooming out.
+              store().activate(front.id);
+              // A terminal that is already active gets no new activation event.
               if (current && (!tab.activeEditorPath || tab.terminalShown)) terminalHandle(tab.id)?.focus();
             }}
             onContextMenu={(e) => {
@@ -232,6 +390,7 @@ export function SessionTabGroup({
             aria-current={current}
             sx={{
               height: '100%',
+              cursor: 'grab',
               pl: 1,
               pr: 0.25,
               gap: 0.75,
@@ -255,16 +414,8 @@ export function SessionTabGroup({
               <Typography component="span" variant="body2" noWrap sx={{ fontWeight: 550, letterSpacing: -0.1 }}>
                 {label}
               </Typography>
-              {!expanded && members.length > 1 && (
-                <Box
-                  component="span"
-                  aria-label={`${members.length} panes`}
-                  sx={{ fontSize: 11.5, fontWeight: 450, lineHeight: 1, color: 'text.secondary' }}
-                >
-                  {members.length}
-                </Box>
-              )}
             </Box>
+            {!expanded && <TileMap label={labels.get(front.id)!} id={front.id} />}
             {members.some((item) => unread.has(item.id)) && (
               <Box
                 component="span"
@@ -273,13 +424,25 @@ export function SessionTabGroup({
             )}
           </ButtonBase>
         </Tooltip>
+        {!expanded && members.length > 1 && (
+          <Tooltip title={`Show all ${members.length} tabs`}>
+            <ButtonBase
+              aria-label={`Show ${members.length} tabs in ${label}`}
+              onClick={toggleLabels}
+              sx={{ px: 0.5, height: 24, borderRadius: '5px', fontSize: 12, color: 'text.secondary', '&:hover': { bgcolor: 'action.hover' } }}
+            >
+              {members.length}
+              <KeyboardDoubleArrowRightIcon sx={{ fontSize: 14 }} />
+            </ButtonBase>
+          </Tooltip>
+        )}
         {action && (
           <Tooltip title={actionHint}>
             <IconButton
               size="small"
               sx={groupButtonSx}
               aria-label={actionHint}
-              onClick={() => action.run(group)}
+              onClick={action.run}
             >
               <action.Icon sx={{ fontSize: 16 }} />
             </IconButton>
@@ -305,19 +468,19 @@ export function SessionTabGroup({
           members.map((entry) => {
             const Icon = paneIcon(entry.profile ?? tab.profile, entry.tool);
             return (
-              <MenuItem key={entry.id} selected={entry.id === group.focused} onClick={() => store().activate(entry.id)}>
+              <MenuItem key={entry.id} selected={entry.id === front.id} onClick={() => store().activate(entry.id)}>
                 <ListItemIcon>
                   <Icon fontSize="small" />
                 </ListItemIcon>
                 <ListItemText slotProps={{ primary: { noWrap: true, sx: { maxWidth: 300 } } }}>
                   {memberName(entry, tabs)}
                 </ListItemText>
-                {entry.id === group.focused && <CheckIcon aria-label="In front" sx={{ ml: 1.5, fontSize: 18 }} />}
+                {entry.id === front.id && <CheckIcon aria-label="In front" sx={{ ml: 1.5, fontSize: 18 }} />}
               </MenuItem>
             );
           })}
         {members.length > 1 && <Divider />}
-        {visible && members.length > 1 && (
+        {members.length > 1 && (
           <MenuItem onClick={toggleLabels}>
             <ListItemIcon>
               {expanded ? (
@@ -329,7 +492,8 @@ export function SessionTabGroup({
             <ListItemText>{expanded ? 'Hide tabs' : 'Show tabs'}</ListItemText>
           </MenuItem>
         )}
-        {groupPlacementItems(entry)}
+        {placementItems(groupActions(entry))}
+        {labels.get(front.id)?.tile && placementItems([saveSplitAction(front.id)])}
         {action && <Divider />}
         <MenuItem onClick={() => void requestCloseTabs(members.map((item) => item.id))}>
           <ListItemIcon>{kept ? <LinkOffIcon fontSize="small" /> : <CloseIcon fontSize="small" />}</ListItemIcon>
@@ -368,22 +532,34 @@ function LayoutChoices({
   count,
   preview,
   onPick,
+  alone,
 }: {
   title: string;
   count: number;
   preview: (mode: GroupLayout) => { root: PaneNode; active: string };
   onPick: (mode: GroupLayout) => void;
+  /** The way back to one at a time, ahead of the ways to share the screen. */
+  alone?: { label: string; root: PaneNode; active: string; onPick: () => void };
 }) {
+  const choices = [
+    ...(alone ? [{ key: 'alone', label: alone.label, diagram: alone, pick: alone.onPick }] : []),
+    ...LAYOUTS.filter((layout) => count >= layout.from).map(({ mode, label }) => ({
+      key: mode,
+      label,
+      diagram: preview(mode),
+      pick: () => onPick(mode),
+    })),
+  ];
   return (
     <Box component="li" sx={{ listStyle: 'none', px: 0.75, pb: 0.5 }}>
       <Typography variant="caption" color="textSecondary" sx={{ display: 'block', px: 1.25, pt: 0.25 }}>
         {title}
       </Typography>
       <Stack direction="row" component="ul" sx={{ m: 0, p: 0 }}>
-        {LAYOUTS.filter((layout) => count >= layout.from).map(({ mode, label }) => (
+        {choices.map(({ key, label, diagram, pick }) => (
           <MenuItem
-            key={mode}
-            onClick={() => onPick(mode)}
+            key={key}
+            onClick={pick}
             sx={{
               flexDirection: 'column',
               gap: 0.5,
@@ -394,7 +570,7 @@ function LayoutChoices({
               '&:hover, &.Mui-focusVisible': { color: 'text.primary' },
             }}
           >
-            <LayoutDiagram {...preview(mode)} width={56} />
+            <LayoutDiagram root={diagram.root} active={diagram.active} width={56} />
             {label}
           </MenuItem>
         ))}
@@ -409,23 +585,15 @@ export function GroupActions() {
   const groups = useTabsStore((s) => s.groups);
   const paneId = useTabsStore((s) => s.activePaneId);
   const stage = useTabsStore((s) => s.stage);
-  const split = useTabsStore((s) => s.root.type === 'split');
   const zoomed = useTabsStore((s) => !!s.zoomedPaneId);
-  const current = groups && groupOf(groups, paneId);
-  const tab = useTabsStore((s) => s.tabs.find((item) => item.id === current?.focused));
-  // A pane that is still asking is not what its group is called after.
-  const named = useTabsStore((s) =>
-    current && tab?.newPane ? groupMembers(current, s.tabs).find((item) => !item.newPane) : undefined,
-  );
+  const tab = useTabsStore((s) => s.tabs.find((item) => item.id === s.activeId));
   const newTabChord = useChordLabel('tab.new');
   const zoomChord = useChordLabel('pane.zoom');
   const equalizeChord = useChordLabel('pane.equalize');
   const store = useTabsStore.getState;
-  const session = current && tab?.profile ? { group: current, tab } : undefined;
-  // One group filling the window shows its panes as tabs; leaving that view lays them out again.
-  const restoreLabel = stage?.type === 'split' ? 'Restore layout' : 'Show panes side by side';
-  const stagePanes = stage ? flattenPaneLayout(stage).panes.length : 0;
-  const groupPanes = current ? flattenPaneLayout(current.root).panes.length : 0;
+  // The tab in focus, when it is a session: what a pane is added beside.
+  const session = groups && tab?.profile && tab.tool !== 'new' ? tab : undefined;
+  const stagePanes = stage ? countPanes(stage) : 0;
   const buttonSx = { alignSelf: 'center' } as const;
   return (
     <>
@@ -441,7 +609,7 @@ export function GroupActions() {
             <IconButton
               size="small"
               aria-label="Add pane to the right"
-              onClick={() => choosePane({ source: session.group.focused, direction: 'right' })}
+              onClick={() => choosePane({ source: session.id, direction: 'right' })}
               sx={buttonSx}
             >
               <VerticalSplitOutlinedIcon sx={{ fontSize: 17 }} />
@@ -451,13 +619,17 @@ export function GroupActions() {
             <IconButton
               size="small"
               aria-label="Add pane below"
-              onClick={() => choosePane({ source: session.group.focused, direction: 'down' })}
+              onClick={() => choosePane({ source: session.id, direction: 'down' })}
               sx={buttonSx}
             >
               <HorizontalSplitOutlinedIcon sx={{ fontSize: 17 }} />
             </IconButton>
           </Tooltip>
-          {(stagePanes > 1 || groupPanes > 1) && <Tooltip title="Layout">
+        </>
+      )}
+      {tab && groups && stage && stagePanes > 1 && (
+        <>
+          <Tooltip title="Layout">
             <IconButton
               size="small"
               aria-label="Layout"
@@ -470,68 +642,45 @@ export function GroupActions() {
             >
               <ViewQuiltOutlinedIcon sx={{ fontSize: 17 }} />
             </IconButton>
-          </Tooltip>}
+          </Tooltip>
           {zoomed && (
-            <Tooltip title={withChord(restoreLabel, zoomChord)}>
+            <Tooltip title={withChord('Restore layout', zoomChord)}>
               <IconButton
                 size="small"
-                aria-label={restoreLabel}
+                aria-label="Restore layout"
                 onClick={() => store().toggleZoom()}
-                // Blue marks a pane zoomed out of a layout that is still there behind it.
-                sx={{ ...buttonSx, color: stage?.type === 'split' ? 'primary.main' : undefined }}
+                // Blue marks a pane that fills the window for now, with the others still behind it.
+                sx={{ ...buttonSx, color: 'primary.main' }}
               >
                 <CloseFullscreenOutlinedIcon sx={{ fontSize: 15 }} />
               </IconButton>
             </Tooltip>
           )}
           <Menu open={!!anchor} anchorEl={anchor} onClose={() => setAnchor(null)} onClick={() => setAnchor(null)}>
-            {stage && groups && stagePanes > 1 && (
-              <LayoutChoices
-                title="Groups on screen"
-                count={stagePanes}
-                preview={(mode) => ({
-                  root: composeGroups(groups, arrangeGroup(stage, session.group.key, mode)),
-                  active: paneId,
-                })}
-                onPick={(mode) => store().layoutTargets(mode)}
-              />
-            )}
-            {stage && groups && groupPanes > 1 && (
-              <LayoutChoices
-                title={'Panes of ' + groupName(named ?? session.tab)}
-                count={groupPanes}
-                preview={(mode) => {
-                  const root = arrangeGroup(session.group.root, paneId, mode);
-                  const arranged = groups.map((group) =>
-                    group === session.group ? { ...group, tabsOnly: false, root } : group,
-                  );
-                  return { root: composeGroups(arranged, stage), active: paneId };
-                }}
-                onPick={(mode) => store().layoutGroup(mode)}
-              />
-            )}
-            {(stagePanes > 1 || groupPanes > 1) && <Divider />}
-            {groupPanes > 1 && (
-              <MenuItem onClick={() => store().toggleGroupTabs()}>
-                <ListItemIcon>
-                  {session.group.tabsOnly ? (
-                    <ViewColumnOutlinedIcon fontSize="small" />
-                  ) : (
-                    <TabOutlinedIcon fontSize="small" />
-                  )}
-                </ListItemIcon>
-                <ListItemText>{session.group.tabsOnly ? 'Show panes side by side' : 'Show panes as tabs'}</ListItemText>
-              </MenuItem>
-            )}
-            {split && (
-              <MenuItem onClick={() => store().equalizePanes()}>
-                <ListItemIcon>
-                  <GridViewOutlinedIcon fontSize="small" />
-                </ListItemIcon>
-                <ListItemText>Even out panes</ListItemText>
-                <ChordHint chord={equalizeChord} />
-              </MenuItem>
-            )}
+            <LayoutChoices
+              title="Panes on screen"
+              count={stagePanes}
+              preview={(mode) => ({
+                root: composeGroups(groups, arrangePanes(stage, tab.id, mode)),
+                active: paneId,
+              })}
+              onPick={(mode) => store().layoutPanes(mode)}
+              alone={{
+                label: 'Separate tabs',
+                root: { type: 'pane', id: paneId, activeTabId: null },
+                active: paneId,
+                onPick: () => store().arrangeTabs('tabs'),
+              }}
+            />
+            <Divider />
+            <MenuItem onClick={() => store().equalizePanes()}>
+              <ListItemIcon>
+                <GridViewOutlinedIcon fontSize="small" />
+              </ListItemIcon>
+              <ListItemText>Even out panes</ListItemText>
+              <ChordHint chord={equalizeChord} />
+            </MenuItem>
+            {placementItems([saveSplitAction(tab.id)])}
           </Menu>
         </>
       )}
@@ -540,12 +689,11 @@ export function GroupActions() {
 }
 
 /** The bar on top of each pane of a layout: what the pane holds, and the pane's own actions. */
-export function PaneHeading({ tab }: { tab: TerminalTab }) {
-  const Icon = tab.profile ? paneIcon(tab.profile, tab.tool) : viewTabIcon(tab.view);
-  const title = useTabsStore((s) => memberName(tab, s.tabs));
-  // One of Muxus's own views belongs to no host, and a lone pane may be named after its host.
+export function PaneHeading({ tab, label }: { tab: TerminalTab; label: TabLabel }) {
+  const headers = useTabsStore((s) => s.groupHeaders);
+  const title = headers ? memberName(tab) : tabTitleHint(tab);
   const addedTo = useTabsStore((s) => s.tabs.find((item) => item.id === tab.newPane?.source));
-  const owner = tab.profile ? groupName(addedTo ?? tab) : '';
+  const owner = tab.profile && (headers || tab.autoTitle !== undefined || tab.newPane) ? groupName(addedTo ?? tab) : '';
   const closeAction = usePrefsStore((s) => s.keptTabCloseAction);
   const closeLabel = useTabsStore((s) => closeButtonLabel(tab, closeAction, s.tabs));
   const focused = useTabsStore((s) => s.activeId === tab.id);
@@ -561,21 +709,22 @@ export function PaneHeading({ tab }: { tab: TerminalTab }) {
   return (
     <Stack
       direction="row"
-      draggable
-      onDragStart={(event) => event.dataTransfer.setData('application/x-muxus-pane', tab.paneId)}
-      onDragOver={(event) => {
-        if (event.dataTransfer.types.includes('application/x-muxus-pane')) event.preventDefault();
-      }}
-      onDrop={(event) => {
-        event.preventDefault();
-        store().swapPanes(event.dataTransfer.getData('application/x-muxus-pane'), tab.paneId);
-      }}
+      data-muxus-pane-heading={tab.id}
+      data-muxus-layout={label.tile?.index}
+      data-pane-id={tab.paneId}
+      component="header"
+      data-muxus-linked={label.number}
+      aria-label={title}
+      {...tabDragHandlers(tab)}
       onDoubleClick={() => store().toggleZoom(tab.paneId)}
-      sx={{
+      sx={(theme) => ({
         height: 30,
         flexShrink: 0,
         cursor: 'grab',
-        bgcolor: 'sidebar',
+        userSelect: 'none',
+        bgcolor: focused
+          ? `color-mix(in srgb, ${layoutAccent(theme, label.tile?.index ?? 0)} 9%, ${theme.palette.sidebar})`
+          : 'sidebar',
         pl: 1.25,
         pr: 0.5,
         gap: 0.75,
@@ -585,14 +734,19 @@ export function PaneHeading({ tab }: { tab: TerminalTab }) {
         // A sliver of a pane keeps its name and its close button.
         containerType: 'inline-size',
         '@container (max-width: 200px)': { '& .muxus-pane-heading-extra': { display: 'none' } },
-        // The pane that has the keyboard reads as text; the others step back. The
-        // host's color stays with the group's label in the strip, and the heading
-        // names the host.
+        '& .MuiIconButton-root': { cursor: 'pointer' },
+        '@media (hover: hover)': {
+          '&:not(:hover):not(:focus-within) > .MuiIconButton-root': { opacity: 0 },
+        },
         color: focused ? 'text.primary' : 'text.secondary',
-      }}
+      })}
     >
-      <Icon sx={{ fontSize: 15, flexShrink: 0 }} />
-      <Typography noWrap sx={{ ...stripTextSx, fontWeight: 450, color: 'inherit' }}>
+      <TileMap label={label} id={tab.id} />
+      <Typography
+        noWrap
+        title="Drag to move this pane or drop it on the sidebar to remove it from the split. Double-click to maximize."
+        sx={{ ...stripTextSx, fontWeight: focused ? 600 : 500, color: 'inherit' }}
+      >
         {title}
       </Typography>
       <Typography noWrap sx={{ ...stripTextSx, fontSize: 12, fontWeight: 450, color: 'text.secondary', flex: 1 }}>
@@ -625,6 +779,17 @@ export function PaneHeading({ tab }: { tab: TerminalTab }) {
           </IconButton>
         </Tooltip>
       )}
+      {/* A heading is drawn only while several panes share the screen, so one can always leave. */}
+      <Tooltip title="Remove from this split and keep the tab open">
+        <IconButton
+          className="muxus-pane-heading-extra"
+          size="small"
+          aria-label="Hide pane"
+          onClick={() => void store().hidePanes([tab.id])}
+        >
+          <VisibilityOffOutlinedIcon sx={{ fontSize: 15 }} />
+        </IconButton>
+      </Tooltip>
       <Tooltip title="Maximize pane">
         <IconButton
           className="muxus-pane-heading-extra"

@@ -86,6 +86,9 @@ function replaceActiveEmpty(
   const state = useTabsStore.getState();
   const activeTab = state.tabs.find((tab) => tab.id === state.activeId);
   const id = requestedTabId ?? (activeTab && isEmptyTab(activeTab) ? activeTab.id : undefined);
+  if (id && state.tabs.some((tab) => tab.id === id && tab.newPane)) {
+    return state.openPane({ profile, title }, undefined, undefined, id);
+  }
   return id && state.replaceEmpty(id, profile, title) ? id : undefined;
 }
 

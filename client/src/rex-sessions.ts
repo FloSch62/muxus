@@ -408,7 +408,7 @@ export function openRexWindow(host: EnvironmentHost, session: RexSession, window
         ratio: Math.max(0.1, Math.min(0.9, layout.ratio)) } : a ?? b;
     };
     const root = window.layout && tree(window.layout);
-    if (root) store.setGroupRoot(root);
+    if (root) store.showTogether(root);
     const opened = [...ids.values()];
     if (opened[0]) store.activate(opened[0]);
     return opened;
@@ -480,8 +480,8 @@ export function openRexSession(host: EnvironmentHost, session: RexSession): void
   const windows = session.windows.filter((candidate) => candidate.terminals.length > 0);
   const active = windows.find((candidate) => candidate.id === session.activeWindow) ?? windows[0]!;
   const divided = (candidate: RexWindow) => candidate.terminals.length > 1;
-  // The window the server shows is laid out as it is there. Its other windows are behind
-  // that one on the server too: their terminals are tabs in the pane the session starts in.
+  // In the shared strip, every split window gets its own layout. Independent
+  // strips still have a single canvas for the window in front.
   // tmux has one window in front as well, but only its own clients move it there: the tabs
   // here show every window at once and leave it be. So where the one in front is a single
   // pane, the first window that is split is laid out, and a split made here is there again.
@@ -490,7 +490,7 @@ export function openRexSession(host: EnvironmentHost, session: RexSession): void
   let home: string | undefined;
   let front: string | undefined;
   for (const window of windows) {
-    const tiled = window === shown && divided(window);
+    const tiled = (window === shown || !!useTabsStore.getState().groups) && divided(window);
     if (home) useTabsStore.getState().focusPane(home);
     const opened = tiled
       ? openRexWindow(host, session, window)

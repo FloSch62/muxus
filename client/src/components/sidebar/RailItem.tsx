@@ -2,6 +2,7 @@ import { memo, useRef, type KeyboardEvent, type ReactNode, type Ref } from 'reac
 import Box from '@mui/material/Box';
 import ButtonBase from '@mui/material/ButtonBase';
 import Tooltip from '@mui/material/Tooltip';
+import { beginRailDrag, endRailDrag, type RailDrag } from '../../canvas-drop.js';
 import { RAIL_ITEM_INSET, RAIL_ITEM_INSET_PINNED, RAIL_ITEM_SIZE, RAIL_MOTION } from './flow-geometry.js';
 
 /** What a hovered or keyboard-focused item looks like while the rail is not pinned. */
@@ -57,6 +58,8 @@ export interface RailItemProps {
   onKeyDown?: (event: KeyboardEvent<HTMLElement>) => void;
   /** Pointer or focus arrived: the moment to preload what the item opens. */
   onIntent?: () => void;
+  /** What the item opens as a pane where it is dropped on the canvas. */
+  drag?: RailDrag;
 }
 
 /**
@@ -93,6 +96,7 @@ export const RailItem = memo(function RailItem({
   onClick,
   onKeyDown,
   onIntent,
+  drag,
 }: RailItemProps) {
   const itemRef = useRef<HTMLDivElement>(null);
   const carved = !pinned && !connected;
@@ -146,6 +150,9 @@ export const RailItem = memo(function RailItem({
         aria-expanded={expanded}
         onMouseEnter={onIntent}
         onFocus={onIntent}
+        draggable={drag ? true : undefined}
+        onDragStart={drag ? (event) => beginRailDrag(event.dataTransfer, drag) : undefined}
+        onDragEnd={drag ? endRailDrag : undefined}
         onClick={(event) => {
           suppress();
           // The item, not the button: the button is as wide as the label it
