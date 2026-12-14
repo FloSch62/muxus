@@ -1,6 +1,6 @@
 {
   "name": "@muxus/electron",
-  "version": "0.16.6",
+  "version": "0.17.0",
   "private": true,
   "description": "Muxus desktop app",
   "license": "Apache-2.0",
@@ -45,8 +45,8 @@
   "devDependencies": {
     "@electron/rebuild": "^4.2.1",
     "@muxus/server": "workspace:*",
-    "@types/node": "^24.19.4",
-    "electron": "45.6.1",
+    "@types/node": "^24.19.5",
+    "electron": "45.7.0",
     "electron-builder": "^26.18.0",
     "electron-updater": "^6.8.11",
     "esbuild": "^0.28.2",
