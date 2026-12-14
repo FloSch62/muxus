@@ -820,7 +820,7 @@ export const SessionSidebar = memo(function SessionSidebar() {
                   <SearchIcon sx={{ fontSize: 17 }} />
                 </InputAdornment>
               ),
-              sx: { fontSize: 13, pl: 1.25 },
+              sx: { height: layout.tabStripHeight - 6, fontSize: 13, pl: 1.25 },
             },
           }}
         />

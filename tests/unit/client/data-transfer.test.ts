@@ -517,6 +517,13 @@ describe('backing up preferences', () => {
     expect(document.data.preferences.pasteWarnLookalikes).toBe(false);
   });
 
+  it('keeps shell and device confirmation choices independent in backups', async () => {
+    usePrefsStore.setState({ confirmCloseConnected: true, confirmDisconnectOnClose: false });
+    mockBackupSnapshot();
+    const document = await createBackupDocument();
+    expect(document.data.preferences).toMatchObject({ confirmCloseConnected: true, confirmDisconnectOnClose: false });
+  });
+
   it('includes closing tabs when their shell exits', async () => {
     usePrefsStore.setState({ closeTabOnCleanExit: true });
     mockBackupSnapshot();
@@ -526,13 +533,14 @@ describe('backing up preferences', () => {
     expect(document.data.preferences.closeTabOnCleanExit).toBe(true);
   });
 
-  it('includes whether ending a Rex session asks first', async () => {
-    usePrefsStore.setState({ confirmRexEnd: false });
+  it('includes the close button and confirmation choices for Rex and tmux', async () => {
+    usePrefsStore.setState({ confirmRexEnd: false, keptTabCloseAction: 'detach' });
     mockBackupSnapshot();
 
     const document = await createBackupDocument();
 
     expect(document.data.preferences.confirmRexEnd).toBe(false);
+    expect(document.data.preferences.keptTabCloseAction).toBe('detach');
   });
 
   it('includes what a new terminal is', async () => {
@@ -2036,6 +2044,15 @@ describe('restoring the OSC 52 clipboard preference', () => {
   });
 });
 
+describe('restoring the disconnect preference', () => {
+  it('accepts a separate switch or the old shared setting', () => {
+    const saved = { confirmCloseConnected: true, confirmDisconnectOnClose: false };
+    expect(sanitizePreferences(saved as BackupPreferences)).toMatchObject(saved);
+    expect(sanitizePreferences({ confirmCloseConnected: false } as BackupPreferences))
+      .toMatchObject({ confirmDisconnectOnClose: false });
+  });
+});
+
 describe('restoring the close tab on clean exit preference', () => {
   const prefs = (patch: Record<string, unknown>) => patch as unknown as BackupPreferences;
 
@@ -2048,13 +2065,21 @@ describe('restoring the close tab on clean exit preference', () => {
   });
 });
 
-describe('restoring whether ending a Rex session asks first', () => {
+describe('restoring close preferences for Rex and tmux', () => {
   const prefs = (patch: Record<string, unknown>) => patch as unknown as BackupPreferences;
 
   it('restores only boolean choices and leaves older backups at the default', () => {
     expect(sanitizePreferences(prefs({ confirmRexEnd: false }))).toMatchObject({ confirmRexEnd: false });
     expect(sanitizePreferences(prefs({ confirmRexEnd: 0 })).confirmRexEnd).toBeUndefined();
     expect(sanitizePreferences(prefs({})).confirmRexEnd).toBeUndefined();
+  });
+
+  it('only restores known close actions', () => {
+    for (const keptTabCloseAction of ['ask', 'detach', 'end']) {
+      expect(sanitizePreferences(prefs({ keptTabCloseAction }))).toMatchObject({ keptTabCloseAction });
+    }
+    expect(sanitizePreferences(prefs({ keptTabCloseAction: true })).keptTabCloseAction).toBeUndefined();
+    expect(sanitizePreferences(prefs({})).keptTabCloseAction).toBeUndefined();
   });
 });
 

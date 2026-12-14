@@ -165,7 +165,7 @@ function useWindowFocus(): boolean {
  * folder changes, again when the window gets focus, and on the chosen
  * interval while it has it.
  */
-export const SourceControlPanel = memo(function SourceControlPanel({ shown }: { shown: boolean }) {
+export const SourceControlPanel = memo(function SourceControlPanel({ shown, tabId }: { shown: boolean; tabId?: string }) {
   const remote = usePrefsStore((state) => state.sourceControlRemote);
   const refreshSeconds = usePrefsStore((state) => state.sourceControlRefreshSeconds);
   const offHosts = usePrefsStore((state) => state.sourceControlOffHosts);
@@ -181,7 +181,7 @@ export const SourceControlPanel = memo(function SourceControlPanel({ shown }: { 
 
   // The session in front, or the last one while something else is.
   const [previousId, setPreviousId] = useState<string>();
-  const followedId = followedSessionId(tabs, activeId, previousId);
+  const followedId = tabId ?? followedSessionId(tabs, activeId, previousId);
   useEffect(() => {
     if (followedId && followedId !== previousId) setPreviousId(followedId);
   }, [followedId, previousId]);

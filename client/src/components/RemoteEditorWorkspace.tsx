@@ -161,6 +161,7 @@ export function RemoteEditorWorkspace({
   onKeep,
   onClose,
   onShowTerminal,
+  paneLabel,
 }: {
   tabId: string;
   sourceKind: EditorSourceKind;
@@ -180,6 +181,7 @@ export function RemoteEditorWorkspace({
   /** After the workspace let go of a file the user closed. */
   onClose: (path: string) => void;
   onShowTerminal?: () => void;
+  paneLabel?: string;
 }) {
   const theme = useTheme();
   const toggleTerminalChord = useChordLabel('terminal.toggle-editor');
@@ -681,7 +683,7 @@ export function RemoteEditorWorkspace({
             role="tab"
             aria-selected={terminalShown}
             tabIndex={terminalShown ? 0 : -1}
-            title={withChord('Terminal', toggleTerminalChord)}
+            title={withChord(paneLabel ?? 'Terminal', toggleTerminalChord)}
             onClick={onShowTerminal}
             onKeyDown={(event) => {
               if (event.key === 'Enter' || event.key === ' ') {
@@ -693,9 +695,10 @@ export function RemoteEditorWorkspace({
             }}
             sx={stripTabSx(terminalShown)}
           >
-            <TerminalIcon sx={{ fontSize: 18, color: 'text.secondary' }} />
+            {paneLabel ? <FolderOpenOutlinedIcon sx={{ fontSize: 18, color: 'text.secondary' }} /> :
+              <TerminalIcon sx={{ fontSize: 18, color: 'text.secondary' }} />}
             <Typography variant="body2" noWrap sx={{ flex: 1, fontSize: 12.5 }}>
-              Terminal
+              {paneLabel ?? 'Terminal'}
             </Typography>
           </Stack>
         ) : null}

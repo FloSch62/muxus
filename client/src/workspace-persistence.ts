@@ -9,6 +9,7 @@ import { ApiError, apiFetch, authToken } from './api/http.js';
 import { useMultiExecStore } from './state/multi-exec.js';
 import { usePrefsStore } from './state/prefs.js';
 import { useTabsStore, type SessionTab } from './state/tabs.js';
+import { workspaceRoot, workspaceGroupFocus } from './state/tab-groups.js';
 import { serializeWorkspace, type PersistableTab } from './state/workspace-layout.js';
 import { useWorkspacesStore } from './state/workspaces.js';
 import { WorkspaceWindowSync } from './workspace-sync.js';
@@ -35,7 +36,7 @@ export type WorkspaceInitialSelection =
   | { kind: 'open-name'; name: string };
 
 function currentSnapshot(): WorkspaceSnapshot {
-  const { root, tabs, activePaneId, tiling } = useTabsStore.getState();
+  const { root, tabs, activePaneId, tiling, groups, stage } = useTabsStore.getState();
   const sessionTabs = tabs.filter((tab): tab is SessionTab => tab.profile !== null);
   // The monitor is part of the layout too; a tab still choosing a session is not.
   const kept = tabs.flatMap((tab): PersistableTab[] =>
@@ -45,8 +46,9 @@ function currentSnapshot(): WorkspaceSnapshot {
         ? [{ id: tab.id, paneId: tab.paneId, title: tab.title, autoTitle: tab.autoTitle, view: tab.view, color: tab.color, pinned: tab.pinned }]
         : [],
   );
-  const layout = serializeWorkspace(root, kept, activePaneId, tiling);
-  const tabIds = new Set(sessionTabs.map((tab) => tab.id));
+  const layout = serializeWorkspace(groups ? workspaceRoot(groups, root, stage) : root, kept, activePaneId, tiling);
+  if (groups) layout.groupFocus = workspaceGroupFocus(groups, stage);
+  const tabIds = new Set(sessionTabs.filter((tab) => !tab.tool).map((tab) => tab.id));
   const multiExecGroups = useMultiExecStore.getState().groups.flatMap((group) => {
     const ids = [...new Set(group.tabIds)].filter((id) => tabIds.has(id));
     return ids.length >= 2 ? [{ ...group, tabIds: ids }] : [];

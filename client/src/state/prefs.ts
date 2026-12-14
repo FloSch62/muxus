@@ -115,6 +115,8 @@ export type NewSshHostStorage = 'openssh' | 'muxus';
  * of a row ask which it should be where the host has either.
  */
 export type NewTerminalKind = 'normal' | 'rex' | 'tmux' | 'ask';
+/** The × on a tab or pane attached to a Rex or tmux terminal. */
+export type KeptTabCloseAction = 'ask' | 'detach' | 'end';
 /** What happens to a link a program in a Rex terminal asks to have opened here. */
 export type RexOpenLinks = 'ask' | 'open' | 'never';
 
@@ -265,8 +267,10 @@ export interface PrefsState {
   pasteLineDelayMs: number;
   /** Wait after each pasted character, in milliseconds; hosts may set their own. */
   pasteCharDelayMs: number;
-  /** Ask before closing a tab with a live session. */
+  /** Ask before ending an ordinary local or SSH terminal. */
   confirmCloseConnected: boolean;
+  /** Ask before closing a remote desktop, management session or console. */
+  confirmDisconnectOnClose: boolean;
   /** Close a tab whose shell exits with status 0 instead of offering to reconnect. */
   closeTabOnCleanExit: boolean;
   /** Show what programs report with OSC 7501 (working, waiting, done) on their tab. */
@@ -291,6 +295,7 @@ export interface PrefsState {
   rexStayConnected: boolean;
   /** Ask before ending a Rex or tmux session, or closing one of its windows or terminals, on the server. */
   confirmRexEnd: boolean;
+  keptTabCloseAction: KeptTabCloseAction;
   /**
    * What opening a terminal starts, on this computer and on a host: `rex`
    * makes it a session of its own on the Rex server wherever Rex was found,
@@ -329,6 +334,8 @@ export interface PrefsState {
   interfaceZoom: number;
   /** Splitting a pane opens a second session on the same host. */
   splitInheritsSession: boolean;
+  /** One shared strip with per-target layouts and optional group headers. */
+  groupTabs: boolean;
   /** When window-wide shortcut numbers are shown on terminal tabs. */
   tabNumberVisibility: TabNumberVisibility;
   /** Option keys that send Meta in the terminal; only read on macOS. */
@@ -449,6 +456,10 @@ export function isNewTerminalKind(value: unknown): value is NewTerminalKind {
   return value === 'normal' || value === 'rex' || value === 'tmux' || value === 'ask';
 }
 
+export function isKeptTabCloseAction(value: unknown): value is KeptTabCloseAction {
+  return value === 'ask' || value === 'detach' || value === 'end';
+}
+
 export function isRexOpenLinks(value: unknown): value is RexOpenLinks {
   return value === 'ask' || value === 'open' || value === 'never';
 }
@@ -549,6 +560,11 @@ export function migratePrefsState(persisted: unknown, version: number): unknown 
     delete state.sshKeepaliveIntervalSeconds;
   }
   if (typeof state.sshSessionSummary !== 'boolean') delete state.sshSessionSummary;
+  if (typeof state.confirmCloseConnected !== 'boolean') delete state.confirmCloseConnected;
+  if (version < 19 && state.confirmDisconnectOnClose === undefined) {
+    state.confirmDisconnectOnClose = state.confirmCloseConnected;
+  }
+  if (typeof state.confirmDisconnectOnClose !== 'boolean') delete state.confirmDisconnectOnClose;
   if (typeof state.closeTabOnCleanExit !== 'boolean') delete state.closeTabOnCleanExit;
   if (typeof state.showProgramStatus !== 'boolean') delete state.showProgramStatus;
   if (typeof state.discoverEnvironments !== 'boolean') delete state.discoverEnvironments;
@@ -563,6 +579,7 @@ export function migratePrefsState(persisted: unknown, version: number): unknown 
   if (!isSourceControlHostList(state.sourceControlOffHosts)) delete state.sourceControlOffHosts;
   if (typeof state.rexStayConnected !== 'boolean') delete state.rexStayConnected;
   if (typeof state.confirmRexEnd !== 'boolean') delete state.confirmRexEnd;
+  if (!isKeptTabCloseAction(state.keptTabCloseAction)) delete state.keptTabCloseAction;
   if (!isNewTerminalKind(state.newTerminals)) delete state.newTerminals;
   if (!isRexOpenLinks(state.rexOpenLinks)) delete state.rexOpenLinks;
   if (
@@ -812,6 +829,7 @@ export const usePrefsStore = create<PrefsState>()(
       pasteLineDelayMs: 0,
       pasteCharDelayMs: 0,
       confirmCloseConnected: true,
+      confirmDisconnectOnClose: true,
       closeTabOnCleanExit: false,
       showProgramStatus: true,
       discoverEnvironments: true,
@@ -822,6 +840,7 @@ export const usePrefsStore = create<PrefsState>()(
       sourceControlOffHosts: [],
       rexStayConnected: true,
       confirmRexEnd: true,
+      keptTabCloseAction: 'ask',
       newTerminals: 'ask',
       rexOpenLinks: 'ask',
       autoReconnectRemote: true,
@@ -836,6 +855,7 @@ export const usePrefsStore = create<PrefsState>()(
       restoreScrollback: true,
       interfaceZoom: 1,
       splitInheritsSession: true,
+      groupTabs: true,
       tabNumberVisibility: 'shortcut',
       macOptionAsMeta: 'off',
       activePaneBorder: false,
@@ -879,9 +899,8 @@ export const usePrefsStore = create<PrefsState>()(
     }),
     {
       name: PREFS_STORAGE_NAME,
-      // 18: the file browser's dock beside the terminal and its width are gone,
-      // and a sidebar hidden before it became the rail is shown again.
-      version: 18,
+      // 19: closing desktops and devices has its own confirmation preference.
+      version: 19,
       migrate: migratePrefsState,
       merge: mergePersistedPrefs,
       storage: createJSONStorage(() => muxusStateStorage),

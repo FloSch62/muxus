@@ -7,7 +7,6 @@ import ListItemText from '@mui/material/ListItemText';
 import Menu from '@mui/material/Menu';
 import MenuItem from '@mui/material/MenuItem';
 import Tooltip from '@mui/material/Tooltip';
-import { alpha, type Theme } from '@mui/material/styles';
 import CheckBoxIcon from '@mui/icons-material/CheckBox';
 import CheckBoxOutlineBlankIcon from '@mui/icons-material/CheckBoxOutlineBlank';
 import TuneOutlinedIcon from '@mui/icons-material/TuneOutlined';
@@ -20,7 +19,6 @@ import {
   formatRate,
   formatUptime,
   memoryUsed,
-  meterLevel,
   STATUS_BAR_ITEM_LABELS,
   STATUS_BAR_ITEMS,
   withStatusBarItem,
@@ -29,7 +27,7 @@ import {
 } from '../host-stats.js';
 import { usePrefsStore } from '../state/prefs.js';
 import { useTabsStore, type TerminalTab } from '../state/tabs.js';
-import { statusTextColor } from '../theme.js';
+import { UsageMeter } from './usage-meter.js';
 
 export const STATUS_BAR_HEIGHT = 26;
 
@@ -60,7 +58,11 @@ export const StatusBar = memo(function StatusBar() {
 function StatusBarContent() {
   const items = usePrefsStore((state) => state.statusBarItems);
   const setPrefs = usePrefsStore((state) => state.set);
-  const activeTab = useTabsStore((state) => state.tabs.find((tab) => tab.id === state.activeId));
+  const activeTab = useTabsStore((state) => {
+    const tab = state.tabs.find((item) => item.id === state.activeId);
+    // A pane that still asks what to show stands for the session it was added beside.
+    return (tab?.newPane && state.tabs.find((item) => item.id === tab.newPane?.source)) || tab;
+  });
   const source = tabSource(activeTab);
   const stats = useHostStats(typeof source === 'string' || items.length === 0 ? undefined : source);
   const [menu, setMenu] = useState<{ top: number; left: number } | null>(null);
@@ -242,7 +244,7 @@ function Stat({
             {label}
           </Box>
         ) : null}
-        {meter !== undefined ? <Meter fraction={meter} /> : null}
+        {meter !== undefined ? <UsageMeter fraction={meter} /> : null}
         <Box
           component="span"
           sx={{ color: 'sidebarInk', overflow: 'hidden', textOverflow: 'ellipsis' }}
@@ -251,42 +253,6 @@ function Stat({
         </Box>
       </Box>
     </Tooltip>
-  );
-}
-
-function meterColor(fraction: number) {
-  const level = meterLevel(fraction);
-  return (theme: Theme) =>
-    level === 'critical'
-      ? statusTextColor('error')(theme)
-      : level === 'warning'
-        ? statusTextColor('warning')(theme)
-        : alpha(theme.palette.text.secondary, 0.75);
-}
-
-/** A small usage bar; neutral until usage gets high. */
-function Meter({ fraction }: { fraction: number }) {
-  const clamped = Math.min(1, Math.max(0, fraction));
-  return (
-    <Box
-      aria-hidden
-      sx={{
-        width: 32,
-        height: 4,
-        borderRadius: 2,
-        overflow: 'hidden',
-        bgcolor: (theme) => alpha(theme.palette.text.secondary, 0.2),
-      }}
-    >
-      <Box
-        sx={{
-          width: `${clamped * 100}%`,
-          height: '100%',
-          bgcolor: meterColor(clamped),
-          transition: 'width 300ms ease-out',
-        }}
-      />
-    </Box>
   );
 }
 

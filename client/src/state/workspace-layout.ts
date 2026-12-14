@@ -1,4 +1,5 @@
 import type {
+  PaneTool,
   SessionProfile,
   WorkspaceLayoutV1,
   WorkspaceNode,
@@ -41,6 +42,7 @@ export interface PersistableTerminalTab {
   title: string;
   autoTitle?: string;
   profile: SessionProfile;
+  tool?: PaneTool;
   color?: string;
   pinned?: boolean;
 }
@@ -276,6 +278,8 @@ export function serializeWorkspace(
 ): WorkspaceLayoutV1 {
   const byPane = new Map<string, PersistableTab[]>();
   for (const tab of tabs) {
+    // A pane that still asks what to show holds nothing to come back to.
+    if ('tool' in tab && tab.tool === 'new') continue;
     const list = byPane.get(tab.paneId) ?? [];
     list.push(tab);
     byPane.set(tab.paneId, list);
@@ -300,6 +304,7 @@ export function serializeWorkspace(
           : {
               id: tab.id,
               kind: 'terminal',
+              tool: tab.tool,
               title: tab.title,
               autoTitle: tab.autoTitle,
               profile: tab.profile,
@@ -364,6 +369,7 @@ export function restoreWorkspace(
         title: tab.title,
         autoTitle: tab.autoTitle,
         profile,
+        tool: tab.tool,
         color: tab.color,
         pinned: tab.pinned,
         connectOnMount:

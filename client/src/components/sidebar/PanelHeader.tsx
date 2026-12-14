@@ -1,8 +1,16 @@
-import type { ReactNode } from 'react';
+import { createContext, useContext, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import Box from '@mui/material/Box';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { layout } from '../../theme.js';
+
+/**
+ * For a panel shown as a pane under a heading: the place in that heading for
+ * the panel's actions. The heading already says what the pane shows and whose
+ * it is, so the panel adds its actions there and draws no title row of its own.
+ */
+export const PanelActionsSlotContext = createContext<HTMLElement | null>(null);
 
 /**
  * The title row a sidebar panel opens with: what it shows, and its few
@@ -25,6 +33,8 @@ export function PanelHeader({
   /** Actions, at the far end. */
   children?: ReactNode;
 }) {
+  const paneHeading = useContext(PanelActionsSlotContext);
+  if (paneHeading) return createPortal(children, paneHeading);
   return (
     <Stack
       direction="row"
@@ -33,8 +43,6 @@ export function PanelHeader({
         height: layout.tabStripHeight,
         flexShrink: 0,
         boxSizing: 'border-box',
-        // A tab's label sits under its 2px color stripe; the title sits level with it.
-        pt: '2px',
         pl: 1.5,
         pr: 0.75,
         gap: 0.25,

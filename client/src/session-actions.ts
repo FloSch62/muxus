@@ -1,3 +1,5 @@
+import { closeKeptTab } from './rex-actions.js';
+import { canReopen, choosePane, connectionProtocol, disconnectsOnClose, memberName, splitSession } from './pane-actions.js';
 import type {
   LocalProfile,
   SavedHostProfile,
@@ -8,6 +10,7 @@ import { isTerminalProfile } from '@muxus/shared';
 import type { ManagedHost } from './managed-hosts.js';
 import { localShellLaunchArguments } from './local-shell-profile.js';
 import {
+  canEndTabTerminal,
   newKeptSession,
   newTerminalsServer,
   rexSiblingProfile,
@@ -301,16 +304,19 @@ export function toggleMultiExec(): boolean {
   return true;
 }
 
-/** Replace every remote connection in this window after warning about live shells. */
+/** Replace every remote connection in this window after warning about live sessions. */
 export async function requestForceReconnectAll(): Promise<boolean> {
   const state = useTabsStore.getState();
   const remoteSessions = state.tabs.filter(isRemoteSessionTab);
   if (!remoteSessions.length) return false;
-  const liveCount = remoteSessions.filter((tab) => tab.status !== 'closed').length;
+  const live = remoteSessions.filter((tab) => tab.status !== 'closed');
+  const liveCount = live.length;
+  const hasShell = live.some((tab) => tab.profile.kind === 'ssh' && !tab.tool && !isRexTab(tab));
   const confirmed = await confirmAction({
     title: `Force reconnect ${remoteSessions.length} remote session${remoteSessions.length === 1 ? '' : 's'}?`,
     description: liveCount
-      ? `This ends ${liveCount} live or connecting session${liveCount === 1 ? '' : 's'} and starts fresh connections in the same tabs. Remote programs survive only when they run in tmux or screen.`
+      ? `This replaces ${liveCount} live or connecting session${liveCount === 1 ? '' : 's'} in the same tabs.` +
+        (hasShell ? ' Programs in ordinary SSH shells may stop.' : '')
       : 'This starts fresh connections for every remote tab.',
     confirmLabel: 'Force reconnect all',
     destructive: liveCount > 0,
@@ -334,10 +340,12 @@ export async function requestForceReconnect(tabId: string): Promise<boolean> {
   const tab = useTabsStore.getState().tabs.find((candidate) => candidate.id === tabId);
   if (!tab || !isRemoteSessionTab(tab)) return false;
   if (tab.status !== 'closed') {
+    const protocol = connectionProtocol(tab.profile);
     const confirmed = await confirmAction({
       title: `Force reconnect ${tabTitle(tab)}?`,
-      description:
-        'This ends the current session and starts a fresh connection in the same tab. Remote programs survive only when they run in tmux or screen.',
+      description: protocol
+        ? `This replaces the current ${protocol} connection in the same tab.`
+        : 'This starts a fresh connection in the same tab. Programs in an ordinary SSH shell may stop.',
       confirmLabel: 'Force reconnect',
       destructive: true,
     });
@@ -354,7 +362,7 @@ export async function requestForceReconnect(tabId: string): Promise<boolean> {
  */
 export async function requestLogSessionToFile(tabId: string): Promise<boolean> {
   const tab = useTabsStore.getState().tabs.find((candidate) => candidate.id === tabId);
-  if (!tab?.profile || !isTerminalProfile(tab.profile)) return false;
+  if (!tab?.profile || tab.tool || !isTerminalProfile(tab.profile)) return false;
   let suggested: string;
   try {
     ({ path: suggested } = await apiFetch<{ path: string }>(
@@ -405,7 +413,11 @@ function openLike(tab: TerminalTab, profile: SessionProfile): void {
 /** Duplicate an open tab (same profile, fresh session). */
 export function duplicateTab(tabId: string): boolean {
   const tab = useTabsStore.getState().tabs.find((t) => t.id === tabId);
-  if (!tab?.profile) return false;
+  if (!tab?.profile || tab.tool === 'new' || (tab.status !== 'closed' && !canReopen(tab.profile))) return false;
+  if (tab.tool) {
+    useTabsStore.getState().openPane({ profile: tab.profile, title: tab.title, color: tab.color }, tab.tool);
+    return true;
+  }
   if (showsRexTerminal(tab)) {
     // The same terminal twice would only mirror itself: a new one in its session.
     void rexSiblingProfile(tab).then((profile) => {
@@ -419,14 +431,6 @@ export function duplicateTab(tabId: string): boolean {
 }
 
 /**
- * Serial consoles own the device exclusively, so a second session on the same
- * port would only fail; everything else can be dialed again.
- */
-function canReopen(profile: SessionProfile): boolean {
-  return profile.kind !== 'serial';
-}
-
-/**
  * Split the focused pane and, unless the user opted out, carry the current
  * session into it — the tmux reflex of "same box, one more pane". Panes with
  * nothing to copy open the session chooser instead.
@@ -435,10 +439,17 @@ export function splitActivePane(direction: PaneDirection): boolean {
   const state = useTabsStore.getState();
   const source = state.tabs.find((tab) => tab.id === state.activeId);
   const paneId = state.activePaneId;
+  if (state.groups) {
+    if (source?.profile && !source.tool && canReopen(source.profile) && usePrefsStore.getState().splitInheritsSession) {
+      void splitSession(source, direction);
+    } else choosePane({ source: source?.id, direction });
+    return true;
+  }
   if (!state.split(paneId, direction)) return false;
   if (
     usePrefsStore.getState().splitInheritsSession &&
     source?.profile &&
+    !source.tool &&
     canReopen(source.profile)
   ) {
     if (showsRexTerminal(source)) {
@@ -564,21 +575,50 @@ async function confirmEndingLiveSessions(
   // A Rex or tmux tab only detaches: its terminal keeps running on the server.
   const live = useTabsStore
     .getState()
-    .tabs.filter((tab) => targets.includes(tab.id) && tab.status === 'connected' && !isRexTab(tab));
-  if (live.length === 0 || !usePrefsStore.getState().confirmCloseConnected) return true;
+    .tabs.filter((tab) => targets.includes(tab.id) && !tab.tool && tab.status === 'connected' && !isRexTab(tab));
+  const connections = live.filter(disconnectsOnClose);
+  const shells = live.length - connections.length;
+  const prefs = usePrefsStore.getState();
+  const askBeforeEnd = shells > 0 && prefs.confirmCloseConnected;
+  const askBeforeDisconnect = connections.length > 0 && prefs.confirmDisconnectOnClose;
+  if (!askBeforeEnd && !askBeforeDisconnect) return true;
+
+  const single = targets.length === 1 ? connections[0] : undefined;
+  const profile = single?.profile;
+  let description: string;
+  if (single && profile && profile.kind !== 'ssh' && profile.kind !== 'local') {
+    const address = profile.kind === 'serial' ? profile.path : `${profile.host}:${profile.port}`;
+    title = `Disconnect from “${tabTitle(single)}”?`;
+    description = `${connectionProtocol(profile)} · ${address}`;
+  } else if (targets.length === 1) {
+    description = `This ends the terminal in “${tabTitle(live[0]!)}”.`;
+  } else {
+    const effects = [];
+    if (shells) effects.push(`end ${shells} terminal${shells === 1 ? '' : 's'}`);
+    if (connections.length) effects.push(`disconnect ${connections.length} session${connections.length === 1 ? '' : 's'}`);
+    description = `This will ${effects.join(' and ')}.`;
+  }
   return confirmAction({
     title,
-    description:
-      live.length === 1
-        ? `“${tabTitle(live[0]!)}” has a live session — closing ends it.`
-        : `${live.length} tabs have live sessions — closing ends them.`,
-    confirmLabel: 'Close',
-    destructive: true,
-    checkbox: {
-      label: 'Don’t ask again',
-      onChecked: () => usePrefsStore.getState().set({ confirmCloseConnected: false }),
-    },
+    description,
+    confirmLabel: single ? 'Disconnect' : 'Close',
+    destructive: shells > 0,
+    compact: true,
+    // A mixed close should never change both defaults with a single checkbox.
+    checkbox: shells && connections.length
+      ? undefined
+      : {
+          label: 'Don’t ask again',
+          onChecked: () => prefs.set(shells ? { confirmCloseConnected: false } : { confirmDisconnectOnClose: false }),
+        },
   });
+}
+
+/** Only the × on a live terminal uses this preference. Bulk closes and shortcuts detach. */
+export function requestCloseTabTerminal(tab: TerminalTab): Promise<void> {
+  if (!canEndTabTerminal(tab)) return requestCloseTabs([tab.id]);
+  const title = memberName(tab, useTabsStore.getState().tabs);
+  return closeKeptTab(tab, title, usePrefsStore.getState().keptTabCloseAction);
 }
 
 /**

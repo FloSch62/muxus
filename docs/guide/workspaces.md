@@ -4,9 +4,11 @@ icon: lucide/layout-dashboard
 
 # Workspaces
 
-A workspace stores a window's layout under a name: the pane tree, every tab in it, their
-titles and colour flags, whether the window [tiles its tabs](tabs-and-panes.md#moving-around),
-and the multi-exec groups defined in it.
+A workspace remembers the groups visible together, their split sizes and the panes inside
+each group. It also keeps background groups, each group's selected tab and tabs-only mode,
+tool types, tab titles and colours, and multi-exec groups. You can save a shell on one
+server alongside SFTP on another and reopen the same arrangement. See
+[Comparing hosts](tabs-and-panes.md#comparing-hosts).
 
 <figure markdown="span">
   ![The workspace dialog](../assets/screenshots/workspaces.png#only-light){ .shadow }

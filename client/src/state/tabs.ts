@@ -1,6 +1,6 @@
+import { arrangeGroup, composeGroups, groupCanvas, groupKey, groupMembers, groupOf, previewSplit, slot, independentStrips, type GroupLayout, type TabGroup } from './tab-groups.js';
 import { create } from 'zustand';
-import { isKeptTarget, type SessionProfile, type WorkspaceLayoutV1 } from '@muxus/shared';
-import { isTerminalProfile } from '@muxus/shared';
+import { isKeptTarget, isTerminalProfile, type PaneTool, type SessionProfile, type WorkspaceLayoutV1 } from '@muxus/shared';
 import type { ReattachMode } from '../connection-recovery.js';
 import { closeEditorTab, openEditorTab, type EditorTabs } from '../editor-tabs.js';
 import { SESSIONS_PANEL_LABEL } from '../panel-names.js';
@@ -29,6 +29,7 @@ import {
 export type TabStatus = 'connecting' | 'connected' | 'interrupted' | 'closed';
 
 interface TabBase {
+  tool?: PaneTool;
   id: string;
   paneId: string;
   title: string;
@@ -58,6 +59,11 @@ interface TabBase {
   color?: string;
   /** Pinned tabs stay grouped at the start of their pane. */
   pinned?: boolean;
+  /**
+   * On a pane that still asks what it should show (`tool: 'new'`): the group it
+   * was added to, the tab it was added beside and on which side.
+   */
+  newPane?: { group: string; source: string; direction: PaneDirection };
   /** Files open in the Monaco workspace attached to this session. */
   editorPaths: string[];
   activeEditorPath?: string;
@@ -196,6 +202,21 @@ export type TabArrangement = Exclude<SessionSetLayout, 'grid'>;
 export const PANE_RESIZE_STEP = 0.04;
 
 interface TabsState {
+  /** Null keeps the independent per-pane tab strips. */
+  groups: TabGroup[] | null;
+  stage: PaneNode | null;
+  showBeside: (id: string, direction: PaneDirection, source?: string, stage?: PaneNode | null) => void;
+  removeGroupFromSplit: (key: string) => void;
+  toggleGroupTabs: () => void;
+  setGrouped: (on: boolean) => void;
+  layoutGroup: (mode: GroupLayout) => void;
+  layoutTargets: (mode: GroupLayout) => void;
+  setGroupRoot: (root: PaneNode) => void;
+  swapPanes: (first: string, second: string) => boolean;
+  openPane: (entry: SessionSetEntry, tool?: PaneTool, split?: { source: string; direction: PaneDirection }, replaceId?: string) => string;
+  /** Add a pane beside `source`, in its group, that asks what it should show. Grouped tabs only. */
+  openNewPane: (entry: SessionSetEntry, source: string, direction: PaneDirection) => string | undefined;
+  adoptTab: (tabs: TerminalTab[], id: string) => void;
   tabs: TerminalTab[];
   /** Terminal tabs with output that arrived while they were not visible. */
   unreadOutputIds: Set<string>;
@@ -214,7 +235,8 @@ interface TabsState {
   openHosts: () => string;
   replaceEmpty: (id: string, profile: SessionProfile, title: string) => boolean;
   close: (id: string) => void;
-  activate: (id: string) => void;
+  /** Selecting a tab keeps its group's view. Selecting the group reveals its panes. */
+  activate: (id: string, options?: { showSplits?: boolean }) => void;
   focusPane: (paneId: string) => void;
   cycle: (backwards: boolean) => void;
   /** Activate the nth tab across the whole window in pane/strip order. */
@@ -297,7 +319,7 @@ export function isRemoteSessionTab(tab: TerminalTab): tab is SessionTab {
  * to type into.
  */
 export function isMultiExecTarget(tab: TerminalTab): boolean {
-  return !!tab.profile && tab.status === 'connected' && isTerminalProfile(tab.profile);
+  return !tab.tool && !!tab.profile && tab.status === 'connected' && isTerminalProfile(tab.profile);
 }
 
 /** Whether the tab's session lost its connection, which its terminal reports as "connection lost". */
@@ -424,7 +446,9 @@ function replacePaneTabs(
 export function tabsInOrder(
   root: PaneNode,
   tabs: readonly TerminalTab[],
+  groups?: readonly TabGroup[] | null,
 ): TerminalTab[] {
+  if (groups) return groups.flatMap((group) => groupMembers(group, tabs));
   const byPane = new Map<string, TerminalTab[]>();
   for (const tab of tabs) {
     const paneTabs = byPane.get(tab.paneId);
@@ -432,7 +456,12 @@ export function tabsInOrder(
     else byPane.set(tab.paneId, [tab]);
   }
   const ordered: TerminalTab[] = [];
-  for (const pane of panesInOrder(root)) ordered.push(...(byPane.get(pane.id) ?? []));
+  for (const pane of panesInOrder(root)) {
+    ordered.push(...(byPane.get(pane.id) ?? []));
+    byPane.delete(pane.id);
+  }
+  // Background groups have their own roots, but still participate in global numbering.
+  for (const other of byPane.values()) ordered.push(...other);
   return ordered;
 }
 
@@ -476,7 +505,38 @@ export function insertIntoPane(
   return next;
 }
 
-export const useTabsStore = create<TabsState>()((set, get) => {
+export const useTabsStore = create<TabsState>()((commit, get) => {
+  // Existing open/close/attach operations update the tab list. Reconcile group
+  // membership in the same commit, so subscribers never see dangling pane ids.
+  const set = (change: Partial<TabsState> | ((state: TabsState) => Partial<TabsState>)) =>
+    commit((state) => {
+      const patch = typeof change === 'function' ? change(state) : change;
+      if (!state.groups || patch === state || patch.groups !== undefined) return patch;
+      if (patch.tabs && (patch.tabs.length !== state.tabs.length ||
+          patch.tabs.some((tab, i) => tab.id !== state.tabs[i]?.id ||
+            (tab.profile !== state.tabs[i]?.profile && groupKey(tab) !== groupKey(state.tabs[i]!))))) {
+        const activeId = patch.activeId === undefined ? state.activeId : patch.activeId;
+        const canvas = groupCanvas(patch.tabs, activeId, { previous: state.groups, stage: state.stage, activePaneId: state.activePaneId });
+        return { ...patch, ...canvas, unreadOutputIds: clearVisibleOutput(patch.unreadOutputIds ?? state.unreadOutputIds, canvas.tabs, canvas.root, canvas.zoomedPaneId) };
+      }
+      return patch;
+    });
+  const showStage = (groups: TabGroup[], stage: PaneNode, id: string) => {
+    const state = get();
+    const tab = state.tabs.find((item) => item.id === id);
+    const group = tab && groupOf(groups, tab.paneId);
+    if (!tab || !group) return;
+    const next = groups.map((item) => item === group ? { ...item, focused: id } : item);
+    const root = composeGroups(next, stage);
+    const zoomedPaneId = stage.type === 'pane' && group.tabsOnly ? tab.paneId : null;
+    set({ groups: next, stage, root, activeId: id, activePaneId: tab.paneId, zoomedPaneId,
+      unreadOutputIds: clearVisibleOutput(state.unreadOutputIds, state.tabs, root, zoomedPaneId) });
+  };
+  const changeTrees = (change: (node: PaneNode) => PaneNode) => {
+    const { groups, stage, activeId } = get();
+    if (!groups || !stage || !activeId) return;
+    showStage(groups.map((group) => ({ ...group, root: change(group.root) })), change(stage), activeId);
+  };
   /** While the window tiles, lay its tabs out again once one opens or closes. */
   const retile = () => {
     const state = get();
@@ -532,6 +592,144 @@ export const useTabsStore = create<TabsState>()((set, get) => {
   };
 
   return {
+  groups: null,
+  stage: null,
+  showBeside: (id, direction, source, previousStage) => {
+    const { groups, stage, activeId, tabs } = get();
+    const base = previousStage ?? stage;
+    if (!groups || !base) return;
+    const from = tabs.find((tab) => tab.id === (source ?? activeId));
+    const to = tabs.find((tab) => tab.id === id);
+    if (!from || !to) return;
+    const origin = groupOf(groups, from.paneId);
+    const target = groupOf(groups, to.paneId);
+    if (!target || !origin || target === origin || !findPane(base, origin.key)) return;
+    if (panesInOrder(base).some((leaf) => !groups.some((group) => group.key === leaf.id))) return;
+    const others = removePane(base, target.key) ?? slot(origin);
+    showStage(groups, previewSplit(others, origin.key, direction, slot(target)), id);
+  },
+  removeGroupFromSplit: (key) => {
+    const { groups, stage, activePaneId } = get();
+    if (!groups || !stage || !findPane(stage, key)) return;
+    const collapsed = collapsePane(stage, key);
+    if (!collapsed) return;
+    const active = groupOf(groups, activePaneId);
+    const next = active && active.key !== key ? active : groups.find((group) => group.key === collapsed.focus.id);
+    if (next) showStage(groups, collapsed.root, next.focused);
+  },
+  toggleGroupTabs: () => {
+    const { groups, stage, activePaneId, activeId } = get();
+    if (!groups || !stage || !activeId) return;
+    const current = groupOf(groups, activePaneId);
+    if (current?.root.type !== 'split') return;
+    showStage(groups.map((group) => group === current ? { ...group, tabsOnly: !group.tabsOnly } : group), stage, activeId);
+  },
+  setGrouped: (on) => {
+    const state = get();
+    if (on === !!state.groups) return;
+    if (on) {
+      set(groupCanvas(state.tabs, state.activeId, { initialRoot: state.root }));
+    } else {
+      set(independentStrips(state));
+    }
+  },
+  layoutTargets: (mode) => {
+    const { groups, stage, activeId, activePaneId } = get();
+    const current = groups && groupOf(groups, activePaneId);
+    if (groups && stage && activeId && current) showStage(groups, arrangeGroup(stage, current.key, mode), activeId);
+  },
+  layoutGroup: (mode) => {
+    const state = get();
+    const current = state.groups && groupOf(state.groups, state.activePaneId);
+    if (current) state.setGroupRoot(arrangeGroup(current.root, state.activePaneId, mode));
+  },
+  setGroupRoot: (root) => {
+    const state = get();
+    if (!state.groups || !state.stage || !state.activeId) return;
+    const current = groupOf(state.groups, state.activePaneId);
+    if (!current) return;
+    const before = panesInOrder(current.root);
+    const after = panesInOrder(root);
+    if (after.length !== before.length || !before.every((leaf) => findPane(root, leaf.id)?.activeTabId === leaf.activeTabId)) return;
+    showStage(state.groups.map((item) => item === current ? { ...item, root, tabsOnly: false } : item),
+      state.stage, state.activeId);
+  },
+  swapPanes: (first, second) => {
+    const state = get();
+    const current = state.groups && groupOf(state.groups, first);
+    if (!current) return false;
+    const { groups, stage, activeId } = state;
+    if (!groups || !stage || !activeId || first === second) return false;
+    const other = groupOf(groups, second);
+    if (!other) return false;
+    const same = current === other;
+    const tree = same ? current.root : stage;
+    const a = findPane(tree, same ? first : current.key);
+    const b = findPane(tree, same ? second : other.key);
+    if (!a || !b) return false;
+    const swap = (node: PaneNode): PaneNode => node.type === 'pane'
+      ? node === a ? b : node === b ? a : node
+      : { ...node, children: [swap(node.children[0]), swap(node.children[1])] };
+    if (same) {
+      showStage(groups.map((group) => group === current ? { ...group, root: swap(tree) } : group), stage, activeId);
+    } else showStage(groups, swap(tree), activeId);
+    return true;
+  },
+  adoptTab: (tabs, id) => {
+    set({ tabs, activeId: id, tiling: null });
+    get().activate(id);
+  },
+  openPane: (entry, tool, split, replaceId) => {
+    const state = get();
+    const id = newId('tab');
+    const tab: SessionTab = {
+      ...entry, id, paneId: state.activePaneId, tool, status: 'connecting', connectOnMount: true,
+      searchRequest: 0, editorPaths: [], loggingPaused: false, captureInput: false, reconnectRequest: 0,
+    };
+    const replaced = state.tabs.find(
+      (candidate) => candidate.id === replaceId && (isEmptyTab(candidate) || candidate.tool === 'new'),
+    );
+    const tabs = state.tabs.filter((candidate) => candidate !== replaced);
+    tabs.push(tab);
+    if (state.groups) {
+      // Fill a New tab in its current split, or a New pane in its own group.
+      const inPlace = replaced && (isEmptyTab(replaced) ? !split : groupKey(tab) === groupKey(replaced));
+      const retarget = (node: PaneNode): PaneNode =>
+        node.type === 'split'
+          ? { ...node, children: [retarget(node.children[0]), retarget(node.children[1])] }
+          : node.activeTabId === replaced?.id ? { ...node, activeTabId: id } : node;
+      const previous = inPlace
+        ? state.groups.map((group) => ({
+            ...group,
+            root: retarget(group.root),
+            focused: group.focused === replaced.id ? id : group.focused,
+          }))
+        : state.groups;
+      set(groupCanvas(tabs, id, { previous, stage: state.stage, activePaneId: state.activePaneId, split: inPlace ? undefined : split }));
+    } else {
+      const paneId = split ? state.split(state.activePaneId, split.direction) : state.activePaneId;
+      tab.paneId = paneId ?? state.activePaneId;
+      set({ tabs });
+      get().activate(id);
+    }
+    return id;
+  },
+  openNewPane: (entry, source, direction) => {
+    const state = get();
+    const from = state.tabs.find((tab) => tab.id === source);
+    if (!state.groups || !from) return undefined;
+    const id = newId('tab');
+    // It connects to nothing: it only keeps its host's place in the group.
+    const tab: SessionTab = {
+      ...entry, id, paneId: state.activePaneId, tool: 'new', status: 'connected', connectOnMount: false,
+      newPane: { group: groupKey(from), source, direction },
+      searchRequest: 0, editorPaths: [], loggingPaused: false, captureInput: false, reconnectRequest: 0,
+    };
+    set(groupCanvas([...state.tabs, tab], id, {
+      previous: state.groups, stage: state.stage, activePaneId: state.activePaneId, split: { source, direction },
+    }));
+    return id;
+  },
   tabs: [],
   unreadOutputIds: new Set(),
   root: initial,
@@ -638,6 +836,19 @@ export const useTabsStore = create<TabsState>()((set, get) => {
     set((state) => {
       const closing = state.tabs.find((tab) => tab.id === id);
       if (!closing) return state;
+      if (state.groups && state.activeId === id) {
+        const group = groupOf(state.groups, closing.paneId);
+        if (group?.tabsOnly) {
+          const members = groupMembers(group, state.tabs);
+          const index = members.findIndex((tab) => tab.id === id);
+          const next = members[index + 1] ?? members[index - 1];
+          if (next) return {
+            tabs: state.tabs.filter((tab) => tab.id !== id),
+            activeId: next.id,
+            unreadOutputIds: clearOutput(state.unreadOutputIds, id),
+          };
+        }
+      }
       const paneTabs = state.tabs.filter((tab) => tab.paneId === closing.paneId);
       const index = paneTabs.findIndex((tab) => tab.id === id);
       const replacement = paneTabs.filter((tab) => tab.id !== id)[Math.min(index, paneTabs.length - 2)]?.id ?? null;
@@ -679,7 +890,23 @@ export const useTabsStore = create<TabsState>()((set, get) => {
     });
     retile();
   },
-  activate: (id) =>
+  activate: (id, options) => {
+    const state = get();
+    if (state.groups) {
+      const tab = state.tabs.find((item) => item.id === id);
+      const group = tab && groupOf(state.groups, tab.paneId);
+      if (tab && group) {
+        const current = groupOf(state.groups, state.activePaneId);
+        const stage = state.stage && current
+          ? findPane(state.stage, group.key) ? state.stage : updatePane(state.stage, current.key, () => slot(group))
+          : slot(group);
+        const groups = options?.showSplits && group.tabsOnly
+          ? state.groups.map((item) => item === group ? { ...item, tabsOnly: false } : item)
+          : state.groups;
+        showStage(groups, stage, id);
+      }
+      return;
+    }
     set((state) => {
       const tab = state.tabs.find((candidate) => candidate.id === id);
       if (!tab) return state;
@@ -692,8 +919,15 @@ export const useTabsStore = create<TabsState>()((set, get) => {
         activeId: id,
         zoomedPaneId,
       };
-    }),
-  focusPane: (paneId) =>
+    });
+  },
+  focusPane: (paneId) => {
+    const state = get();
+    if (state.groups) {
+      const tab = state.tabs.find((item) => item.paneId === paneId);
+      if (tab && tab.id !== state.activeId) state.activate(tab.id);
+      return;
+    }
     set((state) => {
       const pane = findPane(state.root, paneId);
       if (!pane) return state;
@@ -704,8 +938,17 @@ export const useTabsStore = create<TabsState>()((set, get) => {
         activeId: pane.activeTabId,
         zoomedPaneId,
       };
-    }),
-  cycle: (backwards) =>
+    });
+  },
+  cycle: (backwards) => {
+    const state = get();
+    if (state.groups) {
+      const ordered = tabsInOrder(state.root, state.tabs, state.groups);
+      const i = ordered.findIndex((tab) => tab.id === state.activeId);
+      const next = ordered[(i + (backwards ? -1 : 1) + ordered.length) % ordered.length];
+      if (next) state.activate(next.id);
+      return;
+    }
     set((state) => {
       const paneTabs = state.tabs.filter((tab) => tab.paneId === state.activePaneId);
       if (paneTabs.length < 2) return state;
@@ -717,16 +960,25 @@ export const useTabsStore = create<TabsState>()((set, get) => {
         activeId,
         root: updatePane(state.root, state.activePaneId, (pane) => ({ ...pane, activeTabId: activeId })),
       };
-    }),
+    });
+  },
   activateTabIndex: (index) => {
     const state = get();
-    const target = tabsInOrder(state.root, state.tabs)[index];
+    const target = tabsInOrder(state.root, state.tabs, state.groups)[index];
     if (!target || target.id === state.activeId) return !!target;
     state.activate(target.id);
     return true;
   },
   moveTabWithinPane: (offset) => {
     const state = get();
+    if (state.groups) {
+      const group = groupOf(state.groups, state.activePaneId);
+      if (!group) return false;
+      const members = groupMembers(group, state.tabs);
+      const index = members.findIndex((tab) => tab.id === state.activeId);
+      const next = members[index + offset];
+      return !!next && !!next.pinned === !!members[index]?.pinned && state.swapPanes(state.activePaneId, next.paneId);
+    }
     const paneTabs = state.tabs.filter((tab) => tab.paneId === state.activePaneId);
     const position = paneTabs.findIndex((tab) => tab.id === state.activeId);
     const swapWith = paneTabs[position + offset];
@@ -758,6 +1010,7 @@ export const useTabsStore = create<TabsState>()((set, get) => {
     const state = get();
     const tab = state.tabs.find((candidate) => candidate.id === id);
     if (!tab || !findPane(state.root, paneId) || targetId === id) return false;
+    if (state.groups) return state.swapPanes(tab.paneId, paneId);
     if (targetId && !state.tabs.some((candidate) => candidate.id === targetId && candidate.paneId === paneId)) {
       return false;
     }
@@ -819,6 +1072,7 @@ export const useTabsStore = create<TabsState>()((set, get) => {
     return true;
   },
   split: (paneId, direction) => {
+    if (get().groups) return undefined;
     let created: string | undefined;
     set((state) => {
       if (!findPane(state.root, paneId)) return state;
@@ -901,6 +1155,11 @@ export const useTabsStore = create<TabsState>()((set, get) => {
   toggleZoom: (paneId) => {
     const state = get();
     const target = paneId ?? state.activePaneId;
+    if (state.groups && state.stage?.type === 'pane') {
+      if (state.root.type !== 'split') return false;
+      state.toggleGroupTabs();
+      return true;
+    }
     if (state.root.type === 'pane' && !state.zoomedPaneId) return false;
     const pane = findPane(state.root, target);
     if (!pane) return false;
@@ -913,28 +1172,43 @@ export const useTabsStore = create<TabsState>()((set, get) => {
     });
     return true;
   },
-  resizeSplit: (splitId, ratio) =>
+  resizeSplit: (splitId, ratio) => {
+    if (get().groups) return changeTrees((node) => updateSplitRatio(node, splitId, ratio));
     set((state) => {
       const root = updateSplitRatio(state.root, splitId, ratio);
       return root === state.root ? state : { root, tiling: null };
-    }),
+    });
+  },
   resizeActivePane: (delta) => {
     const state = get();
     const parent = parentSplit(state.root, state.activePaneId);
     if (!parent) return false;
     const ratio = parent.split.ratio + (parent.branch === 0 ? delta : -delta);
     const root = updateSplitRatio(state.root, parent.split.id, ratio);
-    if (root !== state.root) set({ root, tiling: null });
+    if (root !== state.root) {
+      if (state.groups) state.resizeSplit(parent.split.id, ratio);
+      else set({ root, tiling: null });
+    }
     return true;
   },
   equalizePanes: () => {
     const state = get();
     if (state.root.type === 'pane') return false;
-    set({ root: equalizeSplits(state.root), tiling: null });
+    if (state.groups) changeTrees(equalizeSplits);
+    else set({ root: equalizeSplits(state.root), tiling: null });
     return true;
   },
   arrangeTabs: (layout) => {
     const state = get();
+    if (state.groups) {
+      const group = groupOf(state.groups, state.activePaneId);
+      if (layout === 'tabs') {
+        if (!group || group.tabsOnly || group.root.type !== 'split') return false;
+        state.toggleGroupTabs();
+      } else if (group?.root.type === 'split') state.layoutGroup(layout);
+      else state.layoutTargets(layout);
+      return true;
+    }
     const tiling = layout === 'tabs' ? null : layout;
     const arranged = arrangeCanvas(state, layout);
     if (!arranged && state.tiling === tiling) return false;
@@ -1026,6 +1300,7 @@ export const useTabsStore = create<TabsState>()((set, get) => {
       if (!layout.root) {
         const pane = initialPane();
         return {
+          ...(state.groups && { groups: [], stage: null }),
           tabs: [],
           unreadOutputIds: new Set(),
           root: pane,
@@ -1037,10 +1312,10 @@ export const useTabsStore = create<TabsState>()((set, get) => {
       }
       const restored = restoreWorkspaceLayout(layout, options);
       if (!restored) return state;
-      return {
+      const patch = {
         ...restored,
         zoomedPaneId: null,
-        unreadOutputIds: new Set(),
+        unreadOutputIds: new Set<string>(),
         tabs: restored.tabs.map((tab): TerminalTab => {
           if ('view' in tab) {
             return {
@@ -1077,6 +1352,11 @@ export const useTabsStore = create<TabsState>()((set, get) => {
           };
         }),
       };
+      if (!state.groups && !layout.groupFocus) return patch;
+      const canvas = groupCanvas(patch.tabs, patch.activeId, {
+        initialRoot: patch.root, focus: layout.groupFocus,
+      });
+      return { ...patch, ...(state.groups ? canvas : independentStrips(canvas)) };
     }),
   launchSet: (entries, layout) => {
     if (entries.length === 0) return [];
@@ -1123,6 +1403,7 @@ export const useTabsStore = create<TabsState>()((set, get) => {
       activeId: activePane.activeTabId,
       zoomedPaneId: null,
       tiling: null,
+      ...(get().groups ? groupCanvas(tabs, activePane.activeTabId, { initialRoot: root }) : {}),
     });
     return ids;
   },

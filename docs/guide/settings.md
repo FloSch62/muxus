@@ -50,8 +50,17 @@ policy should not change under a running recorder.
 
 ## Tabs & panes
 
-**Confirm before closing a live session** is on by default because closing a connected tab
-ends its shell.
+**Use one tab strip for all panes** is on by default. The strip starts with all tabs
+ungrouped. Click **Show tab groups** on the strip to group tabs by target or persistent
+session. Turn the setting off for independent strips in each pane.
+See [Comparing hosts](tabs-and-panes.md#comparing-hosts).
+
+**Confirm before closing a live terminal** asks before ending a local or SSH shell.
+For persistent sessions, see [Rex & tmux](#rex-tmux).
+
+**Confirm before closing a desktop or device connection** asks before disconnecting
+RDP, VNC, gNMI, NETCONF, Telnet and serial tabs. Both switches are on by default.
+**Don’t ask again** changes only the switch for the kind of tab you closed.
 
 **Close the tab when its shell exits** is off by default. Turned on, a local, SSH or Telnet
 tab closes when its shell exits by itself with status 0, for example after `exit`, `logout`
@@ -291,13 +300,28 @@ See [Staying up to date](rex.md#staying-up-to-date).
   the host can start one of those; everywhere else it opens a normal terminal.
 - **Normal** opens a normal terminal, from the :material-plus: too.
 - **Rex sessions, where available** makes a terminal opened on a host Muxus has found Rex
-  on a Rex session of its own, which keeps running when its tab closes. The
+  on a Rex session of its own, which keeps running when you detach. The
   :material-plus: starts one without asking. Everywhere else it is a normal terminal.
 - **tmux sessions, where available** does the same with [tmux](tmux.md), on the hosts
   Muxus has found tmux on.
 
 See [New terminals as Rex sessions](rex.md#new-terminals-as-rex-sessions) and
 [Connecting straight into tmux](tmux.md#connecting-straight-into-tmux).
+
+**Close button on tabs and panes** controls **×** on connected Rex and tmux terminals.
+
+- **Ask every time** (the default) offers both actions. Press ++enter++ to detach or
+  ++esc++ to leave the terminal open. The gear beside the title opens this setting.
+- **Detach** closes the tab in one click and keeps the terminal running on its host.
+- **End terminal** stops that terminal for everyone. Other terminals keep running.
+
+Middle-click and the close shortcut always detach. Right-click a tab for both actions.
+
+**Confirm before ending a Rex or tmux session or terminal** is on by default. Muxus asks
+before ending a session, window or terminal on the host, including when you set **×**
+to **End terminal**. With **Ask every time**, choosing **End terminal** confirms the
+action in the same step. Turning off confirmations still leaves that choice available.
+See [Managing sessions](rex.md#managing-sessions).
 
 **Links programs ask to open** chooses what happens when a program in a Rex terminal asks
 for a link to be opened on this computer, with `rex open` or by starting the terminal's
@@ -311,12 +335,6 @@ for a link to be opened on this computer, with `rex open` or by starting the ter
 A port of a far host the link needs is forwarded to this computer for it. Only `http`
 and `https` links are ever opened. See
 [Links a program asks to open](rex.md#links-a-program-asks-to-open).
-
-**Confirm before ending a Rex or tmux session or terminal** is on by default. Ending a session,
-closing one of its windows and closing a terminal end the programs in them on the server,
-for every client, so Muxus asks first. **Don't ask again** in that question turns the
-setting off, and this switch turns it back on. Closing a tab never asks: it only
-detaches. See [Managing sessions](rex.md#managing-sessions).
 
 ## Passwords
 

@@ -88,6 +88,7 @@ import {
   isHostsTabView,
   isSidebarHostGrouping,
   isSidebarHostView,
+  isKeptTabCloseAction,
   isNewTerminalKind,
   isRexOpenLinks,
   isSidebarOpenGesture,
@@ -145,6 +146,7 @@ const PREFERENCE_PLACEMENT = {
   pasteLineDelayMs: 'backup',
   pasteCharDelayMs: 'backup',
   confirmCloseConnected: 'backup',
+  confirmDisconnectOnClose: 'backup',
   closeTabOnCleanExit: 'backup',
   showProgramStatus: 'backup',
   discoverEnvironments: 'backup',
@@ -155,6 +157,7 @@ const PREFERENCE_PLACEMENT = {
   sourceControlOffHosts: 'backup',
   rexStayConnected: 'backup',
   confirmRexEnd: 'backup',
+  keptTabCloseAction: 'backup',
   newTerminals: 'backup',
   rexOpenLinks: 'backup',
   autoReconnectRemote: 'backup',
@@ -168,6 +171,7 @@ const PREFERENCE_PLACEMENT = {
   notifyOnNewVersion: 'backup',
   restoreScrollback: 'backup',
   splitInheritsSession: 'backup',
+  groupTabs: 'backup',
   tabNumberVisibility: 'backup',
   macOptionAsMeta: 'backup',
   keybindings: 'backup',
@@ -1402,6 +1406,11 @@ export function sanitizePreferences(
   if (typeof input.confirmCloseConnected === 'boolean') {
     output.confirmCloseConnected = input.confirmCloseConnected;
   }
+  if (typeof input.confirmDisconnectOnClose === 'boolean') {
+    output.confirmDisconnectOnClose = input.confirmDisconnectOnClose;
+  } else if (input.confirmDisconnectOnClose === undefined && typeof input.confirmCloseConnected === 'boolean') {
+    output.confirmDisconnectOnClose = input.confirmCloseConnected;
+  }
   if (typeof input.closeTabOnCleanExit === 'boolean') {
     output.closeTabOnCleanExit = input.closeTabOnCleanExit;
   }
@@ -1466,12 +1475,16 @@ export function sanitizePreferences(
   if (typeof input.confirmRexEnd === 'boolean') {
     output.confirmRexEnd = input.confirmRexEnd;
   }
+  if (isKeptTabCloseAction(input.keptTabCloseAction)) {
+    output.keptTabCloseAction = input.keptTabCloseAction;
+  }
   if (isNewTerminalKind(input.newTerminals)) {
     output.newTerminals = input.newTerminals;
   }
   if (isRexOpenLinks(input.rexOpenLinks)) {
     output.rexOpenLinks = input.rexOpenLinks;
   }
+  if (typeof input.groupTabs === 'boolean') output.groupTabs = input.groupTabs;
   if (typeof input.splitInheritsSession === 'boolean') {
     output.splitInheritsSession = input.splitInheritsSession;
   }
