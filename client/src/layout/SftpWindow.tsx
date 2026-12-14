@@ -71,7 +71,7 @@ export function SftpWindow({ launch }: { launch: SftpLaunch }) {
             },
           }}
         >
-          <Box component="img" src="/muxus.svg" alt="" aria-hidden sx={{ width: 26, height: 26 }} />
+          <Box component="img" src={`${import.meta.env.BASE_URL}muxus.svg`} alt="" aria-hidden sx={{ width: 26, height: 26 }} />
           <Stack direction="row" spacing={0.75} sx={{ alignItems: 'baseline', minWidth: 0 }}>
             <Typography variant="subtitle1" noWrap sx={{ fontWeight: 700 }}>
               {launch.title}

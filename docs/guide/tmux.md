@@ -4,24 +4,21 @@ icon: lucide/square-split-horizontal
 
 # tmux sessions
 
-[tmux](https://github.com/tmux/tmux/wiki) keeps shells and the programs in them running
-on a host, in sessions, whether or not a terminal is attached to them. Muxus lists the
-tmux sessions of a host in the sidebar, beneath the host, and opens their panes as tabs.
-By default, **×** on a connected tab or pane offers **Detach** to keep the tmux pane
-running and **End terminal** to stop only that pane. For one-click detach, set
-**Close button on tabs and panes** to **Detach** in [Settings → Rex & tmux](settings.md#rex-tmux).
+[tmux](https://github.com/tmux/tmux/wiki) keeps programs running on the host
+when you disconnect. Muxus uses your existing tmux configuration and can
+open sessions you started with `tmux new`.
 
-For the whole group, open **…** beside the session name. **Detach session** closes
-its tabs in this window and leaves tmux running. **End session…** ends that tmux
-session for everyone.
+1. Connect to the host and expand it in **Sessions**.
+2. Click the tmux session to open its panes as tabs.
+3. Click **× → Detach** to leave the terminal running. Reopen it from the
+   sidebar or use `tmux attach` from another terminal.
 
-It works the way [Rex sessions](rex.md) do, and where this page says nothing, that page
-applies: the rows in the sidebar, staying up to date, closing tabs and coming back to
-them are the same for both.
+**End terminal** stops that pane for everyone. In the group's **…** menu,
+**Detach session** closes the tabs here and **End session…** stops the whole session.
 
-Muxus installs nothing and changes nothing in your tmux configuration. A session you
-started by hand with `tmux new` is listed like one Muxus started, and a session Muxus
-started is one you can `tmux attach` to from any terminal.
+For one-click detach, change **Close button on tabs and panes** under
+[Settings → Rex & tmux](settings.md#rex-tmux). Both session types use the
+same [sidebar](rex.md#in-the-sidebar) and [refresh controls](rex.md#staying-up-to-date).
 
 ## What it needs
 

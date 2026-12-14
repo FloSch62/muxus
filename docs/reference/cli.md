@@ -143,25 +143,25 @@ From a source checkout:
 
 ## Documentation tooling
 
-The docs in this site are built with [Zensical](https://zensical.org):
+The site uses [Zensical](https://zensical.org) for the docs and Vite for the browser demo.
 
 | Command | What it does |
 | --- | --- |
 | `pnpm serve-docs` | Live preview on <http://localhost:8000>, opens a browser |
-| `pnpm build-docs` | Writes the static site to `site/` |
+| `pnpm build-docs` | Builds the demo and writes the full site to `site/` |
+| `pnpm build-docs-demo` | Refreshes the embedded client in `docs/demo/` during a live preview |
+| `node hack/docs-demo-smoke.mjs` | Tests the built demo in Chrome |
 | `pnpm capture-docs` | Regenerates every screenshot, light and dark |
-| `pnpm record-docs` | Re-records the animated tour on the landing page |
+| `pnpm record-docs` | Updates the desktop recording in the tour |
 
-Screenshots are generated rather than taken by hand:
+To capture just one theme, build the app and run the [screenshot tools](../community/development.md#documentation-and-screenshots).
 
 ```bash
 pnpm build
-node hack/demo-env.mjs     # a sandbox: fake HOME, invented hosts, in-process sshds
 node hack/capture.mjs      # light theme
 THEME=dark node hack/capture.mjs
-node hack/record.mjs       # the landing-page tour, as an mp4 (needs ffmpeg)
+node hack/record.mjs       # light theme recording (needs ffmpeg)
 ```
 
-`hack/demo-env.mjs` builds a throwaway home directory under `/tmp`, generates keys, and
-starts a small SSH server per demo host, so every screenshot shows a real session against
-hosts that do not exist.
+These scripts run Muxus in a temporary home directory with local SSH servers.
+Run `node hack/demo-env.mjs` to explore that workspace yourself.

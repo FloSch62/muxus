@@ -50,7 +50,7 @@ const PREFS = {
   lineHeight: 1.1,
   lightTerminalScheme: 'github-light',
   darkTerminalScheme: 'vscode-dark',
-  sidebarWidth: 250,
+  sidebarWidth: 286,
   commandButtons: [],
   keywordHighlights: [],
   // The tour closes a pane with a live session in it; the confirmation is a
@@ -192,7 +192,7 @@ await page.route('**/api/workspaces/startup', (route) =>
 );
 await page.addInitScript(
   (value) => localStorage.setItem('muxus-prefs', value),
-  JSON.stringify({ state: PREFS, version: 9 }),
+  JSON.stringify({ state: PREFS, version: 19 }),
 );
 await page.addInitScript(overlay);
 await purgeWorkspaces();
@@ -343,7 +343,7 @@ async function tour() {
   await wait(400);
 
   // --- 2. Split panes, on the same connection ---------------------------------
-  await caption('Split the pane — it reuses the connection', ['Ctrl', '⇧', '→']);
+  await caption('Open a second shell on the same connection', ['Ctrl', '⇧', '→']);
   await page.keyboard.press('Control+Shift+ArrowRight');
   await awaitPrompt(2);
   await wait(650);
@@ -352,7 +352,7 @@ async function tour() {
 
   // --- 3. A terminal that draws ----------------------------------------------
   if (HAS_YAZI) {
-    await caption('kitty graphics — yazi previews images over SSH');
+    await caption('Preview images over SSH with yazi');
     await focusPane(1, { ms: 480 });
     await type(`yazi ~/${TOUR_GALLERY.folder}`, 2200);
     // aurora, latency-p95, mandelbrot, NOTES.md, render.sh, synthwave
@@ -364,7 +364,7 @@ async function tour() {
       await wait(hold);
     }
   } else {
-    await caption('kitty graphics — images render inline, over SSH');
+    await caption('Draw an image in the terminal over SSH');
     await focusPane(1, { ms: 480 });
     await type('plot', 2600);
     await wait(750);
@@ -376,7 +376,7 @@ async function tour() {
   poster = frames.at(-1)?.file;
 
   // --- 4. One key for everything ---------------------------------------------
-  await caption('One key finds hosts, tabs, files and commands', ['Ctrl', 'K']);
+  await caption('Find a host, tab, file or command', ['Ctrl', 'K']);
   await page.keyboard.press('Control+k');
   await wait(600);
   await page.keyboard.type('db-', { delay: 120 });
@@ -389,9 +389,9 @@ async function tour() {
   // --- 5. Files and an editor, in the session ---------------------------------
   // Back to one pane first: beside the sidebar's file browser and an editor, two
   // panes would be squeezed to twenty columns, and a terminal reflows into noise.
-  await point(page.locator('[aria-label="Close pane"]').last(), { ms: 620 });
+  await point(page.locator('[aria-label="Maximize pane"] + button').last(), { ms: 620 });
   await wait(700);
-  await caption('SFTP and a remote editor on the same session');
+  await caption('Open a file over SFTP and edit it in place');
   await point(page.locator('nav[aria-label="Sidebar"] [aria-label$="ile browser"]'), { ms: 620 });
   await wait(1900);
   await point(page.getByText('docker-compose.yml').first(), { ms: 560, clicks: 2 });

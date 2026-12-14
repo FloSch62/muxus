@@ -5,21 +5,20 @@ icon: lucide/network
 
 # NETCONF & gNMI
 
-gNMI and NETCONF hosts open a **workbench** in a tab: browse a device's live configuration
-and state, run Get, Set and Subscribe over gNMI, send NETCONF RPCs, and stage, review and
-commit changes. gNMI hosts also carry the device's **gNOI** operations (ping, traceroute,
-files, health, reboot …) and its **gNSI** security services (authorization policies,
-certificates, SSH keys, accounting). It sits in the same host list, folders, panes and
-workspaces as your SSH sessions, so the device's CLI and its management API can share a
-split.
+Open a network device's configuration and state in a workbench tab.
+[Split the window](tabs-and-panes.md) to keep the CLI beside it.
 
-Nothing extra needs to be installed. Muxus speaks the protocols itself: gNMI, gNOI and gNSI
-over gRPC (HTTP/2, TLS by default) and NETCONF over SSH (RFC 6242).
+| Choose | For |
+| --- | --- |
+| [gNMI](#gnmi) | Read and change paths or subscribe to telemetry over gRPC |
+| [NETCONF](#netconf) | Send RPCs over SSH, review and commit changes |
+| [gNOI](#operations-gnoi) on a gNMI host | Check health, run ping or traceroute and manage files |
+| [gNSI](#security-gnsi) on a gNMI host | Manage authorisation policies, certificates and SSH keys |
 
 ## Adding a host
 
-**Add host** offers **gNMI** and **NETCONF** next to SSH, Telnet, serial, RDP and VNC. Both
-are stored as Muxus's own saved hosts.
+Choose **Add host → gNMI** or **NETCONF**. Muxus stores both types in app data.
+gNMI uses TLS by default.
 
 | Section | Setting |
 | --- | --- |

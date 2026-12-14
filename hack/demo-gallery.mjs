@@ -85,7 +85,7 @@ function mandelbrot() {
   });
 }
 
-function synthwave() {
+export function synthwave() {
   const horizon = H * 0.64;
   const sun = { x: W / 2, y: horizon - H * 0.2, r: H * 0.24 };
   const sky = ['#140a33', '#3b1366', '#8a2a8c', '#ff5c8a'].map(hex);

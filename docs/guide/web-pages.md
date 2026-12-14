@@ -4,15 +4,13 @@ icon: lucide/globe
 
 # Web pages
 
-A **Web** host is a saved web page, such as a monitoring dashboard, a device's web console
-or an internal wiki. It sits in the host list with your other hosts, with the same folders,
-colours and search, and opens in its own Muxus browser window.
+Save a dashboard, device console or wiki as a **Web** host.
+Click the host to open the page in its own browser window.
 
 ## Adding a page
 
-**Add host → Web** asks for a name and an address. An address without `http://` or
-`https://` gets `http://`. Web pages are stored as Muxus's own saved hosts, not in
-`ssh_config`.
+Choose **Add host → Web** and enter a name and URL. Include `https://` for
+HTTPS. Without a scheme Muxus uses `http://`. Pages are saved locally in Muxus.
 
 ## Through an SSH gateway (SOCKS5)
 

@@ -1,8 +1,3 @@
-{#
-  Muxus theme overrides. Zensical looks here first, then falls back to its
-  built-in templates. Pages that set `hero: true` in their front matter get
-  the full-width landing hero rendered below the tab bar.
-#}
 {% extends "base.html" %}
 
 {#
@@ -36,7 +31,7 @@
   <meta property="og:image:type" content="image/png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Muxus: SSH, Telnet, serial, RDP and VNC in one client">
+  <meta property="og:image:alt" content="Muxus showing a terminal and a file manager with an image preview">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="{{ muxus_title | e }}">
   <meta name="twitter:description" content="{{ muxus_description | e }}">
@@ -60,9 +55,9 @@
   {% endif %}
 {% endblock %}
 
-{% block tabs %}
-  {{ super() }}
-  {% if page.meta and page.meta.hero %}
-    {% include "partials/muxus-hero.html" %}
+{% block content %}
+  {% if page.meta and page.meta.demo %}
+    {% include "partials/muxus-demo.html" %}
   {% endif %}
+  {{ super() }}
 {% endblock %}

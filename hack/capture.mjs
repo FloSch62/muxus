@@ -36,7 +36,7 @@ const BASE_PREFS = {
   lineHeight: 1.1,
   lightTerminalScheme: 'github-light',
   darkTerminalScheme: 'vscode-dark',
-  sidebarWidth: 250,
+  sidebarWidth: 286,
   commandButtons: [],
   keywordHighlights: [],
   sidebarFolderStyles: {
@@ -81,7 +81,7 @@ async function open(prefs = {}, seed) {
       ? route.fulfill({ json: { workspace: null } })
       : route.continue(),
   );
-  const state = JSON.stringify({ state: { ...BASE_PREFS, ...prefs }, version: 9 });
+  const state = JSON.stringify({ state: { ...BASE_PREFS, ...prefs }, version: 19 });
   await page.addInitScript((value) => localStorage.setItem('muxus-prefs', value), state);
   await page.goto(`${env.url}/?token=${env.token}`, { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('[aria-label="Add"]');

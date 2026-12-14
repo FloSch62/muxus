@@ -4,9 +4,9 @@ icon: lucide/image
 
 # Images in the terminal
 
-Muxus renders images inside the terminal, over SSH, using the protocols introduced by kitty
-and WezTerm. `kitten icat`, yazi and ranger previews, matplotlib's terminal backends and
-`timg` are all supported.
+Run `kitten icat chart.png` on a host with kitty's `icat` installed.
+The picture appears inside your SSH terminal. You can also preview files
+with yazi, ranger or `timg`. See the [matplotlib example](#examples).
 
 <figure markdown="span">
   ![yazi previewing a picture in an SSH session](../assets/screenshots/kitty-graphics.png#only-light){ .shadow }

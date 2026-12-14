@@ -1,0 +1,121 @@
+// Run after pnpm build-docs. Serve the built files to Playwright without a server.
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { chromium } from 'playwright-core';
+
+const site = path.resolve('site');
+const origin = 'https://muxus.test';
+const failures = [];
+const browser = await chromium.launch({
+  executablePath: process.env.CHROME || '/usr/bin/google-chrome',
+  args: ['--disable-gpu', '--disable-accelerated-video-decode'],
+});
+
+async function open(options) {
+  const page = await browser.newPage(options);
+  page.setDefaultTimeout(12000);
+  page.on('pageerror', error => failures.push(error.message));
+  page.on('websocket', socket => failures.push(socket.url()));
+  await page.route('**/*', route => {
+    const url = new URL(route.request().url());
+    if (url.pathname.startsWith('/api/')) {
+      failures.push(url.pathname);
+      return route.abort();
+    }
+    if (url.origin !== origin) return route.abort();
+    const file = path.join(site, url.pathname, url.pathname.endsWith('/') ? 'index.html' : '');
+    assert.ok(file.startsWith(site + path.sep));
+    return route.fulfill({ path: file });
+  });
+  await page.goto(origin);
+  return page;
+}
+
+try {
+  const page = await open({ viewport: { width: 1366, height: 900 } });
+  const frame = page.frameLocator('iframe.muxus-frame');
+  const app = frame.locator('#root');
+  const panes = app.locator('.xterm-screen:visible');
+  const tour = frame.locator('#tour:enabled');
+  const next = frame.locator('#next');
+  const command = async (line, expected) => {
+    await panes.first().click();
+    await page.keyboard.type(line);
+    await page.keyboard.press('Enter');
+    await app.locator('.xterm-rows').first().filter({ hasText: expected }).waitFor();
+  };
+
+  await tour.waitFor();
+  await panes.nth(1).waitFor();
+  assert.equal(await app.locator('[aria-label="Session tabs"]').count(), 1);
+  assert.equal(await page.evaluate(() => document.activeElement.tagName !== 'IFRAME' && scrollY === 0), true);
+  await command('pwd', '/home/deploy');
+  await tour.click();
+  await frame.getByText('Open a host', { exact: true }).waitFor();
+  await frame.locator('#watch').click();
+  const video = frame.locator('#recording video');
+  await video.waitFor();
+  await video.evaluate(player => player.play());
+  const demo = page.frame({ url: origin + '/demo/' });
+  await demo.waitForFunction(() => document.querySelector('#recording video').currentTime > 0.5);
+  await tour.click();
+  await next.click();
+  await frame.getByText('Try the terminal', { exact: true }).waitFor();
+  await next.click();
+
+  // Exercise the real editor, its Save action and the same host in xterm.
+  const text = 'demo-file-check';
+  const editor = app.locator('.monaco-editor .view-lines').first();
+  await editor.filter({ hasText: 'web-01' }).click({ position: { x: 90, y: 12 } });
+  await page.keyboard.press('Control+a');
+  await page.keyboard.insertText(text);
+  await editor.filter({ hasText: text }).waitFor();
+  await app.getByRole('button', { name: 'Save this file' }).click();
+  await frame.getByText('Saved README.md', { exact: true }).waitFor();
+  await app.getByRole('tab', { name: 'Terminal', exact: true }).click();
+  await command('cat README.md', text);
+  await next.click();
+  await app.getByText('This computer', { exact: true }).waitFor();
+  await next.click();
+  assert.equal(await frame.locator('#tour-card').isVisible(), false);
+  await frame.locator('#expand').click();
+  await page.locator('.muxus-frame.is-expanded').waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('.muxus-frame.is-expanded').waitFor({ state: 'detached' });
+
+  await frame.locator('#reset').click();
+  await panes.nth(1).waitFor();
+  await command('cat README.md', 'Front-end node');
+  await page.keyboard.press('Control+Shift+ArrowRight');
+  await panes.nth(2).waitFor();
+  await page.locator('.muxus-intro').getByText('Quickstart').click();
+  await page.locator('article a[href$="#demo"]').click();
+  await tour.waitFor();
+  await panes.nth(1).waitFor();
+  assert.equal(await panes.count(), 2);
+
+  const mobile = await open({
+    viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true, colorScheme: 'dark',
+  });
+  const small = mobile.frameLocator('.muxus-frame');
+  await small.locator('#tour:enabled').waitFor();
+  assert.equal(await small.locator('.xterm-screen:visible').count(), 1);
+  assert.equal(await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await small.locator('#tour').tap();
+  await small.getByText('db-01', { exact: true }).first().tap();
+  await small.locator('.xterm-rows:visible').filter({ hasText: 'postgres@db-01' }).waitFor();
+  await small.locator('#next').tap();
+  await small.locator('#next').tap();
+  await small.locator('.monaco-editor .view-lines').first().waitFor();
+  await small.locator('#previous').tap();
+  await small.getByText('Try the terminal', { exact: true }).waitFor();
+  await small.locator('#stop').tap();
+  assert.equal(await small.locator('#tour-card').isVisible(), false);
+
+  const fallback = await open({ javaScriptEnabled: false });
+  assert.equal(await fallback.locator('#demo video').isVisible(), true);
+  assert.deepEqual(failures, []);
+  console.log('Docs demo passed on desktop, mobile and without JavaScript.');
+} finally {
+  await browser.close();
+}

@@ -4,19 +4,16 @@ icon: lucide/scroll-text
 
 # Scripts on many hosts
 
-**Scripts** runs a script on several SSH hosts and shows what each one printed. Open it with
-the hosts already picked:
+Use **Scripts** to run the same file on several SSH hosts and compare output.
 
-- **One host:** right-click it and choose **Run script…**.
-- **Several hosts:** [select them](hosts.md#editing-several-hosts-at-once), then right-click one
-  of them and choose **Run script on *n* selected hosts…**, or click
-  :material-console: in the selection bar.
-- **A folder:** right-click it and choose **Run script on hosts in this folder…**. Hosts in its
-  subfolders are included.
+| Target | How to start |
+| --- | --- |
+| One host | Right-click → **Run script…** |
+| Several hosts | [Select hosts](hosts.md#editing-several-hosts-at-once) and click :material-console: in the selection bar |
+| A folder and its subfolders | Right-click → **Run script on hosts in this folder…** |
+| Choose hosts later | [Quick launcher](quick-launcher.md) → **Run a script on hosts** |
 
-Only SSH hosts run scripts; Telnet, serial, remote desktop, gNMI and NETCONF hosts in a
-selection or folder are left out, and Muxus says how many. The [quick launcher](quick-launcher.md)
-(**Run a script on hosts**) opens Scripts without any hosts picked.
+Muxus skips non-SSH hosts and shows how many it left out.
 
 ## The script
 

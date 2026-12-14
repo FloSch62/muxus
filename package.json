@@ -26,10 +26,11 @@
     "test:tmux": "pnpm --filter @muxus/tests test:tmux",
     "lint": "oxlint . --deny-warnings",
     "lint:engine": "pnpm --filter @muxus/ssh-engine lint",
-    "serve-docs": "uvx --native-tls zensical serve --open",
-    "build-docs": "uvx --native-tls zensical build --clean",
+    "build-docs-demo": "pnpm --filter @muxus/shared build && pnpm --dir client exec vite build --config docs-demo/vite.config.mjs",
+    "serve-docs": "pnpm build-docs-demo && uvx --native-tls zensical serve --open",
+    "build-docs": "pnpm build-docs-demo && uvx --native-tls zensical build --clean --strict",
     "capture-docs": "node hack/capture.mjs && THEME=dark node hack/capture.mjs",
-    "record-docs": "node hack/record.mjs && THEME=dark node hack/record.mjs"
+    "record-docs": "node hack/record.mjs && THEME=dark node hack/record.mjs && node hack/social-card.mjs"
   },
   "devDependencies": {
     "oxlint": "^1.96.0",

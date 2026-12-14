@@ -185,7 +185,7 @@ function AboutHero({ version, loading }: { version?: string; loading: boolean })
     >
       <Box
         component="img"
-        src="/muxus.svg"
+        src={`${import.meta.env.BASE_URL}muxus.svg`}
         alt=""
         aria-hidden
         sx={{ width: 68, height: 68, objectFit: 'contain', flexShrink: 0 }}

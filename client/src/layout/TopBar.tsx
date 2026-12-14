@@ -127,7 +127,7 @@ export const TopBar = memo(function TopBar() {
           </IconButton>
         </Tooltip>
         <Stack direction="row" spacing={1} sx={{ mr: 1.5, alignItems: 'center' }}>
-          <Box component="img" src="/muxus.svg" alt="" aria-hidden sx={{ width: 28, height: 28, display: 'block' }} />
+          <Box component="img" src={`${import.meta.env.BASE_URL}muxus.svg`} alt="" aria-hidden sx={{ width: 28, height: 28, display: 'block' }} />
           <Typography variant="h6" sx={{ fontWeight: 700, letterSpacing: 0 }}>
             Muxus
           </Typography>

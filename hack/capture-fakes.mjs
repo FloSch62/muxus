@@ -17,7 +17,7 @@ const MACHINES = {
   'build-01': { os: 'Ubuntu 24.04.1 LTS', kernel: 'Linux 6.8.0-49-generic', cores: 16, cpu: 0.58, load: [7.9, 6.4, 5.1], mem: [64, 30.2], disk: [960, 512], rx: 6_400_000, tx: 880_000, users: ['ci'], days: 5.6 },
 };
 
-function sampleFor(name) {
+export function sampleFor(name) {
   const m = MACHINES[name] ?? MACHINES['web-02'];
   const t = Date.now() / 1000;
   // Counters only ever grow; a slow wobble in the idle time makes successive
@@ -46,7 +46,7 @@ function sampleFor(name) {
 }
 
 /** The compose project the demo web servers run (see docker-compose.yml in demo-env). */
-const WEB_CONTAINERS = (host) => ({
+export const WEB_CONTAINERS = (host) => ({
   status: 'ok',
   sampledAt: Date.now(),
   problems: [],
@@ -129,7 +129,7 @@ const REX_SESSIONS = () => {
 /** Which hosts have Rex. Every other host says it has none, whatever the capture machine runs. */
 const rexOn = (name) => (name === 'build-01' ? REX_SESSIONS() : undefined);
 
-const PORTS = {
+export const PORTS = {
   'web-01': [
     { port: 22, addresses: ['0.0.0.0', '::'], process: 'sshd' },
     { port: 80, addresses: ['0.0.0.0'], process: 'docker-proxy' },
@@ -159,16 +159,16 @@ export async function installCaptureFakes(page, api) {
     await route.fulfill({ json: { status: 'ok', sampledAt: Date.now(), sample: sampleFor(name) } });
   });
 
-  await page.route(/\/api\/environments\/(local|ssh\/[^/?]+)(\/ports|\/rex)?(\?|$)/, async (route) => {
+  await page.route(/\/api\/environments\/(local|ssh\/[^/?]+)(\/ports|\/sessions)?(\?|$)/, async (route) => {
     if (route.request().method() !== 'GET') return route.continue();
-    const match = /\/api\/environments\/(?:local|ssh\/([^/?]+))(\/ports|\/rex)?/.exec(route.request().url());
+    const match = /\/api\/environments\/(?:local|ssh\/([^/?]+))(\/ports|\/sessions)?/.exec(route.request().url());
     const name = match[1] ? await targetOf(decodeURIComponent(match[1])) : 'local';
     if (match[2] === '/ports') {
       const ports = PORTS[name] ?? [{ port: 22, addresses: ['0.0.0.0', '::'], process: 'sshd' }];
       return route.fulfill({ json: { status: 'ok', tool: 'ss', ports } });
     }
     const rex = rexOn(name);
-    if (match[2] === '/rex') return route.fulfill({ json: rex ? { environment: rex } : {} });
+    if (match[2] === '/sessions') return route.fulfill({ json: { rex: rex ? { environment: rex } : {}, tmux: {} } });
     const reading = name.startsWith('web-') ? WEB_CONTAINERS(name) : NO_ENVIRONMENTS();
     return route.fulfill({ json: rex ? { ...reading, environments: [...reading.environments, rex] } : reading });
   });

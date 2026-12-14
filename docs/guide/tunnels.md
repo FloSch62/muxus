@@ -5,9 +5,11 @@ icon: lucide/arrow-left-right
 
 # Tunnels & port forwarding
 
-The forwarding panel is the :material-swap-horizontal: icon in the sidebar rail, badged with
-the number of active forwards. It has two sections: **persistent tunnels** that have been
-saved, and the forwards running on each **live connection**.
+Click :material-swap-horizontal: **Port forwarding** in the sidebar.
+The badge counts active forwards.
+
+- Choose **+ Tunnel** for a connection you want to keep after closing your terminal.
+- Click **+** beside a connected host for a forward that ends with the connection.
 
 <figure markdown="span">
   ![The forwarding panel](../assets/screenshots/tunnels.png#only-light){ .shadow }
@@ -17,10 +19,9 @@ saved, and the forwards running on each **live connection**.
 
 ## Persistent tunnels
 
-A saved tunnel consists of a name, a target host and a rule. Starting it with
-:material-play: runs it without a terminal. Muxus reuses a live connection to that host if
-one exists, or dials a shell-less transport with the full interactive authentication flow:
-host-key check, key passphrase and 2FA prompt.
+Give the tunnel a name, choose an SSH host and add a rule. Click
+:material-play: to start it. Muxus reuses a live connection when possible.
+Otherwise it asks you to sign in without opening a terminal.
 
 | Type | Flag | What it does |
 | --- | --- | --- |
@@ -28,32 +29,28 @@ host-key check, key passphrase and 2FA prompt.
 | Remote | `-R` | A port on the remote reaches a local target |
 | Dynamic | `-D` | A local SOCKS5 proxy through the remote |
 
-Tunnels hold their own transport lease, so closing every terminal to that host does not
-stop the tunnel.
+Closing terminal tabs leaves saved tunnels running.
 
 ### Starting with Muxus and reconnecting
 
-Two switches, in the tunnel editor or the tunnel's :material-dots-vertical: menu, run a
-tunnel without anyone pressing :material-play:. Both are off for new tunnels.
+Open the tunnel editor or the :material-dots-vertical: menu.
+Both options start off.
 
-- **Start when Muxus starts** brings the tunnel up as Muxus opens, without a terminal.
-  Such tunnels show :material-power: next to their name.
-- **Reconnect automatically** brings the tunnel back after its SSH connection drops. Such
-  tunnels show :material-autorenew: next to their name.
+| Option | What happens |
+| --- | --- |
+| **Start when Muxus starts** | Connect at launch. A failed start shows a red dot and a reason. |
+| **Reconnect automatically** | Retry dropped connections. The dot stays amber while the forwarded port is closed. |
+| Both | Also retry a failed startup, for example while you connect to a VPN |
 
-When the connection is lost, the forwarded port closes and the tunnel's dot turns amber
-while Muxus connects again: after 2 seconds, then 5, 15 and 30, and once a minute after
-that, until the host answers or the tunnel is stopped. Once the connection is back, the
-rule starts on it with the same port. A drop after at least 30 seconds of uptime starts
-again from the shortest wait. A tunnel with both switches on also keeps trying when the
-host cannot be reached at startup, for example before the VPN is up. With only **Start
-when Muxus starts** on, a failed start turns the dot red and shows the reason.
+**Sign-in needed** means Muxus needs your input, such as a host key check,
+passphrase or 2FA code. Click :material-play: to continue. Automatic starts
+can use saved passwords, keys and the SSH agent without prompting.
 
-These automatic starts never show a prompt. Keys, the SSH agent and passwords kept in the
-[password vault](settings.md#passwords) sign in as usual. If the login needs anything else,
-such as a key passphrase, a 2FA code, an unsaved password or a new or changed host key, the
-tunnel stops trying and shows **Sign-in needed**. :material-play: then starts it with the
-usual prompts, and :material-close: dismisses the message.
+??? info "Retry timing"
+
+    Retries wait 2, 5, 15 and 30 seconds, then one minute each until you stop
+    the tunnel or the host responds. Reconnecting restores the same port.
+    After 30 seconds of uptime the retry delay resets.
 
 ## Forwards on a live connection
 
@@ -74,11 +71,9 @@ The lower section lists each connected host and the forwards running on it:
 
 ## Links a server prints
 
-A server started in a terminal prints where it listens as the host sees it:
-`http://localhost:3000`, `http://0.0.0.0:8001`. On a far host that address leads nowhere
-on this computer. When you open such a link in the terminal, with ++alt++ and a click
-unless you [chose another gesture](settings.md#input-clipboard), Muxus forwards that port of the
-host over the tab's SSH connection first and opens the link where the forward answers.
+If a remote server prints `http://localhost:3000`, hold ++alt++ and click
+the link in your terminal. Muxus forwards the remote port over SSH and opens
+it in your browser. You can [change the click shortcut](settings.md#input-clipboard).
 
 - The forward takes the same port number here where that is free, so the address in the
   browser is the one the server printed. Otherwise it takes a free one and the link is

@@ -5,22 +5,23 @@ icon: lucide/circle-help
 
 # FAQ
 
-### Does Muxus change my `~/.ssh/config`?
-
-Only when you choose **OpenSSH config** storage. A new SSH host can instead be saved in
-**Muxus app data only**, and MobaXterm/SecureCRT imports offer the same choice. OpenSSH
-edits rewrite that block and nothing else, atomically, leaving a `.muxus.bak` of the
-previous contents.
-
-### Will `ssh` on the command line still work?
-
-Yes for hosts stored in OpenSSH config. Muxus-only database hosts are intentionally private
-to the app and do not appear to `ssh`, `scp` or `rsync`.
+## Hosts and logins
 
 ### Do I need to import my hosts?
 
-No. Every concrete `Host` block in the configuration is present in the sidebar on first
-launch, including the files it pulls in with `Include`.
+No. Muxus reads named hosts from `~/.ssh/config` and files included from it.
+Click a name in [Sessions](../guide/hosts.md) to connect.
+
+### Does Muxus change my `~/.ssh/config`?
+
+Opening a session leaves it alone. Adding or editing an **OpenSSH config**
+host updates the relevant block and creates a `.muxus.bak` backup.
+To keep new hosts separate, choose [Muxus app data only](../guide/adding-hosts.md).
+
+### Will `ssh` on the command line still work?
+
+Yes. OpenSSH hosts are available to `ssh`, `scp` and `rsync`.
+Those tools can't see Muxus-only profiles.
 
 ### Why do some options in my config seem to be ignored?
 
@@ -33,36 +34,35 @@ verbatim. See [ssh_config support](../reference/ssh-config.md).
 Yes, as a dialog labelled with the hop that issued the prompt. Agent, certificates, keys
 with passphrases, keyboard-interactive and passwords follow the OpenSSH order.
 
+## Storage and privacy
+
 ### Can I use it as a web terminal on a server?
 
-No. It binds `127.0.0.1`, checks a per-run token and the `Origin` header, and is designed
-as a single-user local tool. Do not put it behind a reverse proxy.
+Muxus is a single-user desktop tool. The [browser demo](../index.md#demo)
+uses simulated hosts. To use real hosts in a browser, [run Muxus locally](../install/from-source.md).
+Keep the server on loopback and avoid exposing it through a reverse proxy.
 
 ### Where is my data?
 
-The application database is in the platform data directory (`~/.local/share/muxus/`,
-`~/Library/Application Support/Muxus/`, `%APPDATA%\Muxus\`). Muxus-only host settings are
-stored there; OpenSSH-backed hosts remain in `~/.ssh/config`. See the
-[CLI reference](../reference/cli.md#data-locations).
+See the [desktop database paths](../install/index.md#where-your-data-lives)
+or [data locations for source builds](../reference/cli.md#data-locations).
+OpenSSH hosts stay in `~/.ssh/config`.
 
 ### Are my passwords stored anywhere?
 
-Not by default. Passwords are transient unless **Remember this password** is selected on
-an SSH password prompt. A single hidden keyboard-interactive field explicitly labelled
-as a password is treated the same way, which covers network devices that use
-keyboard-interactive for password login. Remembering creates the platform-independent
-password vault and writes authenticated ciphertext to the local database. The prompt
-policy can use the OS credential store (the default), ask once at startup, or ask whenever
-a credential is needed. The master password is always required to view or edit the saved
-value and is never stored. Private-key passphrases, 2FA codes and all other
-keyboard-interactive answers are never remembered. See the
-[security model](../reference/security.md#password-vault).
+Only if you select **Remember this password**. Muxus encrypts saved passwords
+in the [local vault](../reference/security.md#password-vault).
+Viewing or editing them requires the master password.
+Private-key passphrases and one-time codes stay temporary.
 
 ### Why is session logging off by default?
 
-Recording terminal output is opt-in. Enable it globally or per host. Commands that are
-typed are echoed back as remote output, so pause logging before displaying secrets. See
-[session history](../guide/session-history.md).
+A host can echo commands or sensitive output into a recording.
+Enable [logging](../guide/session-history.md) globally or per host, and
+pause it before displaying secrets. For recent scrollback, check
+[Restore terminal history](../guide/settings.md#history-logging) separately.
+
+## Working in Muxus
 
 ### Images do not render. What is wrong?
 
@@ -80,19 +80,20 @@ Closing is ++ctrl+shift+w++ (++cmd+w++ on macOS), and tabs use ++alt+1++ … ++a
 
 ### Does splitting a pane log in twice?
 
-No. A split continues the current session over the same SSH connection, so there is no
-second login and no second 2FA prompt. This is configurable in
-[Settings → Tabs & panes](../guide/settings.md#tabs-panes).
+Usually one SSH login covers both panes. If the server refuses another
+channel, Muxus opens a [separate connection](../guide/connecting.md#one-connection-per-host).
 
 ### Can I keep a tunnel open without a terminal?
 
-Yes. Saved [tunnels](../guide/tunnels.md) hold their own transport lease, so closing every
-terminal to that host leaves the tunnel running.
+Yes. A [saved tunnel](../guide/tunnels.md) keeps the connection open
+after you close every terminal.
+
+## Platforms
 
 ### Does it work on Windows?
 
-Yes: SSH, Telnet, local shells, `COM` serial ports, RDP and VNC remote desktops, and NETCONF, gNMI, gNOI and gNSI. The desktop installer is an NSIS
-`.exe`.
+Yes. Use the [Windows installer or Microsoft Store](../install/index.md).
+For serial devices, choose a port such as `COM3`.
 
 ### On macOS, `ssh` in a local shell says "No route to host", but works in another terminal
 

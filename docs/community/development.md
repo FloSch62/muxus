@@ -6,7 +6,7 @@ icon: lucide/hammer
 
 ## Requirements
 
-- **Node.js ≥ 24.17** (CI builds on 24.18)
+- **Node.js ≥ 24.20**
 - **pnpm**, with the version pinned in `package.json` through `packageManager`
 - A C/C++ toolchain for the two native modules (`node-pty`, `serialport`)
 - **Rust**, through [rustup](https://rustup.rs), for the SSH engine in `engine/` (and
@@ -113,7 +113,7 @@ from the release's `latest*.yml` feeds (see [Updating Muxus](../install/index.md
 
 The RDP client is [IronRDP](https://github.com/Devolutions/IronRDP) compiled to
 WebAssembly. Its build output is committed in `client/src/vendor/ironrdp`, so a normal
-build needs no Rust. The published npm package lags upstream fixes that xrdp and Windows
+build can use the bundled RDP client. The published npm package lags upstream fixes that xrdp and Windows
 servers rely on, so Muxus builds a pinned commit, with the small patches in
 `client/scripts/ironrdp/`. To move the pin or change a patch:
 
@@ -138,15 +138,15 @@ Log out and back in afterwards.
 
 ## Documentation and screenshots
 
-The site is built with [Zensical](https://zensical.org) through two scripts. They use
-`uvx`, so nothing has to be installed globally:
+After `pnpm install`, these scripts build the browser demo with Vite and run
+[Zensical](https://zensical.org) through `uvx`.
 
 ```bash
 pnpm serve-docs    # live preview on :8000, opens a browser
 pnpm build-docs    # writes site/
 ```
 
-Screenshots are generated, so they never contain a real host:
+The screenshot tools run against local sample hosts.
 
 ```bash
 pnpm build         # the capture drives the built client
@@ -179,7 +179,7 @@ it, that shot draws a chart with a shell script instead.
 Capture drives a real browser through `playwright-core`, a dev dependency, and expects
 Chrome at `/usr/bin/google-chrome`. Set `CHROME` to override the path.
 
-The animated tour on the landing page comes out of the same sandbox:
+The optional recording in the browser tour uses the same sandbox.
 
 ```bash
 pnpm record-docs   # both themes → docs/assets/screenshots/tour[-dark].mp4
@@ -187,26 +187,26 @@ pnpm record-docs   # both themes → docs/assets/screenshots/tour[-dark].mp4
 node hack/record.mjs               # light only, plus tour-poster.png
 THEME=dark node hack/record.mjs    # dark only
 KEEP=1 node hack/record.mjs        # leave the frames in /tmp to re-encode by hand
+node hack/social-card.mjs          # rebuild the link preview from the dark poster
 ```
 
-`hack/record.mjs` walks one window through five beats: opening a saved host, splitting the
-pane, previewing pictures with yazi in the new pane (or drawing a chart when yazi is
-missing, as for the screenshots), opening the quick launcher, and using the file browser
-and editor. The status bar shows the same invented readings as the screenshots. It draws a pointer and caption over the page because a screen recording
-captures neither the mouse nor the keys that drove it. Frames come off Chrome's screencast
-at device resolution and are stitched with `ffmpeg`, which has to be on `PATH`.
+`hack/record.mjs` opens a host, splits the terminal and previews a picture
+with yazi. It then opens the quick launcher, file browser and editor.
+Without yazi, the recording shows a chart instead.
 
-The animated session map behind the landing page hero is generated too, into a theme
-partial that `overrides/partials/muxus-hero.html` includes:
+The script draws a pointer and captions over the window and captures frames
+from Chrome at device resolution. Make sure `ffmpeg` is on `PATH` to encode the video.
 
-```bash
-node hack/docs-hero.mjs   # → overrides/partials/muxus-hero-bg.html
-```
+### Browser demo
 
-It lays out terminal panes, links and packets with a fixed seed, so the output only changes
-when the script does. Every host is a small element animated on the compositor with
-transform and opacity alone, and `docs/assets/javascripts/hero.js` pauses the field while
-it is scrolled out of view. Colours come from `docs/assets/stylesheets/extra.css`.
+The [embedded demo](../index.md#demo) loads the Muxus client with an in-memory
+server and a short guided tour. The entry point is `client/docs-demo/main.js`.
+It shares hosts and files with the screenshot tools. It never starts SSH.
+
+- Run `pnpm build-docs-demo` after changing the client or tour. Vite writes
+  the standalone demo to `docs/demo/`, which Git ignores.
+- Run `node hack/docs-demo-smoke.mjs` after `pnpm build-docs` to test the built
+  site in Chrome. Set `CHROME` to use another executable.
 
 Running `node hack/demo-env.mjs` on its own starts the sandbox and prints a URL, which is
 also a way to test a change without touching the real `~/.ssh`.
