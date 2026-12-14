@@ -17,6 +17,9 @@ overrides:
   '@serialport/bindings-cpp': 13.0.1
   # kdbxweb (no release since 2021) still asks for the unpatched 0.7 line.
   'kdbxweb>@xmldom/xmldom': 0.8.15
+  # monaco-editor 0.58.0 asks for exactly 3.4.17, which two advisories name. Drop this once
+  # it asks for 3.5.1 or newer.
+  'dompurify@<3.5.1': 3.5.1
 allowBuilds:
   esbuild: true
   electron: true
