@@ -17,10 +17,14 @@ stays in your terminal.
 
 ## Opening it
 
-The :material-source-branch: icon in the sidebar rail opens the view. It follows the
-active tab: switch to another session and it shows that session's repositories. While
-a tab that is not a local or SSH session is in front, such as a remote desktop or the
-settings, it keeps showing the last session.
+The :material-source-branch: icon in the sidebar rail opens the view. A badge on the
+icon counts changed files across the session's repositories, even with the view closed.
+A file with both staged and unstaged changes counts once. The badge disappears when
+all the repositories are clean.
+
+Switch to another session and the view follows it. While a different kind of tab is
+in front, such as a remote desktop or the settings, it keeps showing the last local
+or SSH session.
 
 The top of the view names the session and its folder: the terminal's, as the shell last
 reported it, and the file browser's when that is a different folder. Right-click it to
@@ -36,6 +40,10 @@ than a look at its first level.
 
 A repository's row gives its name and its branch, with ↑ and ↓ for the commits it is
 ahead of and behind its upstream. The number at the end counts the changed files.
+The green **+** and red **−** numbers on the row show lines added and deleted in that
+repository, including both staged and unstaged edits. Files without line counts, such
+as binary and untracked files, still count toward the file badge.
+
 Resting the pointer on the row shows the full path, the upstream branch and the remote;
 a user name or password written into a remote URL is never shown. A merge, rebase,
 cherry-pick, revert or bisect under way is said beneath it.
@@ -158,10 +166,14 @@ has **Reset**.
 
 ## When git runs
 
-Git runs only while the view is on screen: when it opens, when a session changes folder,
-when the window gets focus back, and every 10 seconds while the window has focus. The
-refresh button reads it at once. Hidden, or with the window in the background, the view
-runs nothing.
+While the window has focus, the badge checks for changed files when you switch sessions
+or folders and every 10 seconds by default. With the view closed, it skips diffs, history
+and remotes. Choose **Only when asked** to skip these checks and keep the last count
+from the view.
+
+Opening the view reads the full status, which also updates the badge. The view refreshes
+when the session changes folder, when the window gets focus back and at the selected
+interval while the window has focus. The refresh button reads it at once.
 
 Each reading is one short script per host. It does not take git's index lock, so a
 commit in a terminal at the same moment never finds the repository locked, and it runs

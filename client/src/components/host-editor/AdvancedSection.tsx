@@ -183,8 +183,8 @@ export function AdvancedSection({
           <MenuItem value="off">Off</MenuItem>
         </TextField>
         <Typography variant="body2" color="textSecondary">
-          Runs git on this host, while the source control view is open, for the folders its sessions
-          are in. Off never runs it here.
+          Runs git on this host for the source control view and its changed file count in the
+          sidebar. Choose Off to skip both on this host.
         </Typography>
       </Stack>
 

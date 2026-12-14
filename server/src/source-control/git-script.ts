@@ -64,21 +64,11 @@ mxg() { printf '\\n${MARKER}%s\\n' "$1"; }
 g() { git -c core.quotePath=false -c color.ui=false "$@"; }
 `;
 
-const STATUS_FUNCTIONS = `mxg begin
-if ! command -v git >/dev/null 2>&1; then mxg no-git; mxg end; exit 0; fi
-mxg version; git --version
-seen='
-'
-mxg_repo() {
-  mxg folder-root; printf '%s\\n' "$1"
-  case "$seen" in *"
-$1
-"*) return ;; esac
-  seen="$seen$1
-"
-  cd "$1" 2>/dev/null || return
-  mxg repo; printf '%s\\n' "$1"
-  gd=$(g rev-parse --git-dir 2>/dev/null)
+// The rail uses the same repository discovery and path parsing as the panel,
+// but needs just one git command per checkout after finding its root.
+const CHANGES_ONLY = `mxg status; g status --porcelain=v2 2>/dev/null | head -n ${MAX_LISTED_CHANGES}`;
+
+const REPOSITORY_DETAILS = `gd=$(g rev-parse --git-dir 2>/dev/null)
   mxg state
   if [ -n "$gd" ]; then
     for f in rebase-merge rebase-apply MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD BISECT_LOG; do
@@ -94,7 +84,24 @@ $1
   fi
   mxg stashes; g stash list -n ${MAX_STASHES} --format='%gd%x09%H%x09%ct%x09%gs' 2>/dev/null
   mxg log; g log -n ${MAX_COMMITS} --format='%H%x09%h%x09%ct%x09%an%x09%D%x09%s' 2>/dev/null
-  mxg remotes; g remote -v 2>/dev/null
+  mxg remotes; g remote -v 2>/dev/null`;
+
+function statusFunctions(changesOnly = false): string {
+  return `mxg begin
+if ! command -v git >/dev/null 2>&1; then mxg no-git; mxg end; exit 0; fi
+mxg version; git --version
+seen='
+'
+mxg_repo() {
+  mxg folder-root; printf '%s\\n' "$1"
+  case "$seen" in *"
+$1
+"*) return ;; esac
+  seen="$seen$1
+"
+  cd "$1" 2>/dev/null || return
+  mxg repo; printf '%s\\n' "$1"
+  ${changesOnly ? CHANGES_ONLY : REPOSITORY_DETAILS}
 }
 mxg_folder() {
   mxg folder; printf '%s\\n' "$1"
@@ -119,15 +126,16 @@ mxg_folder() {
   fi
 }
 `;
+}
 
 /**
  * Reads the repositories that `folders` are in, and those directly inside
  * them: a folder of checkouts lists each. A repository is listed once,
  * however many folders lead to it.
  */
-export function gitStatusScript(folders: readonly string[]): string {
+export function gitStatusScript(folders: readonly string[], changesOnly = false): string {
   const calls = folders.map((folder) => `mxg_folder ${shellQuote(folder)}\n`).join('');
-  return `${PRELUDE}${STATUS_FUNCTIONS}${calls}mxg end\n`;
+  return `${PRELUDE}${statusFunctions(changesOnly)}${calls}mxg end\n`;
 }
 
 /** The lines of what an action printed that are kept: the end, where git says why it failed. */
@@ -250,7 +258,7 @@ export function actionCommands(action: SourceControlAction): string {
 export function gitActionScript(root: string, action: SourceControlAction, folders: readonly string[]): string {
   const top = shellQuote(root);
   const calls = folders.map((folder) => `mxg_folder ${shellQuote(folder)}\n`).join('');
-  return `${PRELUDE}${ACTION_ENV}${STATUS_FUNCTIONS}(
+  return `${PRELUDE}${ACTION_ENV}${statusFunctions()}(
 cd ${top} 2>/dev/null && [ "$(g rev-parse --show-toplevel 2>/dev/null)" = ${top} ] || { mxg action-gone; exit 0; }
 out=$( { ${actionCommands(action)}
 } </dev/null 2>&1 )

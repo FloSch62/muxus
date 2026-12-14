@@ -7,6 +7,7 @@ import {
   type GitOperation,
   type GitRepository,
   type SourceControlAction,
+  type SourceControlStatusResponse,
   type SourceControlTarget,
 } from '@muxus/shared';
 import type { SessionProfile } from '@muxus/shared';
@@ -404,6 +405,27 @@ export function operationLabel(operation: NonNullable<GitRepository['operation']
 /** The repository's changed files, all areas counted once per path. */
 export function changedFileCount(repo: Pick<GitRepository, 'changes'>): number {
   return new Set(repo.changes.map((change) => change.path)).size;
+}
+
+/** A path shared by two repositories counts once in each. */
+export function sourceControlCount(status: SourceControlStatusResponse): number {
+  return status.status === 'ok'
+    ? status.repositories.reduce((total, repo) => total + changedFileCount(repo), 0)
+    : 0;
+}
+
+/** Sum a repository's staged and unstaged diffs where Git counted lines. */
+export function lineTotals(repo: Pick<GitRepository, 'changes'>) {
+  let additions = 0;
+  let deletions = 0;
+  let counted = false;
+  for (const change of repo.changes) {
+    if (change.binary || (change.additions === undefined && change.deletions === undefined)) continue;
+    counted = true;
+    additions += change.additions ?? 0;
+    deletions += change.deletions ?? 0;
+  }
+  return counted ? { additions, deletions } : undefined;
 }
 
 /**

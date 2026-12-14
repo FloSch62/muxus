@@ -19,6 +19,7 @@ const pathSchema = z
 const statusSchema = z.object({
   target: targetSchema,
   folders: z.array(pathSchema).max(64),
+  changesOnly: z.boolean().optional(),
 });
 
 const fileSchema = z.object({
@@ -99,7 +100,8 @@ export function registerSourceControlRoutes(
     try {
       const parsed = statusSchema.safeParse(req.body);
       if (!parsed.success) throw new HttpProblem(400, 'invalid source control request');
-      return await ctx.sourceControl.status(parsed.data.target, parsed.data.folders);
+      const { target, folders, changesOnly } = parsed.data;
+      return await ctx.sourceControl.status(target, folders, changesOnly);
     } catch (err) {
       return sendError(reply, err);
     }

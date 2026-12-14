@@ -123,6 +123,12 @@ describe('git output parsing', () => {
   it('quotes every folder it is given', () => {
     expect(gitStatusScript(["/home/o'neil/repo"])).toContain(`mxg_folder '/home/o'\\''neil/repo'`);
   });
+
+  it('skips diffs, history and remotes for the sidebar badge', () => {
+    const script = gitStatusScript(['/repo'], true);
+    expect(script).toContain('g status --porcelain=v2');
+    expect(script).not.toMatch(/\bg (diff|log|stash|remote)\b/);
+  });
 });
 
 describe.skipIf(!hasGit || process.platform === 'win32')('source control on a real repository', () => {
@@ -191,6 +197,21 @@ describe.skipIf(!hasGit || process.platform === 'win32')('source control on a re
     expect(repo.folders).toEqual([path.join(repoDir, 'sub', 'deep'), repoDir, tmp]);
     expect(repo.head.branch).toBe('main');
     expect(repo.remotes).toEqual([{ name: 'origin', url: 'https://example.com/repo.git' }]);
+  });
+
+  it('finds the same changes for the badge without loading repository details', async () => {
+    const status = await sc.status(local, [repoDir, tmp], true);
+    if (status.status !== 'ok') throw new Error(`unexpected status ${status.status}`);
+    expect(status.repositories).toHaveLength(1);
+    expect(status.repositories[0]).toEqual({
+      root: repoDir,
+      folders: [repoDir, tmp],
+      head: {},
+      changes: repo.changes.map(({ additions: _a, deletions: _d, binary: _b, ...change }) => change),
+      stashes: [],
+      commits: [],
+      remotes: [],
+    });
   });
 
   it('sorts the changes into their areas with line counts', () => {

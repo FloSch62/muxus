@@ -193,12 +193,16 @@ export class SourceControl {
     private readonly runLocal: ScriptRunner = runLocalScript,
   ) {}
 
-  async status(target: SourceControlTarget, folders: readonly string[]): Promise<SourceControlStatusResponse> {
+  async status(
+    target: SourceControlTarget,
+    folders: readonly string[],
+    changesOnly = false,
+  ): Promise<SourceControlStatusResponse> {
     const wanted = [...new Set(folders.filter((folder) => folder.trim() !== ''))];
     if (wanted.length === 0) return { status: 'ok', repositories: [], problems: [] };
     if (target.kind === 'local' && !localShell()) return { status: 'no-git' };
     try {
-      const output = await this.run(target, gitStatusScript(wanted), STATUS_MAX_BYTES);
+      const output = await this.run(target, gitStatusScript(wanted, changesOnly), STATUS_MAX_BYTES);
       return parseGitStatus(output.toString('utf8'));
     } catch (error) {
       if (error instanceof Unsupported) return { status: 'unsupported', message: error.message };
