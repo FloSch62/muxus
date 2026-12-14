@@ -13,6 +13,7 @@ import {
 import { buildApp } from '../../../server/src/app.js';
 import { resolveConfig } from '../../../server/src/config.js';
 import { discoverEnvironments } from '../../../server/src/environments/discovery.js';
+import * as probes from '../../../server/src/environments/probe-runner.js';
 import type { ProbeResult, ProbeRunner } from '../../../server/src/environments/probe-runner.js';
 import { RexControl } from '../../../server/src/rex/control.js';
 import { RexHosts, type RexHost } from '../../../server/src/rex/hosts.js';
@@ -650,11 +651,20 @@ describe.skipIf(process.platform === 'win32')('Rex on this computer, through the
     rex = await FakeRex.start();
     scratch = mkdtempSync(path.join(os.tmpdir(), 'muxus-rex-home-'));
     mkdirSync(path.join(scratch, '.local', 'bin'), { recursive: true });
-    writeFileSync(path.join(scratch, '.local', 'bin', 'rex'), FAKE_REX_CLI);
-    chmodSync(path.join(scratch, '.local', 'bin', 'rex'), 0o755);
+    const executable = path.join(scratch, '.local', 'bin', 'rex');
+    writeFileSync(executable, FAKE_REX_CLI);
+    chmodSync(executable, 0o755);
     writeFileSync(path.join(scratch, 'rex-socket'), rex.socketPath);
     writeFileSync(path.join(scratch, 'rex-running'), '');
     vi.stubEnv('HOME', scratch);
+    // Probes search the system PATH before ~/.local/bin. Always target the
+    // fixture, including when a test removes it to simulate a missing Rex.
+    const run = probes.localProbeRunner();
+    vi.spyOn(probes, 'localProbeRunner').mockReturnValue((batch) =>
+      run(batch.map((probe) => probe.argv[0] === 'rex'
+        ? { ...probe, argv: [executable, ...probe.argv.slice(1)] }
+        : probe)),
+    );
     built = await buildApp(
       resolveConfig({
         token: TOKEN,
@@ -672,6 +682,7 @@ describe.skipIf(process.platform === 'win32')('Rex on this computer, through the
     for (const socket of sockets.splice(0)) socket.close(1000, TERMINAL_SESSION_CLOSE_REASON);
     await built.app.close();
     await rex.stop();
+    vi.restoreAllMocks();
     vi.unstubAllEnvs();
     rmSync(scratch, { recursive: true, force: true });
   });
