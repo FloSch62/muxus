@@ -53,10 +53,11 @@ import { useSessionHostIcon } from './host-icon.js';
 import { LocalShellIcon } from './LocalShellIcon.js';
 import { offerPaneActionSlot, withdrawPaneActionSlot } from './pane-action-slots.js';
 import { paneIcon, viewTabIcon } from './pane-icons.js';
-import { TAB_COLOR_VAR, groupSurfaceSx } from './tab-style.js';
+import { STICKY_GROUP_WIDTH, TAB_COLOR_VAR, groupSurfaceSx } from './tab-style.js';
 
 /** Chrome text beside the tabs: their size, weight and tracking (see treeLabelSx). */
 const stripTextSx = { fontSize: 13, lineHeight: '16px', letterSpacing: -0.1 } as const;
+const groupButtonSx = { width: 27, height: 27, color: 'text.secondary' };
 
 /** A pane layout in miniature. It takes the text color; the pane in `active` stands out. */
 export function LayoutDiagram({ root, active, width = 48 }: { root: PaneNode; active: string; width?: number }) {
@@ -128,10 +129,10 @@ export function groupPlacementItems({ group, placement }: StripGroup, onClose?: 
 export function GroupMark({ tab }: { tab: SessionTab }) {
   const sessionHostIcon = useSessionHostIcon();
   const kept = keptSession(tab.profile);
-  if (kept) return <EnvironmentLogo kind={kept.kind} size={15} />;
+  if (kept) return <EnvironmentLogo kind={kept.kind} size={16} />;
   if (tab.profile.kind === 'local') {
     // This computer, as the file browser and the forwarding diagrams draw it.
-    return <LocalShellIcon launch={tab.profile} size={15} fallback={<ComputerOutlinedIcon sx={{ fontSize: 16 }} />} />;
+    return <LocalShellIcon launch={tab.profile} size={16} fallback={<ComputerOutlinedIcon sx={{ fontSize: 16 }} />} />;
   }
   const HostIcon = sessionHostIcon(tab.profile);
   return <HostIcon sx={{ fontSize: 16 }} />;
@@ -176,15 +177,12 @@ export function SessionTabGroup({
       style={color ? ({ [TAB_COLOR_VAR]: color } as CSSProperties) : undefined}
       sx={(theme) => ({
         flexShrink: 0,
-        alignSelf: 'center',
         alignItems: 'stretch',
-        height: 27,
         border: 0,
-        m: 0,
+        m: '2px 6px 2px 0',
         p: '2px',
-        mr: 0.75,
         gap: '2px',
-        borderRadius: '7px',
+        borderRadius: '9px',
         ...groupSurfaceSx(theme, { current, colored: !!color, expanded }),
       })}
     >
@@ -194,14 +192,16 @@ export function SessionTabGroup({
         direction="row"
         sx={{
           alignItems: 'center',
-          borderRadius: '5px',
+          borderRadius: '7px',
           ...(expanded && {
             // Keep the group name in sight while its members scroll underneath.
-            '@container (min-width: 400px)': {
+            [`@container (min-width: ${STICKY_GROUP_WIDTH}px)`]: {
               position: 'sticky',
               left: 'var(--group-inset)',
               zIndex: 1,
               boxShadow: '3px 0 4px var(--group-bg)',
+              // Keep half the visible space for a tab, including the gap after the header.
+              maxWidth: 'calc(var(--tab-room, 100cqw) / 2 - 4px)',
             },
             // A color makes the label a cell of its own; without one, a hairline ends it.
             bgcolor: 'var(--group-label-bg, var(--group-bg))',
@@ -232,14 +232,14 @@ export function SessionTabGroup({
             aria-current={current}
             sx={{
               height: '100%',
-              pl: 0.75,
+              pl: 1,
               pr: 0.25,
               gap: 0.75,
-              borderRadius: '5px',
+              borderRadius: '7px',
               '&:focus-visible': { outline: '1px solid currentColor', outlineOffset: -1 },
               '&:hover': { bgcolor: 'action.hover' },
-              // Reserve half the visible space for a tab, then allow for the group buttons.
-              maxWidth: expanded ? `clamp(68px, var(--tab-room, 100cqw) / 2 - ${action ? 55 : 32}px, 224px)` : 224,
+              minWidth: 0,
+              maxWidth: 224,
               textAlign: 'left',
               // A group on screen reads as text; one waiting behind the others steps back.
               color: visible ? 'text.primary' : 'text.secondary',
@@ -277,21 +277,21 @@ export function SessionTabGroup({
           <Tooltip title={actionHint}>
             <IconButton
               size="small"
-              sx={{ width: 23, height: 23, color: 'text.secondary' }}
+              sx={groupButtonSx}
               aria-label={actionHint}
               onClick={() => action.run(group)}
             >
-              <action.Icon sx={{ fontSize: 15 }} />
+              <action.Icon sx={{ fontSize: 16 }} />
             </IconButton>
           </Tooltip>
         )}
         <IconButton
           size="small"
-          sx={{ width: 23, height: 23, color: 'text.secondary' }}
+          sx={groupButtonSx}
           aria-label={'Actions for ' + label}
           onClick={(event) => setAnchor(event.currentTarget)}
         >
-          <MoreHorizIcon sx={{ fontSize: 15 }} />
+          <MoreHorizIcon sx={{ fontSize: 16 }} />
         </IconButton>
       </Stack>
       {children}

@@ -119,7 +119,7 @@ import { EnvironmentLogo } from './environments/environment-icons.js';
 import { LocalShellIcon } from './LocalShellIcon.js';
 import { TabPasteProgress } from './PasteProgress.js';
 import { ProgramStatusBadge } from './ProgramStatusBadge.js';
-import { TAB_COLOR_VAR, tabSurfaceSx } from './tab-style.js';
+import { STICKY_GROUP_WIDTH, TAB_COLOR_VAR, tabSurfaceSx } from './tab-style.js';
 import {
   activeTabTransfer,
   beginTabDrag,
@@ -222,6 +222,13 @@ export function TabStrip({
   const headers = showGroups ? stripGroups : null;
   const flat = !showGroups && stripGroups ? ungroupedStrip(stripGroups) : undefined;
   const stripMode = headers ? 'grouped' : flat ? 'flat' : 'independent';
+  const tabWidth = {
+    // Share the row evenly. Allow room for the numbers that distinguish duplicate names.
+    flat: { flex: '0 1 168px', minWidth: `clamp(76px, var(--tab-room, 100cqw), ${flat?.suffixes.size ? 128 : 108}px)` },
+    // Leave half the visible space for the sticky group header.
+    grouped: { flex: '0 0 auto', minWidth: 76, maxWidth: 'clamp(76px, var(--tab-room, 100cqw) / 2, 190px)' },
+    independent: { flex: '0 0 clamp(128px, 15vw, 190px)', minWidth: 128, maxWidth: 190 },
+  }[stripMode];
   const tabs = flat?.tabs ?? (groups ? [] : allTabs.filter((tab) => tab.paneId === paneId));
   const activeId = useTabsStore((s) => findPane(s.root, paneId)?.activeTabId ?? null);
   const canClosePane = useTabsStore((s) => s.root.type === 'split');
@@ -781,19 +788,18 @@ export function TabStrip({
             style={color ? ({ [TAB_COLOR_VAR]: color } as CSSProperties) : undefined}
             sx={(theme) => ({
               alignItems: 'center',
-              gap: groups ? 0.5 : 0.75,
-              px: groups ? 1 : 1.25,
-              // One width for every tab, so the strip stays still when the
-              // active tab changes.
-              flex: groups ? '0 0 auto' : '0 0 clamp(128px, 15vw, 190px)',
-              minWidth: groups ? 76 : 128,
-              maxWidth: headers ? 'clamp(76px, var(--tab-room, 100cqw) / 2, 190px)' : 190,
+              gap: flat ? 0.5 : 0.75,
+              pl: flat ? 1 : 1.25,
+              pr: flat ? 0.5 : 0.75,
+              ...tabWidth,
               position: 'relative',
               cursor: 'grab',
               userSelect: 'none',
               ...(groups ? {
-                ...((!tab.profile || flat) && { alignSelf: 'center', height: 23, mr: 0.75 }),
-                '@container (max-width: 399px)': { maxWidth: 'clamp(76px, var(--tab-room, 100cqw), 160px)' },
+                ...((!tab.profile || flat) && { my: '4px', mr: 0.5 }),
+                [`@container (width < ${STICKY_GROUP_WIDTH}px)`]: {
+                  maxWidth: 'clamp(76px, var(--tab-room, 100cqw), 160px)',
+                },
               } : { borderRight: 1, borderColor: 'divider' }),
               // The title and an icon without a color of its own take this.
               color: gone ? 'text.disabled' : active ? 'text.primary' : 'text.secondary',
@@ -863,19 +869,19 @@ export function TabStrip({
                     size={12}
                     thickness={6}
                     color="inherit"
-                    sx={{ m: '1.5px', flexShrink: 0 }}
+                    sx={{ m: '2px', flexShrink: 0 }}
                   />
                 ) : kept ? (
                   <Box component="span" className="muxus-tab-icon">
-                    <EnvironmentLogo kind={kept.kind} size={15} />
+                    <EnvironmentLogo kind={kept.kind} size={16} />
                   </Box>
                 ) : (
                   // A WSL tab shows its distribution's own icon, as Windows Terminal does.
                   <LocalShellIcon
                     launch={tab.profile?.kind === 'local' ? tab.profile : {}}
-                    size={15}
+                    size={16}
                     className="muxus-tab-icon"
-                    fallback={<TabIcon className="muxus-tab-icon" sx={{ fontSize: 15 }} />}
+                    fallback={<TabIcon className="muxus-tab-icon" sx={{ fontSize: 16 }} />}
                   />
                 )}
                 {tabNumber !== undefined ? (
@@ -916,7 +922,7 @@ export function TabStrip({
                   fontWeight: 450,
                   letterSpacing: -0.1,
                   color: 'inherit',
-                  flex: 1,
+                  flex: suffix ? '0 1 auto' : 1,
                   minWidth: 0,
                 }}
               >
@@ -924,7 +930,7 @@ export function TabStrip({
               </Typography>
             </Tooltip>
             {suffix && (
-              <Typography variant="body2" sx={{ fontWeight: 450, color: 'inherit' }}>{suffix}</Typography>
+              <Typography variant="body2" sx={{ mr: 'auto', fontWeight: 450, color: 'inherit' }}>{suffix}</Typography>
             )}
             {tab.pinned ? (
               <PinIcon
@@ -993,7 +999,7 @@ export function TabStrip({
                     e.stopPropagation();
                     void requestCloseTabTerminal(tab);
                   }}
-                  sx={{ p: 0.25, visibility: active ? 'visible' : 'hidden' }}
+                  sx={{ p: 0.5, visibility: active ? 'visible' : 'hidden' }}
                 >
                   <CloseIcon sx={{ fontSize: 14 }} />
                 </IconButton>
@@ -1069,7 +1075,7 @@ export function TabStrip({
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => setShowGroups((value) => !value)}
                 sx={{
-                  borderRadius: '5px',
+                  borderRadius: '7px',
                   ...(showGroups && { color: 'primary.main', bgcolor: 'action.selected' }),
                 }}
               >

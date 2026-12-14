@@ -40,7 +40,7 @@ export const layout = {
   /** Session sidebar width. */
   sidebarWidth: DEFAULT_SIDEBAR_WIDTH,
   /** Tab strip height under the top bar. */
-  tabStripHeight: 32,
+  tabStripHeight: 38,
   /** Forwarding side panel width. */
   forwardingPanelWidth: 380,
   /** Themed scrollbar thickness. */

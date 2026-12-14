@@ -7,6 +7,9 @@ import { decomposeColor, type Theme } from '@mui/material/styles';
  */
 export const TAB_COLOR_VAR = '--tab-color';
 
+/** Below this width the group header and its tabs scroll together so neither covers the other. */
+export const STICKY_GROUP_WIDTH = 488;
+
 /**
  * How a color tints a tab, per theme. `ink` is the lightness band (OKLCH) a
  * color is moved into before it draws the icon and the active tab's line:
@@ -93,7 +96,7 @@ export function tabSurfaceSx(
   const strip = theme.palette.sidebar;
   const sheet = theme.palette.background.default;
   const compact = mode !== 'independent' && {
-    borderRadius: '5px',
+    borderRadius: '7px',
     boxShadow: active ? `0 1px 3px rgba(0,0,0,${dark ? 0.28 : 0.1})` : undefined,
   };
   if (colored && mode !== 'grouped') {
