@@ -5,14 +5,12 @@ icon: lucide/cable
 
 # Telnet & serial
 
-Telnet and serial hosts appear in the same list as SSH hosts, with the same folders,
-colours, search and workspaces. Typical targets are console servers, lab switches and
-directly attached boards.
-
-OpenSSH has no representation for these, so they are stored as Muxus's own saved hosts in
-the local database rather than in `ssh_config`.
+Choose **Telnet** for a network console or **Serial** for a device attached
+to this computer. Muxus stores both in its local database.
 
 ## Telnet
+
+Select **Add host → Telnet**. Enter a name, host and port, then save the connection.
 
 <figure markdown="span">
   ![The Telnet host editor](../assets/screenshots/telnet-editor.png#only-light){ .shadow }
@@ -30,6 +28,9 @@ receive the pane dimensions and resize with it.
     network: a console VLAN, a lab, or a direct cable.
 
 ## Serial
+
+Select **Add host → Serial**. Choose the local port and match the device's baud
+rate and line settings.
 
 <figure markdown="span">
   ![The serial host editor](../assets/screenshots/serial-editor.png#only-light){ .shadow }

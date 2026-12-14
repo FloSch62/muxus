@@ -9,10 +9,13 @@ into several sessions at once.
 
 ## Command buttons
 
-By default, saved commands appear in a bar above the terminal. One click sends the command
-to the focused session. To keep the buttons next to the prompt instead, move the bar to the
-bottom of the window: right-click the bar and choose **Move bar to the bottom**, or pick
-**Bottom** in the command-button manager or under **Settings → Appearance → Layout**.
+1. Click :material-flash: in the top bar. Give the button a label and a command.
+2. Leave **Run immediately** off to review the command at the prompt before
+   pressing ++enter++. You can also pick a colour or [shortcut](#button-shortcuts).
+3. Click the saved button to send it to the focused terminal.
+
+Right-click the command bar → **Move bar to the bottom** to keep it near the prompt.
+You can also change the position in **Settings → Appearance → Layout**.
 
 <figure markdown="span">
   ![The command button bar above a session](../assets/screenshots/command-buttons.png#only-light){ .shadow }
@@ -20,30 +23,13 @@ bottom of the window: right-click the bar and choose **Move bar to the bottom**,
   <figcaption>The bar appears once at least one command has been saved. With several groups, the selector on the left switches between them.</figcaption>
 </figure>
 
-Buttons are managed with the :material-flash: control in the top bar. Each button has:
+Buttons are disabled on disconnected tabs. Use the arrows in the manager to
+reorder them or the copy button to duplicate one.
 
-- a **label**, which is displayed, and a **command**, which is sent;
-- a **Run immediately** switch. On, the command runs. Off, it is inserted at the prompt for
-  review and submitted with ++enter++;
-- an optional **colour**, picked from the dot in the label field;
-- an optional [**shortcut**](#button-shortcuts) that runs it from the keyboard.
-
-Insert-only is the appropriate mode for destructive commands, and a colour such as red
-marks them at a glance. Colours are a fixed palette with a darker shade on light themes and
-a lighter one on dark themes, so labels stay readable either way.
-
-Buttons are disabled while the focused tab is not connected. The arrows reorder them, and
-the copy button duplicates one right below itself as a starting point for a similar
-command.
-
-A button types its command the way the keyboard would, never as a bracketed paste, so a
-shell runs it when the button presses Enter. Its line breaks and Enter go out as the host's
-[Enter key](terminal.md#keys-and-echo). A host with a
-[paste pace](terminal.md#pasting-into-slow-consoles) gets the command at that pace, so a
-multi-line command reaches a slow console intact. Pressed while a paced paste is running,
-the button waits for that paste to finish, and cancelling the paste drops it too. With
-[multi-execution](#multi-execution) on, the selected sessions receive the command too, each
-at its own host's pace.
+Commands use the host's [Enter key](terminal.md#keys-and-echo) and
+[paste pacing](terminal.md#pasting-into-slow-consoles). They wait for pending
+pastes, and cancelling a paste drops queued commands. They are sent as
+keystrokes, including to other selected tabs during [multi-execution](#multi-execution).
 
 ### Buttons that send a secret
 
@@ -56,20 +42,13 @@ command, where it would be saved in plain text and copied into backups. Save it 
 3. Leave **Press Enter after it** on to answer a password prompt, or turn it off to type
    the secret without Enter.
 
-The button stores only which secret it types, never the value, and carries a
-:material-key-outline: key so it is clear what it does. Muxus types the secret into the
-focused session exactly like typed input, and [multi-execution](#multi-execution) mirrors
-it to the selected sessions like any other input. Each session presses Enter as its host's
-[Enter key](terminal.md#keys-and-echo) sends it. The value never passes through the
-window, the quick launcher, [session history](session-history.md) or log files; only what
-the remote side echoes back can be recorded, and a password prompt echoes nothing.
+The :material-key-outline: button stores a vault reference. Muxus asks
+for the master password according to the vault policy. Deleting a secret
+disables any buttons that use it until you choose a replacement.
 
-Using a secret follows the vault's prompt policy: with **Never** it is typed straight away,
-otherwise Muxus asks for the master password first.
-
-Deleting a secret that buttons still use warns first. Those buttons then show a
-:material-alert-outline: warning, stay disabled and say that their secret is missing, until
-another secret is picked for them.
+**Check the active terminals first.** Multi-execution sends secrets to every
+selected session. Muxus keeps the value out of input logs, but anything the
+host echoes can still be recorded.
 
 ### Send secret…
 
@@ -100,13 +79,11 @@ group selector only appears once there is a second group.
 
 ### A group per host
 
-A host can choose the group the bar shows, so every session to it starts with the right
-commands. The quickest way is from the bar itself: during a session to the host, pick the
-group in the selector, open it again and tick **Always show *group* for *host***; untick it
-to stop. The same setting is **Command button group** under **Terminal appearance** in the
-host's [editor](adding-hosts.md), and the [bulk editor](hosts.md#editing-several-hosts-at-once)
-sets it for several hosts at once. Whenever a session to that host is the active tab, the
-bar switches to its group.
+Pick a group in the command bar while connected to a host. Open the selector
+again and tick **Always show _group_ for _host_**. Clear it to undo the assignment.
+
+You can also set **Terminal appearance → Command button group** in the
+[host editor](adding-hosts.md) or [bulk editor](hosts.md#editing-several-hosts-at-once).
 
 | Active session | Group shown |
 | --- | --- |
@@ -120,15 +97,9 @@ without its own.
 
 ### Keyboard menu
 
-Press ++ctrl+space++ to open a compact menu beside the active terminal cursor. Start
-typing to search command labels and command text, use ++up++ and ++down++ to choose a
-result, then press ++enter++ to send it. The group shown in the bar comes first; other
-groups follow under their own headings, so a search reaches every saved command. The menu
-also links to **Manage command buttons** so commands can be added or reordered without
-reaching for the mouse.
-
-The shortcut is rebindable under **Terminal → Show saved command menu** in the
-[keyboard sheet](../reference/keyboard-shortcuts.md).
+Press ++ctrl+space++ and type part of a label or command. The current group
+appears first. Use the arrow keys to select a result and press ++enter++
+to send it. Choose **Manage command buttons** to make changes.
 
 ### Button shortcuts
 
@@ -140,24 +111,17 @@ as clicking it does. Buttons have none until one is recorded:
 2. Press the combination, for example ++alt+shift+1++. It needs ++ctrl++, ++alt++ or
    ++cmd++, or a function key, so ordinary typing never runs a button. ++esc++ cancels.
 
-A combination is refused, with the reason, when it already runs a Muxus command or another
-button, or when the shell keeps it: ++ctrl++ with a letter, such as ++ctrl+c++ or
-++ctrl+w++, other keys the terminal sends as control characters, such as ++ctrl+space++,
-and ++ctrl+2++ … ++ctrl+8++. On Windows, avoid ++ctrl+alt++ combinations: layouts that
-type characters such as `@` with ++altgr++ report them as ++ctrl+alt++, so typing the
-character would run the button. Click a recorded shortcut to replace it, or its delete icon
-to remove it. Duplicating a button leaves the shortcut with the original.
+- Shortcuts must be unique. Muxus reserves shell keys such as ++ctrl+c++,
+  ++ctrl+w++, ++ctrl+space++ and ++ctrl+2++ through ++ctrl+8++.
+- On Windows, avoid ++ctrl+alt++ shortcuts if your keyboard uses ++altgr++
+  to type characters such as `@`.
+- A shortcut works across groups while a connected terminal has focus.
+  Holding it runs the button once. Duplicating the button leaves the shortcut
+  with the original.
 
-The shortcut appears in the button's tooltip, in the ++ctrl+space++ menu and under
-**Command buttons** in the [keyboard sheet](../reference/keyboard-shortcuts.md), which can
-also replace or remove it. It works whichever group the bar shows, and backups keep it.
-Muxus only takes the combination while a connected terminal has focus and the button has
-something to send; otherwise the key passes through as usual. Holding the combination
-runs the button once, as a click does.
-
-If a Muxus command is later bound to the same combination in the keyboard sheet, both are
-flagged as a conflict, and the command wins whenever it applies. **Restore defaults** in the
-sheet leaves button shortcuts alone.
+Use the manager or [shortcut sheet](../reference/keyboard-shortcuts.md) to
+replace or remove a shortcut. If a later binding conflicts, the app command wins.
+**Restore defaults** leaves button shortcuts alone. Backups include them.
 
 ## Multi-execution
 

@@ -4,8 +4,9 @@ icon: lucide/file-cog
 
 # ssh_config support
 
-Muxus does not import the OpenSSH configuration. It reads it, resolves it the way `ssh`
-does, and writes edits back into the same file. This page states the contract.
+Muxus reads OpenSSH hosts directly. When you [edit a host](../guide/adding-hosts.md),
+it updates the block in its original file. Check [supported keywords](#keywords-muxus-understands)
+and [resolution rules](#resolution) if a setting seems to be missing.
 
 ## Files
 

@@ -1,495 +1,278 @@
 ---
+description: "Find a Muxus setting, change terminal and SSH defaults, manage credentials and back up your configuration."
 icon: lucide/settings
 ---
 
 # Settings
 
-Settings are opened with ++ctrl+comma++ or the gear icon in the sidebar rail. In the desktop
-app they open in a window of their own, centered over the window you opened them from and
-at the size you left it. You can keep it beside the main window or drag it onto another
-display while it is open. Opening settings again brings the window to the front. On Linux
-under Wayland the compositor decides where windows open. In a browser, settings open as a
-dialog over the page.
+Click the :material-cog: gear or press ++ctrl+comma++ (++cmd+comma++ on macOS).
+Use **Search settings** to find a control by name or topic. Try `font`, `keepalive`
+or `close tab`.
 
-The sections are listed on the left under four headings: **Interface** (how the window
-looks and behaves), **Terminal** (what a terminal shows and does), **Connections** (SSH,
-Rex and tmux, and passwords) and **Data** (history, logging and backups), with **About**
-last. Each section is a list of settings with a short explanation on the left and the
-control on the right, grouped under small headings. In a narrow window the section list
-becomes a picker at the top. Close the settings window or dialog with ++esc++, or with its
-close button.
+Press ++ctrl+f++ (++cmd+f++ on macOS) to return to search and ++esc++ to close
+Settings. The desktop app uses a separate window. In a narrow window, choose a
+section from the picker at the top.
 
-**Search settings**, above the section list, finds a setting by its name or by what it is
-about: `font`, `dark mode`, `keepalive`, `ctrl+d` or `osc52`. Results list as you type, each
-with its section and heading. Choose one with a click, or with the arrow keys and ++enter++,
-to open its section, scrolled to the setting and outlined for a moment. ++ctrl+f++
-(++cmd+f++ on macOS) moves to the search field from anywhere in Settings.
-
-Most changes apply immediately to open terminals, in every Muxus window. SSH keepalive
-changes apply on the next connection; session logging saves explicitly because storage
-policy should not change under a running recorder.
+Most changes apply immediately across all windows. [Logging](#history-logging)
+requires **Save**. SSH keepalive changes apply to new connections.
 
 <figure markdown="span">
-  ![The settings dialog](../assets/screenshots/settings.png#only-light){ .shadow }
-  ![The settings dialog](../assets/screenshots/settings-dark.png#only-dark){ .shadow }
-  <figcaption>Fourteen sections under four headings, listed on the left.</figcaption>
+  ![Settings with search above the section list](../assets/screenshots/settings.png#only-light){ .shadow }
+  ![Settings with search above the section list](../assets/screenshots/settings-dark.png#only-dark){ .shadow }
 </figure>
 
 ## Appearance
 
-- **Application theme**: light, dark, or follow the system.
-- **Interface scale**: the size of the whole window. Terminal text has a separate zoom
-  (++ctrl+shift+equal++ / ++ctrl+shift+minus++ / ++ctrl+wheel++).
-- **Layout**: dock the sidebar on the left (default) or right, and place the
-  [command bar](commands.md) at the top (default) or bottom. A miniature of the window
-  previews the arrangement.
-- **Status bar**: **Show status bar** adds the [status bar](the-window.md#status-bar) with
-  the active session's host statistics along the bottom of the window. On by default.
-  **Items** picks what it shows: host name, operating system, CPU, memory, disk, network
-  traffic, uptime and logged-in users. All are on until you turn one off.
+| Setting | What to change |
+| --- | --- |
+| **Application theme** | Light, dark or follow the system |
+| **Interface scale** | Resize the whole interface. Use [per-tab zoom](terminal.md#per-tab-zoom) for terminal text. |
+| **Layout** | Dock the sidebar left or right and the [command bar](commands.md) at the top or bottom |
+| **Status bar** | Hide the [host statistics](the-window.md#status-bar) or select individual items. All are visible by default. |
 
 ## Tabs & panes
 
-**Use one tab strip for all panes** is on by default. The strip starts with all tabs
-ungrouped. Click **Show tab groups** on the strip to group tabs by target or persistent
-session. Turn the setting off for independent strips in each pane.
-See [Comparing hosts](tabs-and-panes.md#comparing-hosts).
+| Setting | Default behaviour |
+| --- | --- |
+| **Use one tab strip for all panes** | One row of tabs. Choose [Show tab groups](tabs-and-panes.md#comparing-hosts) to group by host or session. Turn the setting off for independent strips. |
+| **New splits continue the current session** | Open another session on the same host. Serial consoles always ask. |
+| **Show tab numbers** | Hold ++alt++ (++cmd++ on macOS) to see them. Choose **Always** to keep them visible. |
+| **Show program status on tabs** | Programs can [signal progress or request input](tabs-and-panes.md#program-status). |
+| **Dim inactive panes** and **Outline the focused pane** | Both off. Dimming starts at 15% and keeps multi-exec panes visible. |
 
-**Confirm before closing a live terminal** asks before ending a local or SSH shell.
-For persistent sessions, see [Rex & tmux](#rex-tmux).
+### Closing tabs
 
-**Confirm before closing a desktop or device connection** asks before disconnecting
-RDP, VNC, gNMI, NETCONF, Telnet and serial tabs. Both switches are on by default.
-**Don’t ask again** changes only the switch for the kind of tab you closed.
-
-**Close the tab when its shell exits** is off by default. Turned on, a local, SSH or Telnet
-tab closes when its shell exits by itself with status 0, for example after `exit`, `logout`
-or ++ctrl+d++, instead of waiting with *Press any key to reconnect*. A shell that exits with
-another status, a failed or lost connection, a serial console and a pinned tab stay open
-with the usual prompt, and a tab with unsaved remote files asks first. Most shells exit with
-the status of the last command, so ++ctrl+d++ right after a failed command keeps the tab.
-
-**Show program status on tabs** is on by default. Programs that report their state with
-OSC 7501 mark their tab while they work, when they wait for you, and when they finish or
-fail. See [Program status](tabs-and-panes.md#program-status).
-
-**Show tab numbers** numbers tabs across the whole window, **while Alt is held** (Command
-on macOS, the default) or **always**.
-
-**New splits continue the current session** is on by default: splitting opens a second
-session on the same host, and SSH reuses the live connection. Off, the new pane asks what
-to start. Serial consoles always ask.
-
-**Dim inactive panes** fades every pane but the focused one, and **Outline the focused
-pane** draws a thin theme-aware accent around it. Both are off by default; dimming starts
-at 15% and is adjustable. Multi-exec panes stay emphasized. These effects are
-presentation-only and do not alter terminal colours or output.
+- Confirmation is on for live terminals and for desktop or device connections.
+  **Don’t ask again** changes only that type of warning. Persistent sessions have
+  [separate choices](#rex-tmux).
+- **Close the tab when its shell exits** is off. Enable it to close local, SSH
+  and Telnet tabs after a successful exit. Pinned tabs, serial consoles,
+  dropped connections and nonzero exit codes keep the reconnect prompt.
+  Muxus asks about unsaved files first.
 
 ## Sidebar & files
 
-**Open hosts with** chooses how sidebar entries open: a **Single click** (the default) or a
-**Double-click**. With a double-click, a single click selects a host as in a file manager;
-the local terminal rows follow the same choice, and ++enter++ opens either way. See
-[Opening with a double-click](hosts.md#opening-with-a-double-click).
+**Open hosts with** and **Open files and folders with** both default to a
+single click. Choose **Double-click** to select with one click and open with
+two. Set this independently for [hosts](hosts.md#opening-with-a-double-click)
+and [files](files.md#opening-with-a-double-click).
 
-**Open files and folders with** chooses the same for the [file browser](files.md): a
-**Single click** (the default) or a **Double-click**. With a single click, a file opens in
-a temporary tab that the next file takes over, and a double-click keeps it. With a
-double-click, a click only selects. See
-[Opening with a double-click](files.md#opening-with-a-double-click).
+| Feature | Controls |
+| --- | --- |
+| [Workloads](environments.md) | **Find containers, clusters and VMs** checks locally at startup and on supported SSH hosts at login. Refresh every 15 seconds to 5 minutes, or only on connection. Default interval is 30 seconds. |
+| [Router configs](editor.md#nokia-sr-os-and-sr-linux-configs) | **Check SR OS and SR Linux configs** enables checks after setup. Remove downloaded models under **Downloaded for checking**. |
+| [Git](source-control.md) | **Show source control** displays the sidebar icon and change count. **Read repositories on SSH hosts** allows remote checks. Remove a host from **Hosts without source control** to re-enable it. |
 
-**Find containers, clusters and VMs** is on by default. Muxus asks `docker`, `podman`,
-`kubectl`, `pvesh` and `virsh` what runs on this computer when the window opens, and on
-an SSH host when a session to it connects, and marks it beside the host in the sidebar.
-Hosts that cannot run commands are never asked, and a host's own editor can switch it on
-or off for that host. **Refresh containers, clusters and VMs** asks again while sessions
-stay connected: every 30 seconds by default, from every 15 seconds to every 5 minutes, or
-**Only when connecting**. See [Workloads](environments.md).
-
-**Check SR OS and SR Linux configs** is on by default: Nokia router configs open in the
-[editor](editor.md#nokia-sr-os-and-sr-linux-configs) with completions and checks against
-the YANG models of their release, once you have chosen **Set up checking** there. Off,
-srpls is never started. **Downloaded for checking** lists the models on this computer with
-their sizes, and removes a release when its chip is closed.
-
-**Show source control** is on by default and puts the [source control](source-control.md)
-view and its count of changed files on the rail. **Read repositories on SSH hosts** lets
-it run git over the session's connection. **Refresh source control** updates the view
-and its badge every 10 seconds while the window has focus. Choose an interval from 5
-seconds to a minute, or **Only when asked** to skip checks while the view is closed.
-**Hosts without source control** lists the hosts turned off from the view.
-Remove one to turn it on again.
+Git refreshes every 10 seconds while the window has focus. Set **Refresh source control**
+to 5–60 seconds or **Only when asked** to skip background checks with the panel closed.
 
 ## Keyboard
 
-Every command's shortcut, grouped into **Panes**, **Tabs**, **Terminal**, **Application**
-and, once a [command button](commands.md) has a shortcut, **Command buttons**. Click a chord
-to record a new one in its place; the :material-plus: on a row adds a second chord, the
-cross on a chord removes it, and the arrow restores the command's default. **Filter
-shortcuts** narrows the list by command name, keyword or chord, and **Restore defaults**
-resets every command. Two commands that share a chord are marked, and the first one that
-applies wins. **Mouse and other gestures** and **File editor** list the fixed bindings
-below them. Settings search finds every command too: `split right` or `close tab` opens
-its row.
+1. Search for a command or shortcut in **Filter shortcuts**.
+2. Click the current shortcut to replace it, **+** to add another or **×** to remove it.
+3. Check for conflicts. If two commands share a shortcut, the first applicable one runs.
 
-On macOS, **Option key** chooses what ++option++ does in the terminal:
+Use the arrow to restore one command or **Restore defaults** for the full keymap.
+The [shortcut sheet](../reference/keyboard-shortcuts.md) opens with ++ctrl+shift+slash++.
 
-| Choice | Effect |
-| --- | --- |
-| **Types characters** | The default. ++option++ types what the keyboard layout has on the key, such as `#` or `{` |
-| **Left Option is Meta** | The left key sends Meta, the shell's ++alt++; the right one keeps typing |
-| **Right Option is Meta** | The right key sends Meta; the left one keeps typing |
-| **Both are Meta** | Neither key types characters |
-
-Meta is what ++alt+b++, ++alt+f++ and ++alt+period++ are on other platforms. While both keys
-are held, the one that types wins.
+On macOS, **Option key** normally types characters such as `#` and `{`.
+Set either or both sides to **Meta** for shell shortcuts. If both keys are held,
+the side that types characters takes priority.
 
 <figure markdown="span">
-  ![The keyboard shortcut sheet](../assets/screenshots/shortcuts.png#only-light){ .shadow }
-  ![The keyboard shortcut sheet](../assets/screenshots/shortcuts-dark.png#only-dark){ .shadow }
-  <figcaption>The shortcut sheet: search commands, add or replace chords, and view conflicts.</figcaption>
+  ![Finding a shortcut and checking for conflicts](../assets/screenshots/shortcuts.png#only-light){ .shadow }
+  ![Finding a shortcut and checking for conflicts](../assets/screenshots/shortcuts-dark.png#only-dark){ .shadow }
 </figure>
-
-The same editor opens over the window as the shortcut sheet with ++ctrl+shift+slash++,
-from anywhere in the app.
-
-[Every default chord :octicons-arrow-right-24:](../reference/keyboard-shortcuts.md)
 
 ## Terminal display
 
-<figure markdown="span">
-  ![Terminal display settings](../assets/screenshots/settings-terminal.png#only-light){ .shadow }
-  ![Terminal display settings](../assets/screenshots/settings-terminal-dark.png#only-dark){ .shadow }
-  <figcaption>Terminal colors, schemes, font, cursor and scrollback.</figcaption>
-</figure>
-
-- **Terminal colors**: a **Light terminal theme** and a **Dark terminal theme**, separate
-  colour schemes that follow the effective application appearance, including system
-  appearance changes. Fifteen schemes are grouped into light and dark sets. **Text color**
-  and **Background color** optionally replace the scheme's own for every terminal; **Use
-  scheme color** goes back.
-- **Custom color schemes**: your own terminal colour schemes, created from a copy of any
-  scheme or imported from a Windows Terminal or iTerm2 file. See
-  [Custom colour schemes](terminal.md#custom-colour-schemes).
-- **Terminal font**: family, size and line height. The desktop selector includes JetBrains Mono,
-  which is bundled, plus the font families installed for the current operating-system
-  user. Nerd Font symbols remain an automatic bundled fallback.
-- **Cursor**: block, underline or bar, blinking or not.
-- **Scrollback lines** kept per terminal, and the **GPU renderer (WebGL)**, which paints
-  terminals on the GPU; where WebGL is unavailable, terminals keep the standard renderer.
+- Choose a **Light terminal theme** and **Dark terminal theme**. The app switches
+  between them with the interface. Override text or background colours individually.
+  **Use scheme color** restores each default.
+- [Create or import a colour scheme](terminal.md#custom-colour-schemes).
+- Set font, size, line height, cursor shape, blinking and scrollback length.
+  JetBrains Mono and Nerd Font symbols are included.
+- **GPU renderer (WebGL)** uses the GPU where available. Otherwise Muxus uses
+  the standard renderer.
 
 ## Input & clipboard
 
-- **Right-click**: copy-selection-otherwise-paste (the terminal convention), always paste,
-  or a context menu.
-- **Open terminal links**: choose Alt or direct left click on every platform, plus Ctrl on
-  Linux and Windows or Cmd on macOS. Choose **Direct left click** to open
-  [file paths](editor.md) and web URLs with a plain click. This includes OSC 8 links
-  with a label such as “read more”. Hover over the label to see its destination.
-  A web link to a far host's own port, such as `http://localhost:3000`, has that port
-  [forwarded first](tunnels.md#links-a-server-prints).
-  Alt + left click is the default so ordinary clicks and double-clicks remain available for
-  terminal text selection.
-- **Copy on select**, **OSC 52 clipboard writes** from terminal programs such as tmux and
-  Zellij, and the **multiline paste confirmation**. OSC 52 reads remain blocked so a
-  terminal program cannot retrieve the local clipboard.
-- **Confirm pastes with look-alike characters** opens the paste preview for any paste,
-  even a single line, that contains no-break spaces, zero-width characters, smart quotes,
-  dashes or letters that look like Latin ones. See
-  [Invisible and look-alike characters](terminal.md#invisible-and-look-alike-characters).
-- **Paste pacing**: a delay after each pasted line and, optionally, after each character,
-  for consoles that drop input sent all at once. Hosts can set their own. See
-  [Pasting into slow consoles](terminal.md#pasting-into-slow-consoles).
+| Setting | Options |
+| --- | --- |
+| **Right-click** | Copy a selection or paste if empty, always paste, or show a menu |
+| **Open terminal links** | Alt + click by default. Choose a plain click, Ctrl + click on Windows or Linux, or Cmd + click on macOS. |
+| **Copy on select** | Copy text as soon as you select it |
+| **OSC 52 clipboard writes** | Let terminal programs write to the clipboard. Reads stay blocked. |
+| **Multiline paste confirmation** | Review text that could run several commands |
+| **Confirm pastes with look-alike characters** | Preview [hidden or ambiguous characters](terminal.md#invisible-and-look-alike-characters), even on one line |
+| **Paste pacing** | [Slow down pastes](terminal.md#pasting-into-slow-consoles) per line or character. Hosts can override the default. |
+
+The link setting covers [file paths](editor.md), web URLs and labelled OSC 8 links.
+Hover to see the destination. [Links to remote localhost ports](tunnels.md#links-a-server-prints)
+can open a forward.
 
 ## Highlighting
 
-Global keyword rules apply to every terminal: an optional name, keyword or regular
-expression, foreground, optional background, case sensitivity and whole-word matching. Any
-rule list can also be edited as JSON. **Reusable profiles** keep
-named, platform-specific rule sets that can be assigned to several SSH, Telnet or serial
-hosts; Nokia SR OS and SR Linux profiles are included, and **Built-in** restores them.
-Profiles have stable IDs and can be imported or exported as JSON, so importing an updated
-copy refreshes existing assignments. Hosts can add their own rules and choose whether to
-include the global set. See [keyword highlighting](terminal.md#keyword-highlighting).
+Add global [keyword rules](terminal.md#keyword-highlighting) or save a profile
+for specific SSH, Telnet and serial hosts. Profiles support JSON import and export.
+Importing an updated profile keeps existing assignments.
 
-<figure markdown="span">
-  ![Keyword highlighting rules](../assets/screenshots/settings-highlighting.png#only-light){ .shadow }
-  ![Keyword highlighting rules](../assets/screenshots/settings-highlighting-dark.png#only-dark){ .shadow }
-</figure>
+Use **Built-in** to restore the Nokia SR OS and SR Linux profiles.
+Hosts can add rules and turn off global rules individually.
 
 ## Local shells
 
-The automatic local terminal keeps the previous behaviour: `auto` uses the login shell,
-or an executable can override it. Saved profiles make several local environments available
-at once. Each profile has a display name, executable, structured argument list, starting
-directory and optional startup commands.
+Use `auto` for the login shell or choose an executable.
+Save profiles to use different shells from **Local terminal** or the quick launcher.
 
-Arguments are entered one per line, so a value containing spaces stays one argument. For
-example, a Windows profile with executable `wsl.exe` and arguments `-d` and `Ubuntu`
-opens that distribution; another profile can select Debian, PowerShell or `cmd.exe`.
-Profiles appear below **Local terminal** in the sidebar and in the quick launcher. One can
-be selected as the default used by the sidebar, empty-pane shortcut and generic local
-terminal action. Startup commands are entered into the interactive shell whenever the
-profile starts, including when it is restored in a workspace.
+- Enter one argument per line. An argument containing spaces stays together.
+- Choose a starting directory and optional startup commands. They also run when
+  you restore that profile in a workspace.
+- Select a default for the sidebar, empty panes and the local terminal command.
 
-On Windows, installed WSL distributions are listed as well, without any setup: each one
-appears below **Local terminal** and in the quick launcher, and opens with
-`wsl.exe -d <name> --cd ~`, in its Linux home directory. The list is read from the same
-registry entries Windows Terminal uses, so a distribution installed while Muxus runs appears
-once the window is focused again, and the engine distributions of Docker Desktop and
-Rancher Desktop are left out. A distribution that ships its own icon, as recent releases
-installed with `wsl --install` do, shows it in the sidebar, the quick launcher and its tabs:
-the same icon its Start menu shortcut and Windows Terminal profile use.
-**Save as profile** copies a distribution into the saved profiles, where its arguments,
-starting directory and startup commands can be changed and it can be made the default; a
-distribution a saved profile already opens is listed only once. **List installed
-distributions** turns the automatic entries off. Right-clicking a local shell row in the
-sidebar and choosing **WSL settings…** or **Local shell settings…** opens this section with
-that entry highlighted.
+??? info "Windows and WSL"
+
+    Muxus lists installed distributions automatically, excluding the internal
+    Docker Desktop and Rancher Desktop distributions. Focus the window again to
+    pick up new installations. Each opens with `wsl.exe -d <name> --cd ~`.
+
+    Choose **Save as profile** to customise a distribution or make it the default.
+    For example, use `wsl.exe` with `-d` and `Ubuntu` on separate argument lines.
+    Saved distributions appear only once. Turn off **List installed distributions**
+    to hide automatic entries.
+
+    Right-click the sidebar entry → **WSL settings…** or **Local shell settings…**
+    to open the corresponding profile.
 
 ## SSH
 
-**Save new SSH hosts in** chooses where the host editor starts a new SSH host: **OpenSSH
-config** (the default) or **Muxus app data only**. The editor's **Save host in** field can
-still pick the other one for a single host. Session imports keep their own choice. See
-[Adding & editing hosts](adding-hosts.md).
+| Setting | What it controls |
+| --- | --- |
+| **Save new SSH hosts in** | [OpenSSH config or Muxus app data](adding-hosts.md). OpenSSH is the default. The editor can override this per host. |
+| **Show a summary when an SSH session connects** | Print the negotiated [connection details](connecting.md#connection-summary) at login. Off by default. |
+| **SSH keepalive interval** | Probe idle connections after 30 seconds by default. An explicit `ServerAliveInterval` takes priority. Choose **SSH configuration only** to disable the fallback. |
+| **Automatically reconnect remote sessions** | Reconnect remote tabs when [restoring a workspace](workspaces.md#what-restore-does) and retry dropped sessions. On by default. |
+| **Enable X11 forwarding** | Allow [graphical apps](x11.md#settings) over SSH. Windows forwards by default. On Linux, enable it per host. On macOS, install XQuartz and turn on this switch first. |
+| **Links** | Set the desktop app as the [SSH or Telnet link handler](hosts.md#opening-ssh-and-telnet-links). |
 
-**Show a summary when an SSH session connects** is off by default. Turned on, each new SSH
-session starts with a short list above the remote shell's output: the route (direct, or
-through which jump hosts), the server software, the login method, the negotiated cipher and
-key exchange, and whether compression, the SFTP browser, X11 forwarding and agent forwarding
-are active. A feature that is off says why, for example when the server refused X11 or
-offered no compression. Port forwards from the host's configuration are listed when there
-are any. The switch applies to the next connection.
-
-**SSH keepalive interval** defaults to 30 seconds. It sends a protocol-level probe while an
-SSH connection is idle so firewalls, NATs and VPNs do not silently discard it. An explicit
-`ServerAliveInterval` in the host's OpenSSH configuration takes precedence; choose **SSH
-configuration only** to disable the Muxus fallback. A changed interval applies when a
-connection is dialed fresh; tabs that share an existing transport keep its keepalive until
-it is replaced, for example by **Force reconnect all** in the workspace dialog.
-
-**Automatically reconnect remote sessions** is on by default. It dials remote tabs (SSH,
-Telnet, serial and remote desktop) when restoring a workspace and retries a dropped
-connection a few times. Turn it off to restore remote tabs without logging in.
-
-**Enable X11 forwarding** lets graphical programs started in SSH sessions open their
-windows locally. It is on by default except on macOS, which needs XQuartz first; while it
-is off, Muxus never requests X11 and shows no X11 hints. **Forward X11 by default** covers
-hosts without a `ForwardX11` of their own, and on Windows **Share the clipboard with X11
-apps** connects the built-in X server to the Windows clipboard. See
-[Graphical apps (X11)](x11.md#settings).
-
-In the desktop app, **Links** has **Use Muxus for ssh:// links** and **Use Muxus for
-telnet:// links**. Each makes Muxus the system's handler for that kind of link and shows
-which program handles it now. See
-[Opening ssh:// and telnet:// links](hosts.md#opening-ssh-and-telnet-links).
+Tabs sharing a connection keep its original keepalive interval until the
+connection is replaced. **Forward X11 by default** covers hosts without a
+`ForwardX11` setting. Windows also offers **Share the clipboard with X11 apps**.
 
 ## Rex & tmux
 
-**Keep Rex and tmux sessions up to date** is on by default. Muxus connects in the
-background to the hosts whose [Rex](rex.md) and [tmux](tmux.md) sessions are in the
-sidebar, so the list shows what runs there now and a session opens at once. It never asks
-for a password or a host key that way: a host that would ask is connected when you open
-one of its sessions or click **Sign in** on its row.
-See [Staying up to date](rex.md#staying-up-to-date).
+**Keep Rex and tmux sessions up to date** is on by default. Background connections
+wait for **Sign in** if they need input. See [session refresh](rex.md#staying-up-to-date).
 
-**New terminals** chooses what opening a terminal starts, on this computer and on a host:
+| Setting | Choices |
+| --- | --- |
+| **New terminals** | **Ask** (default), **Normal**, [Rex](rex.md#new-terminals-as-rex-sessions) or [tmux](tmux.md#connecting-straight-into-tmux) where available |
+| **Close button on tabs and panes** | Ask every time, detach and leave running, or end the terminal for everyone |
+| **Confirm before ending a Rex or tmux session or terminal** | Ask before stopping programs on the server. On by default. |
+| **Links programs ask to open** | [Rex links](rex.md#links-a-program-asks-to-open) can ask first, open automatically in the browser or never open |
 
-- **Ask** (the default) opens a normal terminal, and the :material-plus: on a row asks
-  whether it should be a normal one, a Rex session or a tmux session. It asks only where
-  the host can start one of those; everywhere else it opens a normal terminal.
-- **Normal** opens a normal terminal, from the :material-plus: too.
-- **Rex sessions, where available** makes a terminal opened on a host Muxus has found Rex
-  on a Rex session of its own, which keeps running when you detach. The
-  :material-plus: starts one without asking. Everywhere else it is a normal terminal.
-- **tmux sessions, where available** does the same with [tmux](tmux.md), on the hosts
-  Muxus has found tmux on.
-
-See [New terminals as Rex sessions](rex.md#new-terminals-as-rex-sessions) and
-[Connecting straight into tmux](tmux.md#connecting-straight-into-tmux).
-
-**Close button on tabs and panes** controls **×** on connected Rex and tmux terminals.
-
-- **Ask every time** (the default) offers both actions. Press ++enter++ to detach or
-  ++esc++ to leave the terminal open. The gear beside the title opens this setting.
-- **Detach** closes the tab in one click and keeps the terminal running on its host.
-- **End terminal** stops that terminal for everyone. Other terminals keep running.
-
-Middle-click and the close shortcut always detach. Right-click a tab for both actions.
-
-**Confirm before ending a Rex or tmux session or terminal** is on by default. Muxus asks
-before ending a session, window or terminal on the host, including when you set **×**
-to **End terminal**. With **Ask every time**, choosing **End terminal** confirms the
-action in the same step. Turning off confirmations still leaves that choice available.
-See [Managing sessions](rex.md#managing-sessions).
-
-**Links programs ask to open** chooses what happens when a program in a Rex terminal asks
-for a link to be opened on this computer, with `rex open` or by starting the terminal's
-`$BROWSER`, as command-line tools do to sign you in:
-
-- **Ask first** (the default) shows the link and the site it leads to, and opens it in
-  your browser when you agree. The question can be turned off from itself.
-- **Open in the browser** opens it without a question.
-- **Never** opens nothing and tells the program so.
-
-A port of a far host the link needs is forwarded to this computer for it. Only `http`
-and `https` links are ever opened. See
-[Links a program asks to open](rex.md#links-a-program-asks-to-open).
+With **Ask**, opening a host gives you a regular terminal and **+** offers
+available session types. The close shortcut and middle-click always detach
+persistent tabs.
 
 ## Passwords
 
-The password vault is optional. New vaults default to the never-prompt policy, which uses
-the operating-system credential store.
+Enable **Remember passwords by default** to preselect the checkbox on login.
+It starts off. Clear the checkbox on any prompt to keep that login temporary.
 
-- **Remember passwords by default** opens every password prompt with **Remember this
-  password** already selected, so a password is saved without ticking it each time. It is
-  off by default. Clear the box on a prompt to keep that one login transient. Without a
-  vault, the first saved password creates it.
-- **Create password vault** sets a master password of at least 8 characters.
-- **Change prompt policy** chooses when routine SSH use needs the master password:
-  **Never for saved credentials** stores the vault key in the OS credential store,
-  **When Muxus starts** unlocks it into memory once, and **Whenever a saved credential is
-  needed** prompts for each use.
-- **Secrets** are passwords and PINs that are not a login, such as an `enable` or `sudo`
-  password; a user name is optional. **Add secret** saves one, and
-  [command buttons](commands.md#buttons-that-send-a-secret), **Send secret…** and
-  [login sequences](adding-hosts.md#login-sequence) type them into a session. Adding, viewing
-  and editing a secret take the master password; typing one follows the prompt policy.
-  Deleting a secret that command buttons or login sequences still use warns first and names
-  them.
-- **Password managers** lists the managers Muxus can read login passwords from: KeePass
-  and KeePassXC databases, 1Password, Bitwarden, Proton Pass, LastPass, Dashlane and pass.
-  **Connect** adds one; a KeePass database or Bitwarden vault can be unlocked and locked
-  here. Hosts and folders then
-  [pick an entry](connecting.md#passwords-from-a-password-manager) to log in with. This
-  works without a Muxus vault.
-- **View or edit password** asks for the master password before revealing the saved value.
-- **Change master password** changes that management password without rewriting every
-  credential.
-- **Restore OS access** appears if the never-prompt policy is selected but the credential
-  store entry is missing.
-- Saved-password rows can be forgotten individually. **Delete vault** forgets all of them
-  without removing hosts, keys or other settings. Reset intentionally needs no master
-  password, so a forgotten password cannot make the vault impossible to remove.
+**Create password vault** sets a master password of at least eight characters.
+The first saved password also offers to create the vault.
 
-The master password cannot be recovered. Saved-password and secret ciphertext is local to
-the application database and is not included in Muxus backups; a backed-up command button
-keeps only which secret it types. The raw vault key is never
-stored in the application-data directory.
+| Prompt policy | When you enter the master password |
+| --- | --- |
+| **Never for saved credentials** (default) | Routine logins use the OS credential store. Use **Restore OS access** if that entry is missing. |
+| **When Muxus starts** | Once at startup |
+| **Whenever a saved credential is needed** | Each use |
+
+- **Secrets** stores named PINs and passwords for [command buttons](commands.md#buttons-that-send-a-secret),
+  **Send secret…** and [login sequences](adding-hosts.md#login-sequence).
+  Adding, viewing and editing secrets requires the master password. Typing them
+  follows the prompt policy.
+- **Password managers → Connect** lets a host or folder
+  [use an external entry](connecting.md#passwords-from-a-password-manager)
+  without a Muxus vault. Lock or unlock KeePass and Bitwarden here.
+- **View or edit password** requires the master password. You can also change
+  the master password or forget individual credentials.
+
+!!! warning "A forgotten master password cannot be recovered"
+
+    **Delete vault** removes all saved passwords and secrets without requiring
+    the master password. Hosts, keys and other settings stay in place.
+    [Backups](#backup-import) exclude vault contents.
 
 ## History & logging
 
-**Restore terminal history** is on by default. It saves recent output locally every few
-seconds and replays it above the new session after a restore or reconnect. It applies at
-once, like the rest of Settings.
+| Setting | Default | What it keeps |
+| --- | --- | --- |
+| **Restore terminal history** | On | Recent output saved locally every few seconds for reconnect and workspace restore |
+| **Session logging** | Off | [Searchable recordings](session-history.md) with optional input capture |
+| **Write log files** | Optional per policy | [Plain-text logs](session-history.md#log-files) for new sessions, with a folder, naming pattern and optional timestamps |
 
-Session logging is off by default. This section enables retention globally, controls whether input is
-captured, and sets the storage policy: **location**, **maximum total size**, **minimum free
-space** (absolute and percentage), **maximum age**, and the number of parts each session
-keeps. Current usage against the quota is displayed here.
-
-**Write log files** in a policy starts a plain-text [log file](session-history.md#log-files)
-for every new session. **Log files** sets their folder, their file name pattern and whether
-each line carries a timestamp.
-
-Unlike the rest of Settings, recording and log file changes apply once saved. The default policy, the local
-terminal override, the log file settings and the storage limits each end in their own
-**Save** button, which says **Unsaved changes** beside it while there are edits. Leaving the
-section or closing the dialog with unsaved edits asks first.
+Set storage limits by total size, free space, age or parts per session.
+Use **Save** under each changed recording policy, log file setting or storage limit.
+Scrollback restoration changes immediately.
 
 <figure markdown="span">
-  ![Session logging settings](../assets/screenshots/settings-logging.png#only-light){ .shadow }
-  ![Session logging settings](../assets/screenshots/settings-logging-dark.png#only-dark){ .shadow }
-  <figcaption>The only section with explicit Save buttons, marked with a dot in the section list when it has unsaved edits.</figcaption>
+  ![Recording options and storage limits](../assets/screenshots/settings-logging.png#only-light){ .shadow }
+  ![Recording options and storage limits](../assets/screenshots/settings-logging-dark.png#only-dark){ .shadow }
 </figure>
-
-[More on session history :octicons-arrow-right-24:](session-history.md)
 
 ## Backup & import
 
-**Create backup** writes the Muxus-side data to one file:
+| Task | Choose |
+| --- | --- |
+| Move your setup to another computer | **Create backup** |
+| Merge all or part of a backup | **Restore a backup**. Choose what to keep or replace. Items absent from the file stay in place. |
+| Share SSH settings with another client | **Export OpenSSH**. Includes non-secret folder defaults and omits passwords. |
+| Import existing sessions | [MobaXterm](hosts.md#import-from-mobaxterm) or [SecureCRT](hosts.md#import-from-securecrt) |
+| Follow or refresh a team list | [Shared sessions](hosts.md#shared-sessions) |
 
-- every host with its folder, colour, icon and other Muxus-only settings, the order of the
-  sidebar, and folder defaults,
-- workspaces, tunnels and login sequences,
-- saved scripts and saved NETCONF and gNMI requests,
-- connected password managers and which entry a host or folder logs in with,
-- shared session links and logging settings,
-- your settings, keyboard shortcuts and command buttons included.
+Switch away from an open workspace before restoring over it. Muxus leaves
+workspaces currently open in any window unchanged.
 
-**Restore a backup** merges a file back in, all of it or only the parts you tick; items
-absent from the file are not deleted. For an item that already exists you choose whether
-it is kept or replaced with the file's version. A workspace that is open in a window is
-always left as it is, because that window keeps saving its own tabs and panes: switch the
-window to another workspace first to restore over it. A login sequence's secret steps keep
-only which vault secret they type.
+!!! warning "Check a backup before sharing or restoring it"
 
-**Export OpenSSH** writes the SSH hosts out as a standard `ssh_config` for use with another
-client. Non-secret shared folder defaults are copied into each affected host block so the
-export remains usable outside Muxus. Folder and host passwords are omitted; other
-Muxus-only settings remain in the backup.
+    Scripts and command buttons include their literal text, even a password
+    typed into a command. Use [vault secrets](#passwords) to keep those values
+    out of backups. Personal shared session links are included too.
 
-**Import from other clients** reviews and imports sessions from **MobaXterm** (a local
-Windows installation or a session file) and **SecureCRT** (an XML settings export).
+    Only restore trusted files. A saved `ProxyCommand` runs the next time you
+    open that connection.
 
-**Shared sessions** lists the session lists you follow, each read from a link or a file on
-a shared drive, with their state and the actions that are also on each one's folder in the
-sidebar. See [shared sessions](hosts.md#shared-sessions).
+??? info "What's in the file?"
 
-!!! info "What a backup excludes"
+    Backups include hosts, folder defaults and styles, sidebar order, workspaces,
+    tunnels, login sequences, scripts, NETCONF and gNMI requests, logging preferences,
+    shortcuts and command buttons.
 
-    Private key files, passwords and recorded session history are never part of a backup.
-    The links of your shared sessions are, including a personal one. A connected password
-    manager is kept as the path of its database or program, without anything that unlocks
-    it.
+    They include password manager paths and entry references. Private keys, vault
+    passwords and secrets, unlock information and session recordings stay out.
 
-    What belongs to one computer stays there: the interface zoom, debug mode, the folders
-    that logs and history are written to, the remote desktop certificates you accepted,
-    and when each host was last used.
-
-    Saved scripts and command buttons are copied as you wrote them, so a password typed
-    into one ends up in the file. A command button can type a
-    [secret from the vault](#passwords) instead, which a backup names but never holds.
-
-    A backup can contain a saved SSH `ProxyCommand`. Restoring it does not run the command,
-    but opening that connection later does. Restore backups only from sources you trust.
+    Machine-specific settings such as interface scale, debug mode, log and history
+    folders, accepted desktop certificates and recent host timestamps stay local.
 
 ## About
 
-Shows the version you are running, with buttons to the documentation, the release notes of
-this version, the GitHub repository and a new issue. Below that:
+Check your version, [update Muxus](../install/index.md#updating-muxus), read the
+[release notes](../release-notes/index.md) or report an issue.
 
-- **Updates** turns notifications about new versions on or off and checks on request.
-  The desktop app downloads and installs updates itself: **Download update** fetches the
-  new version in the background, and **Restart to update** installs it. In the Microsoft
-  Store version, **Update now** asks the Store to install it. The web app and Linux `.deb`
-  installs instead show **Download**, which opens the GitHub release. See
-  [Updating Muxus](../install/index.md#updating-muxus).
-- **This installation** lists the facts a bug report needs: version, whether you run the
-  desktop app or the web app, the operating system, the Electron and Chromium versions (or
-  your browser), and in the web app the server address and its platform. **Copy
-  diagnostics** copies them as text. It never includes your API token, home directory or
-  hosts.
-- **Troubleshooting** holds the app's own diagnostic log, described below.
-- **Made by** has links to the author and ways to support the project.
+**This installation → Copy diagnostics** copies version, platform and runtime
+information. The browser build also includes the server address and platform.
+The report excludes the API token, home directory and hosts.
 
 ### Troubleshooting
 
-**Capture verbose diagnostic logs** (debug mode) raises the app's logging to
-connection-level detail: every dial, each authentication method as it is tried, waits on the SSH agent, host key verification, and
-the raw error behind a failed connection. Warnings and errors are always captured, even
-while debug mode is off. A failure can therefore be inspected after the fact. Turn on
-debug mode only when the next attempt needs verbose detail.
+1. Choose **View logs** to filter warnings and errors.
+2. If you need more detail, turn on **Capture verbose diagnostic logs** and
+   repeat the connection. The log shows login methods, agent waits, key checks
+   and connection errors.
+3. Use **Export logs** before quitting. The in-memory log clears on exit.
 
-**View logs** opens a live viewer with level and text filters; **Export logs** saves
-everything as a text file. Logs live in a small, bounded in-memory buffer on this machine.
-They reset when the app quits and are never written to disk or sent anywhere unless
-exported.
-
-!!! tip "When the app will not start"
-
-    The desktop shell also writes startup milestones and crashes to `logs/main.log` in
-    its application-data directory (for example `~/.config/Muxus` on Linux,
-    `~/Library/Application Support/Muxus` on macOS, `%APPDATA%\Muxus` on Windows).
-    A failed launch shows a dialog pointing at this file.
+If the desktop app fails to start, check `logs/main.log` in the
+[application data folder](../install/index.md#where-your-data-lives).
+The launch error dialog shows the path.

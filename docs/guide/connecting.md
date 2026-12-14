@@ -4,21 +4,20 @@ icon: lucide/route
 
 # Connecting
 
-Muxus dials the way `ssh` does. This page describes what happens between selecting a host
-and reaching a prompt.
+Click a [saved host](hosts.md) or type `user@host:port` in the sidebar and
+press ++enter++. If the connection fails, press ++d++ in the terminal for
+[diagnostics](#diagnosing-a-failed-connection).
 
 ## Resolution
 
-Every connection starts by resolving the host through the OpenSSH configuration: a
-sequential, first-obtained-wins lookup across every matching `Host` pattern, wildcards and
-negations included, and every `Include`d file, accumulating `IdentityFile`,
-`CertificateFile` and the `*Forward` directives. **Each hop resolves independently**, so a
-jump host uses its own key and its own user.
+For an OpenSSH host, Muxus reads matching `Host` patterns and included files
+in order. The first value for each option wins, except that identity files,
+certificate files and forwards accumulate.
 
-`Match` blocks are not applied. Their conditions depend on runtime state Muxus does not
-reproduce, so the options inside them are skipped.
-
-[Which keywords are honoured :octicons-arrow-right-24:](../reference/ssh-config.md)
+- Each jump host has its own user, keys and options.
+- Muxus skips `Match` blocks. See [supported options](../reference/ssh-config.md).
+- [Muxus-only profiles](adding-hosts.md) use their saved fields and folder defaults.
+  Named jump hosts can still use OpenSSH.
 
 ## Host keys
 
@@ -86,23 +85,19 @@ changing its key files, writes `IdentitiesOnly yes`, which skips the login agent
   <figcaption>Each prompt names the hop that issued it, which identifies the hop in a jump chain.</figcaption>
 </figure>
 
-An SSH password prompt offers **Remember this password**. A single hidden
-keyboard-interactive field explicitly labelled as a password offers it too, for network
-devices that use keyboard-interactive for password login. To have the box selected on
-every prompt, turn on **Remember passwords by default** in **Settings → Passwords**. The
-password is saved only after authentication succeeds. The first save creates a vault and
-asks for a master password of at least eight characters. By default, the vault key is
-kept in the OS credential store, so routine SSH use does not prompt for the master
-password. In **Settings → Passwords**, the policy can instead ask once when Muxus starts
-or whenever a saved credential is needed. The master password is always required to view
-or edit saved values.
+### Remember a password
 
-If a never-prompt vault is restored without its OS credential-store entry, the next saved
-password use asks for the master password and attempts to restore automatic access. The
-credential can still be used for that connection if the OS store remains unavailable;
-the prompt policy can also be changed or the vault reset. Private-key passphrases, 2FA
-codes and all other keyboard-interactive answers remain transient and are never
-remembered. See the [security model](../reference/security.md#password-vault).
+Select **Remember this password** at login. Muxus saves it after a successful
+login. A keyboard-interactive prompt offers the same option if it has a single
+hidden password field explicitly labelled as a password.
+
+- The first save creates a vault. Choose a master password of at least eight characters.
+- [Settings → Passwords](settings.md#passwords) controls when the vault unlocks and
+  whether **Remember this password** starts checked.
+- Private-key passphrases, 2FA codes and other challenge responses stay temporary.
+
+If the OS credential store loses its entry, Muxus asks for the master password
+and tries to restore access. See the [password vault](../reference/security.md#password-vault).
 
 ## Passwords from a password manager
 
@@ -128,22 +123,16 @@ time a login needs it, so changing it there is enough.
 | **Dashlane** | `dcli` | Run `dcli sync` once |
 | **pass, gopass** | Lists the password store and decrypts with `gpg` | A working GnuPG key and pinentry |
 
-A KeePass database and a Bitwarden vault are unlocked in Muxus with their own password:
-in the picker, in **Settings → Passwords**, or in the prompt a connection shows when it
-needs a locked one. They stay unlocked until you choose **Lock** or quit Muxus. The other
-managers are unlocked by their own app or agent, for example a fingerprint prompt from
-1Password or a pinentry window from GnuPG.
+Unlock KeePass or Bitwarden in Muxus. They stay unlocked until you choose
+**Lock** or quit. Other managers handle their own unlock prompts.
 
-The linked entry is tried before a password saved in the vault and before a folder's
-shared password. If it cannot be read, because the manager is locked and you skip the
-prompt, the entry was deleted or the program is missing, Muxus says why and asks for the
-password as usual. An entry supplies the password only; the user name still comes from
-the host. Hosts set to connect with the
-[system OpenSSH program](adding-hosts.md) are not covered, because `ssh` asks for the
-password itself. KeePass databases that need a hardware key (YubiKey challenge-response)
-cannot be opened. A [backup](settings.md#backup-import) keeps the connected managers and
-which entry each host and folder uses, never a password. See the
-[security model](../reference/security.md#external-password-managers).
+- The host supplies the username. A linked password takes priority over vault
+  and folder passwords. If the entry is unavailable, Muxus explains why and
+  prompts you.
+- [System OpenSSH](adding-hosts.md#advanced) handles its own prompts.
+  KeePass hardware challenge-response databases are unsupported.
+- A [backup](settings.md#backup-import) keeps manager and entry references.
+  See [external password managers](../reference/security.md#external-password-managers).
 
 ## Security keys
 
@@ -189,39 +178,28 @@ with the session, and `ForwardAgent` applies when an agent is present.
 
 ## One connection per host
 
-Connections are multiplexed, the way OpenSSH `ControlMaster` sharing works. When a session's
-resolved dial plan matches a live connection, it opens a new channel instead of a new TCP
-connection. The comparison covers every hop's user, host, port and agent-forwarding policy,
-plus any expanded `ProxyCommand`. Splitting a pane, opening a second tab on the same host,
-the file browser, the remote editor, tunnels and ad-hoc forwards all share one SSH
-transport:
+A second shell, SFTP browser, editor or tunnel can share a live SSH connection.
+This usually means one login, even when a workspace opens several tabs together.
 
-- no second login and no second 2FA prompt;
-- servers that cap connections per user (`MaxStartups`, firewall rules) see one connection,
-  no matter how many panes are open;
-- sessions started together, such as a restored workspace, collapse into a single dial with
-  a single authentication round-trip.
+- Closing one tab leaves the others connected. A [saved tunnel](tunnels.md)
+  can stay open after the last terminal closes.
+- A connection with unanswered keepalives is skipped. If the server refuses
+  another channel, Muxus opens a separate connection for that pane.
 
-Sharing is safe by construction: a connection whose keepalives have gone quiet is not
-reused, and if the server refuses another channel on a shared connection (`MaxSessions`,
-Cisco IOS and other appliances), Muxus silently dials a dedicated connection for that pane
-instead.
+??? info "When connections can be shared"
 
-Jump hosts are shared the same way. A dedicated connection, and a connection to any other
-host behind the same jump host, is opened through the jump host's existing connection, so
-the jump host sees no second login. The jump host connection closes a few seconds after the
-last session through it.
+    Muxus compares the user, host, port and agent forwarding policy at every
+    hop, plus the expanded `ProxyCommand`. Matching sessions use separate
+    channels on one connection.
 
-Each consumer holds its own lease on the transport:
-
-- closing one tab does not affect the others; the connection closes with its last consumer;
-- a [tunnel](tunnels.md) holds its own lease, so closing every terminal leaves it running.
+    Several destinations can share a jump host. Its connection closes a few
+    seconds after the last session through it ends.
 
 ## Connection summary
 
-With **Show a summary when an SSH session connects** turned on in
-[Settings → SSH](settings.md#ssh), every new SSH session starts with what the
-connection ended up with:
+Turn on **Show a summary when an SSH session connects** in
+[Settings → SSH](settings.md#ssh). Each new session starts with the negotiated
+connection details.
 
 ```text
 ➤ SSH session to admin@100.124.182.28
@@ -235,13 +213,9 @@ connection ended up with:
   • Agent forwarding : ✔
 ```
 
-The values are what was negotiated, not what was configured: `Compression yes` against a
-server without compression reads *not supported by the server*, and a host that asks for X11
-when the server refuses it reads *refused by the server*. A key login names the key's
-signature algorithm, and a [security key](#security-keys) reads, for example,
-`security key (SSH agent)  (sk-ssh-ed25519@openssh.com)`. A session that joins an open
-connection says so on the Route line. Port forwards from the host's configuration that are
-running on the connection are listed last.
+Check **Route** for a reused connection, **Authentication** for the key method,
+and the forwarding lines for refused requests. Running port forwards from
+the host's configuration appear last.
 
 ## Connection loss
 
@@ -254,22 +228,18 @@ configuration takes precedence:
 | :material-circle:{ style="color:#e7b341" } amber | Existing keepalives are unanswered |
 | :material-circle:{ style="color:#f87171" } red | SSH declared the transport lost; the reason is printed in the terminal |
 
-With **Automatically reconnect remote sessions** enabled, a dropped connection is retried
-a few times before waiting for a key press. You can also use **Reconnect** from the tab
-menu. SSH tabs additionally offer **Reconnect + tmux** and **Reconnect + screen**, which
-dial a fresh transport and then reattach the existing multiplexer session.
+By default Muxus retries a few times, then waits for a key press.
+Turn off **Automatically reconnect remote sessions** under **Settings → SSH**
+to skip retries.
 
-**Force reconnect (new connection)** in the tab menu replaces one tab's connection, even
-while the session is live. It never multiplexes onto an established transport or jump host
-connection, so it also recovers an ended SSH tab whose shared connection went dead while
-other tabs still hold it. Once the replacement is up, new sessions to that host use it
-instead of the old transport.
+| Tab menu | What happens |
+| --- | --- |
+| **Reconnect** | Retry the session |
+| **Reconnect + tmux** or **Reconnect + screen** | Start a new SSH connection and reattach |
+| **Force reconnect (new connection)** | Replace this connection, including jump hosts. New sessions use the replacement. |
 
-The [workspace](workspaces.md) dialog reconnects selected ended sessions, all ended
-sessions, or force-reconnects every remote tab. Force reconnect ends live shells; use tmux,
-screen or a [Rex session](rex.md) when remote programs must survive. Saved tunnels keep their existing
-connections: the replaced transport carries them until they stop, while new sessions and
-new tunnels use the replacement.
+**Force reconnect** ends a live shell. Use the [workspace dialog](workspaces.md#what-restore-does)
+to reconnect several tabs together. Running saved tunnels keep their existing connections.
 
 ### Diagnosing a failed connection
 
@@ -285,9 +255,7 @@ the failure:
 | SSH | Whether the port greets with an SSH identification, and which server software sent it |
 | Agent, Key files | Whether the SSH agent answers and holds keys, and whether configured `IdentityFile`s exist |
 
-The last line names the likely cause, read from the lowest check that failed. Only the
-first host Muxus dials is in reach: behind a jump host the checks stop at the jump host,
-and a host reached through `ProxyCommand` is not dialed directly at all. The checks use the
-system `ping` and plain TCP connections, so they work the same on Windows, macOS and Linux
-without extra tools or administrator rights. Any other key reconnects as before; pressing
-++d++ while an automatic reconnect is pending stops the countdown.
+The last line suggests a likely cause. Checks stop at the first jump host.
+Muxus avoids a direct connection when the route uses `ProxyCommand`.
+
+Pressing ++d++ stops a pending automatic retry. Any other key reconnects.

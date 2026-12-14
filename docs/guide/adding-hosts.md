@@ -4,26 +4,23 @@ icon: lucide/square-pen
 
 # Adding & editing hosts
 
-The SSH editor lets you choose where a new host lives:
+1. In the sidebar, choose **+ → New host… → SSH**.
+2. Enter an **Alias**, the **HostName** or IP address, and your **User**.
+3. Choose where to save it and how to [sign in](#authentication).
+4. Click **Save & connect**. To change it later, right-click the host → **Edit host**.
 
-- **Muxus app data only** keeps a self-contained SSH profile in the local database and
-  does not change `~/.ssh/config`.
-- **OpenSSH config** writes a standard `Host` block that also works with `ssh`, `scp`
-  and `rsync` outside Muxus.
+| Save host in | Who can use it |
+| --- | --- |
+| **OpenSSH config** (default) | Muxus and command-line tools such as `ssh`, `scp` and `rsync` |
+| **Muxus app data only** | Muxus on this computer. The OpenSSH file stays unchanged. |
 
-New hosts start in OpenSSH config. To start them in Muxus app data instead, change
-**Settings → SSH → Save new SSH hosts in**.
-
-Presentation attributes such as folder, colour, icon, highlighting, logging policy and the
-[login sequence](#login-sequence) always live in the Muxus database.
-
-Open the editor with **+** at the top of the sidebar → **New host…**, from a host's
-**Edit host** menu entry, or by pressing ++enter++ on a search that matched nothing.
+Change the default in **Settings → SSH → Save new SSH hosts in**.
+Folder, colour, icon, highlighting, logging and login steps always stay in Muxus.
 
 <figure markdown="span">
   ![The host editor, General section](../assets/screenshots/host-editor.png#only-light){ .shadow }
   ![The host editor, General section](../assets/screenshots/host-editor-dark.png#only-dark){ .shadow }
-  <figcaption>The editor has seven sections, and the footer names the file it writes to.</figcaption>
+  <figcaption>Check the destination file in the footer before saving an OpenSSH host.</figcaption>
 </figure>
 
 !!! info "What a save rewrites"
@@ -48,25 +45,22 @@ Open the editor with **+** at the top of the sidebar → **New host…**, from a
 
 ## Authentication
 
-Three modes, matching OpenSSH behaviour:
+| Choose | What Muxus tries |
+| --- | --- |
+| **Agent & default keys** | Agent certificates, agent keys, then `~/.ssh/id_*` |
+| **Specific key file** | The selected `IdentityFile` with `IdentitiesOnly yes`. Skips the agent. |
+| **Password / interactive** | Prompt at login. Writes `PubkeyAuthentication no`. |
 
-- **Agent & default keys** uses the OpenSSH order: agent first, then `~/.ssh/id_*`. As in
-  `ssh`, certificates the agent holds are offered before its plain keys, so a server with a
-  low `MaxAuthTries` still gets to see them. Writes nothing, since this is the default.
-- **Specific key file** writes `IdentityFile` and `IdentitiesOnly yes`, so login uses only
-  the selected files and never waits on the agent. A host that already has `IdentityFile`
-  without `IdentitiesOnly yes` keeps its own setting when you save other changes; adding or
-  removing a key or certificate writes `IdentitiesOnly yes`. The picker lists the keys
-  found in `~/.ssh` with their type and comment, badges the ones **loaded in the agent**,
-  and marks the ones that are **passphrase-protected**.
-- **Password / interactive** writes `PubkeyAuthentication no`, so public keys are skipped
-  and a prompt is issued on connect.
+The key picker shows the key type, comment, passphrase protection and agent status.
+For a CA-signed key, add its `CertificateFile` under **User certificates**.
 
-**User certificates** can be added separately as `CertificateFile`, for CA-signed keys.
+An existing `IdentityFile` keeps its `IdentitiesOnly` setting until you add
+or remove a key or certificate.
 
 ## Connection route
 
-The route determines how the connection is dialled.
+Choose **Direct** to connect straight to the host. For a route through another
+server, select **Jump hosts** and add the hops in connection order.
 
 <figure markdown="span">
   ![The jump-chain builder](../assets/screenshots/host-editor-route.png#only-light){ .shadow }
@@ -74,23 +68,16 @@ The route determines how the connection is dialled.
   <figcaption>Direct, through a chain of jump hosts, or through a command that provides the transport.</figcaption>
 </figure>
 
-- **Direct** writes nothing.
-- **Jump hosts** writes the chain, in order, as `ProxyJump a,b,c`. Each hop is either an
-  alias from the configuration or a bare `user@host:port`. Muxus dials the hops in sequence
-  and rejects a chain that loops back on itself.
-- **Add fallback route** (under the jump chain) lists other jump routes to try, in order.
-  Each is one host, or several separated by commas for a chain of its own. Muxus moves on
-  to the next route when a jump host cannot be reached, refuses the login, or cannot reach
-  the target, and the status line says which route it is trying. A login the target itself
-  refuses is not retried, because every route ends at the same target. A tab opened while
-  a fallback route is up reuses that connection instead of trying the dead route again.
-  `ssh_config` has no way to express fallbacks, so Muxus keeps them in its own data even
-  for hosts stored in `ssh_config`; the `ProxyJump` line stays the first route.
-- **ProxyCommand** takes a command that provides the transport on stdin/stdout, such as
-  `cloudflared access ssh --hostname %h`. The `%h`, `%p` and `%r` tokens are expanded at
-  dial time.
+- **Jump hosts** accepts aliases or `user@host:port`. A two-hop route writes
+  `ProxyJump a,b`. Muxus rejects loops.
+- **Add fallback route** sets another host or comma-separated chain to try
+  if a jump fails. Only the first route goes into OpenSSH. Muxus stores the rest.
+- **ProxyCommand** takes a command such as `cloudflared access ssh --hostname %h`.
+  Muxus expands `%h`, `%p` and `%r` when connecting.
 
-[More on how connections are made :octicons-arrow-right-24:](connecting.md)
+Fallbacks cover unreachable hosts, rejected jump logins and failed onward connections.
+A rejected login at the final destination ends the attempt. New tabs reuse a
+working route. See [Connecting](connecting.md#jump-chains-and-proxycommand).
 
 ## Port forwarding
 
@@ -109,11 +96,11 @@ To start a forward on demand instead, without opening a terminal, save it as a
 
 ## Login sequence
 
-Many devices need a few interactive steps before a session is usable: pressing RETURN on a
-banner, `enable` and a second password, `terminal length 0`, or picking a port from a console
-server's menu. A **login sequence** types them for you. It runs once each time the session
-connects, and again after every reconnect, for SSH, Telnet and serial hosts alike. The
-**Login sequence** section of the SSH, Telnet and serial editors holds it.
+Use **Login sequence** to handle a banner, answer a second prompt or choose
+a console port. The sequence runs after each SSH, Telnet or serial connection,
+including reconnects.
+
+Select **Run these steps** to define a sequence. Use the arrows to reorder steps.
 
 | Step | What it does |
 | --- | --- |
@@ -121,40 +108,28 @@ connects, and again after every reconnect, for SSH, Telnet and serial hosts alik
 | **Send text** | Types the text, then presses Enter unless the ⏎ toggle is off. Empty text with Enter only presses Enter. |
 | **Send secret** | Types a [named secret](settings.md#passwords) from the encrypted password vault, then presses Enter unless the ⏎ toggle is off. The sequence keeps only which secret it types, never the value. |
 
-Both send steps press Enter as the host's [Enter key](terminal.md#keys-and-echo) sends it, a
-carriage return unless the host says otherwise.
+Both send steps use the host's [Enter key](terminal.md#keys-and-echo).
+The default **Use the folder's login sequence** takes steps from the
+[nearest folder](hosts.md#shared-login-sequence). Choose **No login sequence**
+to ignore inherited steps.
 
-The arrows on each row reorder the steps. Matching ignores colours and other escape
-sequences, treats every line ending as one newline, and finds text that arrives in several
-pieces. A wait only looks at output after the previous match, so two waits for the same
-prompt wait for it twice. Regular expressions are checked when the host is saved, and they
-run against the newest 8,192 characters of output; a pattern that takes too long stops the
-sequence instead of slowing Muxus down.
+Use **Cancel** to take over manually. A timeout stops the sequence and identifies
+the failed step. The session stays open.
 
-The list at the top decides where the host's sequence comes from:
+!!! tip "Use Send secret for passwords"
 
-- **Use the folder's login sequence**, the default, runs the sequence of the nearest
-  [folder](hosts.md#shared-login-sequence) that sets one. The section lists those steps and
-  names the folder.
-- **No login sequence** switches an inherited sequence off for this host.
-- **Run these steps** gives the host its own sequence.
+    **Send text** can appear in keystroke logs. **Send secret** sends the value
+    directly to the connection. Output echoed by the host can still be recorded.
+    The vault may ask you to unlock it when the step runs.
 
-While a sequence runs, the tab shows a login icon and the terminal a progress line with
-**Cancel**. The tab's menu and the **Cancel login sequence** command stop it too. When a step
-times out, the terminal names it, for example
-`[login sequence stopped: Step 2 timed out after 10 s waiting for “Password:”]`, and the
-session stays open for you to carry on by hand.
+??? info "How matching works"
 
-A secret is typed by the backend straight into the connection. It never reaches the window,
-[session history](session-history.md) or log files; only what the remote side echoes back is
-recorded, and a password prompt echoes nothing. **Send text** steps count as typed input, so
-they are recorded when the host's logging captures keystrokes. When the vault asks for its
-master password before each use, the sequence asks when it reaches a secret step, and
-**Stop login sequence** ends it there.
+    Muxus ignores colours and escape sequences, normalises line endings and
+    matches across output chunks. Each wait starts after the previous match.
+    Regex checks use the latest 8,192 characters. A slow pattern stops the sequence.
 
-A host with a startup command (`RemoteCommand`) runs the sequence against that command's
-output. When a session reconnects into tmux or screen, the reattach waits until the
-sequence has finished.
+    A startup command (`RemoteCommand`) supplies the output for matching.
+    Reattaching to tmux or screen waits until the sequence finishes.
 
 ## Session logging & highlighting
 
@@ -169,38 +144,27 @@ Two per-host overrides of the global [settings](settings.md):
 
 ## Advanced
 
-Muxus does not request SFTP unless its initial probe identifies a supported Unix shell. If a
-console server disconnects when it sees even that probe, Muxus reconnects once in plain-console
-mode and remembers the compatibility choice until the app restarts. No manual setting is required
-for the session to connect. A host that has answered the probe since the app started is not
-taken for a console server: when the network drops its connection while a session starts, that
-session fails like any other lost connection, and the next one gets its shell integration. When
-such a host is slow to answer because the network stalled, Muxus waits for the answer for up to
-a minute before it opens the shell without integration.
+| If you need to | Choose |
+| --- | --- |
+| Connect to an appliance that drops the initial shell check | **Enable console compatibility mode**. Skips the probe, SFTP and `SendEnv`/`SetEnv`. |
+| Disable file browsing but keep environment and terminal requests | **Disable SFTP and shell integration only** |
+| Use Kerberos or another feature of the installed `ssh` | [**Use system OpenSSH**](../reference/ssh-config.md#system-openssh). Prompts and errors appear in the terminal. |
+| Set [workload discovery](environments.md) for one host | **Find containers, clusters and VMs** → **Like Settings**, **On** or **Off** |
 
-For known-sensitive SSH console servers and network appliances, **Enable console compatibility
-mode** skips the initial probe as well, and stops sending `SendEnv`/`SetEnv` values that these
-devices have no environment for. This persistent override avoids the first reconnect entirely.
-Terminal allocation follows the host's TTY setting either way: Muxus asks for a terminal and
-continues without one when the device rejects `pty-req`. The file-browser controls are unavailable
-for plain-console sessions.
+??? info "Automatic console detection"
 
-For an otherwise normal SSH server that only lacks SFTP or cannot use Muxus shell integration,
-**Disable SFTP and shell integration only** keeps environment requests and normal terminal
-allocation intact. This remains separate from console compatibility so existing disabled-SFTP
-hosts keep their previous session behavior.
+    Muxus checks for a supported Unix shell before requesting SFTP.
+    If the device disconnects during the check, Muxus retries once in
+    plain-console mode and remembers that choice until the app restarts.
+    Terminal allocation follows the TTY setting. If the device rejects
+    `pty-req`, Muxus continues without a terminal.
 
-**Use system OpenSSH** connects with this computer's `ssh` program instead of the built-in SSH
-client, for what the built-in client does not support, such as
-[Kerberos (GSSAPI)](../reference/ssh-config.md#system-openssh). Prompts and errors appear in the
-terminal, exactly as `ssh` prints them.
+    If the host already answered a probe this run, a dropped connection
+    counts as a network failure. A stalled probe gets up to a minute to
+    answer before Muxus opens the shell without integration.
 
-**Find containers, clusters and VMs** decides for this host whether Muxus lists its
-[containers and VMs](environments.md) while a session is connected: **Like Settings**
-(the default) follows the global switch in Settings → Sidebar & files, **On** and **Off** override it.
-
-Any other keyword OpenSSH understands is entered here as free-form option/value pairs. The
-panel shows the **exact block** that will be written.
+For OpenSSH hosts, enter other keyword/value pairs here. Review the resulting
+block before saving.
 
 <figure markdown="span">
   ![The exact ssh_config block preview](../assets/screenshots/host-editor-preview.png#only-light){ .shadow }
@@ -208,14 +172,12 @@ panel shows the **exact block** that will be written.
   <figcaption>Free-form keywords, with a preview of the resulting block.</figcaption>
 </figure>
 
-A host saved in Muxus app data has no block. Under **Algorithms**, its Advanced section has one
-field each for `KexAlgorithms`, `HostKeyAlgorithms`, `Ciphers` and `MACs`, written as in
-`ssh_config`: a leading `+` adds names to the defaults, `^` puts them first, `-` removes them,
-and a list without one replaces the defaults. A device that fails with *no matching key
-exchange algorithm* and offers only `diffie-hellman-group14-sha1` connects once
-**KexAlgorithms** reads `+diffie-hellman-group14-sha1`. **Legacy device algorithms** fills in
-what old console servers and network gear usually need, for either kind of host. Names the
-built-in SSH client does not support are flagged as you type and skipped when connecting.
+For a Muxus-only host, **Algorithms** has fields for `KexAlgorithms`,
+`HostKeyAlgorithms`, `Ciphers` and `MACs`. A leading `+` adds names, `^`
+puts them first and `-` removes them. An unprefixed list replaces the defaults.
+
+**Legacy device algorithms** fills in common options for older equipment.
+Muxus flags and skips names the built-in SSH client doesn't support.
 
 ## Saving
 

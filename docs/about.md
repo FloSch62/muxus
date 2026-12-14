@@ -7,19 +7,15 @@ hide:
 
 # About
 
-Muxus is built by me (FloSch), in the open and in my spare time. I build open-source tooling
-for network automation and the desktop apps that go with it, and Muxus is the terminal client I
-wanted for that work: the hosts from `~/.ssh/config`, split panes, SFTP, tunnels and a remote
-editor on one connection, in a window I can save and reopen.
+I'm FloSch. I build open-source tools for network automation.
+I made Muxus so I could keep a device's console, files and tunnels together
+and reopen the same layout the next day.
 
-- :material-web: [flosch.me](https://flosch.me/), who I am and what I work on
-- :simple-github: [FloSch62 on GitHub](https://github.com/FloSch62), everything I build, Muxus included
-- :fontawesome-brands-linkedin: [LinkedIn](https://www.linkedin.com/in/florian-schwarz-812a34145/), say hello
+[flosch.me](https://flosch.me/) · [GitHub](https://github.com/FloSch62) · [LinkedIn](https://www.linkedin.com/in/florian-schwarz-812a34145/)
 
 ## Support Muxus
 
-Muxus is free and stays free. If it saves you time, a coffee keeps the releases coming, and a
-star helps others find it.
+I work on Muxus in my spare time. It's free to use.
 
 [:simple-buymeacoffee: Buy me a coffee](https://www.buymeacoffee.com/FloSch62){ .md-button .md-button--primary }
 [:material-star-outline: Star on GitHub](https://github.com/FloSch62/muxus){ .md-button }

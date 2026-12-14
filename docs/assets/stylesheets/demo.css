@@ -1,0 +1,215 @@
+/* The landing page keeps the client at its native size. */
+.md-content__inner:has(.muxus-preview) > .md-content__button,
+.md-content__inner:has(.muxus-preview)::before,
+.muxus-intro .headerlink { display: none; }
+.md-main__inner:has(.muxus-preview) { margin-top: 0; }
+.md-main:has(.muxus-preview) {
+  --sky: #f5f9ff;
+  position: relative;
+  isolation: isolate;
+  overflow: clip;
+  background: linear-gradient(var(--sky) 11rem, transparent 31rem);
+}
+[data-md-color-scheme=slate] .md-main:has(.muxus-preview) { --sky: #10172a; }
+.md-typeset .muxus-dither {
+  --dot-cyan: #00a5df;
+  --dot-blue: #1663ef;
+  --dot-purple: #7824fc;
+  --dot-violet: #c758fd;
+  position: absolute;
+  top: clamp(0rem, calc(23rem - 34vw), 7rem);
+  left: 0;
+  width: 100%;
+  height: min(43.75vw, 33rem);
+  display: block;
+  mask-image: linear-gradient(black 54%, transparent 98%);
+  z-index: -1;
+  pointer-events: none;
+}
+[data-md-color-scheme=slate] .muxus-dither {
+  --dot-cyan: #00ebff;
+  --dot-blue: #2175ff;
+  --dot-purple: #8957ff;
+  --dot-violet: #e560fe;
+}
+@media (max-width: 84em) {
+  .md-typeset .muxus-dither {
+    mask-image: linear-gradient(transparent, black 15%, black 54%, transparent 98%);
+  }
+}
+
+/* Bring the docs tabs into the header on wide screens. */
+@media (min-width: 76.25em) {
+  body:has(.muxus-preview) .md-header__inner { height: 3.1rem; }
+  body:has(.muxus-preview) .md-tabs {
+    position: fixed;
+    left: calc(50% - 23.2rem);
+    top: .35rem;
+    width: auto;
+    z-index: 5;
+    pointer-events: auto;
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+  }
+  body:has(.muxus-preview) .md-tabs__item:first-child { display: none; }
+  body:has(.muxus-preview) .md-tabs .md-tabs__link { font-weight: 500; opacity: .9; transform: none; }
+  body:has(.muxus-preview) .md-tabs .md-tabs__link:hover { color: var(--md-accent-fg-color); }
+  body:has(.muxus-preview) #__search:checked ~ .md-container .md-tabs { visibility: hidden; }
+}
+
+.md-content__inner:has(.muxus-preview) { margin-top: 0; }
+.md-typeset .muxus-intro {
+  padding: 1.25rem 0;
+  text-align: center;
+}
+.md-typeset .muxus-intro h1 {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .16em;
+  margin: 0;
+  color: #141d36;
+  font-size: clamp(2.4rem, 4.7vw, 3.2rem);
+  font-weight: 720;
+  line-height: 1.15;
+  letter-spacing: -.06em;
+}
+[data-md-color-scheme=slate] .muxus-intro h1 { color: #f7f8ff; }
+.md-typeset .muxus-intro h1 img { height: 1.15em; width: auto; }
+.md-typeset .muxus-intro p {
+  margin: .4rem auto 0;
+  color: #43506b;
+  font-size: clamp(.85rem, 1.28vw, 1rem);
+  line-height: 1.45;
+  letter-spacing: -.012em;
+  text-wrap: balance;
+}
+[data-md-color-scheme=slate] .muxus-intro p { color: #ebf0ff; }
+.md-typeset .muxus-intro p:has(.md-button) {
+  display: flex;
+  justify-content: center;
+  gap: .65rem;
+  margin-top: .85rem;
+}
+.md-typeset .muxus-intro .md-button {
+  display: inline-flex;
+  align-items: center;
+  gap: .42rem;
+  padding: .65em 1.15em;
+  font-size: .79rem;
+  line-height: 1.45;
+  border: 1px solid #293d6b2b;
+  color: #243659;
+  background: #ffffffc7;
+  box-shadow: 0 1px 3px #1227650d;
+  transition: background .16s, color .16s;
+}
+.md-typeset .muxus-intro .md-button:hover { background: white; color: #2549d7; }
+.md-typeset .muxus-intro .md-button--primary {
+  color: white;
+  border-color: #244bdb;
+  background: #3159ef;
+  box-shadow: inset 0 1px #ffffff38, 0 4px 12px #164cde26;
+}
+.md-typeset .muxus-intro .md-button--primary:hover { color: white; background: #1c40c7; }
+[data-md-color-scheme=slate] .muxus-intro .md-button:not(.md-button--primary) {
+  background: #313c63cf; border-color: #ffffff38; color: white;
+}
+.md-typeset .muxus-intro .twemoji { margin: 0; height: auto; display: flex; }
+.muxus-platforms {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .75rem;
+  margin-top: .7rem;
+  color: #526282;
+  font-size: .67rem;
+  line-height: 1.3;
+}
+[data-md-color-scheme=slate] .muxus-platforms { color: #b7c3dc; }
+.muxus-platforms > span { display: inline-flex; align-items: center; gap: .22rem; }
+.muxus-platforms > span:last-child {
+  padding-left: .75rem;
+  border-left: 1px solid #8794b580;
+}
+.md-typeset .muxus-platforms .twemoji svg { width: 1.2em; height: 1.2em; }
+.muxus-preview {
+  width: 100%;
+  height: clamp(31rem, 66svh, 34rem);
+  position: relative;
+  margin: 0 auto;
+  border-radius: 14px;
+  background: #1d1d22;
+  box-shadow: 0 0 0 1px #0e1e4c40, 0 0 0 6px #ffffff70, 0 24px 60px -15px #1a2e6652, 0 3px 9px #202f5612;
+  scroll-margin-top: 4.2rem;
+  overflow: hidden;
+}
+[data-md-color-scheme=slate] .muxus-preview {
+  box-shadow: 0 0 0 1px #ffffff45, 0 0 0 6px #ffffff14, 0 24px 60px -15px #000b;
+}
+.md-typeset .muxus-preview video, .muxus-frame {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  border: 0;
+}
+.muxus-preview.is-live video, .muxus-preview:not(.is-live) iframe { visibility: hidden; }
+.muxus-frame.is-expanded {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+}
+body:has(.muxus-frame.is-expanded) { overflow: hidden; }
+.md-main:has(.muxus-frame.is-expanded) { isolation: auto; }
+
+.md-typeset .muxus-topics {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  column-gap: 1.3rem;
+  margin-top: 3.3rem;
+}
+.md-typeset .muxus-topics h2 { grid-row: 1; margin: 0; font-size: 1.04rem; }
+.md-typeset .muxus-topics ul { list-style: none; margin-bottom: 0; padding: 0; }
+.md-typeset .muxus-topics ul li { margin: 0 0 .45rem; padding: 0; }
+.muxus-links { display: flex; flex-wrap: wrap; gap: .6rem 1.4rem; }
+.md-typeset .muxus-links a {
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+  color: var(--md-default-fg-color);
+  font-weight: 500;
+  text-decoration: none;
+}
+.md-typeset .muxus-links a:hover { color: var(--md-typeset-a-color); }
+.md-typeset .muxus-links .twemoji { margin: 0; display: inline-flex; height: auto; }
+.md-typeset .muxus-links .twemoji svg { width: 1.2em; height: 1.2em; }
+@media (min-width: 46em) and (max-width: 56em) {
+  .muxus-platforms { font-size: .64rem; gap: .5rem; }
+  .muxus-platforms > span:last-child { padding-left: .5rem; }
+}
+@media (max-width: 46em) {
+  .md-typeset .muxus-dither {
+    top: 11.45rem;
+    height: auto;
+    mask-image: linear-gradient(transparent, black 18%, black 57%, transparent);
+  }
+  .md-typeset .muxus-intro { padding: 1rem 0 2.9rem; }
+  .md-typeset .muxus-intro h1 + p {
+    font-size: clamp(.75rem, 4.7vw, .85rem);
+    max-width: 18.75em;
+    text-wrap: wrap;
+  }
+  .md-typeset .muxus-intro p:has(.md-button) { margin-top: .8rem; }
+  .md-typeset .muxus-intro .md-button { white-space: nowrap; padding: .65em .8em; font-size: .72rem; }
+  .md-typeset .muxus-topics { display: block; margin-top: 2rem; }
+  .md-typeset .muxus-topics h2 { margin-top: 1.3rem; }
+  .muxus-preview { height: clamp(27rem, 70svh, 31rem); border-radius: 9px; }
+}
+@media (max-width: 29em) {
+  .muxus-platforms { flex-wrap: wrap; row-gap: .3rem; }
+  .muxus-platforms > span:last-child { width: 100%; justify-content: center; padding: 0; border: 0; }
+  .md-typeset .muxus-dither { top: 12.8rem; }
+}

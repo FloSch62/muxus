@@ -1,0 +1,59 @@
+// The same invented hosts and files used by the screenshot sandbox.
+import { DEMO_HOSTS, DEMO_ICONS, REMOTE_TREE } from '../../hack/demo-hosts.mjs';
+
+export const configPath = '/home/ops/.ssh/config';
+export const hosts = new Map();
+
+for (const { alias, hostname, user, folder, color, jump } of DEMO_HOSTS) {
+  const options = { hostname, user, port: 22, proxyJump: jump ? [jump] : [], identityFiles: ['~/.ssh/id_ed25519'] };
+  hosts.set(alias, {
+    alias, aliases: [alias], file: configPath, options,
+    resolved: {
+      ...options, certificateFiles: [], identitiesOnly: false, forwardAgent: false, forwards: [], passwordOnly: false,
+    },
+    metadata: { profileId: alias, group: folder, color, icon: DEMO_ICONS[alias] ?? 'switch', connectCount: 0 },
+  });
+}
+
+// Each host has one file tree shared by its terminals and file browsers.
+const volumes = new Map();
+export function volume(name) {
+  if (volumes.has(name)) return volumes.get(name);
+  const user = hosts.get(name)?.resolved.user ?? 'ops';
+  const home = '/home/' + user;
+  const files = new Map();
+  function add(path, value) {
+    const dir = typeof value !== 'string';
+    const entry = {
+      path, name: path.split('/').pop(), type: dir ? 'dir' : 'file', mtimeMs: Date.now(),
+      mode: dir || path.endsWith('.sh') ? 0o755 : 0o644, owner: user, group: user,
+    };
+    if (dir) {
+      files.set(path, entry);
+      for (const [file, content] of Object.entries(value)) add(path + '/' + file, content);
+    } else {
+      files.set(path, { ...entry, content: value, size: new TextEncoder().encode(value).length });
+    }
+  }
+  const tree = REMOTE_TREE[name] ?? {
+    'README.md': '# ' + name + '\n\nUse the file browser to edit this file, then run cat README.md.\n',
+    conf: { 'app.conf': 'host = ' + name + '\nlog_level = info\n' },
+    logs: { 'access.log': '09:42:02  GET /health  200  17ms\n09:43:02  GET /health  200  14ms\n' },
+  };
+  add('', { home: { [user]: tree } });
+  // Resolve paths within the sample tree, including "cd .." and "~".
+  function resolve(path, cwd = home) {
+    const parts = [];
+    path = path.replace(/^~(?=\/|$)/, home);
+    for (const item of (path.startsWith('/') ? path : cwd + '/' + path).split('/')) {
+      if (item === '..') parts.pop();
+      else if (item && item !== '.') parts.push(item);
+    }
+    return '/' + parts.join('/');
+  }
+  const get = path => files.get(path === '/' ? '' : path);
+  const list = path => [...files.values()].filter(entry => entry.path && resolve('..', entry.path) === path);
+  const fs = { get, list, add, resolve, user, home };
+  volumes.set(name, fs);
+  return fs;
+}

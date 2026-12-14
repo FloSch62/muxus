@@ -1,34 +1,30 @@
 # Muxus
 
-Muxus is a free, open-source SSH, Telnet and serial client with RDP and VNC remote desktops
-and a NETCONF, gNMI, gNOI and gNSI workbench for network devices.
-Split panes, saved workspaces, SFTP, a remote editor, saved tunnels, and images in the terminal.
+Muxus is a free, open-source SSH client for Windows, macOS and Linux.
+Open a host from `~/.ssh/config`, split the terminal and edit files over SFTP
+with one login.
 
-**The docs are the main entry point:** [muxus.app](https://muxus.app/)
+[Try the browser demo](https://muxus.app/#demo) · [Install Muxus](https://muxus.app/install/) · [Quickstart](https://muxus.app/quickstart/)
 
-![The Muxus window](docs/assets/screenshots/overview.png)
+![Two panes on the same SSH host in Muxus](docs/assets/screenshots/grouped-panes.png)
 
-## Start Here
+## Documentation
 
-- [Install Muxus](https://muxus.app/install/)
-- [Quickstart](https://muxus.app/quickstart/)
-- [User guide](https://muxus.app/guide/)
-- [Reference](https://muxus.app/reference/)
+- [User guide](https://muxus.app/guide/) for workspaces, tunnels, Telnet, serial, RDP, VNC and device management with NETCONF, gNMI, gNOI and gNSI
+- [Reference](https://muxus.app/reference/) for shortcuts, command-line flags and OpenSSH options
 - [Contributing and development](https://muxus.app/community/)
 - [Desktop releases](https://github.com/FloSch62/muxus/releases)
 
-## Run From Source
+## Run from source
 
-Requires Node.js >= 24.17, pnpm and Rust (for the SSH engine):
+You'll need Node.js 24.20 or newer, pnpm, Rust and a C/C++ toolchain.
+See the [build requirements](https://muxus.app/install/from-source/#requirements) for platform details.
 
 ```bash
 pnpm install
 pnpm build
 pnpm start
 ```
-
-For development setup, architecture, the security model and how the screenshots are
-generated, use the docs.
 
 ## Support
 

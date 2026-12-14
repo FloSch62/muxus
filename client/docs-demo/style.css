@@ -1,0 +1,131 @@
+body {
+  --bar: 44px;
+  background: #1d1d22;
+  display: flex;
+  flex-direction: column;
+}
+body #root { height: auto; min-height: 0; flex: 1; }
+#demo-bar, #tour-card, #recording {
+  /* Keep the tour text at reading size when the client scales down on phones. */
+  zoom: calc(1 / var(--demo-scale, 1));
+  color: #ebf1ff;
+  font: 13px/1.5 'Inter Variable', sans-serif;
+}
+#demo-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--bar);
+  padding: 0 12px 0 18px;
+  background: #17181d;
+  border-bottom: 1px solid #ffffff1f;
+}
+#demo-bar .live {
+  height: 7px;
+  width: 7px;
+  border-radius: 50%;
+  background: #5ae6bb;
+  box-shadow: 0 0 0 4px #5ae6bb18;
+  margin-right: 4px;
+}
+#demo-bar strong { font-weight: 600; }
+#demo-bar .hint { margin-left: 6px; color: #a8adbf; }
+#demo-bar a, #demo-bar button, #tour-card button {
+  cursor: pointer;
+  font: inherit;
+  font-weight: 550;
+  padding: 6px;
+  border: none;
+  border-radius: 6px;
+  color: #c1c6d6;
+  background: transparent;
+  text-decoration: none;
+}
+#demo-bar svg {
+  display: block;
+  width: 17px;
+  height: 17px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#demo-bar #tour {
+  margin-left: auto;
+  display: flex;
+  gap: 6px;
+  padding: 4px 11px;
+  background: #303650;
+  border: 1px solid #92afff44;
+  align-items: center;
+  color: #e3eaff;
+}
+#demo-bar #tour svg { fill: #b7caff; stroke: none; width: 14px; }
+#demo-bar button:hover, #demo-bar a:hover, #tour-card button:hover, #demo-bar #tour:hover {
+  background: #404760;
+  color: white;
+}
+#tour-card {
+  position: absolute;
+  z-index: 1100;
+  bottom: 42px;
+  right: 18px;
+  width: min(358px, 94%);
+  padding: 16px 19px;
+  border: 1px solid #536387;
+  border-radius: 12px;
+  background: #242a3b;
+  box-shadow: 0 10px 36px #0006;
+}
+#tour-card #stop {
+  position: absolute;
+  right: 12px;
+  top: 10px;
+  padding: 3px 8px;
+  font-size: 19px;
+  line-height: 1;
+}
+#tour-card.on-left { right: auto; left: 64px; }
+#tour-card #counter { font-weight: 650; color: #a7beff; }
+#tour-card h2 { font-size: 17px; font-weight: 600; margin: 3px 0; color: white; }
+#tour-card p { margin: 0; color: #d3dae9; font-size: 14px; }
+#tour-card .actions { margin-top: 15px; display: flex; align-items: center; gap: 9px; }
+#tour-card #watch { padding-left: 0; margin-right: auto; color: #adbeef; }
+#tour-card #watch:hover { background: none; text-decoration: underline; }
+#tour-card #next { background: #769aff; color: #0e152b; padding-inline: 12px; }
+#tour-card #next:hover { background: #b3ceff; }
+#root .tour-target { outline: 2px solid #8dabff; outline-offset: -2px; }
+#recording {
+  background: #141519;
+  position: fixed;
+  inset: var(--bar) 0 0;
+  z-index: 1500;
+  text-align: center;
+}
+#recording video { width: 100%; height: 100%; object-fit: contain; }
+#recording a { color: #a7beff; }
+@media (max-width: 650px) {
+  #demo-bar { gap: 4px; padding: 0 6px 0 12px; }
+  #demo-bar strong { display: none; }
+  #demo-bar .hint { margin-left: 0; color: #ebf1ff; }
+  #demo-bar #tour { padding-inline: 8px; }
+  #tour-card { right: 3%; padding: 12px; bottom: 36px; }
+}
+@media (max-width: 335px) {
+  #demo-bar .live, #demo-bar #tour svg { display: none; }
+  #demo-bar .hint { font-size: 11px; }
+  #tour-card .actions { gap: 3px; }
+}
+@media (max-width: 639px) {
+  /* Let the sidebar cover the terminal instead of reflowing it to a few columns. */
+  #root [data-sidebar-frame] {
+    position: absolute;
+    inset: 0 0 0 48px;
+    z-index: 4;
+    width: auto;
+    min-width: 0;
+    max-width: none;
+  }
+  #root [data-sidebar-surface][data-full=true] { inset: 0; }
+}

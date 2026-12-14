@@ -6,6 +6,17 @@ on:
       - main
     paths:
       - "docs/**"
+      - "client/docs-demo/**"
+      - "client/src/**"
+      - "client/public/**"
+      - "client/index.html"
+      - "client/package.json"
+      - "client/vite.config.ts"
+      - "shared/src/**"
+      - "hack/capture-fakes.mjs"
+      - "hack/demo-hosts.mjs"
+      - "hack/demo-image.mjs"
+      - "hack/demo-gallery.mjs"
       - "overrides/**"
       - "zensical.toml"
       - "hack/write-latest-manifest.mjs"
@@ -32,9 +43,13 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url || steps.deployment_retry.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
           node-version: 24.22.3
+          cache: pnpm
+      - run: pnpm --filter @muxus/client... install --frozen-lockfile
+      - run: pnpm build-docs-demo
       - uses: actions/setup-python@v7
         with:
           python-version: "3.x"

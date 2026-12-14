@@ -4,8 +4,9 @@ icon: lucide/search
 
 # Quick launcher
 
-++ctrl+k++ (++cmd+k++ on macOS) opens a single search box covering everything Muxus knows
-about, and acts on the selected result.
+Press ++ctrl+k++ (++cmd+k++ on macOS), type a few words and press ++enter++
+to use the highlighted result. For example, `prod db` finds `db-01` in
+`Production/Data`. This works even when the sidebar is hidden.
 
 <figure markdown="span">
   ![The quick launcher](../assets/screenshots/quick-launcher.png#only-light){ .shadow }
@@ -28,9 +29,8 @@ about, and acts on the selected result.
 | **App actions** (settings, history, workspaces, shortcuts) | Open it |
 | **Anything that looks like a target** | Connect ad-hoc to `user@host:port` |
 
-Matching is token-based: every entered word must appear somewhere in the entry, so `prod
-db` matches `db-01` in the `Production/Data` folder. Results are ranked, and ++enter++ runs
-the highest-ranked one.
+Every search word must match somewhere in the entry. Check the action beside
+the result before pressing ++enter++.
 
 ## Keys
 
@@ -41,11 +41,4 @@ the highest-ranked one.
 | ++enter++ | Run the highlighted result |
 | ++esc++ | Close |
 
-Each row states the action ++enter++ will perform: **connect**, **switch**, **tunnel** or
-**action**.
-
-!!! tip "The sidebar search box is the other half"
-
-    In the sidebar, the search box filters the tree and connects on ++enter++, including
-    ad-hoc `user@host` targets. The quick launcher extends the same behaviour to every
-    other category, and works with the sidebar hidden.
+For hosts only, use the [sidebar search](hosts.md#search-and-quick-connect).

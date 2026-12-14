@@ -49,8 +49,8 @@ resetting them.
 | New tab | ++ctrl+shift+t++ |
 | Duplicate tab | ++ctrl+shift+d++ |
 | Close tab | ++ctrl+shift+w++ |
-| Next / previous tab | ++ctrl+pgdn++, ++ctrl+pgup++ (also ++ctrl+shift+bracket-right++ / ++ctrl+shift+bracket-left++) |
-| Move tab left / right in the strip | ++ctrl+shift+pgup++, ++ctrl+shift+pgdn++ |
+| Next / previous tab | ++ctrl+page-down++, ++ctrl+page-up++ (also ++ctrl+shift+bracket-right++ / ++ctrl+shift+bracket-left++) |
+| Move tab left / right in the strip | ++ctrl+shift+page-up++, ++ctrl+shift+page-down++ |
 | Move tab to pane left / right / up / down | ++alt+shift+left++, ++alt+shift+right++, ++alt+shift+up++, ++alt+shift+down++ |
 | Go to window-wide tab 1 … 9 | ++alt+1++ … ++alt+9++ (++cmd+1++ … ++cmd+9++ on macOS) |
 
@@ -93,7 +93,7 @@ resetting them.
 | Action | Gesture |
 | --- | --- |
 | Zoom the terminal | ++ctrl++ + scroll wheel |
-| Open a terminal path in the editor | Hover for an underline, then left-click |
+| Open a terminal path in the editor | Hold ++alt++ and click an underlined path by default |
 | Resize a split, reset it to half | Drag the divider, double-click it |
 | Pane actions (split, zoom, tile, close) | Right-click the tab strip |
 | Rename a tab, close a tab | Double-click it, middle-click it |

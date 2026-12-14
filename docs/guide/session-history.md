@@ -4,9 +4,8 @@ icon: lucide/history
 
 # Session history
 
-Session history is an opt-in record of terminal output that outlives the session, remains
-searchable, and can be replayed as it was displayed. For a plain-text file written while the
-session runs, see [log files](#log-files).
+Use session history to search and replay terminal output.
+For a plain-text copy, see [log files](#log-files).
 
 <figure markdown="span">
   ![The session history dialog](../assets/screenshots/history.png#only-light){ .shadow }
@@ -14,11 +13,12 @@ session runs, see [log files](#log-files).
   <figcaption>Full-text search across retained sessions, with host, date and connection-type filters.</figcaption>
 </figure>
 
-!!! info "Disabled by default"
+!!! info "Session recording is off by default"
 
-    A fresh install records nothing. Enable it globally in
-    [Settings → History & logging](settings.md#history-logging), or per host in the
-    [host editor](adding-hosts.md#session-logging-highlighting).
+    Enable it in [Settings → History & logging](settings.md#history-logging)
+    or for [one host](adding-hosts.md#session-logging-highlighting).
+    **Restore terminal history** separately saves recent scrollback by default
+    for [workspace restore](workspaces.md#what-restore-does).
 
 ## What is recorded
 

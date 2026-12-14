@@ -4,16 +4,13 @@ icon: lucide/activity
 
 # Host monitor
 
-The host monitor is a tab with one row for this computer and for every host Muxus is
-connected to: latency, CPU, load, memory, disk, disk I/O, network traffic and uptime,
-refreshed every few seconds. Each host is read over the SSH connection that is already
-open. Nothing is installed on it and no password is asked for again.
+Click :material-pulse: **Host monitor** in the sidebar to compare CPU, memory,
+disk, traffic and latency across connected hosts. Readings refresh every few
+seconds over existing SSH connections.
 
-Open it with the :material-pulse: icon in the sidebar rail, or with **Open host monitor** in
-the [quick launcher](quick-launcher.md); the command can be
-[bound to a key](../reference/keyboard-shortcuts.md). A window has one monitor tab: opening
-it again goes to the one that is there. It is an ordinary tab otherwise. It can be pinned,
-moved to a split pane, and comes back with the [workspace](workspaces.md).
+You can also search for **Open host monitor** in the [quick launcher](quick-launcher.md).
+Each window has one monitor tab. Pin it, move it beside a terminal or keep it in
+a [workspace](workspaces.md).
 
 <figure markdown="span">
   ![The host monitor tab with this computer and four connected hosts](../assets/screenshots/host-monitor.png#only-light){ .shadow }

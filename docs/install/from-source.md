@@ -10,7 +10,7 @@ to a browser from a local Fastify server.
 
 ## Requirements
 
-- **Node.js ≥ 24.17** (CI builds on 24.18)
+- **Node.js ≥ 24.20**
 - **pnpm**, with the version pinned by `packageManager` in the repository
 - A C/C++ toolchain for the two native modules (`node-pty`, `serialport`). On Debian and
   Ubuntu, `build-essential` and `python3` are sufficient.

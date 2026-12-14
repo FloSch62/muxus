@@ -4,20 +4,20 @@ icon: lucide/app-window
 
 # The Muxus window
 
-One window holds the host list, the sessions, the files and the tunnels. This page names
-the parts referenced elsewhere in the guide.
+Pick a host in the sidebar. Its terminal opens in the centre of the window.
+The top bar controls the layout and the bottom bar shows the active host's statistics.
+
+[Try the browser demo](../index.md#demo) · [Connect to a host](../quickstart.md)
 
 <figure markdown="span">
   ![The Muxus window](../assets/screenshots/overview.png#only-light){ .shadow }
   ![The Muxus window](../assets/screenshots/overview-dark.png#only-dark){ .shadow }
-  <figcaption>Top bar, sidebar, and a pane canvas with browser-style tab strips.</figcaption>
+  <figcaption>Choose a host in Sessions. Its tab opens in the strip above the terminal.</figcaption>
 </figure>
 
 ## Top bar
 
-In the desktop app the top bar serves as the titlebar. It is a drag region, and the native
-window controls sit inside it. It holds what belongs to the window and to the session in
-front; everything else lives in the [sidebar](#sidebar). From left to right:
+Drag the top bar to move the desktop window.
 
 | Control | What it does |
 | --- | --- |
@@ -28,17 +28,13 @@ front; everything else lives in the [sidebar](#sidebar). From left to right:
 | :material-console: | Terminal actions: find, select all, copy all, export, logging, [Send BREAK](telnet-serial.md#send-break), [send text file](terminal.md#sending-a-text-file), clear, zoom |
 | :material-image-filter-center-focus: | Focus mode: hide everything but the panes |
 
-Below it, an optional **action bar** appears once [command buttons](commands.md) have been
-saved and the bar is enabled. Each button sends its command to the focused terminal; with
-several command groups, a selector at its left end switches between them. The bar can also
-sit at the bottom of the window, below the panes.
+Once you save a [command button](commands.md), its bar can appear above or below
+the terminal. A button sends its command to the focused terminal.
 
 ## Sidebar
 
-The sidebar is a **rail** of icons along the window edge and, beside it, one **panel** at a
-time. The panel is a card that grows out of the rail icon it belongs to. Click another
-icon to switch, and click the one in front again to close the panel and keep only the
-rail. ++ctrl+b++ and the menu button in the top bar hide the whole sidebar.
+Click an icon to open a panel. Click it again to keep just the icons.
+Use ++ctrl+b++ to hide or restore the entire sidebar.
 
 | Rail | What it does |
 | --- | --- |
@@ -54,71 +50,44 @@ rail. ++ctrl+b++ and the menu button in the top bar hide the whole sidebar.
 | :material-cog: **Settings** | [Settings](settings.md) |
 | :material-pin-outline: **Pin labels** | Widen the rail so every icon keeps its label beside it |
 
-While the rail is not pinned, pointing at an icon shows its label. The arrow keys move
-between the four panels once one of their icons has focus.
+Hover over an icon to see its label. Use the arrow keys to switch panels
+while an icon has focus.
 
-The sessions panel presents saved hosts as a tree: OpenSSH `Host` blocks grouped by the file
-they came from, plus user-defined folders, colours and icons. A green dot marks a host with
-a live session, and a hover card shows the address, jump chain, key and auto-started
-forwards. A host with tabs open lists them beneath itself, with its
-[Rex sessions](rex.md), and **_n_ active** narrows the tree to the hosts something runs on
-([what runs on a host](hosts.md#what-runs-on-a-host)). Clicking a host that already has
-tabs open lists them too, so you can jump back to one or start another
-([host rows](hosts.md#host-rows)). Hosts can also
-[open with a double-click](hosts.md#opening-with-a-double-click), leaving a single click to
-select them. The strip under the search box switches the tree for a
-[flat list or one folder at a time](hosts.md#other-layouts), and opens the hosts as a
-[tab of their own](hosts.md#the-hosts-tab).
+### Sessions
 
-The box at the top both filters and connects. Type an alias to filter, or `user@host:port`
-to dial a target that is not saved.
+- Click a host to connect. A green dot means there's a live session.
+  Expand a host to see [its tabs and sessions](hosts.md#what-runs-on-a-host).
+- Type a name to filter the list or use [quick connect](hosts.md#search-and-quick-connect)
+  with `user@host:port`.
+- Choose **_n_ active** to filter by activity, or [open the hosts tab](hosts.md#the-hosts-tab)
+  for a wider view.
 
-The sidebar docks on the left by default. To dock it on the right, right-click empty space
-in the sessions panel and choose **Move sidebar to the right**, or use **Settings → Appearance
-→ Layout**. The widths and the hidden state carry over, and ++ctrl+b++ toggles it on either
-side.
+### Move or resize
 
-The hosts, the [file browser](files.md#in-the-sidebar) and source control share one
-width, so switching between them never resizes the terminals; drag the panel's edge to
-change it. Workloads keeps a width of its own, and port forwarding is never narrower
-than its rules need. Each panel keeps its place while another is in front.
+Drag the panel edge to change its width. Sessions, files and source control share
+one width. Workloads remembers its own. Port forwarding reserves room for its rules.
 
-[More on hosts :octicons-arrow-right-24:](hosts.md)
+To dock on the right, right-click empty space in Sessions → **Move sidebar to the right**.
+You can also use **Settings → Appearance → Layout**.
 
 ## Pane canvas
 
-The strip above the canvas shows all tabs in one row by default. Click **Show tab groups**
-at the right end to group them by target or persistent session.
-**Add pane to the right** and **Add pane below** open a new pane beside the focused one.
-It offers a terminal or a tool of the same host, and other hosts to split across servers. **Layout** arranges the groups on screen or the panes of the
-focused group.
+| Action | How |
+| --- | --- |
+| Put two hosts side by side | Choose [Show tab groups](tabs-and-panes.md#comparing-hosts) and split the second group |
+| Open another tool | Choose **Add pane to the right** or **Add pane below** |
+| Resize a split | Drag the divider. Double-click to even out the panes. |
+| Rearrange groups or panes | Open **Layout** |
+| Rename a tab | Double-click its title |
+| Duplicate, flag, move or reconnect a tab | Right-click the tab |
 
-- Drag the gap between two panes, double-click it to even them out, or move it with the
-  keyboard once it has focus. The gap shows a line while the pointer is on it.
-- Ungrouped tabs use a muted shade of their host or flag colour. The active tab has
-  a deeper tint. In grouped view, the host colour appears on the group label.
-- A tab shows its connection only when something is off: a ring while it connects, an
-  amber dot while the connection is interrupted, and a red dot and a dimmed title once
-  the transport is gone. A dot at the right edge marks new output in a background tab.
-- Double-click a tab to rename it. The right-click menu has close, duplicate, colour flags,
-  open in a new window and reconnect.
-
-For independent tab strips on each pane, turn off **Use one tab strip for all panes**
-in **Settings → Tabs & panes**.
-
-[More on tabs & panes :octicons-arrow-right-24:](tabs-and-panes.md)
-
-!!! note "Layout changes and running sessions"
-
-    Panes, tab contents and dividers are siblings in one absolutely positioned layer.
-    Reshaping the tree only moves boxes, so terminals are never unmounted. Splitting,
-    closing and moving tabs keep every shell, scrollback and SSH channel alive.
+For separate tab strips in each pane, turn off **Use one tab strip for all panes**
+in [Settings → Tabs & panes](settings.md#tabs-panes).
 
 ## Side panels
 
-The **file browser** is a panel of the sidebar that follows the active SSH session. It can
-spread over the panes to fill the window, or be popped out into its own window. Like the
-other sidebar panels it is loaded lazily: its code is fetched the first time it is opened.
+The [file browser](files.md#in-the-sidebar) follows the active SSH or local tab.
+Use **Fill the window** or **Open in new window** for a larger view.
 
 ## Status bar
 
@@ -136,39 +105,27 @@ every few seconds:
 | **Up** | Time since the host booted |
 | **Users** | Login sessions, as `who` lists them; the names in its tooltip |
 
-The meters for CPU, memory and disk turn amber at 80% and red at 95%. Right-click the bar,
-or use the button at its right end, to choose the items or hide the bar; **Settings →
-Appearance → Status bar** has the same choices and brings a hidden bar back. **Toggle status
-bar** in the [keyboard shortcuts](../reference/keyboard-shortcuts.md) can be bound to a key.
+CPU, memory and disk meters turn amber at 80% and red at 95%. Right-click
+the bar to choose items or hide it. Bring it back under **Settings → Appearance
+→ Status bar**. Open [Host monitor](host-monitor.md) to compare all hosts.
 
-**SSH sessions** are read over the connection that is already open: Muxus runs a short,
-read-only `sh` script on an extra channel, without asking for a password again and without
-installing anything. Linux hosts report every item. macOS and BSD hosts report the load
-average in place of CPU usage, and BSD hosts leave out memory. A host that cannot run the
-script, such as a network device or a Windows server, shows **This host does not report
-statistics** and is not asked again on that connection.
+??? info "When statistics are available"
 
-The [host monitor](host-monitor.md) shows the same numbers for every connected host at once.
-
-Muxus only opens that extra channel when the server already ran a command for it while the
-session opened. Routers and console servers that offer just their CLI are never asked, and
-neither are hosts with **Disable SFTP and shell integration only** or console compatibility
-mode turned on: some of them drop the whole connection when a second channel asks to run a
-command.
-
-**Local terminals** show the computer they run on. Windows reports neither logged-in users
-nor network traffic.
-
-Only the tab in front is read, and nothing is read while the window is minimised or the bar
-is hidden. While the window isn't focused, for example with another application or the
-Settings window in front, the bar refreshes every 15 seconds. Telnet, serial and remote
-desktop tabs show no statistics.
+    - SSH uses a short read-only script on the current connection. Linux reports
+      every item. macOS and BSD report load average in place of CPU usage, and
+      BSD omits memory.
+    - Muxus only checks hosts that have already run a command successfully
+      during connection. Plain consoles and hosts with shell integration disabled
+      are skipped. A failed check isn't retried on that connection.
+    - Local terminals report this computer's statistics. Windows omits logged-in
+      users and network traffic. Telnet, serial and desktop tabs show no statistics.
+    - Only the active tab is polled. Refreshes slow to every 15 seconds when the
+      window loses focus and stop when it's minimised or the bar is hidden.
 
 ## Empty panes
 
-A pane or a tab that is still empty lets you search for a host, add one, resume a session
-or use this computer. Choose a card or a row to open it directly. See
-[Starting a session](tabs-and-panes.md#starting-a-session).
+Choose a local tool, search for a host, add one or resume a session.
+See [Starting a session](tabs-and-panes.md#starting-a-session).
 
 ## Taskbar and Dock
 

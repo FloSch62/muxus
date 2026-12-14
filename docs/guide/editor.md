@@ -5,21 +5,20 @@ icon: lucide/file-pen
 
 # File editor
 
-Alt + left-click an underlined file path in a local or SSH terminal to open it in
-[Monaco](https://microsoft.github.io/monaco-editor/), the editor used by VS Code. Files in
-SSH sessions use that session's live SFTP transport; files in local terminals are read and
-saved directly on the machine running Muxus. The modifier can be changed to Ctrl on Linux
-and Windows, Cmd on macOS, or a direct click in
-**Settings → Input & clipboard → Open terminal links**.
-Clicking a file in the [file browser](files.md#opening-files) opens the same editor.
+1. Click a text file in the [file browser](files.md#opening-files) or hold
+   ++alt++ and click an underlined path in a terminal.
+2. Edit the file. **Save** writes it over SFTP for an SSH session or directly
+   to disk for a local session.
+3. Choose **Terminal** or press ++ctrl+grave++ to go back to the shell.
+   Press it again to return to the last file.
 
-You can click anywhere in `src/main.ts:42:7` or `src/main.ts#L42C7`, including the
-numbers, to jump to line 42, column 7. A relative path uses the terminal's working
-directory. If the shell hasn't reported one, a Rex or tmux tab asks for the directory
-of that specific pane when you click.
+Paths such as `src/main.ts:42:7` and `src/main.ts#L42C7` jump to line 42,
+column 7. Relative paths start at the shell's working directory. Rex and tmux
+can query the pane for its directory if the shell hasn't reported one.
 
-Some full-screen programs underline a label and keep the path private. When the
-program handles mouse input, use a plain click on that label to open its own preview.
+Change the click modifier under **Settings → Input & clipboard → Open terminal
+links**. For a full-screen program that handles mouse input, a plain click
+opens the program's own preview.
 
 <figure markdown="span">
   ![Editing a remote file with Monaco](../assets/screenshots/remote-editor.png#only-light){ .shadow }
@@ -29,29 +28,19 @@ program handles mouse input, use a plain click on that label to open its own pre
 
 ## Features
 
-- Monaco's complete built-in syntax catalog, plus full language services for
-  **JavaScript/TypeScript, JSON, HTML and CSS**: diagnostics, completion, hover and
-  formatting.
-- Folding, the minimap, sticky scroll, multi-cursor editing, find & replace, and Monaco's
-  command palette (++f1++).
-- Per-file undo history and view state, so switching between open files restores the
-  previous position.
-- Language mode, indentation and end-of-line sequence are switchable from the status bar.
-- **Save** (++ctrl+s++) and **Save all**. Unsaved files are marked in the file list.
+[Monaco](https://microsoft.github.io/monaco-editor/), the editor used by VS Code,
+includes syntax highlighting, folding, multiple cursors and find and replace.
+Press ++f1++ for its command palette.
 
-A file clicked in the file browser opens in a temporary tab, its name in italics, which
-the next file you click takes over. Double-click the file or its tab to keep it; a file you
-change keeps its tab by itself. Files opened from a terminal path stay open.
+- JavaScript, TypeScript, JSON, HTML and CSS also support diagnostics,
+  completion, hover information and formatting.
+- Use the status bar to change language, indentation and line endings.
+- A preview tab has an italic title. Double-click to keep it. Editing or
+  opening a terminal path keeps the tab automatically.
+- Each open file keeps its edits, undo history and scroll position.
+  Use **Save all** for multiple files.
 
-Pictures, sound, video, PDFs and fonts are shown as themselves in the same place, and a
-file that is neither text nor one of those opens to a page with ways to open it elsewhere.
-See [Opening files](files.md#opening-files).
-
-Several files stay open at once inside the tab, alongside the terminal. The **Terminal**
-entry at the start of the file strip brings the session back to the front, and the strip
-stays above it so any file is one click away. ++ctrl+grave++ switches between the terminal
-and the last file from either side. Open files keep their unsaved changes, undo history
-and scroll position while the terminal is in front.
+See [Opening files](files.md#opening-files) for images, recordings, PDFs and fonts.
 
 ## Nokia SR OS and SR Linux configs
 

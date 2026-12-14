@@ -5,10 +5,9 @@ icon: lucide/monitor
 
 # Remote desktop (RDP & VNC)
 
-RDP and VNC hosts sit in the same host list as SSH, Telnet and serial hosts, with the same
-folders, colours, search and workspaces. A remote desktop opens as a tab: it can share a
-split with terminals, move between panes and windows, and reconnect with the rest of a
-workspace.
+Choose **Add host → RDP** or **VNC**, enter the address and save it.
+Click the host to open its desktop in a tab. You can
+[split the window](tabs-and-panes.md) to keep a terminal beside it.
 
 <figure markdown="span">
   ![A remote desktop in a tab](../assets/screenshots/remote-desktop.png#only-light){ .shadow }
@@ -16,13 +15,10 @@ workspace.
   <figcaption>A VNC desktop in a tab beside an SSH session, with its toolbar showing at the top edge.</figcaption>
 </figure>
 
-Nothing needs to be installed: the RDP client ([IronRDP](https://github.com/Devolutions/IronRDP))
-and the VNC client ([noVNC](https://novnc.com)) are built into Muxus.
-
 ## Adding a host
 
-**Add host** offers **RDP** and **VNC** next to SSH, Telnet and serial. Like Telnet and serial
-hosts, they are stored as Muxus's own saved hosts, not in `ssh_config`.
+Muxus includes [IronRDP](https://github.com/Devolutions/IronRDP) and
+[noVNC](https://novnc.com). It saves desktop profiles in its local database.
 
 <figure markdown="span">
   ![The RDP host editor](../assets/screenshots/rdp-editor.png#only-light){ .shadow }

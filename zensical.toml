@@ -1,6 +1,6 @@
 # ============================================================================
 # Muxus documentation, built with Zensical (https://zensical.org)
-# Zensical reads this file natively. Build: `zensical build`, preview: `zensical serve`.
+# Build the site and embedded client with `pnpm build-docs`, preview with `pnpm serve-docs`.
 # ============================================================================
 
 [project]
@@ -17,8 +17,8 @@ repo_name = "FloSch62/muxus"
 repo_url = "https://github.com/FloSch62/muxus"
 edit_uri = "edit/main/docs/"
 
-extra_css = ["assets/stylesheets/extra.css"]
-extra_javascript = ["assets/javascripts/hero.js"]
+extra_css = ["assets/stylesheets/extra.css", "assets/stylesheets/demo.css"]
+extra_javascript = ["assets/javascripts/demo.js"]
 
 # Explicit navigation mirrors the docs/ tree but gives us full control of
 # order and titles. Top-level entries become tabs (navigation.tabs is on below).
@@ -26,37 +26,45 @@ nav = [
   { "Home" = "index.md" },
   { "Install" = [
     "install/index.md",
+    { "Quickstart" = "quickstart.md" },
     { "From source" = "install/from-source.md" },
     { "Nix and NixOS" = "install/nix.md" },
-    { "Quickstart" = "quickstart.md" },
   ] },
   { "User guide" = [
     "guide/index.md",
     { "The Muxus window" = "guide/the-window.md" },
-    { "Your hosts" = "guide/hosts.md" },
-    { "Adding & editing hosts" = "guide/adding-hosts.md" },
-    { "Telnet & serial" = "guide/telnet-serial.md" },
-    { "Remote desktop (RDP & VNC)" = "guide/remote-desktop.md" },
-    { "NETCONF & gNMI" = "guide/netconf-gnmi.md" },
-    { "Web pages" = "guide/web-pages.md" },
-    { "Connecting" = "guide/connecting.md" },
-    { "Tabs & panes" = "guide/tabs-and-panes.md" },
-    { "The terminal" = "guide/terminal.md" },
-    { "Images in the terminal" = "guide/graphics.md" },
-    { "Workspaces" = "guide/workspaces.md" },
-    { "Quick launcher" = "guide/quick-launcher.md" },
-    { "File browser (SFTP)" = "guide/files.md" },
-    { "Remote editor" = "guide/editor.md" },
-    { "Source control" = "guide/source-control.md" },
-    { "Tunnels & port forwarding" = "guide/tunnels.md" },
-    { "Workloads" = "guide/environments.md" },
-    { "Rex sessions" = "guide/rex.md" },
-    { "tmux sessions" = "guide/tmux.md" },
-    { "Host monitor" = "guide/host-monitor.md" },
-    { "Graphical apps (X11)" = "guide/x11.md" },
-    { "Command buttons & multi-exec" = "guide/commands.md" },
-    { "Scripts on many hosts" = "guide/scripts.md" },
-    { "Session history" = "guide/session-history.md" },
+    { "Connections" = [
+      { "Your hosts" = "guide/hosts.md" },
+      { "Adding & editing hosts" = "guide/adding-hosts.md" },
+      { "Connecting" = "guide/connecting.md" },
+      { "Telnet & serial" = "guide/telnet-serial.md" },
+      { "Remote desktop (RDP & VNC)" = "guide/remote-desktop.md" },
+      { "NETCONF & gNMI" = "guide/netconf-gnmi.md" },
+      { "Web pages" = "guide/web-pages.md" },
+    ] },
+    { "Terminals" = [
+      { "Tabs & panes" = "guide/tabs-and-panes.md" },
+      { "Workspaces" = "guide/workspaces.md" },
+      { "Quick launcher" = "guide/quick-launcher.md" },
+      { "The terminal" = "guide/terminal.md" },
+      { "Images in the terminal" = "guide/graphics.md" },
+      { "Command buttons & multi-exec" = "guide/commands.md" },
+      { "Scripts on many hosts" = "guide/scripts.md" },
+      { "Session history" = "guide/session-history.md" },
+    ] },
+    { "Files & services" = [
+      { "File browser (SFTP)" = "guide/files.md" },
+      { "Remote editor" = "guide/editor.md" },
+      { "Source control" = "guide/source-control.md" },
+      { "Tunnels & port forwarding" = "guide/tunnels.md" },
+      { "Workloads" = "guide/environments.md" },
+      { "Host monitor" = "guide/host-monitor.md" },
+      { "Graphical apps (X11)" = "guide/x11.md" },
+    ] },
+    { "Persistent sessions" = [
+      { "Rex sessions" = "guide/rex.md" },
+      { "tmux sessions" = "guide/tmux.md" },
+    ] },
     { "Settings" = "guide/settings.md" },
   ] },
   { "Reference" = [

@@ -1,127 +1,52 @@
 ---
-description: "From install to a split-pane SSH session in five minutes. Muxus reads your existing ~/.ssh/config, so if ssh myhost works in a terminal, it works here."
+description: "Connect to an SSH host, open a second shell, browse remote files and save the layout in Muxus."
 icon: lucide/rocket
 ---
 
-# Quickstart
+# Your first SSH session
 
-From a fresh install to a split-pane session on a host you already have, in about five
-minutes. Muxus reads the `~/.ssh/config` you already use, so if `ssh myhost` works in a
-terminal, it works here.
+[Install Muxus](install/index.md) and open it. If you don't have a server handy,
+[try the browser demo](index.md#demo) with sample hosts.
 
-## 1. Launch Muxus
+## 1. Connect
 
-Open the **desktop app**, or start it from source:
+- **Already use SSH?** Click a host in the sidebar. Muxus reads named hosts from
+  `~/.ssh/config`, including files listed with `Include`.
+- **Have a new address?** Type `user@host` in the sidebar search box and press ++enter++.
+  For a different port, use `user@host:2222`.
 
-```bash
-pnpm start
-```
+If Muxus asks you to trust a host key, check the fingerprint with the server owner
+before accepting. Muxus saves the key in `~/.ssh/known_hosts`.
 
-The window opens on an empty pane with your hosts in the sidebar on the left.
+[Save a new host](guide/adding-hosts.md) · [Troubleshoot a failed login](guide/connecting.md#diagnosing-a-failed-connection)
 
-## 2. Find your hosts
+## 2. Open a second shell
 
-Every concrete `Host` block in `~/.ssh/config` is already there, grouped by the file it
-came from, including the files pulled in with `Include`. Nothing is imported or copied; the
-sidebar reads the file directly.
+Press ++ctrl+shift+right++ (++cmd+shift+right++ on macOS).
+The new pane opens a second shell on the same host. Both shells normally share
+one SSH login.
 
-<figure markdown="span">
-  ![The hosts sidebar](assets/screenshots/sidebar.png#only-light){ .shadow }
-  ![The hosts sidebar](assets/screenshots/sidebar-dark.png#only-dark){ .shadow }
-  <figcaption>Folders, colours and live-connection dots are Muxus's; the connection details are OpenSSH's.</figcaption>
-</figure>
-
-Click a host to connect. The first connection to an unknown host asks you to verify its
-key, the same way `ssh` does. Accepting appends it to your real `~/.ssh/known_hosts`.
-
-!!! tip "Nothing saved yet?"
-
-    The search box doubles as quick connect. Type `user@host` (a `:port` suffix works too)
-    and press ++enter++. Muxus dials it straight away, and offers to save it as a `Host`
-    block afterwards. See [Your hosts](guide/hosts.md#search-and-quick-connect).
-
-## 3. Split the window
-
-With a session open, press ++ctrl+shift+right++. The pane splits, and the new pane
-**continues the same session**. The SSH connection is reused, so there is no second login
-and no second password prompt.
+Run `pwd` in one pane and `ls` in the other. Each shell has its own working directory.
 
 <figure markdown="span">
-  ![Three panes in one window](assets/screenshots/panes.png#only-light){ .shadow }
-  ![Three panes in one window](assets/screenshots/panes-dark.png#only-dark){ .shadow }
-  <figcaption>Split in any direction; every pane keeps its own tab strip.</figcaption>
+  ![Two panes on web-01 with a second host available in the tab strip](assets/screenshots/grouped-panes.png#only-light){ .shadow }
+  ![Two panes on web-01 with a second host available in the tab strip](assets/screenshots/grouped-panes-dark.png#only-dark){ .shadow }
+  <figcaption>To put files beside a shell, choose <strong>Add pane to the right → SFTP</strong>.</figcaption>
 </figure>
 
-Move around with ++alt+left++ / ++alt+right++ / ++alt+up++ / ++alt+down++ (++cmd+option++
-and an arrow on macOS), zoom a pane to the whole window with ++ctrl+shift+z++, and close
-one with ++ctrl+shift+x++. Nothing is taken from the shell: ++ctrl+w++ still deletes a
-word, so closing a tab is ++ctrl+shift+w++.
+## 3. Open a file
 
-[More on tabs & panes :octicons-arrow-right-24:](guide/tabs-and-panes.md)
+1. Click the :material-folder-outline: **File browser** icon in the sidebar.
+2. Click a text file to preview it in the [editor](guide/editor.md).
+3. Select **Terminal** to return to the shell. If you made changes, **Save** writes
+   them to the host.
 
-## 4. Open the files next to the session
+## 4. Save the layout
 
-Click the folder icon in the sidebar rail to open the **file browser** of the current SSH tab
-in the sidebar. It rides the session's existing SSH transport, so there is no new connection
-and no new authentication.
+Click the workspace name in the top bar, choose **Save as** and enter a name.
 
-<figure markdown="span">
-  ![The SFTP file browser in the sidebar, beside a terminal](assets/screenshots/sftp.png#only-light){ .shadow }
-  ![The SFTP file browser in the sidebar, beside a terminal](assets/screenshots/sftp-dark.png#only-dark){ .shadow }
-  <figcaption>Drag files in to upload; double-click one to open it in the remote editor.</figcaption>
-</figure>
+When you reopen the [workspace](guide/workspaces.md), Muxus reconnects remote tabs
+by default. To keep a program running between logins, use [tmux](guide/tmux.md)
+or [Rex](guide/rex.md).
 
-[More on the file browser :octicons-arrow-right-24:](guide/files.md)
-
-## 5. Drive it from the keyboard
-
-Press ++ctrl+k++ to open the **quick launcher**. One box searches saved hosts, open tabs,
-editor files, workspaces, commands, tunnels and retained session history, and acts on what
-you pick: connect, switch, reconnect, open, run, toggle.
-
-<figure markdown="span">
-  ![The quick launcher](assets/screenshots/quick-launcher.png#only-light){ .shadow }
-  ![The quick launcher](assets/screenshots/quick-launcher-dark.png#only-dark){ .shadow }
-  <figcaption>++ctrl+k++ reaches anything Muxus knows about.</figcaption>
-</figure>
-
-Every command lives in one keymap. Press ++ctrl+shift+slash++ to see it, search it, and
-rebind anything; conflicts are flagged and defaults restore in one click.
-
-## 6. Keep the layout
-
-Once the window looks the way you work, open the **workspace** menu in the top bar and save
-it. A workspace remembers panes, tabs, colours and multi-exec groups. Reopen it tomorrow
-and your local shells start fresh while remote sessions wait for an explicit **Reconnect**.
-
-[More on workspaces :octicons-arrow-right-24:](guide/workspaces.md)
-
-## Where to next
-
-<div class="grid cards" markdown>
-
--   :material-book-open-variant: **User guide**
-
-    ---
-
-    A feature-by-feature tour: hosts, panes, the terminal, tunnels, SFTP, history.
-
-    [:octicons-arrow-right-24: Read the guide](guide/index.md)
-
--   :material-keyboard: **Keyboard shortcuts**
-
-    ---
-
-    Every default chord, and the rules behind which keys Muxus is allowed to take.
-
-    [:octicons-arrow-right-24: Shortcuts](reference/keyboard-shortcuts.md)
-
--   :material-shield-lock: **Security model**
-
-    ---
-
-    What binds where, what is stored, what is never stored.
-
-    [:octicons-arrow-right-24: Security](reference/security.md)
-
-</div>
+[Arrange panes](guide/tabs-and-panes.md) · [Transfer files](guide/files.md#transferring) · [Keyboard shortcuts](reference/keyboard-shortcuts.md)
