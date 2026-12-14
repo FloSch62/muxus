@@ -146,6 +146,10 @@ pnpm serve-docs    # live preview on :8000, opens a browser
 pnpm build-docs    # writes site/
 ```
 
+A pull request that changes the documentation gets a preview of the built site, linked
+in a comment on the pull request. The site at muxus.app is published with each release
+(see [Installers](#installers)); a merge into `main` alone does not change it.
+
 The screenshot tools run against local sample hosts.
 
 ```bash

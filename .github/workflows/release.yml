@@ -340,10 +340,11 @@ jobs:
           gh release upload "$RELEASE_TAG" release-assets/!(latest*.yml) --clobber --repo "$GITHUB_REPOSITORY"
           gh release upload "$RELEASE_TAG" release-assets/latest*.yml --clobber --repo "$GITHUB_REPOSITORY"
 
-      # The docs deploy writes site/latest.json from the latest GitHub release,
-      # which powers the update check for browsers, Linux packages and
-      # versions from before in-app updates.
-      - name: Refresh Pages update manifest
+      # This is the run that publishes the documentation site. It also writes
+      # site/latest.json from the latest GitHub release, which powers the
+      # update check for browsers, Linux packages and versions from before
+      # in-app updates.
+      - name: Publish the documentation and update manifest
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run docs.yml --ref main --repo "$GITHUB_REPOSITORY"
