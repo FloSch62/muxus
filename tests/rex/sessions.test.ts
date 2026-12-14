@@ -422,7 +422,8 @@ describe('a user’s Rex server', () => {
         expect(await only()).toMatchObject({ process: 'deployer', title: 'Roll out the edge', titled: true }),
       { timeout: 15_000, interval: 250 },
     );
-    expect(notices).toContainEqual({ type: 'changed' });
+    // The list can already reflect the title while its notification is still queued.
+    await vi.waitFor(() => expect(notices).toContainEqual({ type: 'changed' }), { timeout: 5_000 });
 
     // The spinner turns five times a second: the same title, and no news for the window.
     await new Promise((resolve) => setTimeout(resolve, 600));

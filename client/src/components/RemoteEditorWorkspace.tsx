@@ -39,6 +39,7 @@ import {
 } from '../editor/language-detection.js';
 import { registerRemoteEditor } from '../editor/remote-editor-registry.js';
 import { editorFileUrl, readEditorFile, type EditorSourceKind } from '../editor-files.js';
+import type { EditorPosition } from '../editor-tabs.js';
 import {
   editorRefusal,
   fileFallbackText,
@@ -154,6 +155,7 @@ export function RemoteEditorWorkspace({
   hostLabel,
   paths,
   activePath,
+  position,
   previewPath,
   active = false,
   terminalShown = false,
@@ -170,6 +172,7 @@ export function RemoteEditorWorkspace({
   hostLabel?: string;
   paths: string[];
   activePath?: string;
+  position?: EditorPosition;
   /** The file that is only being looked at: its tab goes to the next file opened that way. */
   previewPath?: string;
   /** The editor is in front of the focused pane, so it should take focus. */
@@ -1012,6 +1015,7 @@ export function RemoteEditorWorkspace({
                 workspaceId={tabId}
                 openPaths={filePaths}
                 path={editorPath}
+                position={textShown ? position : undefined}
                 active={active && !terminalShown && textShown}
                 language={editorLanguage}
                 value={documents[editorPath]?.content ?? ''}

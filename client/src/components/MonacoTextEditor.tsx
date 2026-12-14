@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Editor, { type OnMount } from '@monaco-editor/react';
 import { isSrLanguage } from '@muxus/shared';
+import type { EditorPosition } from '../editor-tabs.js';
 import { GENERAL_TEXT_LANGUAGE_ID } from '../editor/language-detection.js';
 import { monaco } from '../editor/monaco-setup.js';
 import { SrLanguageStatus } from './sr-language/SrLanguageStatus.js';
@@ -155,6 +156,7 @@ export default function MonacoTextEditor({
   workspaceId,
   openPaths,
   path,
+  position,
   active = false,
   language,
   value,
@@ -171,6 +173,7 @@ export default function MonacoTextEditor({
   workspaceId: string;
   openPaths: string[];
   path: string;
+  position?: EditorPosition;
   /** Take focus whenever the editor comes back in front, as the terminal does. */
   active?: boolean;
   language: string;
@@ -186,6 +189,7 @@ export default function MonacoTextEditor({
   onPreviousTab: () => void;
 }) {
   const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
+  const [mounted, setMounted] = useState(false);
   const mountedDisposablesRef = useRef<monaco.IDisposable[]>([]);
   const callbacksRef = useRef({
     onChange,
@@ -231,6 +235,7 @@ export default function MonacoTextEditor({
 
   const handleMount = useCallback<OnMount>((editor) => {
     editorRef.current = editor;
+    setMounted(true);
     const disposables: monaco.IDisposable[] = [];
     let modelDisposables: monaco.IDisposable[] = [];
 
@@ -339,6 +344,17 @@ export default function MonacoTextEditor({
   const resource = useMemo(() => modelUri(workspaceId, path), [path, workspaceId]);
   /** The model's URI as Monaco spells it: how the SR language support names the file. */
   const srDoc = useMemo(() => monaco.Uri.parse(resource).toString(), [resource]);
+  // Monaco mounts asynchronously and reuses the editor across files. Jump
+  // once per link, after the child has switched models and restored its view.
+  useEffect(() => {
+    const editor = editorRef.current;
+    const model = editor?.getModel();
+    if (!mounted || !position || !editor || !model || model.uri.toString() !== srDoc) return;
+    const target = model.validatePosition(position);
+    editor.setPosition(target);
+    editor.revealPositionInCenter(target);
+  }, [mounted, position, srDoc]);
+
   const srLanguage = isSrLanguage(status.language) ? status.language : undefined;
   const openResources = useMemo(
     () => openPaths.map((openPath) => modelUri(workspaceId, openPath)),

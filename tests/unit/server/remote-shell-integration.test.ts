@@ -461,16 +461,21 @@ describe('remote shell integration', () => {
     );
   });
 
-  it('exports the COLORTERM the session asked for, since AcceptEnv usually drops it', () => {
+  it('exports only the requested terminal settings when AcceptEnv drops them', () => {
     expect(
       remoteShellCommand(
         { path: '/bin/bash', kind: 'bash', home: '/home/u' },
         '/home/u/.cache/muxus',
         '/srv',
-        'truecolor',
+        {
+          COLORTERM: 'truecolor', TERM_PROGRAM: 'muxus-kitty',
+          PI_IMAGE_PROTOCOL: 'kitty', PI_HYPERLINKS: '1', OTHER: 'private',
+        },
       ),
     ).toBe(
-      "export MUXUS_RESTORE_CWD='/srv'; export COLORTERM='truecolor'; " +
+      "export MUXUS_RESTORE_CWD='/srv'; export COLORTERM=${COLORTERM-'truecolor'}; " +
+        "export TERM_PROGRAM=${TERM_PROGRAM-'muxus-kitty'}; export PI_IMAGE_PROTOCOL=${PI_IMAGE_PROTOCOL-'kitty'}; " +
+        "export PI_HYPERLINKS=${PI_HYPERLINKS-'1'}; " +
         "exec '/bin/bash' --noprofile --rcfile '/home/u/.cache/muxus/bash-init.bash' -i",
     );
     expect(
@@ -478,10 +483,11 @@ describe('remote shell integration', () => {
         { path: '/usr/bin/zsh', kind: 'zsh', home: '/home/u' },
         '/home/u/.cache/muxus',
         undefined,
-        "24'bit",
+        { COLORTERM: "24'bit", TERM_PROGRAM: 'bad\0value', PI_IMAGE_PROTOCOL: 'none', PI_HYPERLINKS: '0' },
       ),
     ).toBe(
-      "export COLORTERM='24'\\''bit'; unset MUXUS_USER_ZDOTDIR; " +
+      "export COLORTERM='24'\\''bit'; export PI_IMAGE_PROTOCOL='none'; export PI_HYPERLINKS='0'; " +
+        'unset MUXUS_USER_ZDOTDIR; ' +
         "export ZDOTDIR='/home/u/.cache/muxus/zsh'; exec '/usr/bin/zsh' -l",
     );
   });

@@ -2,7 +2,7 @@ import { arrangeGroup, composeGroups, groupCanvas, groupKey, groupMembers, group
 import { create } from 'zustand';
 import { isKeptTarget, isTerminalProfile, type PaneTool, type SessionProfile, type WorkspaceLayoutV1 } from '@muxus/shared';
 import type { ReattachMode } from '../connection-recovery.js';
-import { closeEditorTab, openEditorTab, type EditorTabs } from '../editor-tabs.js';
+import { closeEditorTab, openEditorTab, type EditorPosition, type EditorTabs } from '../editor-tabs.js';
 import { SESSIONS_PANEL_LABEL } from '../panel-names.js';
 import type { SftpPlace } from '../sftp-panel-state.js';
 import {
@@ -67,6 +67,7 @@ interface TabBase {
   /** Files open in the Monaco workspace attached to this session. */
   editorPaths: string[];
   activeEditorPath?: string;
+  editorPosition?: EditorPosition;
   /** The open file that is only being looked at: the next one opened by a single click takes its tab. */
   previewEditorPath?: string;
   /** The terminal is in front of its open files, which stay loaded behind it. */
@@ -277,7 +278,7 @@ interface TabsState {
   stopTiling: () => void;
   requestSearch: () => void;
   /** Open a file beside the session; as a `preview`, in the tab of the file last opened that way. */
-  openEditor: (tabId: string, path: string, preview?: boolean) => void;
+  openEditor: (tabId: string, path: string, preview?: boolean, position?: EditorPosition) => void;
   /** Keep the file that is only being looked at, as an edit or a double-click does. */
   keepEditor: (tabId: string, path: string) => void;
   activateEditor: (tabId: string, path: string) => void;
@@ -818,6 +819,7 @@ export const useTabsStore = create<TabsState>()((commit, get) => {
           searchRequest: 0,
           editorPaths: [],
           activeEditorPath: undefined,
+          editorPosition: undefined,
           previewEditorPath: undefined,
           terminalShown: undefined,
           loggingEnabled: undefined,
@@ -1222,7 +1224,7 @@ export const useTabsStore = create<TabsState>()((commit, get) => {
         tab.id === state.activeId ? { ...tab, searchRequest: tab.searchRequest + 1 } : tab,
       ),
     })),
-  openEditor: (tabId, path, preview = false) =>
+  openEditor: (tabId, path, preview = false, position) =>
     set((state) => ({
       tabs: state.tabs.map((tab) => {
         if (tab.id !== tabId || !tab.profile) return tab;
@@ -1231,6 +1233,7 @@ export const useTabsStore = create<TabsState>()((commit, get) => {
           ...tab,
           editorPaths: opened.paths,
           activeEditorPath: opened.active,
+          editorPosition: position,
           previewEditorPath: opened.preview,
           terminalShown: false,
         };
@@ -1250,7 +1253,7 @@ export const useTabsStore = create<TabsState>()((commit, get) => {
     set((state) => ({
       tabs: state.tabs.map((tab) =>
         tab.id === tabId && tab.editorPaths.includes(path)
-          ? { ...tab, activeEditorPath: path, terminalShown: false }
+          ? { ...tab, activeEditorPath: path, editorPosition: undefined, terminalShown: false }
           : tab,
       ),
     })),
@@ -1263,6 +1266,7 @@ export const useTabsStore = create<TabsState>()((commit, get) => {
           ...tab,
           editorPaths: closed.paths,
           activeEditorPath: closed.active,
+          editorPosition: closed.active === tab.activeEditorPath ? tab.editorPosition : undefined,
           previewEditorPath: closed.preview,
           terminalShown: closed.paths.length > 0 && tab.terminalShown,
         };
@@ -1283,7 +1287,7 @@ export const useTabsStore = create<TabsState>()((commit, get) => {
         return state;
       }
       const tabs = state.tabs.map((tab) =>
-        tab.id === tabId ? { ...tab, terminalShown: true } : tab,
+        tab.id === tabId ? { ...tab, terminalShown: true, editorPosition: undefined } : tab,
       );
       return {
         tabs,
@@ -1340,6 +1344,7 @@ export const useTabsStore = create<TabsState>()((commit, get) => {
           searchRequest: 0,
           editorPaths: [],
           activeEditorPath: undefined,
+          editorPosition: undefined,
           previewEditorPath: undefined,
           terminalShown: undefined,
           loggingEnabled: undefined,

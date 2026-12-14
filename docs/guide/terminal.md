@@ -36,16 +36,17 @@ chords of **Terminal → Jump to line start** and **Jump to line end** in the
 Windows and Linux, ++home++ and ++end++ already do this, so the two commands have no
 shortcut until one is recorded in the keyboard sheet.
 
-**`TERM`.** Sessions advertise `TERM=xterm-256color`, which is broadly supported, so remote
-`terminfo` lookups resolve.
+**Terminal type.** Local and SSH terminals use `TERM=xterm-256color` so remote
+`terminfo` lookups resolve. Muxus advertises 24-bit colour with `COLORTERM=truecolor`
+and kitty graphics with `TERM_PROGRAM=muxus-kitty`. Rex and
+[tmux](tmux.md#what-is-different-in-a-tmux-tab) supply their own terminal names.
 
-**24-bit colour.** Terminals also set `COLORTERM=truecolor`, which is how programs learn
-that every colour is drawn, where `TERM` names only 256. Most SSH servers do not take the
-variable from a client (`AcceptEnv`), so in a bash or zsh SSH session it comes with the
-shell integration. A session without it, such as one in a shell Muxus does not know,
-has the variable only when the server accepts it, and console compatibility mode does
-not send it at all. In a
-[tmux tab](tmux.md#what-is-different-in-a-tmux-tab) it is set for the shells Muxus starts.
+**SSH environment.** The built-in SSH client requests these settings and the
+[image and link defaults](graphics.md#inline-previews-in-full-screen-programs)
+when it opens a terminal. Bash and zsh shell integration also sets them when
+the server drops the requests. Other shells depend on the server's `AcceptEnv`.
+SSH `SetEnv` and `SendEnv` values take precedence. Console compatibility mode
+skips the requests, and the system SSH client follows its own configuration.
 
 **Graphics.** Kitty graphics, sixel and iTerm2 inline images all render. See
 [Images in the terminal](graphics.md).

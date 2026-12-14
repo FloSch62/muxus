@@ -1,11 +1,42 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   localPtyArgs,
   localShellPromptReady,
   localStartupInput,
+  ptyEnvironment,
 } from '../../../server/src/local/pty-manager.js';
 
 describe('local shell profiles', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('advertises graphics and links without inheriting the launching terminal identity', () => {
+    vi.stubEnv('TERM_PROGRAM', 'rex');
+    vi.stubEnv('TERM_PROGRAM_VERSION', '1');
+    vi.stubEnv('KITTY_WINDOW_ID', '123');
+    vi.stubEnv('COLORTERM', undefined);
+    vi.stubEnv('PI_IMAGE_PROTOCOL', undefined);
+    vi.stubEnv('PI_HYPERLINKS', undefined);
+    const env = ptyEnvironment();
+    expect(env).toMatchObject({
+      TERM: 'xterm-256color',
+      TERM_PROGRAM: 'muxus-kitty',
+      COLORTERM: 'truecolor',
+      PI_IMAGE_PROTOCOL: 'kitty',
+      PI_HYPERLINKS: '1',
+    });
+    expect(env.TERM_PROGRAM_VERSION).toBeUndefined();
+    expect(env.KITTY_WINDOW_ID).toBeUndefined();
+  });
+
+  it('keeps explicit capability overrides for local shells', () => {
+    vi.stubEnv('PI_IMAGE_PROTOCOL', 'none');
+    vi.stubEnv('PI_HYPERLINKS', '0');
+    vi.stubEnv('COLORTERM', '24bit');
+    expect(ptyEnvironment()).toMatchObject({
+      PI_IMAGE_PROTOCOL: 'none', PI_HYPERLINKS: '0', COLORTERM: '24bit',
+    });
+  });
+
   it('keeps shell integration arguments and appends configured arguments', () => {
     expect(
       localPtyArgs(

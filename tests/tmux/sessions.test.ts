@@ -143,6 +143,10 @@ describe('a user’s tmux', () => {
     // The shells of a server Muxus started are the user's own, in the user's own language.
     type(terminal, 'echo "lc=[${LC_ALL-unset}] lang=[$LANG]"');
     await output.seen(/lc=\[unset\] lang=\[C\.UTF-8\]/);
+    type(terminal, 'echo "caps=$TERM_PROGRAM/$PI_IMAGE_PROTOCOL/$PI_HYPERLINKS/$COLORTERM"');
+    await output.seen(/caps=tmux\/kitty\/1\/truecolor/);
+    type(terminal, 'test -n "$TMUX" && echo "pane=$TMUX_PANE"');
+    await output.seen(/pane=%\d+/);
   });
 
   it('shows a tab that attaches later what the pane already printed', async () => {
@@ -452,6 +456,29 @@ describe('a user’s tmux', () => {
       await vi.waitFor(() => expect(asUser('alice', 'tmux list-clients -t busy')).toBe(''), { timeout: 5_000, interval: 100 });
     } finally {
       asUser('alice', 'tmux kill-session -t busy');
+    }
+  });
+
+  it('defaults images and links in an existing session and respects its settings when splitting', async () => {
+    const { tmux, host } = await login('alice');
+    asUser('alice', 'tmux new-session -d -s preferences');
+    try {
+      const { id: session } = await sessionNamed(tmux, host, 'preferences');
+      const made = await tmux.act(host, { kind: 'tmux', action: 'new-window', session });
+      const block = made.made!.block!;
+      const first = await attachTo(tmux, host, { sessionId: session, blockId: block });
+      const output = watch(first);
+      type(first, 'echo "caps=$PI_IMAGE_PROTOCOL/$PI_HYPERLINKS"');
+      await output.seen(/caps=kitty\/1/);
+
+      asUser('alice', 'tmux set-environment -t preferences PI_IMAGE_PROTOCOL none && tmux set-environment -t preferences PI_HYPERLINKS 0');
+      const split = await tmux.act(host, { kind: 'tmux', action: 'split', session, block, direction: 'down' });
+      const second = await attachTo(tmux, host, { sessionId: session, blockId: split.made!.block! });
+      const splitOutput = watch(second);
+      type(second, 'echo "caps=$PI_IMAGE_PROTOCOL/$PI_HYPERLINKS"');
+      await splitOutput.seen(/caps=none\/0/);
+    } finally {
+      asUser('alice', 'tmux kill-session -t preferences');
     }
   });
 

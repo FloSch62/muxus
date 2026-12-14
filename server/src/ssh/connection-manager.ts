@@ -17,6 +17,7 @@ import {
   listedHostFor,
   savedHostHopId,
 } from '@muxus/shared';
+import { TERMINAL_DEFAULTS } from '../terminal-environment.js';
 import {
   certificateAlgorithms,
   certificateMatchesKey,
@@ -3023,16 +3024,15 @@ function defaultIdentityFiles(): string[] {
 }
 
 /**
- * The environment a session asks for. Muxus renders 24-bit color, so a
- * terminal advertises it the way the local ones do; SetEnv and SendEnv from
- * ssh config still win. Servers drop what AcceptEnv does not allow, so the
- * shell integration exports it as well.
+ * Advertise the same capabilities as a local terminal. SetEnv and SendEnv
+ * in SSH config take precedence. Shell integration covers hosts whose
+ * AcceptEnv drops the requests.
  */
 export function terminalEnvironment(
   env: Record<string, string> | undefined,
   tty: boolean,
 ): Record<string, string> | undefined {
-  return tty ? { COLORTERM: 'truecolor', ...env } : env;
+  return tty ? { ...TERMINAL_DEFAULTS, ...env } : env;
 }
 
 /** RemoteCommand session: exec instead of a shell, tty per RequestTTY. */

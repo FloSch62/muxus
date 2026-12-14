@@ -32,7 +32,6 @@ import { ImageAddon } from '@xterm/addon-image';
 import { SearchAddon, type ISearchOptions } from '@xterm/addon-search';
 import { SerializeAddon } from '@xterm/addon-serialize';
 import { Unicode11Addon } from '@xterm/addon-unicode11';
-import { WebLinksAddon } from '@xterm/addon-web-links';
 // Type-only: the addon stays lazily imported at runtime so it lands in its
 // own async chunk instead of the eager xterm bundle.
 import type { WebglAddon } from '@xterm/addon-webgl';
@@ -66,7 +65,8 @@ import { loadCompareDialog, loadMonacoTextEditor, loadRemoteEditorWorkspace } fr
 import { IS_MAC } from '../platform.js';
 import { requestCloseTabs } from '../session-actions.js';
 import { openRexLink } from '../rex-open.js';
-import { rexTabAttached, rexTabNews } from '../rex-sessions.js';
+import type { EditorPosition } from '../editor-tabs.js';
+import { keptTerminalCwd, rexTabAttached, rexTabNews } from '../rex-sessions.js';
 import { showToast } from '../state/toast.js';
 import {
   broadcastTerminalInput,
@@ -118,16 +118,13 @@ import {
   DIAGNOSIS_PROGRESS,
   formatConnectionDiagnostics,
 } from '../terminal/connection-diagnostics.js';
-import {
-  attachTerminalFileLinks,
-  resolveTerminalFilePath,
-} from '../terminal/file-links.js';
+import { resolveTerminalFilePath } from '../terminal/file-links.js';
 import {
   altClickMovesCursorForFileLinkActivation,
   terminalFileLinkActivationForPlatform,
 } from '../terminal/file-link-activation.js';
 import { linkConnectionOf } from '../terminal/host-links.js';
-import { openTerminalWebLink } from '../terminal/web-links.js';
+import { attachTerminalLinks } from '../terminal/links.js';
 import { flagPasteCharacters, requiresPasteConfirmation } from '../terminal/paste-safety.js';
 import { hostPastePacing } from '../terminal/paste-pacing.js';
 import {
@@ -242,79 +239,56 @@ function remeasureCells(term: Terminal): void {
   term.options.fontFamily = family;
 }
 
-async function openLinkedTerminalFile(tabId: string, candidate: string): Promise<void> {
-  let current = useTabsStore.getState().tabs.find((tab) => tab.id === tabId);
-  if (!current?.profile) return;
+async function openLinkedTerminalFile(tabId: string, candidate: string, position?: EditorPosition): Promise<void> {
+  const tab = useTabsStore.getState().tabs.find((entry) => entry.id === tabId);
+  const profile = tab?.profile;
+  if (!tab || !profile || (profile.kind !== 'local' && profile.kind !== 'ssh')) return;
 
-  let path: string | undefined;
-  if (current.profile.kind === 'local') {
-    path = resolveTerminalFilePath(candidate, current.terminalCwd, undefined, 'local');
-    if (!path && candidate.startsWith('~/')) {
-      try {
-        const info = await apiFetch<AppInfo>('/api/app/info');
-        current = useTabsStore.getState().tabs.find((tab) => tab.id === tabId);
-        if (current?.profile?.kind !== 'local') return;
-        path = resolveTerminalFilePath(candidate, current.terminalCwd, info.homeDir, 'local');
-      } catch (error) {
-        showToast(
-          'warning',
-          `Could not resolve the local home directory: ${
-            error instanceof Error ? error.message : String(error)
-          }`,
-        );
-        return;
-      }
-    }
-    if (!path) {
-      showToast(
-        'warning',
-        'The local working directory is unavailable. Click an absolute path instead.',
-      );
-      return;
-    }
-  } else if (current.profile.kind === 'ssh') {
-    if (current.sftpAvailable === false) {
-      showToast('warning', 'SFTP is disabled for this host, so remote files cannot be edited.');
-      return;
-    }
-    const connId = current.connId;
-    if (!connId) {
-      showToast('warning', 'Reconnect the SSH session before opening a remote file.');
-      return;
-    }
-
-    path = resolveTerminalFilePath(candidate, current.terminalCwd);
-    if (!path && candidate.startsWith('~/')) {
-      try {
-        const home = await apiFetch<{ path: string }>(`/api/sftp/${connId}/home`);
-        current = useTabsStore.getState().tabs.find((tab) => tab.id === tabId);
-        if (current?.connId !== connId) return;
-        path = resolveTerminalFilePath(candidate, current.terminalCwd, home.path);
-      } catch (error) {
-        showToast(
-          'warning',
-          `Could not resolve the remote home directory: ${
-            error instanceof Error ? error.message : String(error)
-          }`,
-        );
-        return;
-      }
-    }
-    if (!path) {
-      showToast(
-        'warning',
-        'The remote working directory is unavailable. Click an absolute path instead.',
-      );
-      return;
-    }
-  } else {
+  const local = profile.kind === 'local';
+  if (!local && tab.sftpAvailable === false) {
+    showToast('warning', 'SFTP is disabled for this host, so remote files cannot be edited.');
     return;
+  }
+  if (!local && !tab.connId) {
+    showToast('warning', 'Reconnect the SSH session before opening a remote file.');
+    return;
+  }
+
+  const source = local ? 'local' : 'posix';
+  let path = resolveTerminalFilePath(candidate, tab.terminalCwd, undefined, source);
+  if (!path) {
+    const where = local ? 'local' : 'remote';
+    const home = candidate.startsWith('~/');
+    try {
+      if (home) {
+        const directory = local
+          ? (await apiFetch<AppInfo>('/api/app/info')).homeDir
+          : (await apiFetch<{ path: string }>(`/api/sftp/${tab.connId}/home`)).path;
+        path = resolveTerminalFilePath(candidate, tab.terminalCwd, directory, source);
+      } else if (isKeptTarget(profile.environment)) {
+        path = resolveTerminalFilePath(candidate, await keptTerminalCwd(tab), undefined, source);
+      }
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      showToast('warning', `Could not resolve the ${where} ${home ? 'home' : 'working'} directory. ${reason}`);
+      return;
+    }
+    const current = useTabsStore.getState().tabs.find((entry) => entry.id === tabId);
+    if (
+      current?.profile?.kind !== profile.kind ||
+      current.connId !== tab.connId ||
+      current.terminalId !== tab.terminalId
+    ) return;
+    if (!path) {
+      showToast('warning', `The ${where} working directory is unavailable. Click an absolute path instead.`);
+      return;
+    }
   }
 
   // Start both lazy chunks together; the editor still stays out of the
   // terminal bundle and is loaded only after an explicit file-open gesture.
   void Promise.all([loadRemoteEditorWorkspace(), loadMonacoTextEditor()]).catch(() => undefined);
-  useTabsStore.getState().openEditor(tabId, path);
+  useTabsStore.getState().openEditor(tabId, path, false, position);
 }
 
 interface PendingPaste {
@@ -858,30 +832,6 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
     term.loadAddon(fit);
     term.loadAddon(new Unicode11Addon());
     term.unicode.activeVersion = '11';
-    const openWebLink = (event: MouseEvent, uri: string) =>
-      openTerminalWebLink(
-        event,
-        uri,
-        () =>
-          terminalFileLinkActivationForPlatform(
-            usePrefsStore.getState().terminalFileLinkActivation,
-            IS_MAC,
-          ),
-        () => term.clearSelection(),
-        // As the tab is connected when the link is clicked, not when the terminal was made.
-        () => linkConnectionOf(useTabsStore.getState().tabs.find((candidate) => candidate.id === tab.id)),
-      );
-    term.loadAddon(new WebLinksAddon(openWebLink));
-    // Links a program marks itself (OSC 8 hyperlinks) open the same way.
-    // xterm's own handler asks first and then opens an empty window to send
-    // on, which the desktop app refuses, so nothing opened. Their text need
-    // not show where they lead, so the address shows while the pointer is
-    // on one.
-    term.options.linkHandler = {
-      activate: openWebLink,
-      hover: (_event, uri) => term.element?.setAttribute('title', uri),
-      leave: () => term.element?.removeAttribute('title'),
-    };
     // xterm 6.1 streams Kitty APC payloads straight into ImageAddon's WASM
     // base64 decoder. This also handles Sixel and iTerm2 inline images.
     const image = new ImageAddon({
@@ -1216,27 +1166,18 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
       (tab.profile.kind === 'ssh' || tab.profile.kind === 'local') && isKeptTarget(tab.profile.environment)
         ? muteTerminalReplies(term.parser)
         : undefined;
-    const fileLinks =
-      tab.profile.kind === 'ssh' || tab.profile.kind === 'local'
-        ? attachTerminalFileLinks(
-            term,
-            (candidate) => openLinkedTerminalFile(tab.id, candidate),
-            () =>
-              terminalFileLinkActivationForPlatform(
-                usePrefsStore.getState().terminalFileLinkActivation,
-                IS_MAC,
-              ),
-            () => {
-              const current = useTabsStore
-                .getState()
-                .tabs.find((candidate) => candidate.id === tab.id);
-              return (
-                current?.profile?.kind === 'local' ||
-                (current?.profile?.kind === 'ssh' && current.sftpAvailable === true)
-              );
-            },
-          )
-        : undefined;
+    // The connection and click preference can both change while a tab is open.
+    const currentTab = () => useTabsStore.getState().tabs.find((entry) => entry.id === tab.id);
+    const links = attachTerminalLinks(term, {
+      activation: () => terminalFileLinkActivationForPlatform(usePrefsStore.getState().terminalFileLinkActivation, IS_MAC),
+      hostConnection: () => linkConnectionOf(currentTab()),
+      filesEnabled: () => {
+        const current = currentTab();
+        return current?.profile?.kind === 'local' ||
+          (current?.profile?.kind === 'ssh' && current.sftpAvailable === true);
+      },
+      openFile: (candidate, position) => openLinkedTerminalFile(tab.id, candidate, position),
+    });
 
     // Application chords never reach xterm: the shortcut layer consumes them
     // in the capture phase, and anything it declines is encoded for the shell
@@ -2035,7 +1976,7 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
       programStatus.dispose();
       programTitles.dispose();
       cwdTracker?.dispose();
-      fileLinks?.dispose();
+      links.dispose();
       keywordHighlighterRef.current?.dispose();
       if (interruptionTimer !== undefined) clearTimeout(interruptionTimer);
       if (rendererReattachTimer !== undefined) clearTimeout(rendererReattachTimer);

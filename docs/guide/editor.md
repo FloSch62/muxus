@@ -13,6 +13,14 @@ and Windows, Cmd on macOS, or a direct click in
 **Settings → Input & clipboard → Open terminal links**.
 Clicking a file in the [file browser](files.md#opening-files) opens the same editor.
 
+You can click anywhere in `src/main.ts:42:7` or `src/main.ts#L42C7`, including the
+numbers, to jump to line 42, column 7. A relative path uses the terminal's working
+directory. If the shell hasn't reported one, a Rex or tmux tab asks for the directory
+of that specific pane when you click.
+
+Some full-screen programs underline a label and keep the path private. When the
+program handles mouse input, use a plain click on that label to open its own preview.
+
 <figure markdown="span">
   ![Editing a remote file with Monaco](../assets/screenshots/remote-editor.png#only-light){ .shadow }
   ![Editing a remote file with Monaco](../assets/screenshots/remote-editor-dark.png#only-dark){ .shadow }

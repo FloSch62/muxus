@@ -34,6 +34,8 @@ describe('sessions on OpenSSH', () => {
     shell.stream.resize(132, 43);
     shell.stream.write('stty size\r');
     await output.waitFor('43 132');
+    shell.stream.write('echo "terminal=$TERM_PROGRAM/$COLORTERM/$PI_IMAGE_PROTOCOL/$PI_HYPERLINKS"\r');
+    await output.waitFor('terminal=muxus-kitty/truecolor/kitty/1');
     // The prompt marks of the shell integration, installed over SFTP on the way in.
     expect(output.text()).toContain('\x1b]133;A');
     expect(inContainer('ls', '/home/alice/.cache/muxus/shell-integration').trim()).not.toBe('');

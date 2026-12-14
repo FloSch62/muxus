@@ -3,7 +3,9 @@ import {
   attachTerminalFileLinks,
   resolveTerminalFilePath,
   terminalFileLinkCandidates,
+  terminalFileTarget,
 } from '../../../client/src/terminal/file-links.js';
+import { attachTerminalLinks } from '../../../client/src/terminal/links.js';
 import {
   altClickMovesCursorForFileLinkActivation,
   terminalFileLinkActivationForPlatform,
@@ -26,7 +28,7 @@ interface StubLinkProvider {
   ) => void;
 }
 
-function terminalWithLine(text: string, spareCells = 1): {
+function terminalWithLine(text: string, spareCells = 1, mouseTracking = false): {
   terminal: Parameters<typeof attachTerminalFileLinks>[0];
   provider: () => StubLinkProvider;
   clearSelection: ReturnType<typeof vi.fn>;
@@ -39,6 +41,7 @@ function terminalWithLine(text: string, spareCells = 1): {
     getWidth() {
       return 1;
     },
+    isUnderline: () => true,
   };
   const line = {
     isWrapped: false,
@@ -52,6 +55,9 @@ function terminalWithLine(text: string, spareCells = 1): {
   let registered: StubLinkProvider | undefined;
   const clearSelection = vi.fn();
   const terminal = {
+    modes: { mouseTrackingMode: mouseTracking ? 'any' : 'none' },
+    options: {},
+    loadAddon: vi.fn(),
     buffer: {
       active: {
         getLine: (index: number) => index === 0 ? line : undefined,
@@ -176,6 +182,47 @@ describe('terminal file links', () => {
       'config.yaml',
       'README.md',
     ]);
+  });
+
+  it('recognizes locations in prose, code spans and file URLs', () => {
+    const text = 'Read (src/main.ts:42). See `doc.md#L7-L10`, (/tmp/my app/index.ts:6:2) and file:///tmp/a%20b#L3C5.';
+    const links = terminalFileLinkCandidates(text);
+    expect(links.map(({ path, position }) => ({ path, position }))).toEqual([
+      { path: 'src/main.ts', position: { lineNumber: 42, column: 1 } },
+      { path: 'doc.md', position: { lineNumber: 7, column: 1 } },
+      { path: '/tmp/my app/index.ts', position: { lineNumber: 6, column: 2 } },
+      { path: '/tmp/a b', position: { lineNumber: 3, column: 5 } },
+    ]);
+  });
+
+  it('finds the visible destination in literal Markdown and excludes diagnostic text', () => {
+    const text = '[entry point](src/main%20app.ts#L11) [web](https://example.test/) foo.ts:2:7:error';
+    const links = terminalFileLinkCandidates(text);
+    expect(links.map((link) => text.slice(link.start, link.locationEnd ?? link.end))).toEqual([
+      'src/main%20app.ts#L11', 'foo.ts:2:7',
+    ]);
+    expect(links[0]).toMatchObject({ path: 'src/main app.ts', position: { lineNumber: 11, column: 1 } });
+    expect(links[1]).toMatchObject({ path: 'foo.ts', position: { lineNumber: 2, column: 7 } });
+  });
+
+  it('includes the position in the clickable area and passes it separately to the editor', () => {
+    const { terminal, provider } = terminalWithLine('See src/main.ts:42:7.');
+    const open = vi.fn();
+    attachTerminalFileLinks(terminal, open);
+    const receive = vi.fn();
+    provider().provideLinks(1, receive);
+    const [link] = receive.mock.calls[0]![0];
+    expect(link.range).toEqual({ start: { x: 5, y: 1 }, end: { x: 20, y: 1 } });
+    link.activate(mouseEvent().event);
+    expect(open).toHaveBeenCalledWith('src/main.ts', { lineNumber: 42, column: 7 });
+  });
+
+  it('leaves underlined labels to a mouse-tracking application that knows their hidden destination', () => {
+    const { terminal, provider } = terminalWithLine('README.md', 1, true);
+    attachTerminalFileLinks(terminal, vi.fn());
+    const receive = vi.fn();
+    provider().provideLinks(1, receive);
+    expect(receive).toHaveBeenCalledWith(undefined);
   });
 
   it('does not link URLs, flags, versions, or ordinary prose', () => {
@@ -335,6 +382,85 @@ describe('terminal file links', () => {
       start: { x: 9, y: 1 },
       end: { x: text.length, y: 1 },
     });
+  });
+});
+
+describe('OSC 8 links', () => {
+  it('only captures the mouse press if the matching release will open the link', () => {
+    const { terminal } = terminalWithLine('web', 1, true);
+    const screen = { addEventListener: vi.fn(), removeEventListener: vi.fn() };
+    const element = { querySelector: () => screen, setAttribute: vi.fn(), removeAttribute: vi.fn() };
+    Object.assign(terminal, { element, focus: vi.fn() });
+    const links = attachTerminalLinks(terminal, {
+      activation: () => 'direct',
+      filesEnabled: () => false,
+      hostConnection: () => undefined,
+      openFile: vi.fn(),
+    });
+    const press = screen.addEventListener.mock.calls[0]![1] as (event: MouseEvent) => void;
+    const handler = terminal.options.linkHandler!;
+    const range = { start: { x: 1, y: 1 }, end: { x: 3, y: 1 } };
+    const mouse = mouseEvent();
+    for (const uri of ['file:///tmp/disabled', 'javascript:alert(1)', 'https://']) {
+      handler.hover!(mouse.event, uri, range);
+      press(mouse.event);
+    }
+    expect(mouse.stopPropagation).not.toHaveBeenCalled();
+    const url = 'https://example.test/guide';
+    handler.hover!(mouse.event, url, range);
+    expect(element.setAttribute).toHaveBeenLastCalledWith('title', url);
+    const selection = mouseEvent({ shiftKey: true });
+    press(selection.event);
+    expect(selection.stopPropagation).not.toHaveBeenCalled();
+    press(mouse.event);
+    expect(mouse.stopPropagation).toHaveBeenCalledOnce();
+    handler.leave!(mouse.event, url, range);
+    press(mouse.event);
+    expect(mouse.stopPropagation).toHaveBeenCalledOnce();
+    links.dispose();
+    expect(screen.removeEventListener).toHaveBeenCalledWith('mousedown', press);
+  });
+
+  it('decodes session file URLs without treating other schemes or hosts as local paths', () => {
+    expect(terminalFileTarget('file://localhost/tmp/a%20b.ts:12:4')).toEqual({
+      path: '/tmp/a b.ts', position: { lineNumber: 12, column: 4 },
+    });
+    expect(terminalFileTarget('file:///C:/Projects/note.md#L9')?.path).toBe('C:/Projects/note.md');
+    expect(terminalFileTarget('./src/a.ts#L9')?.path).toBe('./src/a.ts');
+    for (const uri of [
+      'https://test.invalid/index.html', 'file://other/etc/hosts', 'file:////share/a.txt',
+      'file:///%2Fshare/a.txt', 'file:///a%00.txt', 'file:///a%ZZ', 'file:///a.txt?run',
+      'javascript:alert(1)', 'vscode://file/tmp/example.ts', '//other/foo',
+    ]) expect(terminalFileTarget(uri)).toBeUndefined();
+  });
+
+  it('routes explicit destinations with the current gesture, session permissions and web allowlist', () => {
+    const { terminal } = terminalWithLine('read more');
+    const openFile = vi.fn();
+    const open = vi.fn();
+    vi.stubGlobal('window', { open });
+    let enabled = false;
+    const links = attachTerminalLinks(terminal, {
+      activation: () => 'direct',
+      filesEnabled: () => enabled,
+      hostConnection: () => undefined,
+      openFile,
+    });
+    const activate = (uri: string, event = mouseEvent().event) =>
+      terminal.options.linkHandler!.activate(event, uri, { start: { x: 1, y: 1 }, end: { x: 9, y: 1 } });
+    const file = 'file:///dir/src.ts#L16C4';
+    activate(file);
+    enabled = true;
+    activate(file, mouseEvent({ shiftKey: true }).event);
+    activate('javascript:alert(1)');
+    activate('file://other/dir/src.ts');
+    expect(openFile).not.toHaveBeenCalled();
+    expect(open).not.toHaveBeenCalled();
+    activate(file);
+    expect(openFile).toHaveBeenCalledWith('/dir/src.ts', { lineNumber: 16, column: 4 });
+    activate('https://example.test/guide');
+    expect(open).toHaveBeenCalledWith('https://example.test/guide', '_blank', 'noopener');
+    links.dispose();
   });
 });
 

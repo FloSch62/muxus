@@ -1,3 +1,4 @@
+import { shellQuote } from '@muxus/shared';
 import type {
   EnvironmentActionResponse,
   RexProgramStatus,
@@ -9,6 +10,7 @@ import type {
   TmuxReadingResponse,
 } from '@muxus/shared';
 import { probeFailure, type Probe, type ProbeResult, type ProbeRunner } from '../environments/probe-runner.js';
+import { PI_DEFAULTS, TERMINAL_DEFAULTS } from '../terminal-environment.js';
 import { parseTmuxLayout, toSessionLayout } from './layout.js';
 
 /**
@@ -282,21 +284,18 @@ const STALE = 77;
  * Runs tmux without the `LC_ALL=C` commands are otherwise run under: the
  * first command starts the server, and every shell in it would inherit that.
  */
-const PLAIN = `${OWN_SERVER} LC_ALL; exec tmux "$@"`;
+const PLAIN = `${OWN_SERVER} LC_ALL; `;
 
 /**
  * Runs tmux only if its server is the one an id came from. tmux numbers its
  * sessions from zero again after a restart, so an id from before would name
  * another session now, and ending that one would be a mistake nobody made.
  */
-const GUARDED = `${OWN_SERVER} LC_ALL; [ "$(tmux display-message -p '#{start_time}' 2>/dev/null)" = "$1" ] || exit ${STALE}; shift; exec tmux "$@"`;
+const GUARDED = `${PLAIN}[ "$(tmux display-message -p '#{start_time}' 2>/dev/null)" = "$1" ] || exit ${STALE}; shift; `;
 
-function plain(id: string, ...args: string[]): Probe {
-  return { id, argv: ['sh', '-c', PLAIN, 'muxus', '-u', ...args] };
-}
-
-function guarded(id: string, stamp: string, ...args: string[]): Probe {
-  return { id, argv: ['sh', '-c', GUARDED, 'muxus', stamp, '-u', ...args] };
+function tmuxProbe(id: string, { stamp, setup = '' }: { stamp?: string; setup?: string }, ...args: string[]): Probe {
+  const command = (stamp ? GUARDED : PLAIN) + setup + 'exec tmux "$@"';
+  return { id, argv: ['sh', '-c', command, 'muxus', ...(stamp ? [stamp] : []), '-u', ...args] };
 }
 
 const GONE = 'That is no longer there: tmux on the host has been restarted since it was listed.';
@@ -330,10 +329,23 @@ function parseMade(output: string): { session: string; block: string; name: stri
  * holds back to 256 colors inside any tmux all the same, since it cannot see
  * whether more would get through, and reads this to be told that they do.
  */
-const SHELL_ENVIRONMENT = ['COLORTERM=truecolor', 'CLAUDE_CODE_TMUX_TRUECOLOR=1'];
+const SHELL_ENVIRONMENT = [`COLORTERM=${TERMINAL_DEFAULTS.COLORTERM}`, 'CLAUDE_CODE_TMUX_TRUECOLOR=1'];
 
 function shellEnvironment(version: TmuxVersion | undefined): string[] {
   return tmuxAtLeast(version, 3, 2) ? SHELL_ENVIRONMENT.flatMap((variable) => ['-e', variable]) : [];
+}
+
+/** tmux owns TERM, TERM_PROGRAM and the pane identifiers. Advertise the
+ * graphics and links the control client receives without hiding tmux.
+ * Respect the session and server environments, then the invoking shell.
+ * All checks run on the host in the same SSH request as the creation. */
+function paneDefaults(version: TmuxVersion | undefined, target?: string): string {
+  if (!tmuxAtLeast(version, 3, 2)) return '';
+  return Object.entries(PI_DEFAULTS).map(([name, value]) => {
+    const session = target ? `tmux show-environment -t ${shellQuote(target)} ${name} >/dev/null 2>&1 || ` : '';
+    const global = `tmux show-environment -g ${name} >/dev/null 2>&1 || `;
+    return session + global + `set -- "$@" -e "${name}=\${${name}-${value}}"; `;
+  }).join('');
 }
 
 /** Start a session with one shell. tmux starts its server with it when none runs. */
@@ -342,8 +354,9 @@ export async function startTmuxSession(
   options: { name?: string; startKey?: string; cols?: number; rows?: number; version?: TmuxVersion } = {},
 ): Promise<{ session: string; block: string; name: string }> {
   const size = options.cols && options.rows ? ['-x', String(options.cols), '-y', String(options.rows)] : [];
-  const probe = plain(
+  const probe = tmuxProbe(
     'tmux-new-session',
+    { setup: paneDefaults(options.version) },
     'new-session',
     '-d',
     '-P',
@@ -359,7 +372,7 @@ export async function startTmuxSession(
   if (problem || !made) throw new Error(problem ?? 'tmux did not say which session it started.');
   if (options.startKey) {
     const { own } = splitTmuxId(made.session)!;
-    await run([plain('tmux-mark', 'set-option', '-t', own, START_KEY_OPTION, options.startKey)]);
+    await run([tmuxProbe('tmux-mark', {}, 'set-option', '-t', own, START_KEY_OPTION, options.startKey)]);
   }
   return made;
 }
@@ -372,9 +385,9 @@ export async function newTmuxWindow(
 ): Promise<{ session: string; block: string; name: string }> {
   const id = splitTmuxId(session);
   if (!id) throw new Error('Not a tmux session.');
-  const probe = guarded(
+  const probe = tmuxProbe(
     'tmux-new-window',
-    id.stamp,
+    { stamp: id.stamp, setup: paneDefaults(version, id.own) },
     'new-window',
     // `-d`: the window other clients of the session look at stays the one they chose.
     '-d',
@@ -404,9 +417,9 @@ export async function splitTmuxPane(
 ): Promise<{ session: string; block: string; name: string }> {
   const id = splitTmuxId(block);
   if (!id || !id.own.startsWith('%')) throw new Error('Not a tmux pane.');
-  const probe = guarded(
+  const probe = tmuxProbe(
     'tmux-split',
-    id.stamp,
+    { stamp: id.stamp, setup: paneDefaults(version, id.own) },
     'split-window',
     // `-d`: the pane other clients of the session type into stays the one they chose.
     '-d',
@@ -461,7 +474,7 @@ export async function runTmuxAction(
     const one = async (target: string, command: (own: string) => string[]): Promise<EnvironmentActionResponse> => {
       const id = splitTmuxId(target);
       if (!id || splitTmuxId(action.session)?.stamp !== id.stamp) return { ok: false, output: GONE };
-      const probe = guarded('tmux-act', id.stamp, ...command(id.own));
+      const probe = tmuxProbe('tmux-act', { stamp: id.stamp }, ...command(id.own));
       const problem = failure((await run([probe])).get(probe.id));
       return problem ? { ok: false, output: problem } : done();
     };
