@@ -181,7 +181,9 @@ in {
     description = "SSH, Telnet, serial, RDP and VNC client with network device workbench";
     homepage = "https://github.com/FloSch62/muxus";
     changelog = "https://github.com/FloSch62/muxus/releases/tag/v${finalAttrs.version}";
-    license = lib.licenses.mit;
+    # Apache-2.0 from 0.17 on; the releases before it are MIT.
+    license =
+      if lib.versionAtLeast finalAttrs.version "0.17" then lib.licenses.asl20 else lib.licenses.mit;
     platforms = [ "x86_64-linux" ];
     mainProgram = "muxus";
     maintainers = [ ];

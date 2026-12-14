@@ -5,8 +5,8 @@ hide:
   - toc
 ---
 
-<meta http-equiv="refresh" content="0; url=0.16/">
+<meta http-equiv="refresh" content="0; url=0.17/">
 
 # Latest release
 
-[Continue to release 0.16](0.16.md)
+[Continue to release 0.17](0.17.md)
