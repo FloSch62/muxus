@@ -1,9 +1,11 @@
 name: Docs
 
+# A pull request that touches the documentation gets a preview of the built
+# site. The live site is only published by a run on main: the release workflow
+# starts one once the installers are attached, and it can be started by hand.
 on:
-  push:
-    branches:
-      - main
+  pull_request:
+    types: [opened, synchronize, reopened, closed]
     paths:
       - "docs/**"
       - "client/docs-demo/**"
@@ -19,6 +21,7 @@ on:
       - "hack/demo-gallery.mjs"
       - "overrides/**"
       - "zensical.toml"
+      - "wrangler.jsonc"
       - "hack/write-latest-manifest.mjs"
       - ".github/workflows/docs.yml"
   workflow_dispatch:
@@ -26,22 +29,35 @@ on:
 permissions:
   contents: read
 
-# Allow one concurrent deployment; cancel in-progress runs for the same ref.
+# One run at a time for the live site and for each pull request; a newer run
+# replaces the one in progress.
 concurrency:
-  group: pages
+  group: docs-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
+
+env:
+  WRANGLER: pnpm dlx wrangler@4.173.1
+  WRANGLER_SEND_METRICS: "false"
+  # Cloudflare credentials reach a pull request only when it comes from this
+  # repository and a person opened it; forks and Dependabot get no secrets.
+  PREVIEW: >-
+    ${{ github.event_name == 'pull_request'
+    && github.event.pull_request.head.repo.full_name == github.repository
+    && github.actor != 'dependabot[bot]' }}
 
 jobs:
   build-and-deploy:
+    if: github.event.action != 'closed'
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url || steps.deployment_retry.outputs.page_url }}
+      pull-requests: write
     steps:
+      - name: Publish the live site only from main
+        if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::The live site is only published from main."
+          exit 1
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
@@ -65,25 +81,48 @@ jobs:
           else
             echo "No release published yet; skipping update manifest."
           fi
-      - uses: actions/configure-pages@v6
-      - uses: actions/upload-pages-artifact@v5
+      - name: Publish to muxus.app
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: $WRANGLER deploy
+      - name: Publish a preview
+        id: preview
+        if: env.PREVIEW == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          PREVIEW_NAME: pr-${{ github.event.pull_request.number }}
+        run: |
+          set -o pipefail
+          output="$($WRANGLER preview --name "$PREVIEW_NAME" --json)"
+          printf '%s\n' "$output"
+          echo "url=$(printf '%s' "$output" | jq -er '.preview.urls[0]')" >> "$GITHUB_OUTPUT"
+      - name: Link the preview on the pull request
+        if: steps.preview.outputs.url
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR: ${{ github.event.pull_request.number }}
+          PREVIEW_URL: ${{ steps.preview.outputs.url }}
+          COMMIT: ${{ github.event.pull_request.head.sha }}
+        run: |
+          gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --edit-last --create-if-none \
+            --body "Documentation preview: $PREVIEW_URL (built from ${COMMIT::7})"
+
+  remove-preview:
+    if: github.event.action == 'closed'
+    runs-on: ubuntu-latest
+    steps:
+      # The base branch, not the pull request: its merge ref can be gone by now.
+      - uses: actions/checkout@v7
         with:
-          name: github-pages-${{ github.run_attempt }}
-          path: site
-      # The deploy looks up the artifact a fraction of a second after the
-      # upload, and GitHub does not always list it that soon. It then fails
-      # with "No artifacts named … were found", so it gets a second try after
-      # a pause. A failure for another reason fails the second try as well.
-      - id: deployment
-        uses: actions/deploy-pages@v5
-        continue-on-error: true
-        with:
-          artifact_name: github-pages-${{ github.run_attempt }}
-      - name: Wait before deploying again
-        if: steps.deployment.outcome == 'failure'
-        run: sleep 15
-      - id: deployment_retry
-        if: steps.deployment.outcome == 'failure'
-        uses: actions/deploy-pages@v5
-        with:
-          artifact_name: github-pages-${{ github.run_attempt }}
+          ref: ${{ github.event.pull_request.base.ref }}
+      - uses: pnpm/action-setup@v6
+      - name: Remove the preview
+        if: env.PREVIEW == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          PREVIEW_NAME: pr-${{ github.event.pull_request.number }}
+        run: $WRANGLER preview delete --name "$PREVIEW_NAME" --skip-confirmation

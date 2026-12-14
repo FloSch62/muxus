@@ -1,0 +1,19 @@
+// Publishes the built documentation (site/) to Cloudflare as static files.
+// The Docs workflow builds the site, then runs `wrangler deploy` for the live
+// site or `wrangler preview` for a pull request.
+{
+  "name": "muxus-docs",
+  "compatibility_date": "2026-12-14",
+  // The live site answers on muxus.app only. The workers.dev address is kept
+  // for pull request previews.
+  "workers_dev": false,
+  "preview_urls": true,
+  "routes": [{ "pattern": "muxus.app", "custom_domain": true }],
+  "assets": {
+    "directory": "./site",
+    // Unknown paths answer with the site's 404.html and a 404 status.
+    "not_found_handling": "404-page"
+  },
+  // Previews need this block, even though they use no settings of their own.
+  "previews": {}
+}
