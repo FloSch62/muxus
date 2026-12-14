@@ -663,6 +663,22 @@ export function showsRexTerminal(tab: Pick<TerminalTab, 'profile'>): boolean {
   return isKeptTarget(target) && !!target.session && !!target.block;
 }
 
+/** A shell inside a kept terminal may never send an OSC 7 directory report.
+ * Ask its server on a relative-path click, when even a recent listing may
+ * predate a directory change. */
+export async function keptTerminalCwd(tab: Pick<TerminalTab, 'profile' | 'connId'>): Promise<string | undefined> {
+  const { profile, connId } = tab;
+  if (!profile || (profile.kind !== 'ssh' && profile.kind !== 'local')) return undefined;
+  const target = profile.environment;
+  if (!isKeptTarget(target) || !target.session || !target.block) return undefined;
+  const source: EnvironmentSource | undefined =
+    profile.kind === 'local' ? { kind: 'local' } : connId ? { kind: 'ssh', connId } : undefined;
+  if (!source) return undefined;
+  const reading = await fetchKeptSessions(source, true);
+  const session = reading[target.kind].environment?.sessions.find((entry) => entry.id === target.session);
+  return session && rexTerminals(session).find((entry) => entry.id === target.block)?.cwd;
+}
+
 /**
  * A new terminal beside the one a tab shows, as a profile to open. This is
  * what splitting or duplicating a kept tab means: a second view of the same

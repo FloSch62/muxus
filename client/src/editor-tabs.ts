@@ -12,6 +12,12 @@ export interface EditorTabs {
   preview?: string;
 }
 
+/** A one-based location requested when opening a file. */
+export interface EditorPosition {
+  lineNumber: number;
+  column: number;
+}
+
 export const NO_EDITOR_TABS: EditorTabs = { paths: [] };
 
 /**

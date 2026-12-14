@@ -699,6 +699,23 @@ describe('session-set layouts', () => {
 });
 
 describe('remote editor tabs', () => {
+  it('applies terminal locations only to the file reached by that click', () => {
+    const store = useTabsStore.getState();
+    const id = store.open({ kind: 'local' }, 'Shell');
+    const position = { lineNumber: 12, column: 3 };
+    const current = () => useTabsStore.getState().tabs[0]!.editorPosition;
+    store.openEditor(id, '/a.ts', false, position);
+    expect(current()).toEqual(position);
+    store.openEditor(id, '/b.ts');
+    expect(current()).toBeUndefined();
+    store.openEditor(id, '/a.ts', false, position);
+    store.activateEditor(id, '/b.ts');
+    expect(current()).toBeUndefined();
+    store.openEditor(id, '/a.ts', false, position);
+    store.closeEditor(id, '/a.ts');
+    expect(current()).toBeUndefined();
+  });
+
   it('opens, activates, and closes remote files without disturbing the terminal tab', () => {
     const store = useTabsStore.getState();
     const id = store.open({ kind: 'ssh', target: 'edge-router' }, 'Edge router');

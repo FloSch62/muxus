@@ -10,6 +10,7 @@ import {
   closeRexSessionTabs,
   closeRexTabs,
   connectInRex,
+  keptTerminalCwd,
   newRexSession,
   openRexSession,
   openRexTerminal,
@@ -130,6 +131,30 @@ beforeEach(() => {
   useEnvironmentsStore.setState({ entries: {}, order: [] });
   useRexHostsStore.setState({ hosts: {}, order: [], collapsed: [], links: {} });
   useToastStore.setState({ toast: null });
+});
+
+describe('working directories for relative terminal links', () => {
+  it.each(['rex', 'tmux'] as const)('uses the live %s pane on the selected host', async (server) => {
+    const host = server === 'rex' ? LOCAL : BUILD;
+    const profile = rexProfile(host, { session: 'session:work', block: 'block:d' }, server);
+    const listing = (cwd: string) => {
+      const session = work();
+      session.windows[0]!.terminals[0]!.cwd = '/other-pane';
+      session.windows[1]!.terminals[0]!.cwd = cwd;
+      return { environment: { sessions: [session] } };
+    };
+    apiFetchMock.mockResolvedValueOnce({ rex: listing('/rex-dir'), tmux: listing('/tmux-dir') });
+    expect(await keptTerminalCwd({ profile, connId: 'live' })).toBe(`/${server}-dir`);
+    const source = host === LOCAL ? 'local' : 'ssh/live';
+    expect(apiFetchMock).toHaveBeenCalledWith(`/api/environments/${source}/sessions?fresh=1`);
+  });
+
+  it('does not guess a directory for a disconnected or unrelated shell', async () => {
+    const profile = rexProfile(BUILD, { session: 'session:work', block: 'block:a' });
+    expect(await keptTerminalCwd({ profile })).toBeUndefined();
+    expect(await keptTerminalCwd({ profile: { kind: 'local' } })).toBeUndefined();
+    expect(apiFetchMock).not.toHaveBeenCalled();
+  });
 });
 
 describe('closing attached terminals and session groups', () => {

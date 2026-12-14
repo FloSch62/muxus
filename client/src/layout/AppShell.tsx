@@ -324,6 +324,7 @@ function PaneCanvas({
                             paneLabel={tab.tool && tabTitle(tab)}
                             paths={tab.editorPaths}
                             activePath={tab.activeEditorPath}
+                            position={tab.editorPosition}
                             previewPath={tab.previewEditorPath}
                             onKeep={(path) => keepEditor(tab.id, path)}
                             active={visible && tab.paneId === activePaneId && editorShown}

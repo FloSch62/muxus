@@ -6,6 +6,16 @@ import { hostTargetOf, linkHostPort, linkThroughForward } from './host-links.js'
 
 const WEB_PROTOCOLS = new Set(['http:', 'https:']);
 
+/** Use the same protocol check for hover, mouse capture and activation. */
+export function terminalWebTarget(uri: string): URL | undefined {
+  try {
+    const url = new URL(uri);
+    return WEB_PROTOCOLS.has(url.protocol) ? url : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Send a window that was opened empty on to a link, or open the link where no window could be opened yet. */
 function showIn(view: Window | null, url: string): void {
   if (view) view.location.href = url;
@@ -60,13 +70,8 @@ export function openTerminalWebLink(
   const currentActivation = typeof activation === 'function' ? activation() : activation;
   if (!terminalLinkActivationMatches(event, currentActivation)) return;
 
-  let link: URL;
-  try {
-    link = new URL(uri);
-    if (!WEB_PROTOCOLS.has(link.protocol)) return;
-  } catch {
-    return;
-  }
+  const link = terminalWebTarget(uri);
+  if (!link) return;
 
   event.preventDefault();
   event.stopPropagation();

@@ -1,11 +1,12 @@
 import type { IDisposable, ILink, Terminal } from '@xterm/xterm';
+import type { EditorPosition } from '../editor-tabs.js';
 import type { TerminalFileLinkActivation } from '../state/prefs.js';
 import { terminalLinkActivationMatches } from './file-link-activation.js';
 
 const MAX_LOGICAL_LINE_LENGTH = 4_096;
 const SHELL_TOKEN_BOUNDARY = /\s/;
 const WRAPPER_PAIRS: Record<string, string> = { '(': ')', '[': ']', '{': '}', '<': '>' };
-const TRAILING_PUNCTUATION = new Set([',', ';', '!', '?']);
+const TRAILING_PUNCTUATION = new Set([',', ';', '!', '?', '.']);
 const UNSAFE_PATH_CHARACTERS = new Set(['*', '?', '[', ']', '{', '}', '<', '>', '|']);
 // OCI image names overlap heavily with relative paths. Requiring a tag or
 // digest keeps ordinary paths clickable while excluding the form users most
@@ -29,12 +30,18 @@ const CONVENTIONAL_FILENAMES = new Set([
   'vagrantfile',
 ]);
 
-export interface TerminalFileLinkCandidate {
+export interface TerminalFileTarget {
   /** Decoded path passed to the remote-path resolver. */
   path: string;
+  position?: EditorPosition;
+}
+
+export interface TerminalFileLinkCandidate extends TerminalFileTarget {
   /** UTF-16 offsets into the logical terminal line. */
   start: number;
   end: number;
+  /** Includes an optional line and column in the clickable area. */
+  locationEnd?: number;
 }
 
 function escapedAt(value: string, index: number): boolean {
@@ -130,6 +137,46 @@ function looksLikePath(value: string): boolean {
   return /\.[a-z\d][a-z\d+_-]{0,15}$/i.test(value);
 }
 
+/** Keep the location out of the filename, including in file: URI fragments. */
+function fileLocation(value: string): TerminalFileTarget {
+  const match =
+    /:(\d+)(?::(\d+))?:?$/.exec(value) ??
+    /#L(\d+)(?:C(\d+))?(?:-L?\d+(?:C\d+)?)?$/.exec(value) ??
+    /\((\d+)(?:,(\d+))?\)$/.exec(value);
+  if (!match) return { path: value };
+  const lineNumber = Number(match[1]);
+  const column = Number(match[2] ?? 1);
+  const path = value.slice(0, match.index);
+  return Number.isSafeInteger(lineNumber) && lineNumber > 0 && Number.isSafeInteger(column) && column > 0
+    ? { path, position: { lineNumber, column } }
+    : { path };
+}
+
+/** Resolve file links on the session's own host. Reject other schemes and network shares. */
+export function terminalFileTarget(uri: string): TerminalFileTarget | undefined {
+  if (uri.length > MAX_LOGICAL_LINE_LENGTH) return undefined;
+  const { path: raw, position } = fileLocation(uri);
+  let path = raw;
+  if (/^file:/i.test(raw)) {
+    if (!/^file:\/\/(?:localhost)?\/(?!\/)/i.test(raw) || /[?#\\]/.test(raw)) return undefined;
+    path = raw.replace(/^file:\/\/(?:localhost)?/i, '');
+  } else if (
+    !/^(?:\/(?!\/)|\.{1,2}\/|~\/|[a-z]:[\\/])/i.test(raw) &&
+    (raw.includes(':') || !looksLikePath(raw))
+  ) {
+    return undefined;
+  }
+  try {
+    path = decodeURIComponent(path);
+  } catch {
+    return undefined;
+  }
+  // oxlint-disable-next-line no-control-regex
+  if (/^[\\/]{2}|[\x00-\x1f\x7f-\x9f]/.test(path) || !safePathValue(path)) return undefined;
+  path = path.replace(/^\/([a-z]:\/)/i, '$1');
+  return { path, position };
+}
+
 function candidateFromRange(
   line: string,
   initialStart: number,
@@ -146,25 +193,29 @@ function candidateFromRange(
   while (closingWrappers.length > 0 && line[end - 1] === closingWrappers.pop()) end--;
   if (start >= end) return undefined;
 
-  let displayed = line.slice(start, end);
-  if (looksLikeContainerImageReference(decodeShellEscapes(displayed))) return undefined;
-  const compilerLocation = displayed.match(/^(.+?):\d+(?::\d+)?(?::.*)?$/);
-  if (compilerLocation?.[1]) {
-    end = start + compilerLocation[1].length;
-    displayed = compilerLocation[1];
-  } else {
-    const parenthesizedLocation = displayed.match(/^(.+?)\(\d+(?:,\d+)?\)$/);
-    if (parenthesizedLocation?.[1]) {
-      end = start + parenthesizedLocation[1].length;
-      displayed = parenthesizedLocation[1];
-    } else if (displayed.endsWith(':')) {
-      end--;
-      displayed = displayed.slice(0, -1);
-    }
+  const displayed = line.slice(start, end);
+  if (/^file:/i.test(displayed)) {
+    const target = terminalFileTarget(displayed);
+    return target && { ...target, start, end };
   }
-
-  const path = decodeShellEscapes(displayed);
-  return looksLikePath(path) ? { path, start, end } : undefined;
+  // Diagnostics can run directly after the location, as in main.ts:2:7:error.
+  const reference = displayed.replace(/(:\d+(?::\d+)?):(?:\D.*)?$/, '$1');
+  const location = fileLocation(reference);
+  const name = location.path.replace(/:$/, '');
+  const path = decodeShellEscapes(name);
+  // A numeric image tag can look like a line number. An extension or a
+  // conventional filename distinguishes src/main.ts:42 from team/image:42.
+  if (
+    looksLikeContainerImageReference(displayed) &&
+    !(location.position && looksLikePath(path.slice(path.lastIndexOf('/') + 1)))
+  ) return undefined;
+  if (!looksLikePath(path)) return undefined;
+  return {
+    path,
+    start,
+    end: start + name.length,
+    ...(location.position && { position: location.position, locationEnd: start + reference.length }),
+  };
 }
 
 /**
@@ -218,7 +269,20 @@ export function terminalFileLinkCandidates(line: string): TerminalFileLinkCandid
     if (cursor >= line.length) break;
 
     const tokenStart = cursor;
-    const quote = line[cursor] === "'" || line[cursor] === '"' ? line[cursor] : undefined;
+    // A transcript or a log may preserve the literal Markdown. Link the
+    // visible destination and leave any web URL to the web link provider.
+    if (line[cursor] === '[' || line.startsWith('![', cursor)) {
+      const markdown = /^!?\[[^\]]*\]\(([^)]+)\)/.exec(line.slice(cursor));
+      if (markdown) {
+        cursor += markdown[0].length;
+        const target = terminalFileTarget(markdown[1]!);
+        const end = cursor - 1;
+        if (target) candidates.push({ ...target, start: end - markdown[1]!.length, end });
+        continue;
+      }
+    }
+
+    const quote = /['"\x60]/.test(line[cursor]!) ? line[cursor] : undefined;
     if (quote) {
       cursor++;
       const contentStart = cursor;
@@ -229,6 +293,12 @@ export function terminalFileLinkCandidates(line: string): TerminalFileLinkCandid
       continue;
     }
 
+    // TUIs often print "label (/path with spaces/file.ts:42)." with the
+    // path already decoded. Only join words inside an explicit path wrapper.
+    if (line[cursor] === '(' && /^(?:\/|\.{1,2}\/|~\/|[a-z]:[\\/])/i.test(line.slice(cursor + 1))) {
+      const close = line.indexOf(')', cursor + 1);
+      if (close !== -1) cursor = close + 1;
+    }
     while (cursor < line.length) {
       if (SHELL_TOKEN_BOUNDARY.test(line[cursor]!) && !escapedAt(line, cursor)) break;
       cursor++;
@@ -306,17 +376,18 @@ function logicalLineAt(term: Terminal, bufferLineNumber: number): { text: string
   while (line.isWrapped && scanned < MAX_LOGICAL_LINE_LENGTH) {
     const previous = buffer.getLine(startLine - 1);
     if (!previous) break;
-    scanned += previous.translateToString(true).length;
+    scanned += previous.length;
     startLine--;
     line = previous;
   }
 
   const parts: string[] = [];
   let lineIndex = startLine;
+  scanned = 0;
   do {
-    const content = line.translateToString(true);
+    const content = line.translateToString(true, 0, line.length);
     parts.push(content);
-    scanned += content.length;
+    scanned += line.length;
     lineIndex++;
     line = buffer.getLine(lineIndex)!;
   } while (line?.isWrapped && scanned < MAX_LOGICAL_LINE_LENGTH);
@@ -377,26 +448,52 @@ function mappedFileLinks(term: Terminal, bufferLineNumber: number): MappedTermin
     // xterm link ranges are inclusive and 1-based. Mapping the candidate's
     // exclusive end offset can roll over to column zero on the next row when
     // the path ends in the last cell, so map its final character instead.
-    const end = bufferPosition(term, logicalLine.startLine, candidate.end - 1);
+    const last = candidate.locationEnd ?? candidate.end;
+    const end = bufferPosition(term, logicalLine.startLine, last - 1);
     if (!start || !end) continue;
+    // A mouse-driven application may show only an underlined filename for a
+    // different, hidden destination. Let it handle that label itself.
+    if (
+      term.modes.mouseTrackingMode !== 'none' &&
+      term.buffer.active.getLine(start[0])?.getCell(start[1])?.isUnderline()
+    ) continue;
     links.push({
       candidate,
       range: {
         start: { x: start[1] + 1, y: start[0] + 1 },
         end: { x: end[1] + 1, y: end[0] + 1 },
       },
-      text: logicalLine.text.slice(candidate.start, candidate.end),
+      text: logicalLine.text.slice(candidate.start, last),
     });
   }
   return links;
 }
 
+type OpenFile = (candidate: string, position?: EditorPosition) => void | Promise<void>;
+
+/** Apply the same gesture and selection rules to explicit and detected file links. */
+export function activateTerminalFileLink(
+  term: Terminal,
+  event: MouseEvent,
+  target: TerminalFileTarget,
+  onOpen: OpenFile,
+  activation: TerminalFileLinkActivation,
+): void {
+  if (!terminalLinkActivationMatches(event, activation)) return;
+  event.preventDefault();
+  event.stopPropagation();
+  term.clearSelection();
+  if (target.position) void onOpen(target.path, target.position);
+  else void onOpen(target.path);
+}
+
 /** Register file links while leaving non-activating clicks available for terminal selection. */
 export function attachTerminalFileLinks(
   term: Terminal,
-  onOpen: (candidate: string) => void | Promise<void>,
+  onOpen: OpenFile,
   activation: TerminalFileLinkActivation | (() => TerminalFileLinkActivation) = 'direct',
   enabled: boolean | (() => boolean) = true,
+  callbacks: Pick<ILink, 'hover' | 'leave'> = {},
 ): IDisposable {
   return term.registerLinkProvider({
     provideLinks: (bufferLineNumber, callback) => {
@@ -407,6 +504,7 @@ export function attachTerminalFileLinks(
       }
       const links = mappedFileLinks(term, bufferLineNumber).map(({ candidate, range, text }) => {
         const link: ILink = {
+          ...callbacks,
           range,
           text,
           // xterm applies these only while the link is hovered and removes
@@ -415,14 +513,8 @@ export function attachTerminalFileLinks(
           activate: (event) => {
             const currentActivation =
               typeof activation === 'function' ? activation() : activation;
-            if (!terminalLinkActivationMatches(event, currentActivation)) return;
-            event.preventDefault();
-            event.stopPropagation();
-            // A tiny pointer movement can create a selection before xterm
-            // delivers the mouse-up activation. Do not leave it behind the
-            // editor after a deliberate file-open gesture.
-            term.clearSelection();
-            void onOpen(candidate.path);
+            if (typeof enabled === 'function' && !enabled()) return;
+            activateTerminalFileLink(term, event, candidate, onOpen, currentActivation);
           },
         };
         return link;
