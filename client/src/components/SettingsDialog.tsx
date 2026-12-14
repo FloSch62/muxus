@@ -918,7 +918,7 @@ function TabsSection() {
         />
         <SettingRow
           label="Show tab numbers"
-          description="Tabs are numbered across the whole window and update when tabs or panes move."
+          description="Tab numbers follow the order of the tabs across the window."
           control={
             <RowSelect<TabNumberVisibility>
               id="settings-tab-numbers"

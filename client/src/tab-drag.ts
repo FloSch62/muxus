@@ -1,6 +1,6 @@
 export const TAB_TRANSFER_MIME = 'application/x-muxus-tab';
 
-let active: { tabId: string; transferId: string } | undefined;
+let active: { tabId: string; transferId: string; group: boolean } | undefined;
 
 function randomId(): string {
   return globalThis.crypto?.randomUUID?.() ??
@@ -13,13 +13,13 @@ export function createTabTransferId(): string {
 }
 
 /** Start the synchronous portion of an HTML drag; cross-window setup stays lazy. */
-export function beginTabDrag(tabId: string): string {
+export function beginTabDrag(tabId: string, group = false): string {
   const transferId = createTabTransferId();
-  active = { tabId, transferId };
+  active = { tabId, transferId, group };
   return transferId;
 }
 
-export function activeTabTransfer(): { tabId: string; transferId: string } | undefined {
+export function activeTabTransfer() {
   return active;
 }
 

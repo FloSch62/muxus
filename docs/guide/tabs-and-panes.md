@@ -12,9 +12,11 @@ Split the window to watch a log while you work in another shell.
 | --- | --- |
 | Open a second shell on this host | ++ctrl+shift+right++ (++cmd+shift+right++ on macOS) |
 | Browse files beside a shell | **Add pane to the right → SFTP** |
+| Put two open hosts side by side | Drag one tab onto the side of the other's pane |
+| Go back to one host | Right-click its tab and choose **Show alone** |
 | Connect to a different host beside this one | **Add pane to the right → Hosts**, then choose the host |
 | Focus one pane temporarily | ++ctrl+shift+z++ to zoom, again to restore |
-| Keep the layout | [Save a workspace](workspaces.md) |
+| Keep just this split | **Layout → Save split as workspace…** |
 
 Use ++cmd++ in place of ++ctrl++ on macOS unless a shortcut says otherwise.
 
@@ -40,18 +42,65 @@ Hover over an SSH host for file and port forwarding actions. Use the **Rex** or
 
 ## Comparing hosts
 
-1. Open both hosts.
-2. Click **Show tab groups** at the right of the tab strip. Each host, Rex session
-   or tmux session gets a group.
-3. Click the split button beside the second group's name. For a vertical stack,
-   choose **… → Show below**.
+Drag one tab onto the middle of another to see them side by side. With one
+shared strip you can keep several splits open. A split can include ordinary
+terminals, tools, Rex and tmux from different hosts.
 
-Select a group name to restore its layout, or a tab to focus one pane.
-**… → Move to background** hides a group and keeps its tabs running. Click
-the group's name to replace the focused group, or its split button to bring it back alongside.
+- A standalone tab has its own icon. Click it to use the whole window.
+- Tabs in a split share a small diagram. The bright cell shows where that tab
+  sits in the split. Click any member to bring back the entire split and focus
+  that pane. Hover over a tab or a pane heading to highlight its match.
+- Adjacent members share an outline in the ungrouped strip. If you move a tab
+  away from its neighbours, its diagram and colour still show where it belongs.
 
-Choose **Show all tabs ungrouped** to return to a single row of tabs.
-Your splits and collapsed groups stay in place.
+### Moving a tab or pane
+
+Drag a tab or the heading above a pane. The highlight previews the result.
+You can drop directly on a tab in a different split.
+
+| Drop on | What happens |
+| --- | --- |
+| The middle of another tab | Tile to its right, or swap positions if both tabs share a split. |
+| Either end of a tab | Change the tab order. The panes stay in place. |
+| The side, top or bottom of a pane | Take that half of the pane. |
+| The middle or heading of a pane | Swap visible panes. A background tab replaces that pane and leaves the other tab open. Over a standalone terminal, the two open side by side. |
+| The outer edge of the layout | Take a full row or column beside all the other panes. |
+| Empty space in the strip or **Separate** | Remove the pane from its split and keep its tab open. |
+
+You can also drag a session from the sidebar onto a tab or pane. A session
+that is already open moves its front tab. Resuming a detached tmux or Rex
+session brings its split with it.
+
+### Going back to one
+
+Drag a pane heading out of the layout onto the sidebar or top bar. The
+remaining panes fill the space. The removed terminal stays connected in a
+standalone tab. **Hide pane** does the same thing.
+
+- Choose **Show alone** in a tab's menu to take that tab out and focus it.
+- Choose **Layout → Separate tabs** to break up the current split.
+- To focus one pane temporarily, double-click its heading to [zoom](#moving-around).
+
+Choose **Layout → Save split as workspace…** to keep just this split.
+To save all the tabs and splits in the window, use [Workspaces → Save as](workspaces.md).
+
+### Tab groups
+
+**Show tab groups** at the right of the strip collects each host's tabs under
+its name. Each Rex or tmux session gets its own group. Click a group name to
+focus its front tab. Click the tab count to see the members of a collapsed group.
+
+Drag tabs within a group to put them in order. Drop a group name or one of
+its tabs at the edge of another group to move the whole group. Drop a tab on
+a pane to move just that tab. Drag a group name onto a pane or the middle of
+a tab to place its front tab there.
+
+The split button beside a background group shows its front tab to the right.
+Choose **… → Show below** to place it underneath. Use **Hide** to hide the
+group's visible panes or **Show alone** to hide the others.
+
+Choose **Show all tabs ungrouped** to return to a single row. Switching between
+the two views keeps your panes in place.
 
 ## Splitting
 
@@ -76,11 +125,10 @@ Tools opened from Rex or tmux belong to the host's group.
 
 With two or more panes, open **Layout** to preview arrangements.
 
-- **Groups on screen** rearranges whole groups. Choose the focused group's
-  name to rearrange only its panes.
-- **Show panes as tabs** shows one pane at a time. Choose **Show panes side by side**
-  or click the group name to restore the split.
-- Drag a pane header onto another to swap them. Across hosts, the two groups swap.
+- **Columns** and **Rows** arrange the visible panes side by side or in a stack.
+  **Main left** and **Main right** give the focused pane one side of the window.
+  **Grid** is available with four or more panes.
+- **Separate tabs** keeps the focused pane on screen. All tabs stay open.
 - Drag a divider to resize. Double-click to even out a split, or use **Layout →
   Even out panes** for the whole layout. A focused divider also accepts arrow keys.
 
@@ -90,7 +138,7 @@ With two or more panes, open **Layout** to preview arrangements.
 | --- | --- |
 | ++alt++ + arrow (++cmd+option++ + arrow on macOS) | Focus a neighbouring pane |
 | ++ctrl+shift+o++ | Focus the next pane |
-| ++alt+shift++ + arrow | Swap panes or groups, or move a tab between independent strips |
+| ++alt+shift++ + arrow | Swap neighbouring panes or move a tab between independent strips |
 | ++ctrl+shift+z++ | Zoom or restore the focused pane |
 | ++ctrl+shift+period++ / ++ctrl+shift+comma++ | Grow or shrink the focused pane |
 | ++ctrl+shift+x++ | Close the pane |
@@ -176,7 +224,8 @@ terminal in the session, including ones you haven't opened. This requires a conn
 ## Independent tab strips
 
 Turn off **Use one tab strip for all panes** in [Settings](settings.md#tabs-panes).
-Now each pane has its own strip. Moving a tab towards an empty side creates a pane.
+Now each pane has its own strip. Moving a tab towards an empty side creates a pane,
+and so does dropping it on the side of a pane. Drop it on a strip to add it there.
 
 <figure markdown="span">
   ![Three panes with separate tab strips](../assets/screenshots/panes.png#only-light){ .shadow }
@@ -210,7 +259,7 @@ Now each pane has its own strip. Moving a tab towards an empty side creates a pa
 Muxus leaves ++ctrl+w++ available to delete a word in the shell. On macOS,
 ++option++ with a character key still types the character for your keyboard layout.
 
-Tab numbers follow group order, including background groups. With independent
+Tab numbers follow strip order, including the tabs inside collapsed groups. With independent
 strips, the top or left pane comes first and each strip counts from left to right.
 Use **Settings → Tabs & panes** to keep numbers visible.
 

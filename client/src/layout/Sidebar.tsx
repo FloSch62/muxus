@@ -61,6 +61,7 @@ import { PanelHeader } from '../components/sidebar/PanelHeader.js';
 import { SourceControlIcon } from '../components/source-control-icon.js';
 import { useSourceControlCount, useSourceControlTabId } from '../components/source-control-status.js';
 import { RailItem, type RailCarveEnd } from '../components/sidebar/RailItem.js';
+import type { RailDrag } from '../canvas-drop.js';
 import {
   clampEnvironmentsPanelWidth,
   DEFAULT_ENVIRONMENTS_PANEL_WIDTH,
@@ -124,21 +125,24 @@ function useViewOrder(): readonly SidebarView[] {
   return sourceControl ? ALL_VIEWS : VIEWS_WITHOUT_SOURCE_CONTROL;
 }
 
-const VIEW_META: Record<SidebarView, { label: string; icon: ReactNode; preload?: () => void }> = {
-  hosts: { label: SESSIONS_PANEL_LABEL, icon: <DnsOutlinedIcon /> },
-  files: { label: 'File browser', icon: <FolderOutlinedIcon />, preload: () => void loadSftpPanel() },
+// `drag` is what the view opens as a pane where its icon is dropped on the canvas.
+const VIEW_META: Record<SidebarView, { label: string; icon: ReactNode; preload?: () => void; drag: RailDrag }> = {
+  hosts: { label: SESSIONS_PANEL_LABEL, icon: <DnsOutlinedIcon />, drag: 'pane' },
+  files: { label: 'File browser', icon: <FolderOutlinedIcon />, preload: () => void loadSftpPanel(), drag: 'files' },
   'source-control': {
     label: 'Source control',
     icon: <SourceControlIcon />,
     preload: () => void loadSourceControlPanel(),
+    drag: 'git',
   },
   environments: {
     label: ENVIRONMENTS_PANEL_LABEL,
     icon: <ViewInArOutlinedIcon />,
     preload: () => void loadEnvironmentsPanel(),
+    drag: 'workloads',
   },
   // Preloaded by the rail itself, together with the data the panel lists.
-  forwarding: { label: 'Port forwarding', icon: <SwapHorizOutlinedIcon /> },
+  forwarding: { label: 'Port forwarding', icon: <SwapHorizOutlinedIcon />, drag: 'ports' },
 };
 
 const APPEARANCE_OPTIONS = [
@@ -327,6 +331,7 @@ export const Sidebar = memo(function Sidebar() {
       {full ? null : view === 'hosts' || view === 'files' || view === 'source-control' ? (
         <PanelResizeHandle
           panelRef={frameRef}
+          inside
           edge={onRight ? 'left' : 'right'}
           width={sidebarWidth}
           defaultWidth={DEFAULT_SIDEBAR_WIDTH}
@@ -339,6 +344,7 @@ export const Sidebar = memo(function Sidebar() {
       ) : view === 'environments' && !wide ? (
         <PanelResizeHandle
           panelRef={frameRef}
+          inside
           edge={onRight ? 'left' : 'right'}
           width={environmentsWidth}
           defaultWidth={DEFAULT_ENVIRONMENTS_PANEL_WIDTH}
@@ -547,6 +553,7 @@ function SidebarRail({
               onKeyDown={(event) => onTabKeyDown(event, entry)}
               onIntent={entry === 'forwarding' ? preloadForwarding : meta.preload}
               onClick={() => toggleSidebarView(entry)}
+              drag={meta.drag}
             />
           );
         })}
@@ -560,6 +567,7 @@ function SidebarRail({
         active={activeTab?.view === 'monitor'}
         onIntent={() => void loadHostMonitorViewImpl()}
         onClick={() => openMonitor()}
+        drag="monitor"
       />
       <Box sx={{ flex: 1, minHeight: RAIL_ITEM_GAP }} />
       <RailItem

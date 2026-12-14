@@ -1090,6 +1090,29 @@ describe('moving tabs between panes', () => {
     expect(state).toMatchObject({ activePaneId: rightPane, activeId: movingId });
   });
 
+  it('splits a pane off for a tab dropped on the side of a pane', () => {
+    const store = useTabsStore.getState();
+    const stayingId = store.open({ kind: 'local' }, 'Staying');
+    const movingId = store.open({ kind: 'local' }, 'Moving');
+
+    expect(useTabsStore.getState().placeTabBeside(movingId, 'pane-test', 'left')).toBe(true);
+
+    let state = useTabsStore.getState();
+    expect(panesInOrder(state.root).map((pane) => pane.activeTabId)).toEqual([movingId, stayingId]);
+    expect(state.activeId).toBe(movingId);
+
+    // Alone in its pane, it has nothing to leave behind there.
+    const own = state.tabs.find((tab) => tab.id === movingId)!.paneId;
+    expect(state.placeTabBeside(movingId, own, 'down')).toBe(false);
+    expect(useTabsStore.getState().root).toBe(state.root);
+
+    // On the other pane it moves, and the pane it left closes.
+    expect(state.placeTabBeside(movingId, 'pane-test', 'down')).toBe(true);
+    state = useTabsStore.getState();
+    expect(state.root).toMatchObject({ type: 'split', direction: 'vertical' });
+    expect(panesInOrder(state.root).map((pane) => pane.activeTabId)).toEqual([stayingId, movingId]);
+  });
+
   it('collapses a split after its last tab is dropped into its sibling', () => {
     const store = useTabsStore.getState();
     const leftId = store.open({ kind: 'local' }, 'Left');

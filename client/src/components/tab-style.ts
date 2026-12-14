@@ -1,4 +1,5 @@
-import { decomposeColor, type Theme } from '@mui/material/styles';
+import { alpha, decomposeColor, type Theme } from '@mui/material/styles';
+import type { TabLabel } from '../state/tab-groups.js';
 
 /**
  * A tab's color reaches its styles through this custom property, set in the
@@ -9,6 +10,84 @@ export const TAB_COLOR_VAR = '--tab-color';
 
 /** Below this width the group header and its tabs scroll together so neither covers the other. */
 export const STICKY_GROUP_WIDTH = 488;
+
+/** The layout colour is separate from the user's tab flags and host colours. */
+const LAYOUT_COLORS = {
+  light: ['#365cce', '#047d70', '#9c4ab6', '#a3540c', '#b24067', '#137591', '#67751a', '#7051cd'],
+  dark: ['#9bb7ff', '#58d5be', '#dd98ef', '#f4ab60', '#ff96b6', '#72cce9', '#b9ce65', '#b5a0ff'],
+};
+
+export function layoutAccent(theme: Theme, index: number) {
+  const colors = LAYOUT_COLORS[theme.palette.mode];
+  return colors[index % colors.length]!;
+}
+
+/** A continuous, rounded tray joins adjacent members. Separated tabs keep the same map and tint. */
+export function tileSurfaceSx(theme: Theme, label: TabLabel, active: boolean, flat: boolean) {
+  const { tile, joinedLeft, joinedRight } = label;
+  if (!tile) {
+    // Keep a standalone tab distinct even between two runs of tiled tabs.
+    return flat && !active ? { backgroundColor: `color-mix(in srgb, ${theme.palette.text.primary} 5%, var(--tab-bg))` } : {};
+  }
+  const accent = layoutAccent(theme, tile.index);
+  const left = flat && joinedLeft;
+  const right = flat && joinedRight;
+  const tint = (amount: number) => `color-mix(in srgb, ${accent} ${amount}%, var(--tab-bg))`;
+  const edge = `1px solid ${alpha(accent, tile.visible ? 0.42 : 0.25)}`;
+  return {
+    '--layout-accent': accent,
+    ...(flat && { mr: right ? 0 : '6px' }),
+    borderRadius: `${left ? 0 : 7}px ${right ? 0 : 7}px ${right ? 0 : 7}px ${left ? 0 : 7}px`,
+    borderBlock: edge,
+    borderLeft: left ? 0 : edge,
+    borderRight: right ? 0 : edge,
+    boxShadow: right ? `inset -1px 0 ${alpha(accent, 0.2)}` : 'none',
+    backgroundColor: tint(active ? 15 : tile.visible ? 8 : 5),
+    '&:hover': { backgroundColor: tint(active ? 17 : 13) },
+  };
+}
+
+/** Link each heading and tab on hover, including the pane frame. */
+export function tabLinksSx(labels: ReadonlyMap<string, TabLabel>) {
+  const tabs: string[] = [];
+  const panes: string[] = [];
+  const layouts = new Set<string>();
+  for (const { number, tile } of labels.values()) {
+    if (!tile) continue;
+    const members = `[data-muxus-layout="${tile.index}"]`;
+    layouts.add(`&:has(${members}:is(:hover, :focus-visible)) [data-muxus-tab]${members}`);
+    if (!tile.visible) continue;
+    const peer = `[data-muxus-linked="${number}"]`;
+    const hover = `&:has(${peer}:is(:hover, :focus-visible))`;
+    tabs.push(`${hover} [data-muxus-tab]${peer}`);
+    panes.push(`${hover} [data-pane-sheet]:has(${peer})`);
+  }
+  return {
+    ...(layouts.size && { [[...layouts].join(', ')]: { borderColor: 'var(--layout-accent)' } }),
+    ...(tabs.length && {
+      [tabs.join(', ')]: { outline: '1px solid', outlineColor: 'primary.main', outlineOffset: '-1px' },
+      [panes.join(', ')]: { borderColor: 'primary.main' },
+    }),
+  };
+}
+
+export function insertionLineSx(theme: Theme, edge: 'before' | 'after') {
+  return {
+    '&::before': {
+      content: '""',
+      position: 'absolute',
+      [edge === 'before' ? 'left' : 'right']: 0,
+      top: 3,
+      bottom: 3,
+      width: 2,
+      borderRadius: '1px',
+      bgcolor: theme.palette.primary.main,
+      boxShadow: `0 0 8px ${alpha(theme.palette.primary.main, 0.4)}`,
+      zIndex: 2,
+      pointerEvents: 'none',
+    },
+  };
+}
 
 /**
  * How a color tints a tab, per theme. `ink` is the lightness band (OKLCH) a

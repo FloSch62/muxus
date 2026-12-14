@@ -35,8 +35,8 @@
       .muxus-tab-number-held .muxus-tab-numbers-shortcut .muxus-tab-number {
         opacity: 1;
       }
-      .muxus-tab-numbers-always .muxus-tab-icon,
-      .muxus-tab-number-held .muxus-tab-numbers-shortcut .muxus-tab-icon {
+      .muxus-tab-numbers-always .muxus-tab-icon:has(+ .muxus-tab-number),
+      .muxus-tab-number-held .muxus-tab-numbers-shortcut .muxus-tab-icon:has(+ .muxus-tab-number) {
         opacity: 0;
       }
     </style>

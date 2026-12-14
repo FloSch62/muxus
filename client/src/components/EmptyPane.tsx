@@ -29,7 +29,7 @@ import {
   serverName,
 } from '../rex-sessions.js';
 import { rexRecordHost, useRexHostsStore } from '../state/rex-hosts.js';
-import { useTabsStore, type PaneDirection, type SessionTab } from '../state/tabs.js';
+import { isOnScreen, useTabsStore, type SessionTab } from '../state/tabs.js';
 import {
   canReopen,
   connectionProtocol,
@@ -40,8 +40,9 @@ import {
   splitSession,
   targetName,
   toolName,
+  toolsOf,
 } from '../pane-actions.js';
-import { groupMembers, groupOf, keptSession, targetKey } from '../state/tab-groups.js';
+import { groupKey, groupMates, keptSession, targetKey } from '../state/tab-groups.js';
 import { hostKindIcon } from './host-kind-icon.js';
 import { managedHostIcon } from './host-icon.js';
 import { managedHostSupportsSftp } from './sidebar/host-sftp-action.js';
@@ -52,7 +53,6 @@ import { sessionKindIcon, toolIcons } from './pane-icons.js';
 type Tool = Exclude<PaneTool, 'new'>;
 type Choice = Tool | 'session';
 type SessionKind = SessionProfile['kind'] | 'web';
-type Split = { source: string; direction: PaneDirection };
 
 /** What opening a session of each kind is called on its card. */
 const sessionNames: Record<SessionKind, string> = {
@@ -66,16 +66,6 @@ const sessionNames: Record<SessionKind, string> = {
   serial: 'Serial console',
   web: 'Web page',
 };
-
-/** The tools a host offers beside its terminals. */
-function toolsOf(profile: SessionProfile, noFiles = false): Tool[] {
-  if (profile.kind !== 'ssh' && profile.kind !== 'local') return [];
-  const list: Tool[] = [];
-  if (!noFiles) list.push('files');
-  if (profile.kind === 'ssh') list.push('ports');
-  if (!noFiles) list.push('git', 'workloads', 'stats');
-  return list;
-}
 
 const SECTION_RADIUS = 10;
 
@@ -104,17 +94,14 @@ function EnterHint() {
   );
 }
 
-/** A group of things to open, under a line that says where they are and where they will go. */
+/** A group of things to open, under a line that says where they are. */
 function Section({
   icon,
   title,
-  hint,
   children,
 }: {
   icon?: ReactNode;
   title: string;
-  /** Where what is picked here opens, said quietly at the far end. */
-  hint?: string;
   children: ReactNode;
 }) {
   return (
@@ -128,11 +115,6 @@ function Section({
         <Typography noWrap sx={{ flex: 1, fontSize: 12, fontWeight: 550, letterSpacing: 0 }}>
           {title}
         </Typography>
-        {hint && (
-          <Typography noWrap sx={{ flexShrink: 0, fontSize: 11.5, color: 'text.disabled' }}>
-            {hint}
-          </Typography>
-        )}
       </Stack>
       {children}
     </Box>
@@ -332,10 +314,10 @@ interface Destination {
 /**
  * What a pane shows while it is still to be filled: a search field with the
  * keyboard, then what the pane's own host offers as cards, then the sessions
- * that are running and the hosts that can be reached. A pane added to a group
- * (`pending`) fills itself with what is picked for its group, and gives its
- * place to anything else, which opens beside the group. In a "New tab"
- * (`replaceTabId`) and in an empty pane, the cards are this computer's.
+ * that are running and the hosts that can be reached. A pane added beside a
+ * tab (`pending`) takes what is picked, whatever host it is of: the pick is
+ * shown where the pane is. In a "New tab" (`replaceTabId`) and in an empty
+ * pane, the cards are this computer's.
  */
 function NewPane({
   onAddHost,
@@ -351,6 +333,7 @@ function NewPane({
   const records = useRexHostsStore((s) => s.hosts);
   const environments = useEnvironmentsStore((s) => s.entries);
   const groups = useTabsStore((s) => s.groups);
+  const stage = useTabsStore((s) => s.stage);
   const tabs = useTabsStore((s) => s.tabs);
   const preferred = usePrefsStore((s) => s.newTerminals);
   const [query, setQuery] = useState('');
@@ -364,76 +347,60 @@ function NewPane({
   const matches = (...words: Array<string | undefined>) => words.join(' ').toLowerCase().includes(search);
   const store = useTabsStore.getState;
 
-  // The group this pane was added to, and the tab it was added beside.
-  const group = pending && groups ? groupOf(groups, pending.paneId) : undefined;
-  const members = group ? groupMembers(group, tabs).filter((tab) => tab.id !== pending?.id) : [];
+  // The tabs of the host this pane was added to, and the tab it was added beside.
+  const members = pending && groups ? groupMates(pending, tabs).filter((tab) => tab.id !== pending.id) : [];
   const source = members.find((tab) => tab.id === pending?.newPane?.source) ?? members[0];
   const direction = pending?.newPane?.direction ?? 'right';
   const session = members.find((tab): tab is SessionTab => !!keptSession(tab.profile) && !tab.tool);
   const own: SessionProfile = pending?.profile ?? { kind: 'local' };
   const ownKey = targetKey(own);
 
-  /** Whatever opens outside this pane's group gets the pane's place: beside the tab it was added from. */
-  const leave = (): Split | undefined => {
-    if (!pending) return undefined;
-    store().close(pending.id);
-    if (!source) return undefined;
-    store().activate(source.id);
-    return { source: source.id, direction };
-  };
+  const replaceId = pending?.id ?? replaceTabId;
+  const split = source && { source: source.id, direction };
 
-  /** Bring what is already open to the front, beside the group this pane was added to. */
+  /** Bring what is already open into view, where this pane is. */
   const show = (openId: string) => {
-    const split = leave();
-    if (replaceTabId) store().close(replaceTabId);
-    if (split) store().showBeside(openId, split.direction, split.source);
-    else store().activate(openId);
+    if (replaceId && groups) store().showInPlace(openId, replaceId);
+    if (replaceId) store().close(replaceId);
+    store().activate(openId);
   };
 
   /** Start or resume something on another host, or on this computer from a tab of its own. */
   const open = (target: Destination, choice: Choice, server?: SessionServer) => {
     const { host, profile, label, resume } = target;
     const color = host?.entry.metadata?.color;
-    const split = leave();
-    const before = store().stage;
     if (resume) {
-      if (replaceTabId) store().close(replaceTabId);
       resume();
-      const id = store().activeId;
-      if (split && id) store().showBeside(id, split.direction, split.source, before);
+      const opened = store().activeId;
+      if (pending && opened && opened !== pending.id) store().fillPane(opened, pending.id);
+      if (replaceId && opened !== replaceId) store().close(replaceId);
     } else if (choice !== 'session' && profile) {
-      openTool(profile, choice, label, color, split, replaceTabId);
+      openTool(profile, choice, label, color, split, replaceId);
     } else if (server && (profile?.kind === 'local' || profile?.kind === 'ssh')) {
       store().openPane(
         { profile: { ...profile, environment: newKeptSession(server) }, title: label, color },
         undefined,
-        split,
-        replaceTabId,
+        undefined,
+        replaceId,
       );
-    } else if (split && profile?.kind === 'local') {
-      const id = openLocalTerminal(undefined, { plain: true });
-      store().showBeside(id, split.direction, split.source, before);
-    } else if (split && profile) {
-      store().openPane({ profile, title: label, color }, undefined, split);
-    } else if (host) connectManagedHost(host, replaceTabId, { plain: true });
-    else if (profile?.kind === 'local') openLocalTerminal(replaceTabId, { plain: true });
+    } else if (host) connectManagedHost(host, replaceId, { plain: true });
+    else if (profile?.kind === 'local') openLocalTerminal(replaceId, { plain: true });
     else if (profile?.kind === 'ssh' && target.key === 'quick') {
-      connectTarget(profile.target, label, replaceTabId, { plain: true });
-    } else if (profile) store().openPane({ profile, title: label }, undefined, undefined, replaceTabId);
+      connectTarget(profile.target, label, replaceId, { plain: true });
+    } else if (profile) store().openPane({ profile, title: label }, undefined, undefined, replaceId);
   };
 
   // What the pane's own host offers.
-  const sections: { title: string; hint?: string; icon: ReactNode; cards: CardEntry[] }[] = [];
+  const sections: { title: string; icon: ReactNode; cards: CardEntry[] }[] = [];
   const toolCard = (tool: Tool, run: () => void): CardEntry => {
     const Icon = toolIcons[tool];
     return { key: 'tool:' + tool, label: toolName(tool, own.kind === 'local'), icon: <Icon />, run };
   };
   const SessionIcon = sessionKindIcon(own.kind);
   if (pending && session) {
-    // A Rex or tmux session holds terminals only. Its host's tools belong to the host's own group.
+    // A Rex or tmux session holds terminals only. Its host's tools are the host's own.
     sections.push({
       title: 'In ' + groupName(session),
-      hint: 'stays in this group',
       icon: <GroupMark tab={session} />,
       cards: [
         {
@@ -447,15 +414,11 @@ function NewPane({
     const host = { key: 'own', label: pending.title, profile: own };
     sections.push({
       title: 'On ' + pending.title,
-      hint: 'opens beside this group',
       icon: <GroupMark tab={pending} />,
       cards: [
         { key: 'host', label: 'Terminal', icon: <TerminalIcon />, run: () => open(host, 'session') },
         ...toolsOf(own, session.sftpAvailable === false || !!session.systemOpenSsh).map((tool) =>
-          toolCard(tool, () => {
-            const split = leave();
-            openTool(own, tool, pending.title, pending.color, split);
-          }),
+          toolCard(tool, () => openTool(own, tool, pending.title, pending.color, split, pending.id)),
         ),
       ],
     });
@@ -463,10 +426,8 @@ function NewPane({
     const tools = source?.systemOpenSsh
       ? []
       : toolsOf(own, source?.sftpAvailable === false).filter((tool) => tool !== source?.tool || tool === 'files');
-    const split = source && { source: source.id, direction };
     sections.push({
       title: own.kind === 'local' ? 'On this computer' : 'On ' + pending.title,
-      hint: 'stays in this group',
       icon: <GroupMark tab={pending} />,
       cards: [
         ...(canReopen(own)
@@ -599,7 +560,9 @@ function NewPane({
       profile: { kind: 'ssh', target: query.trim() },
     });
   }
-  const hosts: RowEntry[] = [];
+  // What is already open leads the list: it is what a pane beside this one most often shows.
+  const openHosts: RowEntry[] = [];
+  const otherHosts: RowEntry[] = [];
   for (const target of targets) {
     const { profile, host } = target;
     // The pane's own host is the cards above.
@@ -610,7 +573,9 @@ function NewPane({
             (tab) => tab.profile?.kind === 'serial' && tab.profile.path === profile.path && tab.status !== 'closed',
           )
         : undefined;
-    const openId = busyPort?.id ?? (profile && groups?.find((item) => item.key === targetKey(profile))?.focused);
+    // Of a host's open tabs, one that is out of sight is the one to bring here.
+    const openTabs = profile && groups ? tabs.filter((tab) => tab.profile && groupKey(tab) === targetKey(profile)) : [];
+    const openId = busyPort?.id ?? (openTabs.find((tab) => !isOnScreen({ groups, stage }, tab.id)) ?? openTabs[0])?.id;
     // An open tab and a typed address have different row keys from their host's discovery record.
     const remote =
       !host && profile?.kind === 'ssh'
@@ -634,7 +599,7 @@ function NewPane({
         : TerminalIcon;
     const actions: RowAction[] = [];
     if ((profile?.kind === 'local' || profile?.kind === 'ssh') && !systemSsh) {
-      // Keep a plain terminal available when the row switches to an open group or starts a kept session.
+      // Keep a plain terminal available when the row switches to an open tab or starts a kept session.
       if (openId || defaultServer) {
         actions.push({ label: 'New terminal', icon: <TerminalIcon />, run: () => open(target, 'session') });
       }
@@ -656,7 +621,7 @@ function NewPane({
         });
       }
     }
-    hosts.push({
+    (openId ? openHosts : otherHosts).push({
       key: target.key,
       label: target.label,
       icon: <Icon sx={{ color: host?.entry.metadata?.color }} />,
@@ -666,6 +631,8 @@ function NewPane({
       run: () => (openId ? show(openId) : open(target, 'session', defaultServer)),
     });
   }
+
+  const hosts = [...openHosts, ...otherHosts];
 
   const addHost: Entry = { key: 'add-host', run: onAddHost };
   const entries: Entry[] = [...sections.flatMap((section) => section.cards), ...sessions, ...hosts, addHost];
@@ -731,18 +698,18 @@ function NewPane({
         {sections.map(
           (section) =>
             section.cards.length > 0 && (
-              <Section key={section.title} icon={section.icon} title={section.title} hint={section.hint}>
+              <Section key={section.title} icon={section.icon} title={section.title}>
                 <Cards cards={section.cards} active={active?.key} />
               </Section>
             ),
         )}
         {sessions.length > 0 && (
-          <Section title="Sessions" hint={pending ? 'opens beside this group' : undefined}>
+          <Section title="Sessions">
             <Rows rows={sessions} active={active?.key} />
           </Section>
         )}
         {hosts.length > 0 && (
-          <Section title="Hosts" hint={pending ? 'opens beside this group' : undefined}>
+          <Section title="Hosts">
             <Rows rows={hosts} active={active?.key} />
           </Section>
         )}
@@ -784,7 +751,7 @@ function NewPane({
 
 /**
  * The screen of a pane or a tab that is still to be filled. `pending` is a
- * pane added to a group, `replaceTabId` a "New tab"; with neither, it is a
+ * pane added beside a tab, `replaceTabId` a "New tab"; with neither, it is a
  * pane that has no tabs.
  */
 export function EmptyPane({

@@ -88,6 +88,37 @@ describe('cross-window tab transfer', () => {
     expect(transfer.adoptTransferredTab(incoming, 'pane-test')).toBe(false);
   });
 
+  it('accepts a tab dropped beside a background tab on the shared strip', async () => {
+    vi.resetModules();
+    const { adoptTransferredTab } = await import('../../../client/src/tab-transfer.js');
+    const { useTabsStore, tabsInOrder } = await import('../../../client/src/state/tabs.js');
+    const state = useTabsStore.getState;
+    state().setGrouped(true);
+    const background = state().open({ kind: 'local' }, 'Local');
+    const front = state().open({ kind: 'ssh', target: 'front' }, 'Front');
+    const incoming = {
+      ...state().tabs.find((tab) => tab.profile !== null)!,
+      id: 'tab-from-window',
+      profile: { kind: 'ssh' as const, target: 'router' },
+      title: 'Router',
+      terminalId: 'live',
+    };
+    expect(adoptTransferredTab(incoming, state().activePaneId, background, 'before')).toBe(true);
+    const { root, tabs, groups, activeId } = state();
+    expect(tabsInOrder(root, tabs, groups).map((tab) => tab.id)).toEqual([incoming.id, background, front]);
+    expect(activeId).toBe(incoming.id);
+    expect(root).toMatchObject({ type: 'pane', activeTabId: incoming.id });
+    const second = { ...incoming, id: 'tab-left', terminalId: 'live-2' };
+    expect(adoptTransferredTab(second, state().activePaneId, background, { kind: 'side', direction: 'left' })).toBe(true);
+    expect(state().root).toMatchObject({
+      direction: 'horizontal', children: [{ activeTabId: second.id }, { activeTabId: background }],
+    });
+    state().activate(incoming.id);
+    expect(state().root).toEqual(root);
+    state().activate(background);
+    expect(state().stage).toMatchObject({ type: 'split', children: [{ id: second.id }, { id: background }] });
+  });
+
   it('joins a host monitor arriving from another window with the one already here', async () => {
     vi.resetModules();
     const transfer = await import('../../../client/src/tab-transfer.js');

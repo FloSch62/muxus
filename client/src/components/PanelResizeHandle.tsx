@@ -25,6 +25,7 @@ interface ResizeState {
 export function PanelResizeHandle({
   panelRef,
   edge,
+  inside = false,
   width,
   defaultWidth,
   minWidth,
@@ -35,6 +36,8 @@ export function PanelResizeHandle({
 }: {
   panelRef: RefObject<HTMLElement | null>;
   edge: 'left' | 'right';
+  /** Keep the hit area in the panel's gutter so it cannot intercept adjacent drops. */
+  inside?: boolean;
   width: number;
   defaultWidth: number;
   minWidth: number;
@@ -151,7 +154,7 @@ export function PanelResizeHandle({
       onLostPointerCapture={(event) => finishResize(event, false)}
       sx={{
         position: 'absolute',
-        [edge]: -4,
+        [edge]: inside ? 0 : -4,
         top: 0,
         bottom: 0,
         width: 8,

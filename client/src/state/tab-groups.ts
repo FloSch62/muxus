@@ -1,7 +1,7 @@
 import { isKeptTarget, type SessionProfile, type WorkspaceLayoutV1 } from '@muxus/shared';
-import { tabTitleHint } from '../tab-titles.js';
 import type { TerminalTab } from './tabs.js';
 import {
+  edgeShare,
   findPane,
   firstPane,
   panesInOrder,
@@ -11,13 +11,21 @@ import {
   type PaneDirection,
   type PaneLeaf,
   type PaneNode,
+  type SplitNode,
 } from './workspace-layout.js';
 
+/**
+ * One tab of the shared strip and the pane that shows it. The list holds every
+ * open tab in the strip's order, and the stage holds the slots of the tabs on
+ * screen. `key` and `focused` are both the tab's id; they differ only while a
+ * tab takes over the pane of the one it replaces.
+ */
 export interface TabGroup {
+  /** The id of the tab's slot on the stage. */
   key: string;
-  root: PaneNode;
+  root: PaneLeaf;
+  /** The tab the pane shows. */
   focused: string;
-  tabsOnly: boolean;
 }
 
 export type GroupLayout = 'columns' | 'rows' | 'grid' | 'left' | 'right';
@@ -56,65 +64,187 @@ export function groupKey(tab: TerminalTab): string {
   return JSON.stringify([host, kept.kind, kept.session ?? (kept.startNew ? tab.id : (kept.name ?? tab.id))]);
 }
 
+/** The entry of the tab a pane shows. */
 export function groupOf(groups: readonly TabGroup[], paneId: string) {
-  return groups.find((group) => findPane(group.root, paneId));
+  return groups.find((group) => group.root.id === paneId);
 }
 
-export function groupMembers(group: TabGroup, tabs: readonly TerminalTab[]): TerminalTab[] {
-  return orderedMembers(group, new Map(tabs.map((tab) => [tab.id, tab])));
+/** The tabs of the same host, or of the same Rex or tmux session, as `tab`. */
+export function groupMates(tab: TerminalTab, tabs: readonly TerminalTab[]): TerminalTab[] {
+  const key = groupKey(tab);
+  return tabs.filter((other) => groupKey(other) === key);
 }
 
-function orderedMembers(group: TabGroup, byId: ReadonlyMap<string, TerminalTab>): TerminalTab[] {
-  return panesInOrder(group.root)
-    .flatMap(({ activeTabId }) => byId.get(activeTabId ?? '') ?? [])
-    .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned));
+/** The strip order is independent of the split tree, including for hidden tabs. */
+function stripOrder(groups: readonly TabGroup[], tabs: readonly TerminalTab[]): TerminalTab[] {
+  const byId = new Map(tabs.map((tab) => [tab.id, tab]));
+  return groups.flatMap((group) => byId.get(group.focused) ?? []);
 }
 
+const pinnedFirst = (a: TerminalTab, b: TerminalTab) => Number(!!b.pinned) - Number(!!a.pinned);
+
+/** Project the free strip order into groups without changing the order we return to when headers are hidden. */
+function hostBuckets(groups: readonly TabGroup[], tabs: readonly TerminalTab[]): Map<string, TerminalTab[]> {
+  const buckets = Map.groupBy(stripOrder(groups, tabs), groupKey);
+  for (const list of buckets.values()) list.sort(pinnedFirst);
+  return buckets;
+}
+
+/** Every tab of the shared strip, in the order the strip shows them. */
+export function tabsInStrip(groups: readonly TabGroup[], tabs: readonly TerminalTab[], headers = false): TerminalTab[] {
+  return headers ? [...hostBuckets(groups, tabs).values()].flat() : stripOrder(groups, tabs).sort(pinnedFirst);
+}
+
+/** Move a tab freely in the flat strip. Under headers a move across hosts moves the whole group. */
+export function reorderStrip(
+  groups: TabGroup[],
+  tabs: readonly TerminalTab[],
+  headers: boolean,
+  tab: TerminalTab,
+  target: TerminalTab,
+  edge: 'before' | 'after',
+): TabGroup[] {
+  const key = groupKey(tab);
+  const across = headers && key !== groupKey(target);
+  if (!across && !!tab.pinned !== !!target.pinned) return groups;
+  const byId = new Map(groups.map((group) => [group.key, group]));
+  const move = <T>(items: T[], from: T, to: T) => {
+    const rest = items.filter((item) => item !== from);
+    rest.splice(rest.indexOf(to) + Number(edge === 'after'), 0, from);
+    return rest;
+  };
+  let ordered: TerminalTab[];
+  if (!headers) {
+    ordered = move(tabsInStrip(groups, tabs), tab, target);
+  } else {
+    const buckets = hostBuckets(groups, tabs);
+    const members = buckets.get(key)!;
+    if (across) {
+      // Only collect the group being moved. Other groups may have interleaved
+      // tabs in the flat strip, and even a no-op drop should leave them alone.
+      const keys = [...buckets.keys()];
+      const moved = move(keys, key, groupKey(target));
+      const index = moved.indexOf(key);
+      if (keys[index] === key) return groups;
+      const next = moved[index + 1];
+      ordered = stripOrder(groups, tabs).filter((item) => groupKey(item) !== key);
+      const at = next ? ordered.findIndex((item) => groupKey(item) === next) : ordered.length;
+      ordered.splice(at, 0, ...members);
+    } else {
+      // Reassign only this group's slots, preserving intervening tabs in the flat view.
+      const sorted = move(members, tab, target);
+      let next = 0;
+      ordered = stripOrder(groups, tabs).map((item) => groupKey(item) === key ? sorted[next++]! : item);
+    }
+  }
+  const result = ordered.map((item) => byId.get(item.id)!);
+  return result.every((item, index) => item === groups[index]) ? groups : result;
+}
+
+/** The tabs of one host, or of one Rex or tmux session, as the strip names them together. */
 export interface StripGroup {
-  group: TabGroup;
+  key: string;
   members: TerminalTab[];
+  /** The tab that stands for the group: the one in focus, else one on screen, else its first. */
+  front: TerminalTab;
+  /** Whether its panes are all that is on screen, share it with others, or are out of sight. */
   placement: 'single' | 'split' | 'background';
   expanded: boolean;
   color?: string;
 }
 
-/** Every group in the layout keeps its tabs out as focus moves between panes. */
 export function groupsInStrip(
   groups: readonly TabGroup[],
   stage: PaneNode | null,
   tabs: readonly TerminalTab[],
-  folded: ReadonlySet<string>,
+  expansion: ReadonlyMap<string, boolean>,
+  activeId: string | null,
+  labels?: ReadonlyMap<string, TabLabel>,
 ): StripGroup[] {
-  const byId = new Map(tabs.map((tab) => [tab.id, tab]));
-  const visible = new Set(stage && panesInOrder(stage).map((pane) => pane.id));
-  return groups.map((group) => {
-    const members = orderedMembers(group, byId);
-    const onScreen = visible.has(group.key);
+  const shown = new Set(stage && panesInOrder(stage).map((pane) => pane.id));
+  return [...hostBuckets(groups, tabs)].map(([key, members]) => {
+    const onScreen = members.filter((tab) => shown.has(tab.id));
+    const tiled = members.find((tab) => labels?.get(tab.id)?.tile);
     return {
-      group,
+      key,
       members,
-      placement: !onScreen ? 'background' : stage?.type === 'split' ? 'split' : 'single',
-      expanded: onScreen && (members.length === 1 || !folded.has(group.key)),
+      front: members.find((tab) => tab.id === activeId) ?? onScreen[0] ?? tiled ?? members[0]!,
+      placement: !onScreen.length ? 'background' : onScreen.length === shown.size ? 'single' : 'split',
+      expanded: members.length === 1 ? onScreen.length > 0 : (expansion.get(key) ?? (onScreen.length > 0 || !!tiled)),
       color: members.find((tab) => tab.color)?.color,
     };
   });
 }
 
-/** Include folded and background tabs in shortcut order. Keep duplicate numbers outside the clipped title. */
-export function ungroupedStrip(groups: readonly StripGroup[]) {
-  const tabs = groups.flatMap(({ members }) => members);
-  const byTitle = new Map<string, string[]>();
-  for (const tab of tabs) {
-    const title = tabTitleHint(tab);
-    const ids = byTitle.get(title);
-    if (ids) ids.push(tab.id);
-    else byTitle.set(title, [tab.id]);
+/** On a placement, gather the split in reading order at its destination.
+ * Ordinary tab reordering, resizing and switching views never run this. */
+export function gatherTabs(groups: TabGroup[], layout: SplitNode, moving?: string): TabGroup[] {
+  const members = panesInOrder(layout).map((pane) => pane.id);
+  const byId = new Map(groups.map((group) => [group.key, group]));
+  const ids = new Set(members);
+  const result: TabGroup[] = [];
+  let placed = false;
+  for (const group of groups) {
+    if (!ids.has(group.key)) result.push(group);
+    else if (!placed && group.key !== moving) {
+      result.push(...members.map((id) => byId.get(id)!));
+      placed = true;
+    }
   }
-  const suffixes = new Map<string, number>();
-  for (const ids of byTitle.values()) {
-    if (ids.length > 1) ids.forEach((id, index) => suffixes.set(id, index + 1));
+  return result.every((group, i) => group === groups[i]) ? groups : result;
+}
+
+/** Each tab belongs to at most one split, independently of its connection. */
+export function layoutOf(layouts: readonly SplitNode[], id: string) {
+  return layouts.find((root) => findPane(root, id));
+}
+
+/** Replace the edited layout and take moved tabs out of any other layout.
+ * The last remaining tab in a split becomes a standalone tab automatically. */
+export function editLayouts(layouts: readonly SplitNode[], next: PaneNode, previous?: PaneNode | null): SplitNode[] {
+  const members = new Set(panesInOrder(next).map((pane) => pane.id));
+  const result: SplitNode[] = [];
+  for (const root of layouts) {
+    if (root === previous) {
+      if (next.type === 'split') result.push(next);
+      continue;
+    }
+    const others = new Set(panesInOrder(root).map((pane) => pane.id).filter((id) => !members.has(id)));
+    const remaining = keepPanes(root, others);
+    if (remaining?.type === 'split') result.push(remaining);
   }
-  return { tabs, suffixes };
+  if (next.type === 'split' && !result.includes(next)) result.push(next);
+  return result;
+}
+
+export interface TabLabel {
+  /** The keyboard shortcut follows strip order. */
+  number: number;
+  tile?: { root: SplitNode; index: number; members: string[]; visible: boolean };
+  joinedLeft: boolean;
+  joinedRight: boolean;
+}
+
+/** One diagram per layout, with the corresponding pane highlighted on each tab. */
+export function tabLabels(ordered: readonly TerminalTab[], layouts: readonly SplitNode[], stage: PaneNode | null) {
+  const tiles = new Map<string, NonNullable<TabLabel['tile']>>();
+  layouts.forEach((root, index) => {
+    const members = panesInOrder(root).map((pane) => pane.id);
+    const tile = { root, index, members, visible: root === stage };
+    for (const id of members) tiles.set(id, tile);
+  });
+  const labels = new Map<string, TabLabel>();
+  ordered.forEach((tab, index) => {
+    const tile = tiles.get(tab.id);
+    const joined = (other?: TerminalTab) => !!tile && !!other && tiles.get(other.id) === tile;
+    labels.set(tab.id, {
+      number: index + 1,
+      tile,
+      joinedLeft: joined(ordered[index - 1]),
+      joinedRight: joined(ordered[index + 1]),
+    });
+  });
+  return labels;
 }
 
 let sequence = 0;
@@ -130,7 +260,8 @@ function pair(
   return { type: 'split', children: [a, b], direction, ratio, id };
 }
 
-export function arrangeGroup(root: PaneNode, active: string, mode: GroupLayout): PaneNode {
+/** The same panes in one of the ready-made layouts. `active` takes the main place where there is one. */
+export function arrangePanes(root: PaneNode, active: string, mode: GroupLayout): PaneNode {
   const leaves = panesInOrder(root);
   if (leaves.length < 2) return root;
   function build(nodes: PaneNode[], axis: 'horizontal' | 'vertical'): PaneNode {
@@ -150,7 +281,7 @@ export function arrangeGroup(root: PaneNode, active: string, mode: GroupLayout):
   return build(leaves, mode === 'rows' ? 'vertical' : 'horizontal');
 }
 
-export function previewSplit(root: PaneNode, paneId: string, direction: PaneDirection, leaf: PaneLeaf): PaneNode {
+export function previewSplit(root: PaneNode, paneId: string, direction: PaneDirection, leaf: PaneNode): PaneNode {
   return updatePane(root, paneId, (source) =>
     placesPaneFirst(direction)
       ? pair(leaf, source, splitAxis(direction))
@@ -158,11 +289,22 @@ export function previewSplit(root: PaneNode, paneId: string, direction: PaneDire
   );
 }
 
-/** Keep the existing split geometry for surviving members, dropping empty branches. */
-function project(root: PaneNode, ids: Set<string>, used: Set<string>): PaneNode | undefined {
+/** A pane along a whole side of what is on screen. It takes the room of one more column or row. */
+export function edgeSplit(root: PaneNode, direction: PaneDirection, leaf: PaneNode): PaneNode {
+  const share = edgeShare(root, direction);
+  return placesPaneFirst(direction)
+    ? pair(leaf, root, splitAxis(direction), share)
+    : pair(root, leaf, splitAxis(direction), 1 - share);
+}
+
+/**
+ * The panes of these tabs, with the split geometry they have. Branches left
+ * empty are dropped. `used` renames a split whose id is taken.
+ */
+export function keepPanes(root: PaneNode, ids: ReadonlySet<string>, used = new Set<string>()): PaneNode | undefined {
   if (root.type === 'pane') return root.activeTabId && ids.has(root.activeTabId) ? root : undefined;
-  const first = project(root.children[0], ids, used);
-  const second = project(root.children[1], ids, used);
+  const first = keepPanes(root.children[0], ids, used);
+  const second = keepPanes(root.children[1], ids, used);
   if (!first || !second) return first ?? second;
   const id = used.has(root.id) ? nextId() : root.id;
   used.add(id);
@@ -173,134 +315,132 @@ function project(root: PaneNode, ids: Set<string>, used: Set<string>): PaneNode 
 
 interface GroupOptions {
   previous?: readonly TabGroup[];
-  stage?: PaneNode | null;
-  activePaneId?: string;
+  layouts?: readonly SplitNode[];
   initialRoot?: PaneNode;
   focus?: WorkspaceLayoutV1['groupFocus'];
   split?: { source: string; direction: PaneDirection };
+  /** A pane fills the canvas for now. It stays so when a new tab takes that pane. */
+  zoomed?: boolean;
 }
 
-/** One leaf per tab. Switching groups never changes a tab's id or its mounted view. */
+/**
+ * Only an explicit split or placement joins a layout. A new tab opens on its
+ * own, leaving the other layouts intact until one of their tabs is selected.
+ */
 export function groupCanvas(tabs: TerminalTab[], activeId: string | null, options: GroupOptions = {}) {
   const { previous = [], initialRoot, focus, split } = options;
   // A session takes a new key once its server names it. A pane added to it follows.
-  const byId = new Map(tabs.map((tab) => [tab.id, tab]));
+  const given = new Map(tabs.map((tab) => [tab.id, tab]));
   tabs = tabs.map((tab) => {
-    const source = tab.newPane && byId.get(tab.newPane.source);
+    const source = tab.newPane && given.get(tab.newPane.source);
     const group = source && !source.newPane ? groupKey(source) : tab.newPane?.group;
     return tab.newPane && group !== tab.newPane.group ? { ...tab, newPane: { ...tab.newPane, group: group! } } : tab;
   });
-  const buckets = new Map<string, TerminalTab[]>();
-  for (const tab of tabs) {
-    const key = groupKey(tab);
-    const list = buckets.get(key) ?? [];
-    list.push(tab);
-    buckets.set(key, list);
+  const byId = new Map(tabs.map((tab) => [tab.id, tab]));
+
+  // Panes that exist keep their ids, so that no mounted view is torn down.
+  const prior = new Map(previous.map((group) => [group.focused, group]));
+  const saved = new Map<string, PaneLeaf>();
+  const reserved = new Map<string, string | null>();
+  for (const leaf of initialRoot ? panesInOrder(initialRoot) : []) {
+    reserved.set(leaf.id, leaf.activeTabId);
+    if (leaf.activeTabId) saved.set(leaf.activeTabId, leaf);
   }
-  const groups: TabGroup[] = [];
-  const reserved = new Map(initialRoot && panesInOrder(initialRoot).map((pane) => [pane.id, pane.activeTabId]));
-  const byTab = new Map<string, string>();
   const used = new Set<string>();
-  for (const [key, members] of buckets) {
-    const ids = new Set(members.map((tab) => tab.id));
-    const prior =
-      previous.find((item) => item.key === key) ??
-      previous.find((item) => ids.has(item.focused) && !buckets.has(item.key));
-    const saved = focus?.find((item) => ids.has(item.tabId));
-    const base = prior?.root ?? initialRoot;
-    let root = base && project(base, ids, used);
-    const previousFocus = prior && ids.has(prior.focused) ? prior.focused : undefined;
-    const focused =
-      activeId && ids.has(activeId)
-        ? activeId
-        : (saved?.tabId ?? previousFocus ?? (root && firstPane(root).activeTabId) ?? members[0]!.id);
-    let tabsOnly = saved?.tabsOnly ?? prior?.tabsOnly ?? false;
-    if (root) {
-      for (const leaf of panesInOrder(root)) {
-        used.add(leaf.id);
-        byTab.set(leaf.activeTabId!, leaf.id);
-      }
-    }
-    for (const tab of members) {
-      if (byTab.has(tab.id)) continue;
-      const occupied = reserved.has(tab.paneId) && reserved.get(tab.paneId) !== tab.id;
-      const id = occupied || used.has(tab.paneId) || (!initialRoot && previous.length) ? nextId() : tab.paneId;
-      used.add(id);
-      byTab.set(tab.id, id);
-      const leaf: PaneLeaf = { id, type: 'pane', activeTabId: tab.id };
-      if (!root) {
-        root = leaf;
-        continue;
-      }
-      const source = byTab.get(split?.source ?? prior?.focused ?? '');
-      if (split && source && findPane(root, source)) {
-        root = previewSplit(root, source, split.direction, leaf);
-        tabsOnly = false;
-      } else {
-        // Ordinary launches join the strip. A split is the explicit request for more space.
-        root = pair(root, leaf, 'horizontal');
-        tabsOnly = true;
-      }
-    }
-    groups.push({ key, root: root!, focused, tabsOnly: members.length > 1 && tabsOnly });
+  const leaves = new Map<string, PaneLeaf>();
+  for (const tab of tabs) {
+    const leaf = prior.get(tab.id)?.root ?? saved.get(tab.id);
+    if (!leaf || used.has(leaf.id)) continue;
+    used.add(leaf.id);
+    leaves.set(tab.id, leaf);
   }
-  if (previous.length) {
-    const order = new Map(previous.map((group, index) => [group.key, index]));
-    groups.sort((a, b) => (order.get(a.key) ?? groups.length) - (order.get(b.key) ?? groups.length));
+  for (const tab of tabs) {
+    if (leaves.has(tab.id)) continue;
+    const occupied = reserved.has(tab.paneId) && reserved.get(tab.paneId) !== tab.id;
+    const id = occupied || used.has(tab.paneId) || (!initialRoot && previous.length) ? nextId() : tab.paneId;
+    used.add(id);
+    leaves.set(tab.id, { id, type: 'pane', activeTabId: tab.id });
   }
+
+  // New standalone tabs append without cutting into an existing split.
+  const order = previous.flatMap((group) => byId.get(group.focused) ?? []);
+  order.push(...tabs.filter((tab) => !prior.has(tab.id)));
+  // A workspace saved before every tab had a pane of its own names one tab per
+  // host: the host's other tabs take its place in the order, and were in view
+  // with it unless it showed them one at a time.
+  const savedHost = (tab: TerminalTab) => {
+    const key = groupKey(tab);
+    return focus?.find((item) => {
+      const other = byId.get(item.tabId);
+      return !!other && groupKey(other) === key;
+    });
+  };
   if (focus) {
-    const order = new Map(focus.map((item, index) => [item.tabId, item.order ?? index]));
-    groups.sort((a, b) => (order.get(a.focused) ?? groups.length) - (order.get(b.focused) ?? groups.length));
-  }
-  const current = groups.find((group) => group.focused === activeId) ?? groups[0];
-  let stage = options.stage ?? null;
-  if (initialRoot) {
-    // Restore the workspace split tree using one representative leaf per visible
-    // group. Old workspaces have no hints, so keep all groups previously in view.
-    const representatives = new Map<string, TabGroup>();
-    for (const leaf of panesInOrder(initialRoot)) {
-      if (!leaf.activeTabId) continue;
-      const group = groups.find((item) => findPane(item.root, leaf.id));
-      if (!group || representatives.has(group.key)) continue;
-      if (focus && !focus.some((item) => item.visible && item.tabId === group.focused)) continue;
-      representatives.set(group.key, group);
-    }
-    const ids = new Set([...representatives.values()].map((item) => item.focused));
-    const tree = project(initialRoot, ids, used);
-    const toSlots = (node: PaneNode): PaneNode => {
-      if (node.type === 'pane') return slot(groups.find((item) => item.focused === node.activeTabId)!);
-      return { ...node, children: [toSlots(node.children[0]), toSlots(node.children[1])] };
+    const at = new Map(focus.map((item, index) => [item.tabId, item.order ?? index]));
+    const rank = (tab: TerminalTab) => {
+      const host = at.has(tab.id) ? undefined : savedHost(tab);
+      return at.get(tab.id) ?? (host && at.get(host.tabId)) ?? order.length;
     };
-    stage = tree ? toSlots(tree) : null;
+    order.sort((a, b) => rank(a) - rank(b));
   }
-  // An attaching session can replace a temporary identity with its server id.
-  for (const old of previous) {
-    if (!stage || groups.some((item) => item.key === old.key)) continue;
-    const successor = groups.find((item) => item.focused === old.focused);
-    if (successor && !findPane(stage, successor.key)) stage = updatePane(stage, old.key, () => slot(successor));
+  const groups: TabGroup[] = order.map((tab) => ({ key: tab.id, root: leaves.get(tab.id)!, focused: tab.id }));
+  const current = groups.find((group) => group.focused === activeId) ?? groups[0];
+
+  const openIds = new Set(byId.keys());
+  let layouts: SplitNode[] = [];
+  if (initialRoot) {
+    // Older workspaces stored a single visible layout. A workspace created
+    // with independent strips has one visible tab per pane.
+    const visible = new Set(tabs.filter((tab) => {
+      if (!saved.has(tab.id)) return false;
+      if (!focus) return true;
+      const own = focus.find((item) => item.tabId === tab.id);
+      if (own) return !!own.visible;
+      const host = savedHost(tab);
+      return !!host?.visible && !host.tabsOnly;
+    }).map((tab) => tab.id));
+    const envelope = focus && isLayoutBoundary(initialRoot);
+    for (const tree of envelope ? workspaceLayouts(initialRoot) : [initialRoot]) {
+      const kept = keepPanes(tree, envelope ? openIds : visible, used);
+      if (kept?.type === 'split') layouts.push(toSlots(kept));
+    }
+  } else {
+    // Replacing a chooser preserves the position it has now, including moves
+    // made since it was opened. Closing a tab only removes its own leaf.
+    const replacements = previous.filter((item) => item.key !== item.focused);
+    for (const layout of options.layouts ?? []) {
+      let tree: PaneNode = layout;
+      for (const item of replacements) tree = updatePane(tree, item.key, () => slot(item));
+      const kept = keepPanes(tree, openIds);
+      if (kept?.type === 'split') layouts.push(kept);
+    }
   }
-  stage = stage ? (project(stage, new Set(groups.map((group) => group.key)), new Set()) ?? null) : null;
-  if (current && (!stage || !findPane(stage, current.key))) {
-    const origin = previous.find((item) => item.focused === split?.source);
-    const active = options.activePaneId && groupOf(previous, options.activePaneId);
-    if (origin && stage && findPane(stage, origin.key)) {
-      stage = previewSplit(stage, origin.key, split!.direction, slot(current));
-    } else if (active && stage && findPane(stage, active.key)) {
-      stage = updatePane(stage, active.key, () => slot(current));
-    } else stage = slot(current);
+  if (current && split && openIds.has(split.source) && current.key !== split.source) {
+    const old = layoutOf(layouts, split.source);
+    const origin = old ?? slot(groups.find((item) => item.key === split.source)!);
+    const joined = previewSplit(origin, split.source, split.direction, slot(current));
+    layouts = editLayouts(layouts, joined, old);
   }
+  const stage = current ? layoutOf(layouts, current.key) ?? slot(current) : null;
   const root: PaneNode = stage ? composeGroups(groups, stage) : { type: 'pane', id: nextId(), activeTabId: null };
-  const activePaneId = byTab.get(current?.focused ?? '') ?? firstPane(root).id;
+  const activePaneId = current?.root.id ?? firstPane(root).id;
+  // The split tree is read in screen order. Restore the original tab list
+  // too, so duplicate names and session colours survive moving panes.
+  if (focus) {
+    const restored = focus.flatMap(({ tabId }) => byId.get(tabId) ?? []);
+    if (restored.length === tabs.length && new Set(restored).size === tabs.length) tabs = restored;
+  }
   return {
-    groups,
+    groups: split && stage?.type === 'split' ? gatherTabs(groups, stage, activeId ?? undefined) : groups,
+    layouts,
     stage,
     root,
     activeId: current?.focused ?? null,
     activePaneId,
-    zoomedPaneId: stage?.type === 'pane' && current?.tabsOnly ? activePaneId : null,
+    zoomedPaneId: options.zoomed && stage?.type === 'split' ? activePaneId : null,
     tiling: null,
     tabs: tabs.map((tab) => {
-      const paneId = byTab.get(tab.id)!;
+      const paneId = leaves.get(tab.id)!.id;
       return tab.paneId === paneId ? tab : { ...tab, paneId };
     }),
   };
@@ -309,18 +449,23 @@ export function groupCanvas(tabs: TerminalTab[], activeId: string | null, option
 export function workspaceGroupFocus(
   groups: readonly TabGroup[],
   stage: PaneNode | null,
+  tabs?: readonly TerminalTab[],
 ): WorkspaceLayoutV1['groupFocus'] {
-  return groups.map(({ key, focused, tabsOnly }, order) => ({
-    tabId: focused,
-    tabsOnly,
-    order,
-    visible: !!stage && !!findPane(stage, key),
+  // List entries in creation order. The explicit order is the user's strip
+  // order, which can differ from both creation order and screen position.
+  const positions = new Map(groups.map(({ focused }, index) => [focused, index]));
+  const ids = tabs ? tabs.map((tab) => tab.id) : [...positions.keys()];
+  return ids.map((tabId) => ({
+    tabId,
+    tabsOnly: false,
+    order: positions.get(tabId),
+    visible: !!stage && !!findPane(stage, tabId),
   }));
 }
 
 /**
- * Independent strips have no background groups. Keep the panes that were on
- * screen and fold the remaining tabs into an existing strip.
+ * With independent strips, no tab is out of sight without a pane. Keep the
+ * panes that were on screen and fold the remaining tabs into an existing strip.
  */
 export function independentStrips(
   canvas: Pick<ReturnType<typeof groupCanvas>, 'root' | 'tabs' | 'activePaneId' | 'zoomedPaneId'>,
@@ -331,6 +476,7 @@ export function independentStrips(
   const owner = new Map(tabs.filter((tab) => visible.has(tab.paneId)).map((tab) => [groupKey(tab), tab.paneId]));
   return {
     groups: null,
+    layouts: [],
     stage: null,
     root,
     activePaneId,
@@ -341,35 +487,54 @@ export function independentStrips(
   };
 }
 
-/** A balanced envelope keeps every group's tree in the existing workspace format. */
+/** The place on the stage of a tab's pane. */
 export function slot(group: TabGroup): PaneLeaf {
-  return { type: 'pane', id: group.key, activeTabId: group.key };
+  return { type: 'pane', id: group.focused, activeTabId: group.focused };
 }
 
-/** The outer tree positions targets. Each target supplies its own inner tree. */
-export function composeGroups(groups: readonly TabGroup[], stage: PaneNode, full = false): PaneNode {
-  const expand = (node: PaneNode): PaneNode => {
-    if (node.type === 'split') return { ...node, children: [expand(node.children[0]), expand(node.children[1])] };
-    const group = groups.find((item) => item.key === node.id)!;
-    if (!full && stage.type === 'split' && group.tabsOnly) {
-      return panesInOrder(group.root).find((leaf) => leaf.activeTabId === group.focused)!;
-    }
-    return group.root;
-  };
+/** The panes on screen: the stage, with each slot filled by the pane of its tab. */
+export function composeGroups(groups: readonly TabGroup[], stage: PaneNode): PaneNode {
+  const panes = new Map(groups.map((group) => [group.key, group.root]));
+  const expand = (node: PaneNode): PaneNode =>
+    node.type === 'split'
+      ? { ...node, children: [expand(node.children[0]), expand(node.children[1])] }
+      : panes.get(node.id)!;
   return expand(stage);
 }
 
-export function workspaceRoot(groups: readonly TabGroup[], fallback: PaneNode, stage?: PaneNode | null): PaneNode {
-  const roots = stage
-    ? [
-        composeGroups(groups, stage, true),
-        ...groups.filter((item) => !findPane(stage, item.key)).map((item) => item.root),
-      ]
-    : groups.map((item) => item.root);
+/** Turn a tree of pane ids into the tab ids used in a shared layout. */
+export function toSlots(node: SplitNode): SplitNode;
+export function toSlots(node: PaneNode): PaneNode;
+export function toSlots(node: PaneNode): PaneNode {
+  return node.type === 'pane'
+    ? { type: 'pane', id: node.activeTabId!, activeTabId: node.activeTabId }
+    : { ...node, children: [toSlots(node.children[0]), toSlots(node.children[1])] };
+}
+
+// The workspace format has a single root. Give the branches that combine
+// independent layouts their own id namespace so they never become real splits.
+const boundaryPrefix = 'tab-layouts-';
+const isLayoutBoundary = (node: PaneNode) => node.type === 'split' && node.id.startsWith(boundaryPrefix);
+
+function workspaceLayouts(node: PaneNode): PaneNode[] {
+  return node.type === 'split' && isLayoutBoundary(node) ? node.children.flatMap(workspaceLayouts) : [node];
+}
+
+export function workspaceRoot(
+  groups: readonly TabGroup[],
+  fallback: PaneNode,
+  stage?: PaneNode | null,
+  layouts: readonly SplitNode[] = stage?.type === 'split' ? [stage] : [],
+): PaneNode {
+  const tiled = new Set(layouts.flatMap((layout) => panesInOrder(layout).map((leaf) => leaf.id)));
+  const roots: PaneNode[] = [
+    ...layouts.map((layout) => composeGroups(groups, layout)),
+    ...groups.filter((item) => !tiled.has(item.key)).map((item) => item.root),
+  ];
   const join = (start: number, end: number): PaneNode => {
     if (end - start === 1) return roots[start]!;
     const mid = Math.floor((start + end) / 2);
-    return pair(join(start, mid), join(mid, end), 'horizontal', 0.5, 'groups-' + start + '-' + end);
+    return pair(join(start, mid), join(mid, end), 'horizontal', 0.5, boundaryPrefix + start + '-' + end);
   };
   return roots.length ? join(0, roots.length) : fallback;
 }

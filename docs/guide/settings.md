@@ -36,7 +36,7 @@ requires **Save**. SSH keepalive changes apply to new connections.
 | --- | --- |
 | **Use one tab strip for all panes** | One row of tabs. Choose [Show tab groups](tabs-and-panes.md#comparing-hosts) to group by host or session. Turn the setting off for independent strips. |
 | **New splits continue the current session** | Open another session on the same host. Serial consoles always ask. |
-| **Show tab numbers** | Hold ++alt++ (++cmd++ on macOS) to see them. Choose **Always** to keep them visible. |
+| **Show tab numbers** | Hold ++alt++ (++cmd++ on macOS) to see the tab shortcuts or choose **Always**. |
 | **Show program status on tabs** | Programs can [signal progress or request input](tabs-and-panes.md#program-status). |
 | **Dim inactive panes** and **Outline the focused pane** | Both off. Dimming starts at 15% and keeps multi-exec panes visible. |
 

@@ -5,6 +5,8 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
+  useState,
+  type DragEvent as ReactDragEvent,
   type PointerEvent as ReactPointerEvent,
   type RefObject,
 } from 'react';
@@ -24,8 +26,14 @@ import {
   type PaneNode,
   type TerminalTab,
 } from '../state/tabs.js';
+import { activeTabTransfer, endTabDrag, readTabTransfer } from '../tab-drag.js';
+import { tabLabels, type TabLabel } from '../state/tab-groups.js';
+import { aimCanvasDrop, canvasDrag, dropOnCanvas, endRailDrag, type CanvasAim } from '../canvas-drop.js';
+import { useAllManagedHosts } from '../components/sidebar/useAllManagedHosts.js';
 import { tabTitle } from '../tab-titles.js';
 import {
+  dropZoneAt,
+  findPane,
   flattenPaneLayout,
   updateSplitRatio,
   type LayoutRect,
@@ -45,6 +53,7 @@ import { EmptyPane } from '../components/EmptyPane.js';
 import { PaneHeading } from '../components/GroupControls.js';
 import { ToolPane } from '../components/ToolPane.js';
 import { TabStrip } from '../components/TabStrip.js';
+import { tabLinksSx } from '../components/tab-style.js';
 import { TerminalView, useDefaultTerminalBackground } from '../components/TerminalView.js';
 import { RemoteDesktopView } from '../components/RemoteDesktopView.js';
 import { ManagementView } from '../components/ManagementView.js';
@@ -97,6 +106,7 @@ export function AppShell({
       sx={{ height: '100%', display: 'flex', flexDirection: 'column', bgcolor: 'sidebar' }}
     >
       <CommandLineLaunchHandler />
+      <PaneExitDrop />
       <TopBar />
       {focusMode || commandBarAtBottom ? null : <ActionBar position="top" />}
       {/* Positioned, so the sidebar's file browser can spread over the panes. */}
@@ -128,6 +138,64 @@ export function AppShell({
       </Box>
       {focusMode || !commandBarAtBottom ? null : <ActionBar position="bottom" />}
       {focusMode ? null : <StatusBar />}
+    </Box>
+  );
+}
+
+/** Dropping a heading outside the layout removes that pane but keeps its tab. */
+function PaneExitDrop() {
+  const hint = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const badge = hint.current!;
+    let heading: string | undefined;
+    const start = (event: DragEvent) => {
+      heading = (event.target as Element).closest<HTMLElement>('[data-muxus-pane-heading]')?.dataset.muxusPaneHeading;
+    };
+    const outside = (event: DragEvent) => {
+      if (!heading || (event.target as Element).closest('[data-muxus-canvas], [role="tablist"]')) return;
+      const local = activeTabTransfer();
+      return local?.tabId === heading ? local : undefined;
+    };
+    const hide = () => { badge.style.display = 'none'; };
+    const over = (event: DragEvent) => {
+      if (!heading) return;
+      if (!event.dataTransfer || !outside(event)) return hide();
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'move';
+      badge.style.display = 'block';
+      badge.style.left = Math.max(4, Math.min(event.clientX + 14, window.innerWidth - badge.offsetWidth - 4)) + 'px';
+      badge.style.top = (event.clientY < 48 ? event.clientY + 18 : event.clientY - 42) + 'px';
+    };
+    const leave = (event: DragEvent) => { if (!event.relatedTarget) hide(); };
+    const end = () => { heading = undefined; hide(); };
+    const drop = (event: DragEvent) => {
+      const local = outside(event);
+      end();
+      if (!local || !event.dataTransfer || readTabTransfer(event.dataTransfer) !== local.transferId) return;
+      event.preventDefault();
+      useTabsStore.getState().separateTab(local.tabId);
+      endTabDrag(local.transferId);
+      void import('../tab-transfer.js').then((module) => module.finishLocalTabTransfer(local.transferId));
+    };
+    window.addEventListener('dragstart', start, true);
+    window.addEventListener('dragover', over, true);
+    window.addEventListener('dragleave', leave, true);
+    window.addEventListener('drop', drop, true);
+    window.addEventListener('dragend', end, true);
+    return () => {
+      window.removeEventListener('dragstart', start, true);
+      window.removeEventListener('dragover', over, true);
+      window.removeEventListener('dragleave', leave, true);
+      window.removeEventListener('drop', drop, true);
+      window.removeEventListener('dragend', end, true);
+    };
+  }, []);
+  return (
+    <Box ref={hint} sx={{
+      display: 'none', position: 'fixed', pointerEvents: 'none', zIndex: 'tooltip', px: 1.25, py: 0.75,
+      fontSize: 13, fontWeight: 550, color: 'primary.contrastText', bgcolor: 'primary.main', borderRadius: '6px', boxShadow: 3,
+    }}>
+      Remove from split · Keep tab open
     </Box>
   );
 }
@@ -170,6 +238,9 @@ function PaneCanvas({
   const multiExecTargetIds = useMultiExecStore((state) => state.selectedIds);
   const { panes, dividers } = useMemo(() => flattenPaneLayout(root), [root]);
   const groups = useTabsStore((state) => state.groups);
+  const headers = useTabsStore((state) => state.groupHeaders);
+  const layouts = useTabsStore((state) => state.layouts);
+  const stage = useTabsStore((state) => state.stage);
   const grouped = !!groups;
   const showHeading = grouped && panes.length > 1 && !zoomedPaneId;
   const headerHeight = grouped ? (showHeading ? 30 : 0) : layout.tabStripHeight;
@@ -186,9 +257,9 @@ function PaneCanvas({
     paneIds.add(activePaneId);
     return paneIds;
   }, [activePaneId, multiExecTargetIds, panes]);
-  const tabNumberById = useMemo(
-    () => new Map(tabsInOrder(root, tabs, groups).map((tab, index) => [tab.id, index + 1])),
-    [root, tabs, groups],
+  const labels = useMemo(
+    () => tabLabels(tabsInOrder(root, tabs, groups, headers), layouts, stage),
+    [root, tabs, groups, headers, layouts, stage],
   );
 
   /** Position every box from a pane tree — the live one, or a drag preview. */
@@ -233,19 +304,107 @@ function PaneCanvas({
   }, [applyLayout, root, tabs]);
   const outlineHighlighted = activePaneBorder && panes.length > 1 && !zoomedPaneId;
 
+  // Whatever is dragged over the canvas lands by one set of rules: a side of a
+  // pane, the pane's own place, or a side of the whole window. The place is
+  // drawn as the room it would take.
+  const [aim, setAim] = useState<CanvasAim | null>(null);
+  const allHosts = useAllManagedHosts();
+  const allHostsRef = useRef(allHosts);
+  allHostsRef.current = allHosts;
+  const aimAt = (event: ReactDragEvent<HTMLElement>) => {
+    const container = containerRef.current;
+    const drag = canvasDrag(event.dataTransfer);
+    // A strip takes what is dropped on it by its own rules.
+    if (!container || !drag || (event.target as HTMLElement).closest('[role="tablist"]')) return undefined;
+    const box = container.getBoundingClientRect();
+    if (box.width <= 0 || box.height <= 0) return undefined;
+    // A pane that fills the canvas is all there is to drop on.
+    const shown = (zoomedPaneId && findPane(root, zoomedPaneId)) || root;
+    // Keep a narrow band at the very top for a full-width row. The rest of a
+    // heading is a large swap target, even on panes along the canvas border.
+    const heading = (drag.kind === 'tab' || drag.kind === 'external') && event.clientY - box.top > sheet.gap
+      ? (event.target as HTMLElement).closest<HTMLElement>('[data-muxus-pane-heading]')?.dataset.paneId
+      : undefined;
+    const zone = dropZoneAt(
+      shown,
+      (event.clientX - box.left) / box.width,
+      (event.clientY - box.top) / box.height,
+      grouped ? { x: EDGE_BAND / box.width, y: EDGE_BAND / box.height } : undefined,
+      heading,
+    );
+    const found = aimCanvasDrop(drag, zone);
+    return found && { drag, aim: found };
+  };
+  const aiming = !!aim;
+  useEffect(() => {
+    if (!aiming) return undefined;
+    // A drag that ends anywhere else leaves no highlight behind.
+    const clear = () => setAim(null);
+    window.addEventListener('dragend', clear, true);
+    window.addEventListener('drop', clear, true);
+    return () => {
+      window.removeEventListener('dragend', clear, true);
+      window.removeEventListener('drop', clear, true);
+    };
+  }, [aiming]);
+
   return (
-    <Box className={`muxus-tab-numbers-${tabNumberVisibility}`}
-      sx={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-      {grouped && tabs.length > 0 && !hideChrome && <TabStrip paneId={activePaneId}
-        tabNumberById={tabNumberById} focused zoomed={!!zoomedPaneId} />}
-      <Box ref={containerRef} sx={{ flex: 1, minHeight: 0, position: 'relative', overflow: 'hidden' }}>
+    <Box
+      className={`muxus-tab-numbers-${tabNumberVisibility}`}
+      sx={{
+        width: '100%',
+        height: '100%',
+        display: 'flex',
+        flexDirection: 'column',
+        overflow: 'hidden',
+        ...tabLinksSx(labels),
+      }}
+    >
+      {grouped && tabs.length > 0 && !hideChrome && (
+        <TabStrip paneId={activePaneId} labels={labels} focused zoomed={!!zoomedPaneId} />
+      )}
+      <Box
+        ref={containerRef}
+        data-muxus-canvas=""
+        sx={{ flex: 1, minHeight: 0, position: 'relative', overflow: 'hidden' }}
+        // Ahead of what the panes show: a terminal has drag handlers of its own.
+        onDragOverCapture={(event) => {
+          const found = aimAt(event);
+          if (!found) {
+            setAim(null);
+            return;
+          }
+          event.preventDefault();
+          event.stopPropagation();
+          event.dataTransfer.dropEffect = found.aim.effect;
+          setAim((current) => (current && sameAim(current, found.aim) ? current : found.aim));
+        }}
+        onDragLeave={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setAim(null);
+        }}
+        onDropCapture={(event) => {
+          const found = aimAt(event);
+          setAim(null);
+          if (!found) return;
+          const { drag } = found;
+          // A tab's payload is readable only now: make sure it is the tab that was aimed.
+          if (drag.kind === 'tab' && readTabTransfer(event.dataTransfer) !== drag.transferId) return;
+          event.preventDefault();
+          event.stopPropagation();
+          dropOnCanvas(drag, found.aim.zone, allHostsRef.current);
+          if (drag.kind === 'rail') endRailDrag();
+          if (drag.kind !== 'tab') return;
+          endTabDrag(drag.transferId);
+          void import('../tab-transfer.js').then((module) => module.finishLocalTabTransfer(drag.transferId));
+        }}
+      >
       {panes.map(({ pane }) => (
         <PaneChrome
           key={pane.id}
           pane={pane}
           grouped={grouped}
           heading={showHeading ? tabs.find((tab) => tab.id === pane.activeTabId) : undefined}
-          tabNumberById={tabNumberById}
+          labels={labels}
           empty={!occupiedPaneIds.has(pane.id)}
           focused={pane.id === activePaneId}
           outlined={outlineHighlighted && highlightedPaneIds.has(pane.id)}
@@ -267,6 +426,7 @@ function PaneCanvas({
         return (
           <Box
             key={tab.id}
+            id={`tab-panel-${tab.id}`}
             ref={(element: HTMLDivElement | null) => registerBox(tabRefs.current, tab.id, element)}
             data-pane-id={tab.paneId}
             data-pane-focused={tab.paneId === activePaneId ? 'true' : 'false'}
@@ -359,6 +519,46 @@ function PaneCanvas({
           </Box>
         );
       })}
+      {aim && (
+        <Box
+          aria-hidden
+          data-muxus-drop={aim.zone.kind === 'center' ? 'center' : aim.zone.direction}
+          data-muxus-drop-kind={aim.zone.kind}
+          style={boxStyle(aim.zone.rect, gutterInsets(aim.zone.rect))}
+          sx={(theme) => ({
+            position: 'absolute',
+            zIndex: 8,
+            pointerEvents: 'none',
+            boxSizing: 'border-box',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            // The sheet that lands here, drawn where it will be.
+            borderRadius: `${sheet.radius}px`,
+            border: `1px solid ${alpha(theme.palette.primary.main, 0.55)}`,
+            bgcolor: alpha(theme.palette.primary.main, 0.14),
+            transition: 'left 90ms, top 90ms, width 90ms, height 90ms',
+            '@media (prefers-reduced-motion: reduce)': { transition: 'none' },
+          })}
+        >
+          {aim.label && (
+            <Box
+              sx={(theme) => ({
+                px: 1.25,
+                py: 0.5,
+                borderRadius: '999px',
+                fontSize: 12.5,
+                fontWeight: 500,
+                whiteSpace: 'nowrap',
+                color: theme.palette.primary.contrastText,
+                bgcolor: theme.palette.primary.main,
+              })}
+            >
+              {aim.label}
+            </Box>
+          )}
+        </Box>
+      )}
       {!zoomedPaneId &&
         dividers.map((divider) => (
           <SplitDivider
@@ -399,6 +599,8 @@ const FULL_RECT: LayoutRect = { x: 0, y: 0, width: 1, height: 1 };
 /** Each of two panes gives half the gap between their sheets. */
 const HALF_GAP = sheet.gap / 2;
 const EDGE_EPSILON = 1e-6;
+/** How near the canvas's border a drop means that side of the whole window, in pixels. */
+const EDGE_BAND = 28;
 
 /** The gap a pane leaves toward its neighbors; none toward the canvas's own edge. */
 function gutterInsets(rect: LayoutRect): Insets {
@@ -424,6 +626,24 @@ function offsetLength(fraction: number, pixels: number): string {
   return pixels ? `calc(${percent} ${pixels < 0 ? '-' : '+'} ${Math.abs(pixels)}px)` : percent;
 }
 
+/** A share of the canvas, inset by pixels, as the styles that place a box there. */
+function boxStyle(rect: LayoutRect, insets: Insets) {
+  return {
+    left: offsetLength(rect.x, insets.left),
+    top: offsetLength(rect.y, insets.top),
+    width: offsetLength(rect.width, -(insets.left + insets.right)),
+    height: offsetLength(rect.height, -(insets.top + insets.bottom)),
+  };
+}
+
+function sameRect(a: LayoutRect, b: LayoutRect): boolean {
+  return a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
+}
+
+function sameAim(a: CanvasAim, b: CanvasAim): boolean {
+  return a.zone.kind === b.zone.kind && a.label === b.label && sameRect(a.zone.rect, b.zone.rect);
+}
+
 /** Place a box on the canvas, inset by pixels; a zoomed pane fills the canvas instead. */
 function positionBox(
   element: HTMLElement,
@@ -431,13 +651,8 @@ function positionBox(
   zoomed: boolean,
   insets: Insets,
 ): void {
-  const style = element.style;
-  const box = zoomed ? FULL_RECT : rect;
-  style.left = offsetLength(box.x, insets.left);
-  style.top = offsetLength(box.y, insets.top);
-  style.width = offsetLength(box.width, -(insets.left + insets.right));
-  style.height = offsetLength(box.height, -(insets.top + insets.bottom));
-  style.zIndex = zoomed ? '6' : '';
+  Object.assign(element.style, boxStyle(zoomed ? FULL_RECT : rect, insets));
+  element.style.zIndex = zoomed ? '6' : '';
 }
 
 function positionDivider(
@@ -464,7 +679,7 @@ function PaneChrome({
   grouped,
   heading,
   pane,
-  tabNumberById,
+  labels,
   empty,
   focused,
   outlined,
@@ -477,7 +692,7 @@ function PaneChrome({
   pane: PaneLeaf;
   grouped: boolean;
   heading: TerminalTab | undefined;
-  tabNumberById: ReadonlyMap<string, number>;
+  labels: ReadonlyMap<string, TabLabel>;
   empty: boolean;
   focused: boolean;
   /** Drawn with the accent outline that marks the panes input goes to. */
@@ -549,10 +764,10 @@ function PaneChrome({
               }),
         }}
       >
-        {hideChrome ? null : grouped ? (heading && <PaneHeading tab={heading} />) : (
+        {hideChrome ? null : grouped ? (heading && <PaneHeading tab={heading} label={labels.get(heading.id)!} />) : (
           <TabStrip
             paneId={pane.id}
-            tabNumberById={tabNumberById}
+            labels={labels}
             focused={focused}
             zoomed={zoomed}
           />

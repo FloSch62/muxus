@@ -3,6 +3,8 @@ import {
   containsPane,
   equalizeSplits,
   flattenPaneLayout,
+  halfRect,
+  nearestEdge,
   neighborPaneId,
   panesInOrder,
   parentSplit,
@@ -381,5 +383,25 @@ describe('workspace serialization', () => {
       '{"version":1,"root":{"id":"pane","type":"pane","tabs":[]},"activePaneId":"pane"}',
     );
     expect(restoreWorkspace(serializeWorkspace(pane, [], 'pane'))?.tiling).toBeNull();
+  });
+});
+
+describe('where a dropped tab lands', () => {
+  const wide = { x: 0.5, y: 0, width: 0.5, height: 0.25 };
+
+  it('takes the side the pointer is nearest to, in the proportions of the box', () => {
+    expect(nearestEdge(wide, 0.52, 0.12)).toBe('left');
+    expect(nearestEdge(wide, 0.98, 0.12)).toBe('right');
+    // Near the top in pixels would also be near the left of a wide box; shares decide.
+    expect(nearestEdge(wide, 0.75, 0.02)).toBe('up');
+    expect(nearestEdge(wide, 0.75, 0.24)).toBe('down');
+    expect(nearestEdge({ x: 0, y: 0, width: 0, height: 0 }, 0.3, 0.3)).toBe('right');
+  });
+
+  it('gives the new pane the half on that side', () => {
+    expect(halfRect(wide, 'left')).toEqual({ x: 0.5, y: 0, width: 0.25, height: 0.25 });
+    expect(halfRect(wide, 'right')).toEqual({ x: 0.75, y: 0, width: 0.25, height: 0.25 });
+    expect(halfRect(wide, 'up')).toEqual({ x: 0.5, y: 0, width: 0.5, height: 0.125 });
+    expect(halfRect(wide, 'down')).toEqual({ x: 0.5, y: 0.125, width: 0.5, height: 0.125 });
   });
 });
