@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import os from 'node:os';
 import pty from 'node-pty';
 import { environmentArgv, type LocalProfile } from '@muxus/shared';
+import { TERMINAL_DEFAULTS } from '../terminal-environment.js';
 import { shellIntegration } from './shell-integration.js';
 
 export const DEFAULT_TERM = 'xterm-256color';
@@ -26,14 +27,11 @@ export interface LocalPty {
 
 /** The environment of a program running in a terminal Muxus owns. */
 export function ptyEnvironment(): Record<string, string | undefined> {
-  const env: Record<string, string | undefined> = {};
+  const env: Record<string, string | undefined> = { ...TERMINAL_DEFAULTS };
   for (const [key, value] of Object.entries(process.env)) {
     if (!HOST_TERMINAL_ENV.test(key)) env[key] = value;
   }
   env.TERM = DEFAULT_TERM;
-  // Muxus renders 24-bit color; advertise it independently of terminfo.
-  env.COLORTERM = 'truecolor';
-  env.TERM_PROGRAM = 'muxus';
   return env;
 }
 

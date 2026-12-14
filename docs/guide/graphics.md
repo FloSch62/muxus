@@ -36,6 +36,33 @@ terminal-buffer-aware canvas layer.
 Images scroll with the buffer, survive resizes, and are dropped when their lines leave the
 scrollback.
 
+## Inline previews in full-screen programs
+
+Programs can move a kitty image while you scroll by removing its placement (`d=i`)
+and placing it again (`a=p`). Muxus keeps the image data for that move. When the
+program sends a shorter preview at the edge of the screen, the exposed rows show
+the text underneath.
+
+Start the program with its usual command. New local shells and integrated SSH
+shells advertise `TERM_PROGRAM=muxus-kitty` so programs that check for kitty can
+enable previews. Rex keeps its own terminal name. Muxus also defaults
+`PI_IMAGE_PROTOCOL` to `kitty` and `PI_HYPERLINKS` to `1` in the shells it starts
+locally, over SSH and in native tmux tabs. You can override these settings in
+your shell startup file. Reattaching to a running shell leaves its settings alone.
+
+Some programs disable images when they detect tmux. First try the program's
+kitty graphics option. In a [tmux tab](tmux.md#what-is-different-in-a-tmux-tab)
+opened directly by Muxus, you can also try this for a single invocation,
+replacing `your-command` with the program name.
+
+```bash
+env -u TMUX -u TMUX_PANE TERM_PROGRAM=muxus-kitty your-command
+```
+
+This hides tmux from the program and its children, which can affect commands
+that need to find the current pane. Keep it out of your shell startup files.
+After reattaching, the program may need to redraw its previews.
+
 ## Limits
 
 A single kitty transmission is capped at **64 MiB**. Each terminal keeps a bounded image

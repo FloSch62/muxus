@@ -9,6 +9,7 @@ import {
   type SshTransport,
 } from './engine.js';
 import { SHELL_CWD_REPORT, ZSHENV, ZSHRC } from '../local/shell-integration.js';
+import { TERMINAL_DEFAULTS } from '../terminal-environment.js';
 
 const SHELL_PROBE = `command printf '\\n__MUXUS_SHELL__=%s\\n__MUXUS_ZDOTDIR__=%s\\n__MUXUS_HOME__=%s\\n' "\${SHELL-}" "\${ZDOTDIR-}" "\${HOME-}"`;
 const PROBE_TIMEOUT_MS = 5_000;
@@ -171,7 +172,7 @@ async function tryOpenIntegratedRemoteShell(
     if (!shell) return undefined;
     const sftp = await getSftp();
     const root = await installIntegration(sftp, shell);
-    return await transport.exec(remoteShellCommand(shell, root, cwd, options.env?.COLORTERM), options);
+    return await transport.exec(remoteShellCommand(shell, root, cwd, options.env), options);
   } catch {
     return undefined;
   }
@@ -191,23 +192,30 @@ export function parseShellProbe(output: string): SupportedShell | undefined {
 /**
  * The exec command for an integrated shell. `cwd` is the directory a
  * reconnecting tab was last in; the startup files change into it.
- * `colorterm` is the COLORTERM the session asked for, exported here too
- * because most servers' AcceptEnv drops it from the env request.
+ * Most servers drop the terminal environment requests. Export only the
+ * terminal settings here, never arbitrary SendEnv or SetEnv entries.
  */
 export function remoteShellCommand(
   shell: SupportedShell,
   root: string,
   cwd?: string,
-  colorterm?: string,
+  env?: Readonly<Record<string, string>>,
 ): string {
   const executable = quoteShellWord(shell.path);
   const restoreCwd =
     cwd?.startsWith('/') && !cwd.includes('\0')
       ? `export MUXUS_RESTORE_CWD=${quoteShellWord(cwd)}; `
       : '';
-  const color =
-    colorterm && !colorterm.includes('\0') ? `export COLORTERM=${quoteShellWord(colorterm)}; ` : '';
-  const exports = restoreCwd + color;
+  let exports = restoreCwd;
+  for (const [name, fallback] of Object.entries(TERMINAL_DEFAULTS)) {
+    const value = env?.[name];
+    if (value === undefined || value.includes('\0')) continue;
+    // Keep an existing setting on the host when supplying a default.
+    // Explicit overrides from the SSH config are passed through verbatim.
+    const quoted = quoteShellWord(value);
+    const assignment = value === fallback ? `\${${name}-${quoted}}` : quoted;
+    exports += `export ${name}=${assignment}; `;
+  }
   if (shell.kind === 'bash') {
     return `${exports}exec ${executable} --noprofile --rcfile ${quoteShellWord(path.posix.join(root, 'bash-init.bash'))} -i`;
   }

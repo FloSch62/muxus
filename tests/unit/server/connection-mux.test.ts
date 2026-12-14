@@ -14,6 +14,7 @@ const tmp = mkdtempSync(path.join(os.tmpdir(), 'muxus-mux-'));
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
 
 const PASSWORD = 'secret';
+const TERMINAL_ENV = ['COLORTERM=truecolor', 'TERM_PROGRAM=muxus-kitty', 'PI_IMAGE_PROTOCOL=kitty', 'PI_HYPERLINKS=1'];
 
 // One host key for every fake server in the suite; generating RSA keys is the
 // slow part of setup.
@@ -658,7 +659,7 @@ describe('SSH connection multiplexing', () => {
     expect(started.stats.shells).toBe(1);
   }, 15_000);
 
-  it('advertises 24-bit color to terminals unless ssh config says otherwise', async () => {
+  it('advertises the terminal capabilities unless SSH config says otherwise', async () => {
     const started = await startServer();
     server = started.server;
     const configFile = path.join(tmp, `ssh_config-colorterm-${knownHostsCounter}`);
@@ -673,7 +674,7 @@ describe('SSH connection multiplexing', () => {
         '  HostName 127.0.0.1',
         '  User tester',
         `  Port ${started.port}`,
-        '  SetEnv COLORTERM=24bit',
+        '  SetEnv COLORTERM=24bit TERM_PROGRAM=custom PI_IMAGE_PROTOCOL=none PI_HYPERLINKS=0',
       ].join('\n'),
     );
     manager = makeManager(configFile);
@@ -693,7 +694,10 @@ describe('SSH connection multiplexing', () => {
       'xterm-256color',
     );
 
-    expect(started.stats.env).toEqual(['COLORTERM=truecolor', 'COLORTERM=24bit']);
+    expect(started.stats.env).toEqual([
+      ...TERMINAL_ENV,
+      'COLORTERM=24bit', 'TERM_PROGRAM=custom', 'PI_IMAGE_PROTOCOL=none', 'PI_HYPERLINKS=0',
+    ]);
   }, 15_000);
 
   it('preserves env requests for existing disable-SFTP hosts', async () => {
@@ -724,8 +728,8 @@ describe('SSH connection multiplexing', () => {
 
     expect(shell.lease.connection.sftpAvailable).toBe(false);
     expect(started.stats).toMatchObject({
-      envRequests: 2,
-      env: ['COLORTERM=truecolor', 'MUXUS_TEST=from-config'],
+      envRequests: TERMINAL_ENV.length + 1,
+      env: [...TERMINAL_ENV, 'MUXUS_TEST=from-config'],
       execs: 0,
       ptyRequests: 1,
       sftpRequests: 0,
@@ -924,6 +928,6 @@ describe('SSH connection multiplexing', () => {
 
     expect(consoleShell.lease.connection.id).not.toBe(legacy.lease.connection.id);
     expect(started.stats.connections).toBe(2);
-    expect(started.stats.env).toEqual(['COLORTERM=truecolor', 'MUXUS_TEST=from-config']);
+    expect(started.stats.env).toEqual([...TERMINAL_ENV, 'MUXUS_TEST=from-config']);
   }, 15_000);
 });
