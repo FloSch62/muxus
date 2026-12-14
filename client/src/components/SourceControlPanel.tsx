@@ -2,7 +2,6 @@ import {
   memo,
   useCallback,
   useEffect,
-  useMemo,
   useRef,
   useState,
   type MouseEvent,
@@ -51,10 +50,10 @@ import {
   type SourceControlAction,
   type SourceControlStatusResponse,
 } from '@muxus/shared';
-import { useAppInfo, useSavedHostProfiles, useSshConfig } from '../api/queries.js';
-import { fetchSourceControlCommit, fetchSourceControlStatus } from '../api/source-control.js';
+import { fetchSourceControlCommit } from '../api/source-control.js';
 import { copyToClipboard } from '../clipboard.js';
-import { sourceControlHostFor, useSetHostSourceControl } from './source-control-hosts.js';
+import { useSetHostSourceControl } from './source-control-hosts.js';
+import { sourceControlQuery, useSourceControlScope } from './source-control-status.js';
 import {
   canDiff,
   canDiscard,
@@ -73,12 +72,10 @@ import {
   changeLetter,
   commitAge,
   commitDiff,
+  lineTotals,
   operationLabel,
   preferredRemote,
-  scopeEnabled,
   repositoryFilePath,
-  followedSessionId,
-  sessionScope,
   splitChangePath,
   workingDiff,
   type DiffRequest,
@@ -98,7 +95,7 @@ import {
 } from './source-control-actions.js';
 import { SourceControlIcon } from './source-control-icon.js';
 import { PanelHeader } from './sidebar/PanelHeader.js';
-import { treeLabelSx, treeRowSx } from './sidebar/tree-row-style.js';
+import { TREE_ROW_HEIGHT, treeLabelSx, treeRowSx } from './sidebar/tree-row-style.js';
 
 /**
  * Sections that start folded, by the last part of their key. Commits and
@@ -138,66 +135,18 @@ const NO_ROW_ACTIONS: readonly RowAction[] = [];
 const NO_MENU_ITEMS: readonly PanelMenuItem[] = [];
 const NO_NOTICE_ACTIONS: readonly { label: string; run: () => void }[] = [];
 
-/** The window's focus starts a reading at once, and the interval only runs while it has it. */
-function useWindowFocus(): boolean {
-  const [focused, setFocused] = useState(() => document.hasFocus());
-  useEffect(() => {
-    const on = () => setFocused(true);
-    const off = () => setFocused(false);
-    window.addEventListener('focus', on);
-    window.addEventListener('blur', off);
-    return () => {
-      window.removeEventListener('focus', on);
-      window.removeEventListener('blur', off);
-    };
-  }, []);
-  return focused;
-}
-
 /**
  * Source control, as VS Code shows it, for the folders open in this window's
  * sessions: each repository with its branch, its changes by area, its
  * stashes and its latest commits. A file opens as a comparison of its two
  * versions. Changes are staged, discarded and committed here, and the branch
  * pushed and pulled, as in an editor.
- *
- * Git only runs while the view is on screen: once when it comes up or a
- * folder changes, again when the window gets focus, and on the chosen
- * interval while it has it.
  */
 export const SourceControlPanel = memo(function SourceControlPanel({ shown, tabId }: { shown: boolean; tabId?: string }) {
-  const remote = usePrefsStore((state) => state.sourceControlRemote);
-  const refreshSeconds = usePrefsStore((state) => state.sourceControlRefreshSeconds);
-  const offHosts = usePrefsStore((state) => state.sourceControlOffHosts);
+  const { scope, enabled, readable, windows, remote, offHosts, focused, refreshSeconds } = useSourceControlScope(tabId);
   const setPrefs = usePrefsStore((state) => state.set);
-  const tabs = useTabsStore((state) => state.tabs);
-  const activeId = useTabsStore((state) => state.activeId);
-  const windows = useAppInfo().data?.platform === 'win32';
-  const { data: config } = useSshConfig();
-  const { data: saved } = useSavedHostProfiles();
-  const focused = useWindowFocus();
   const [isOpen, toggleFold] = useFolds();
   const [menu, setMenu] = useState<MenuState>();
-
-  // The session in front, or the last one while something else is.
-  const [previousId, setPreviousId] = useState<string>();
-  const followedId = tabId ?? followedSessionId(tabs, activeId, previousId);
-  useEffect(() => {
-    if (followedId && followedId !== previousId) setPreviousId(followedId);
-  }, [followedId, previousId]);
-  const followed = followedId ? tabs.find((tab) => tab.id === followedId) : undefined;
-  const scope = useMemo(
-    () =>
-      followed
-        ? sessionScope(followed, windows, (profile) =>
-            sourceControlHostFor(profile, config?.hosts ?? [], saved?.profiles ?? []),
-          )
-        : undefined,
-    [followed, windows, config, saved],
-  );
-  const offKeys = useMemo(() => new Set(offHosts.map((host) => host.key)), [offHosts]);
-  const enabled = !!scope && scopeEnabled(scope, remote, offKeys);
-  const readable = enabled && scope.folders.length > 0;
 
   // A `cd` keeps the last list on screen until the new one is read; another
   // session never shows the one before's.
@@ -207,15 +156,12 @@ export const SourceControlPanel = memo(function SourceControlPanel({ shown, tabI
   }, [scope?.tabId]);
   const interval = refreshSeconds > 0 && focused && shown ? refreshSeconds * 1000 : false;
   const result = useQuery({
-    queryKey: ['source-control', scope?.key, scope?.folders],
-    queryFn: () => fetchSourceControlStatus(scope!.target, scope!.folders),
+    ...sourceControlQuery(scope),
     enabled: shown && readable,
     refetchInterval: interval,
     refetchIntervalInBackground: false,
     placeholderData: (previous: SourceControlStatusResponse | undefined) =>
       shownFor.current === scope?.tabId ? previous : undefined,
-    retry: false,
-    staleTime: 2_000,
   });
   const { refetch } = result;
   // Coming back to the window is when a commit made elsewhere shows up.
@@ -290,7 +236,6 @@ export const SourceControlPanel = memo(function SourceControlPanel({ shown, tabI
       </EmptyState>
     );
   } else {
-    const repositories = result.data?.status === 'ok' ? result.data.repositories : [];
     const loading = result.isPending && result.fetchStatus !== 'idle';
     body = (
       <List dense disablePadding role="tree" aria-label="Source control" sx={{ py: 0.5 }}>
@@ -343,7 +288,7 @@ export const SourceControlPanel = memo(function SourceControlPanel({ shown, tabI
               onCopy={copy}
               onAction={(repo, action) => runAction(scope, repo, action)}
             />
-            {!loading && !result.isError && result.data?.status === 'ok' && repositories.length === 0 ? (
+            {!loading && !result.isError && result.data?.status === 'ok' && result.data.repositories.length === 0 ? (
               <EmptyState>
                 {scope.folders.length > 1
                   ? 'Neither folder is in a git repository.'
@@ -509,6 +454,7 @@ function FoldRow({
   label,
   secondary,
   count,
+  totals,
   tooltip,
   onMenu,
   bold,
@@ -521,6 +467,7 @@ function FoldRow({
   label: ReactNode;
   secondary?: ReactNode;
   count?: number;
+  totals?: ReturnType<typeof lineTotals>;
   tooltip?: ReactNode;
   onMenu?: (event: MouseEvent) => void;
   bold?: boolean;
@@ -538,6 +485,7 @@ function FoldRow({
         treeRowSx(depth, undefined),
         {
           gap: 0.5,
+          ...(totals ? { height: 'auto', minHeight: TREE_ROW_HEIGHT } : {}),
           '&:hover .row-action, & .row-action:focus-visible': { opacity: 1 },
         },
       ]}
@@ -563,28 +511,32 @@ function FoldRow({
           {icon}
         </Box>
       ) : null}
-      <Typography
-        component="span"
-        sx={{
-          ...treeLabelSx,
-          ...(bold ? { fontWeight: 550 } : { color: 'text.secondary', fontSize: 12 }),
-          minWidth: 0,
-        }}
-      >
-        {label}
-      </Typography>
-      {secondary ? (
-        <Typography
-          component="span"
-          variant="caption"
-          color="textSecondary"
-          noWrap
-          sx={{ minWidth: 0, flexShrink: 1 }}
-        >
-          {secondary}
-        </Typography>
-      ) : null}
-      <Box sx={{ flex: 1 }} />
+      <Box sx={{ flex: 1, minWidth: 0, display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 0.5 }}>
+        <Box sx={{ flex: '1 1 108px', minWidth: 0, display: 'flex', alignItems: 'center', gap: 0.5 }}>
+          <Typography
+            component="span"
+            sx={{
+              ...treeLabelSx,
+              ...(bold ? { fontWeight: 550 } : { color: 'text.secondary', fontSize: 12 }),
+              minWidth: 0,
+            }}
+          >
+            {label}
+          </Typography>
+          {secondary ? (
+            <Typography
+              component="span"
+              variant="caption"
+              color="textSecondary"
+              noWrap
+              sx={{ minWidth: 0, flexShrink: 1 }}
+            >
+              {secondary}
+            </Typography>
+          ) : null}
+        </Box>
+        {totals ? <LineCounts change={totals} total /> : null}
+      </Box>
       <RowActions actions={actions} />
       {onMenu ? (
         <IconButton
@@ -1103,6 +1055,7 @@ function RepositorySection({
         bold
         tooltip={<Box sx={{ whiteSpace: 'pre-line' }}>{repositoryTooltip(repo)}</Box>}
         onMenu={repoMenu}
+        totals={lineTotals(repo)}
         count={changedFileCount(repo) || undefined}
       />
       {open ? (
@@ -1394,7 +1347,13 @@ const ChangeRow = memo(function ChangeRow({
   );
 });
 
-function LineCounts({ change }: { change: GitFileChange }) {
+function LineCounts({
+  change,
+  total,
+}: {
+  change: Pick<GitFileChange, 'additions' | 'deletions' | 'binary'>;
+  total?: boolean;
+}) {
   if (change.binary) {
     return (
       <Typography
@@ -1411,20 +1370,23 @@ function LineCounts({ change }: { change: GitFileChange }) {
   return (
     <Box
       component="span"
+      role={total ? 'img' : undefined}
+      aria-label={total ? `Lines added ${change.additions}, lines deleted ${change.deletions}` : undefined}
       sx={{
         flexShrink: 0,
         display: 'flex',
         gap: 0.5,
-        fontSize: 11,
+        fontSize: total ? 12 : 11,
+        fontWeight: total ? 600 : undefined,
         fontVariantNumeric: 'tabular-nums',
       }}
     >
-      {change.additions ? (
+      {total || change.additions ? (
         <Box component="span" sx={{ color: 'success.main' }}>
           +{change.additions}
         </Box>
       ) : null}
-      {change.deletions ? (
+      {total || change.deletions ? (
         <Box component="span" sx={{ color: 'error.main' }}>
           −{change.deletions}
         </Box>

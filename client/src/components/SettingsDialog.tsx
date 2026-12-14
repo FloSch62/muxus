@@ -1088,7 +1088,7 @@ function SidebarSection() {
         <SettingRow
           label="Show source control"
           labelFor="settings-source-control"
-          description="A sidebar view of the git repositories the open sessions are in: where each terminal is, and where its file browser was left. It only reads, and only while it is on screen. Turned off, git is never run."
+          description="Show the active session’s git repositories in the sidebar. The icon counts changed files even when the view is closed."
           control={
             <Switch
               id="settings-source-control"
@@ -1116,7 +1116,7 @@ function SidebarSection() {
         <SettingRow
           label="Refresh source control"
           disabled={!prefs.sourceControlEnabled}
-          description="How often git is read again while the view is on screen and the window has focus. It is always read when the view opens, when a session changes folder and when the window gets focus back."
+          description="How often to refresh the view and its badge while the window has focus. Choose Only when asked to skip checks while the view is closed."
           control={
             <RowSelect<number>
               id="settings-source-control-refresh"

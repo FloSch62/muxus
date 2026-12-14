@@ -117,6 +117,8 @@ export type SourceControlStatusResponse =
 export interface SourceControlStatusRequest {
   target: SourceControlTarget;
   folders: string[];
+  /** The sidebar badge only needs the changed paths, without diffs or history. */
+  changesOnly?: boolean;
 }
 
 /**

@@ -20,8 +20,9 @@ function post<T>(path: string, body: unknown): Promise<T> {
 export function fetchSourceControlStatus(
   target: SourceControlTarget,
   folders: readonly string[],
+  changesOnly?: boolean,
 ): Promise<SourceControlStatusResponse> {
-  return post('/api/source-control/status', { target, folders });
+  return post('/api/source-control/status', { target, folders, changesOnly });
 }
 
 export function fetchSourceControlFile(

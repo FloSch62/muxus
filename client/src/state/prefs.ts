@@ -61,7 +61,7 @@ import {
 
 /** How often connected hosts are read again; 0 reads them only when they connect. */
 export const ENVIRONMENT_REFRESH_SECONDS = [0, 15, 30, 60, 120, 300] as const;
-/** How often the source control view reads git again while it is on screen; 0 only when asked. */
+/** How often the source control view and its badge refresh. Zero turns off polling. */
 export const SOURCE_CONTROL_REFRESH_SECONDS = [0, 5, 10, 30, 60] as const;
 
 /** A host source control leaves alone, with the name it had when that was chosen. */
@@ -283,7 +283,7 @@ export interface PrefsState {
   sourceControlEnabled: boolean;
   /** Source control also reads the folders of SSH sessions, not only local ones. */
   sourceControlRemote: boolean;
-  /** Read git again this often while the view is on screen and the window has focus; 0 only when asked. */
+  /** Refresh the view or its badge while the window has focus. Zero turns off polling. */
   sourceControlRefreshSeconds: number;
   /** SSH hosts source control never runs git on. */
   sourceControlOffHosts: SourceControlHostChoice[];

@@ -59,6 +59,7 @@ import {
 } from '../components/sidebar/flow-geometry.js';
 import { PanelHeader } from '../components/sidebar/PanelHeader.js';
 import { SourceControlIcon } from '../components/source-control-icon.js';
+import { useSourceControlCount, useSourceControlTabId } from '../components/source-control-status.js';
 import { RailItem, type RailCarveEnd } from '../components/sidebar/RailItem.js';
 import {
   clampEnvironmentsPanelWidth,
@@ -169,6 +170,7 @@ export const Sidebar = memo(function Sidebar() {
   /** The file browser spread over the panes instead of keeping to the sidebar's width. */
   const [filesFull, setFilesFull] = useState(false);
   const viewOrder = useViewOrder();
+  const sourceControlTabId = useSourceControlTabId(viewOrder.includes('source-control'));
   // A view taken off the rail leaves the hosts in its place.
   const view = viewOrder.includes(sidebarView) ? sidebarView : 'hosts';
   /** Source control is mounted once first shown, and keeps its folds behind the other views. */
@@ -296,7 +298,7 @@ export const Sidebar = memo(function Sidebar() {
               <SidebarPanel view="source-control" shown={view === 'source-control'}>
                 <ErrorBoundary label="The source control panel">
                   <Suspense fallback={null}>
-                    <SourceControlPanel shown={panelOpen && view === 'source-control'} />
+                    <SourceControlPanel tabId={sourceControlTabId} shown={panelOpen && view === 'source-control'} />
                   </Suspense>
                 </ErrorBoundary>
               </SidebarPanel>
@@ -357,6 +359,7 @@ export const Sidebar = memo(function Sidebar() {
       view={view}
       views={viewOrder}
       panelOpen={panelOpen}
+      sourceControlTabId={sourceControlTabId}
     />
   );
   // The rail keeps the window edge on either side.
@@ -410,12 +413,14 @@ function SidebarRail({
   view,
   views,
   panelOpen,
+  sourceControlTabId,
 }: {
   side: 'left' | 'right';
   pinned: boolean;
   view: SidebarView;
   views: readonly SidebarView[];
   panelOpen: boolean;
+  sourceControlTabId?: string;
 }) {
   const themeMode = usePrefsStore((state) => state.themeMode);
   const setPrefs = usePrefsStore((state) => state.set);
@@ -440,6 +445,10 @@ function SidebarRail({
     void queryClient.prefetchQuery(tunnelsQuery);
   };
   const connectedView = panelOpen ? view : undefined;
+  const changes = useSourceControlCount(
+    sourceControlTabId,
+    connectedView === 'source-control' || activeTab?.tool === 'git',
+  );
   const connectedIndex = connectedView ? views.indexOf(connectedView) : -1;
   /** A label carved beside the joined item ends flat on its edge instead of cutting into it. */
   const carveEnd = (neighbor: number): RailCarveEnd =>
@@ -505,16 +514,25 @@ function SidebarRail({
       <Box role="tablist" aria-label="Sidebar views" aria-orientation="vertical" sx={{ display: 'contents' }}>
         {views.map((entry, index) => {
           const meta = VIEW_META[entry];
+          let label = meta.label;
+          let badge: ReactNode;
+          if (entry === 'forwarding') {
+            label = forwardingLabel(forwards);
+            badge = <RailBadge count={forwards.length} color={interruptedForwards(forwards) ? 'warning' : 'success'} />;
+          } else if (entry === 'source-control' && changes > 0) {
+            label = `${meta.label} · ${changes} changed ${changes === 1 ? 'file' : 'files'}`;
+            badge = <RailBadge count={changes} color="primary" />;
+          }
           return (
             <RailItem
               key={entry}
               role="tab"
               id={`sidebar-tab-${entry}`}
               controls={`sidebar-panel-${entry}`}
-              label={entry === 'forwarding' ? forwardingLabel(forwards) : meta.label}
+              label={label}
               shortLabel={meta.label}
               icon={meta.icon}
-              badge={entry === 'forwarding' ? <ForwardsBadge forwards={forwards} /> : undefined}
+              badge={badge}
               pinned={pinned}
               side={side}
               connected={connectedView === entry}
@@ -729,9 +747,8 @@ function forwardingLabel(forwards: readonly ForwardInfo[]): string {
   return summary ? `Port forwarding · ${summary}` : 'Port forwarding';
 }
 
-function ForwardsBadge({ forwards }: { forwards: readonly ForwardInfo[] }) {
-  if (forwards.length === 0) return null;
-  const interrupted = interruptedForwards(forwards) > 0;
+function RailBadge({ count, color }: { count: number; color: 'primary' | 'warning' | 'success' }) {
+  if (count === 0) return null;
   return (
     <Box
       component="span"
@@ -745,10 +762,8 @@ function ForwardsBadge({ forwards }: { forwards: readonly ForwardInfo[] }) {
         px: '3px',
         boxSizing: 'border-box',
         borderRadius: '7px',
-        bgcolor: interrupted ? 'warning.main' : 'success.main',
-        color: theme.palette.getContrastText(
-          interrupted ? theme.palette.warning.main : theme.palette.success.main,
-        ),
+        bgcolor: theme.palette[color].main,
+        color: theme.palette.getContrastText(theme.palette[color].main),
         fontSize: 9,
         fontWeight: 600,
         lineHeight: '14px',
@@ -756,7 +771,7 @@ function ForwardsBadge({ forwards }: { forwards: readonly ForwardInfo[] }) {
         fontVariantNumeric: 'tabular-nums',
       })}
     >
-      {forwards.length > 99 ? '99+' : forwards.length}
+      {count > 99 ? '99+' : count}
     </Box>
   );
 }

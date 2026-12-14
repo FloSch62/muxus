@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { GitFileChange, SessionProfile } from '@muxus/shared';
+import type { GitFileChange, GitRepository, SessionProfile } from '@muxus/shared';
 import {
   canDiscard,
   canStage,
@@ -20,8 +20,10 @@ import {
   diffTabPath,
   followedSessionId,
   isDiffTabPath,
+  lineTotals,
   parseDiffTabPath,
   sessionScope,
+  sourceControlCount,
   splitChangePath,
   workingDiff,
 } from '../../../client/src/source-control.js';
@@ -109,6 +111,48 @@ describe('changes', () => {
     area: 'unstaged',
     kind: 'modified',
     ...patch,
+  });
+
+  const repo = (root: string, changes: GitFileChange[]): GitRepository => ({
+    root, changes, folders: [root], head: {}, stashes: [], commits: [], remotes: [],
+  });
+
+  it('counts each file once per repository but totals both diffs for a partially staged file', () => {
+    const repositories = [
+      repo('/one', [
+        change({ area: 'staged', additions: 3, deletions: 1 }),
+        change({ additions: 2, deletions: 0 }),
+        change({ path: 'image.png', binary: true }),
+      ]),
+      repo('/two', [
+        change({ kind: 'deleted', additions: 0, deletions: 4 }),
+        change({ path: 'new.txt', kind: 'untracked', area: 'untracked' }),
+      ]),
+    ];
+    expect(sourceControlCount({ status: 'ok', repositories, problems: [] })).toBe(4);
+    expect(repositories.map(lineTotals)).toEqual([
+      { additions: 5, deletions: 1 },
+      { additions: 0, deletions: 4 },
+    ]);
+  });
+
+  it('keeps the badge without reporting made-up line counts when git has none', () => {
+    const repository = repo('/one', [
+      change({ path: 'bin', binary: true }),
+      change({ path: 'new/', area: 'untracked', kind: 'untracked' }),
+      change({ path: 'merge', area: 'conflict', kind: 'conflict' }),
+    ]);
+    expect(sourceControlCount({ status: 'ok', repositories: [repository], problems: [] })).toBe(3);
+    expect(lineTotals(repository)).toBeUndefined();
+    expect(lineTotals({ changes: [change({ additions: 3 })] })).toEqual({ additions: 3, deletions: 0 });
+  });
+
+  it('has no badge or totals for a clean or unavailable repository', () => {
+    const clean = repo('/clean', []);
+    expect(sourceControlCount({ status: 'ok', repositories: [clean], problems: [] })).toBe(0);
+    expect(sourceControlCount({ status: 'no-git' })).toBe(0);
+    expect(sourceControlCount({ status: 'unsupported', message: 'No shell' })).toBe(0);
+    expect(lineTotals(clean)).toBeUndefined();
   });
 
   it('groups conflicts, staged and other changes, sorted by path', () => {

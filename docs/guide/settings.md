@@ -113,11 +113,12 @@ srpls is never started. **Downloaded for checking** lists the models on this com
 their sizes, and removes a release when its chip is closed.
 
 **Show source control** is on by default and puts the [source control](source-control.md)
-view on the rail; off, git is never run. **Read repositories on SSH hosts** lets it run
-git on the hosts sessions are connected to, and **Refresh source control** reads again
-every 10 seconds while the view is on screen and the window has focus, from every 5
-seconds to every minute, or **Only when asked**. **Hosts without source control** lists
-the hosts turned off from the view; remove one to turn it on again.
+view and its count of changed files on the rail. **Read repositories on SSH hosts** lets
+it run git over the session's connection. **Refresh source control** updates the view
+and its badge every 10 seconds while the window has focus. Choose an interval from 5
+seconds to a minute, or **Only when asked** to skip checks while the view is closed.
+**Hosts without source control** lists the hosts turned off from the view.
+Remove one to turn it on again.
 
 ## Keyboard
 
