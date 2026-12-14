@@ -308,10 +308,11 @@ add('grouped-panes', async () => {
   const page = await open();
   await connect(page, 'web-02');
   await connect(page, 'web-01');
+  await page.getByRole('button', { name: 'Show tab groups', exact: true }).click();
   await run(page, 'status');
   await run(page, 'll conf/');
-  await page.getByRole('button', { name: 'Add pane', exact: true }).click();
-  await page.getByRole('dialog').getByRole('button', { name: /SFTP/ }).click();
+  await page.getByRole('button', { name: 'Add pane to the right', exact: true }).click();
+  await page.getByRole('button', { name: 'SFTP', exact: true }).click();
   await page.getByText('docker-compose.yml', { exact: true }).first().waitFor();
   const strip = await page.getByRole('tablist', { name: 'Session tabs' }).boundingBox();
   await shot(page, 'grouped-panes', { clip: { ...strip, width: VIEW.width - strip.x, height: 490 } });

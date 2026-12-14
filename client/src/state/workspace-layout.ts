@@ -278,6 +278,8 @@ export function serializeWorkspace(
 ): WorkspaceLayoutV1 {
   const byPane = new Map<string, PersistableTab[]>();
   for (const tab of tabs) {
+    // A pane that still asks what to show holds nothing to come back to.
+    if ('tool' in tab && tab.tool === 'new') continue;
     const list = byPane.get(tab.paneId) ?? [];
     list.push(tab);
     byPane.set(tab.paneId, list);

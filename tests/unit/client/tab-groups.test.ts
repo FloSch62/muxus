@@ -1,11 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { SessionProfile } from '@muxus/shared';
 import { useTabsStore, tabsInOrder, type SessionTab } from '../../../client/src/state/tabs.js';
-import { groupMembers, workspaceGroupFocus, workspaceRoot } from '../../../client/src/state/tab-groups.js';
+import {
+  groupMembers, groupsInStrip, ungroupedStrip, workspaceGroupFocus, workspaceRoot,
+} from '../../../client/src/state/tab-groups.js';
 import { panesInOrder, serializeWorkspace } from '../../../client/src/state/workspace-layout.js';
 import {
-  closeButtonLabel, connectionProtocol, memberName, openTool, splitSession,
+  choosePane, closeButtonLabel, connectionProtocol, memberName, openTool, paneSessionOptions, splitSession,
 } from '../../../client/src/pane-actions.js';
+import { hostSessionTabs } from '../../../client/src/host-sessions.js';
+import { newKeptSession } from '../../../client/src/rex-sessions.js';
+import type { RexHostRecord } from '../../../client/src/state/rex-hosts.js';
 import { requestCloseTabTerminal, requestCloseTabs } from '../../../client/src/session-actions.js';
 import { useDialogStore } from '../../../client/src/state/dialogs.js';
 import { usePrefsStore } from '../../../client/src/state/prefs.js';
@@ -37,6 +42,33 @@ const connections: [SessionProfile, string, string][] = [
   [{ kind: 'telnet', host: 'router', port: 23 }, 'Telnet', 'Console'],
   [{ kind: 'serial', path: '/dev/test', baudRate: 115200, dataBits: 8, stopBits: 1, parity: 'none', flowControl: 'none' }, 'Serial', 'Console'],
 ];
+
+describe('New tab session choices', () => {
+  const profile = ssh('build');
+
+  it('allows an explicit Rex or tmux session on a new SSH address without changing its default', () => {
+    expect(paneSessionOptions(profile, undefined, undefined, 'tmux')).toEqual({
+      servers: ['rex', 'tmux'], defaultServer: undefined,
+    });
+    expect(paneSessionOptions(profile, undefined, 'ready', 'tmux').servers).toEqual([]);
+    expect(paneSessionOptions(profile, undefined, 'unsupported', 'rex').servers).toEqual([]);
+    expect(paneSessionOptions({ kind: 'local' }, undefined, undefined, 'rex').servers).toEqual([]);
+  });
+
+  it('offers only usable servers after discovery and honors the preferred one', () => {
+    const both: RexHostRecord = {
+      key: 'ssh:build', label: 'build', profile, running: false, sessions: [], seenAt: 1, servers: ['rex', 'tmux'],
+    };
+    expect(paneSessionOptions(profile, both, 'ready', 'tmux')).toEqual({
+      servers: ['rex', 'tmux'], defaultServer: 'tmux',
+    });
+    const old = { ...both, tmux: { unsupported: 'too old' } };
+    expect(paneSessionOptions(profile, old, 'ready', 'tmux')).toEqual({ servers: ['rex'], defaultServer: undefined });
+    expect(paneSessionOptions(profile, { ...both, hidden: true }, 'ready', 'rex').servers).toEqual([]);
+    expect(paneSessionOptions({ ...profile, environment: newKeptSession('rex') }, both, 'ready', 'tmux').servers)
+      .toEqual([]);
+  });
+});
 
 describe('desktop, management and console panes', () => {
   beforeEach(() => {
@@ -114,6 +146,66 @@ describe('desktop, management and console panes', () => {
 });
 
 describe('workspace tab groups', () => {
+  it('shows all tabs in shortcut order and numbers duplicate titles without changing the split or folds', () => {
+    const background = state().openPane(host('c'), 'files');
+    const first = state().openPane(host('a'));
+    const files = state().openPane(host('a'), 'files', { source: first, direction: 'right' });
+    const second = state().openPane(host('a'));
+    const b = state().openPane(host('b'), undefined, { source: second, direction: 'right' });
+    const { groups, stage, tabs } = state();
+    const before = visible();
+    const strip = groupsInStrip(groups!, stage, tabs, new Set([groups![1]!.key]));
+    const flat = ungroupedStrip(strip);
+    expect(flat.tabs.map((tab) => tab.id)).toEqual(order());
+    expect(flat.tabs.map((tab) => tab.id)).toEqual([background, first, files, second, b]);
+    expect(flat.suffixes).toEqual(new Map([[first, 1], [second, 2]]));
+    expect(strip.map((group) => group.expanded)).toEqual([false, false, true]);
+    expect(visible()).toEqual(before);
+  });
+
+  it('keeps the tabs of every group in the split visible as focus moves', () => {
+    const a = state().openPane({ ...host('a'), color: '#ef5350' });
+    const files = state().openPane(host('a'), 'files', { source: a, direction: 'down' });
+    const b = state().openPane({ ...host('b'), color: '#42a5f5' });
+    const other = state().openPane(host('b'));
+    const strip = () => groupsInStrip(state().groups!, state().stage, state().tabs, new Set());
+    const shown = () => strip().filter((entry) => entry.expanded).map(({ members }) => members.map((tab) => tab.id));
+
+    expect(strip().map((entry) => entry.placement)).toEqual(['background', 'single']);
+    expect(shown()).toEqual([[b, other]]);
+    state().showBeside(files, 'right');
+    expect(visible()).toEqual([other, a, files]);
+    expect(strip().map((entry) => entry.placement)).toEqual(['split', 'split']);
+    expect(strip().map((entry) => entry.color)).toEqual(['#ef5350', '#42a5f5']);
+    expect(shown()).toEqual([[a, files], [b, other]]);
+    state().activate(b);
+    expect(visible()).toEqual([b, a, files]);
+    expect(shown()).toEqual([[a, files], [b, other]]);
+
+    state().removeGroupFromSplit(strip()[1]!.group.key);
+    expect(strip().map((entry) => entry.placement)).toEqual(['single', 'background']);
+    expect(shown()).toEqual([[a, files]]);
+    state().showBeside(b, 'down');
+    expect(state().stage).toMatchObject({ type: 'split', direction: 'vertical' });
+    expect(shown()).toEqual([[a, files], [b, other]]);
+  });
+
+  it('folds only the groups whose tabs were explicitly hidden', () => {
+    state().openPane(host('a'));
+    const a = state().openPane(host('a'));
+    const b = state().openPane(host('b'), undefined, { source: a, direction: 'right' });
+    const files = state().openPane(host('b'), 'files', { source: b, direction: 'down' });
+    const [first, second] = state().groups!;
+    const expanded = (...keys: string[]) =>
+      groupsInStrip(state().groups!, state().stage, state().tabs, new Set(keys)).map((entry) => entry.expanded);
+    expect(expanded(first!.key)).toEqual([false, true]);
+    expect(expanded(first!.key, second!.key)).toEqual([false, false]);
+    state().activate(a);
+    expect(expanded(second!.key)).toEqual([true, false]);
+    state().close(files);
+    expect(expanded(second!.key)).toEqual([true, true]);
+  });
+
   it('distinguishes login targets and kept sessions even when labels and session IDs match', () => {
     const open = (profile: SessionProfile) => state().open(profile, 'same');
     open({ kind: 'local' });
@@ -283,6 +375,78 @@ describe('workspace tab groups', () => {
     expect(order()).toEqual([first, second, third]);
     state().activate(first);
     expect(visible()).toEqual([first]);
+  });
+
+  it('adds a pane that asks what to show to its group and fills it where it is', () => {
+    const shell = state().openPane(host('a'));
+    const other = state().openPane(host('b'), undefined, { source: shell, direction: 'right' });
+    state().activate(shell);
+    choosePane({ source: shell, direction: 'down' });
+    const asking = state().activeId!;
+    expect(state().tabs.find((tab) => tab.id === asking)).toMatchObject({ tool: 'new', title: 'a' });
+    expect(memberName(state().tabs.find((tab) => tab.id === asking)!, state().tabs)).toBe('New pane');
+    expect(visible()).toEqual([shell, asking, other]);
+    expect(state().groups?.map((group) => groupMembers(group, state().tabs).length)).toEqual([2, 1]);
+
+    // A group asks one question at a time.
+    state().activate(shell);
+    choosePane({ source: shell, direction: 'right' });
+    expect(state().activeId).toBe(asking);
+    expect(state().tabs).toHaveLength(3);
+
+    const { activePaneId } = state();
+    state().resizeSplit(state().groups![0]!.root.id, 0.7);
+    const files = state().openPane(host('a'), 'files', { source: shell, direction: 'right' }, asking);
+    expect(visible()).toEqual([shell, files, other]);
+    expect(state().activePaneId).toBe(activePaneId);
+    expect(state().groups![0]!.root).toMatchObject({ direction: 'vertical', ratio: 0.7 });
+    expect(state().tabs.some((tab) => tab.id === asking)).toBe(false);
+  });
+
+  it('opens another host beside the group once the asking pane is given back', () => {
+    const shell = state().openPane(host('a'));
+    const files = state().openPane(host('a'), 'files', { source: shell, direction: 'down' });
+    choosePane({ source: shell, direction: 'right' });
+    const asking = state().activeId!;
+    expect(visible()).toEqual([shell, asking, files]);
+    state().close(asking);
+    state().activate(shell);
+    const other = state().openPane(host('b'), undefined, { source: shell, direction: 'right' });
+    expect(visible()).toEqual([shell, files, other]);
+    expect(state().stage).toMatchObject({ type: 'split', direction: 'horizontal' });
+  });
+
+  it('opens the choice in a tab of its own when there is no session to add a pane to', () => {
+    choosePane({});
+    expect(state().tabs).toMatchObject([{ profile: null, title: 'New tab' }]);
+    choosePane({});
+    expect(state().tabs).toHaveLength(1);
+  });
+
+  it.each(['rex', 'tmux'] as const)('starts a new remote %s session in the New tab slot beside another host', (kind) => {
+    const first = state().openPane(host('a'));
+    const second = state().openPane(host('b'), undefined, { source: first, direction: 'right' });
+    choosePane({});
+    const empty = state().activeId!;
+    expect(visible()).toEqual([first, empty]);
+    const profile = { ...ssh('b'), environment: newKeptSession(kind) };
+    const id = state().openPane({ profile, title: 'b' }, undefined, undefined, empty);
+    expect(visible()).toEqual([first, id]);
+    expect(state().tabs.map((tab) => tab.id)).toEqual([first, second, id]);
+    expect(state().groups).toHaveLength(3);
+    state().setRexTerminal(id, { session: 's1', block: 't1' });
+    expect(visible()).toEqual([first, id]);
+  });
+
+  it('keeps a pane that is still asking out of the sidebar and of saved workspaces', () => {
+    const shell = state().openPane(host('a'));
+    choosePane({ source: shell });
+    const { root, tabs, groups, stage, activePaneId } = state();
+    expect(hostSessionTabs(root, tabs, 'ssh:a').map((tab) => tab.id)).toEqual([shell]);
+    const sessions = tabs.filter((tab): tab is SessionTab => tab.profile !== null);
+    const saved = serializeWorkspace(workspaceRoot(groups!, root, stage), sessions, activePaneId);
+    expect(JSON.stringify(saved)).not.toContain('"tool":"new"');
+    expect(JSON.stringify(saved)).toContain(shell);
   });
 
   it('converts an old strip with a background tab without reusing the active pane ID', () => {

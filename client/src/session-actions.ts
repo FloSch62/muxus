@@ -413,7 +413,7 @@ function openLike(tab: TerminalTab, profile: SessionProfile): void {
 /** Duplicate an open tab (same profile, fresh session). */
 export function duplicateTab(tabId: string): boolean {
   const tab = useTabsStore.getState().tabs.find((t) => t.id === tabId);
-  if (!tab?.profile || (tab.status !== 'closed' && !canReopen(tab.profile))) return false;
+  if (!tab?.profile || tab.tool === 'new' || (tab.status !== 'closed' && !canReopen(tab.profile))) return false;
   if (tab.tool) {
     useTabsStore.getState().openPane({ profile: tab.profile, title: tab.title, color: tab.color }, tab.tool);
     return true;

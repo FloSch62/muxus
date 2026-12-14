@@ -87,22 +87,23 @@ than its rules need. Each panel keeps its place while another is in front.
 
 ## Pane canvas
 
-A strip above the canvas groups tabs by target or persistent session. **Add pane** opens
-a terminal or a tool alongside the focused pane. Choose **Another host** to split across
-servers. **Layout** arranges visible groups or the panes of the focused group.
+The strip above the canvas shows all tabs in one row by default. Click **Show tab groups**
+at the right end to group them by target or persistent session.
+**Add pane to the right** and **Add pane below** open a new pane beside the focused one.
+It offers a terminal or a tool of the same host, and other hosts to split across servers. **Layout** arranges the groups on screen or the panes of the
+focused group.
 
 - Drag the gap between two panes, double-click it to even them out, or move it with the
   keyboard once it has focus. The gap shows a line while the pointer is on it.
-- Every tab shows its host's icon and its title, and is tinted with its colour when it has
-  one: its host's, or a flag assigned to it. The active tab is tinted deeper and, in the
-  focused pane, stands on a line of the same colour.
+- Ungrouped tabs use a muted shade of their host or flag colour. The active tab has
+  a deeper tint. In grouped view, the host colour appears on the group label.
 - A tab shows its connection only when something is off: a ring while it connects, an
   amber dot while the connection is interrupted, and a red dot and a dimmed title once
   the transport is gone. A dot at the right edge marks new output in a background tab.
 - Double-click a tab to rename it. The right-click menu has close, duplicate, colour flags,
   open in a new window and reconnect.
 
-For independent tab strips on each pane, turn off **Group tabs by target and session**
+For independent tab strips on each pane, turn off **Use one tab strip for all panes**
 in **Settings → Tabs & panes**.
 
 [More on tabs & panes :octicons-arrow-right-24:](tabs-and-panes.md)
@@ -165,8 +166,9 @@ desktop tabs show no statistics.
 
 ## Empty panes
 
-**Start a session** lets you search for a host, add one, resume a session or use this
-computer. Choose a shell or an available tool to open it directly.
+A pane or a tab that is still empty lets you search for a host, add one, resume a session
+or use this computer. Choose a card or a row to open it directly. See
+[Starting a session](tabs-and-panes.md#starting-a-session).
 
 ## Taskbar and Dock
 

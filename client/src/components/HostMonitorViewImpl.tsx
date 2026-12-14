@@ -33,7 +33,6 @@ import { retryMonitoredHost, useHostMonitorStore, useHostMonitorStream } from '.
 import { useSavedHostProfiles, useSshConfig } from '../api/queries.js';
 import { copyToClipboard } from '../clipboard.js';
 import { environmentHostForManaged, environmentHostForProfile, showHostEnvironments } from '../environments.js';
-import { meterLevel } from '../host-stats.js';
 import {
   HOST_MONITOR_INTERVALS_MS,
   LATENCY_CRITICAL_MS,
@@ -72,6 +71,7 @@ import { AuthPromptDialog, type AuthPromptRequest, type AuthPromptResult } from 
 import { LineAction, LineMenu, MONO, type MenuEntry } from './environments/EnvironmentTree.js';
 import { ENVIRONMENTS_PANEL_LABEL } from '../panel-names.js';
 import { useSessionHostIcon } from './host-icon.js';
+import { meterColor } from './usage-meter.js';
 import { HostKeyDialog, type HostKeyRequest } from './HostKeyDialog.js';
 
 const ROW_HEIGHT = 30;
@@ -501,16 +501,6 @@ const pinnedCellSx = (theme: Theme) =>
   }) as const;
 
 const numberSx = { ...MONO, fontSize: 12, fontVariantNumeric: 'tabular-nums' } as const;
-
-function meterColor(fraction: number) {
-  const level = meterLevel(fraction);
-  return (theme: Theme) =>
-    level === 'critical'
-      ? statusTextColor('error')(theme)
-      : level === 'warning'
-        ? statusTextColor('warning')(theme)
-        : alpha(theme.palette.text.secondary, 0.75);
-}
 
 function latencyColor(latencyMs: number | undefined) {
   return (theme: Theme) =>

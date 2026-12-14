@@ -910,9 +910,9 @@ function TabsSection() {
           }
         />
         <SettingRow
-          label="Group tabs by target and session"
+          label="Use one tab strip for all panes"
           labelFor="settings-group-tabs"
-          description="Keep a layout for each target or persistent session. Turn off for independent tab strips in each pane."
+          description="Tabs start ungrouped. Select “Show tab groups” to group them by target or session. Turn this setting off for a separate strip in each pane."
           control={<Switch id="settings-group-tabs" size="small" checked={prefs.groupTabs}
             onChange={(event) => prefs.set({ groupTabs: event.target.checked })} />}
         />

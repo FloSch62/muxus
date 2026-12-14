@@ -1202,7 +1202,8 @@ export interface WorkspaceConnectionRef {
   id: string;
 }
 
-export type PaneTool = 'files' | 'ports' | 'git' | 'workloads' | 'stats';
+/** What a pane shows in place of a terminal. A `new` pane still asks what it should show. */
+export type PaneTool = 'files' | 'ports' | 'git' | 'workloads' | 'stats' | 'new';
 
 export type WorkspaceTabLayout =
   | {

@@ -41,7 +41,7 @@ import { ErrorBoundary } from '../components/ErrorBoundary.js';
 import { CommandLineLaunchHandler } from '../components/CommandLineLaunchHandler.js';
 import { ActionBar } from '../components/ActionBar.js';
 import { StatusBar } from '../components/StatusBar.js';
-import { EmptyPane, PaneDialogs } from '../components/EmptyPane.js';
+import { EmptyPane } from '../components/EmptyPane.js';
 import { PaneHeading } from '../components/GroupControls.js';
 import { ToolPane } from '../components/ToolPane.js';
 import { TabStrip } from '../components/TabStrip.js';
@@ -97,7 +97,6 @@ export function AppShell({
       sx={{ height: '100%', display: 'flex', flexDirection: 'column', bgcolor: 'sidebar' }}
     >
       <CommandLineLaunchHandler />
-      <PaneDialogs />
       <TopBar />
       {focusMode || commandBarAtBottom ? null : <ActionBar position="top" />}
       {/* Positioned, so the sidebar's file browser can spread over the panes. */}
@@ -289,7 +288,11 @@ function PaneCanvas({
             }}
           >
             <Box sx={{ flex: 1, minWidth: 0, position: 'relative' }}>
-              {tab.profile && isDesktopProfile(tab.profile) ? (
+              {tab.profile && tab.tool === 'new' ? (
+                <ErrorBoundary label="This pane">
+                  <EmptyPane onAddHost={onAddHost} pending={tab} />
+                </ErrorBoundary>
+              ) : tab.profile && isDesktopProfile(tab.profile) ? (
                 <ErrorBoundary label="This remote desktop">
                   <RemoteDesktopView
                     tab={tab}

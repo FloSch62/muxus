@@ -7,7 +7,8 @@ import type { PaneNode } from './state/workspace-layout.js';
  */
 export function tabHostKey(tab: TerminalTab): string | undefined {
   const profile = tab.profile;
-  if (!profile || profile.kind === 'local') return undefined;
+  // A pane that still asks what to show is no session of its host yet.
+  if (!profile || profile.kind === 'local' || tab.tool === 'new') return undefined;
   if (profile.profileId) return `profile:${profile.profileId}`;
   return profile.kind === 'ssh' ? `ssh:${profile.target}` : undefined;
 }

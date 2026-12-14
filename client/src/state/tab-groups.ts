@@ -1,4 +1,5 @@
 import { isKeptTarget, type SessionProfile, type WorkspaceLayoutV1 } from '@muxus/shared';
+import { tabTitleHint } from '../tab-titles.js';
 import type { TerminalTab } from './tabs.js';
 import {
   findPane,
@@ -45,6 +46,8 @@ export function keptSession(profile: SessionProfile | null) {
 }
 
 export function groupKey(tab: TerminalTab): string {
+  // A pane that still asks what to show belongs to the group it was added to.
+  if (tab.newPane) return tab.newPane.group;
   if (!tab.profile) return 'view:' + tab.id;
   const host = targetKey(tab.profile);
   const kept = keptSession(tab.profile);
@@ -58,10 +61,60 @@ export function groupOf(groups: readonly TabGroup[], paneId: string) {
 }
 
 export function groupMembers(group: TabGroup, tabs: readonly TerminalTab[]): TerminalTab[] {
-  const byId = new Map(tabs.map((tab) => [tab.id, tab]));
+  return orderedMembers(group, new Map(tabs.map((tab) => [tab.id, tab])));
+}
+
+function orderedMembers(group: TabGroup, byId: ReadonlyMap<string, TerminalTab>): TerminalTab[] {
   return panesInOrder(group.root)
     .flatMap(({ activeTabId }) => byId.get(activeTabId ?? '') ?? [])
     .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned));
+}
+
+export interface StripGroup {
+  group: TabGroup;
+  members: TerminalTab[];
+  placement: 'single' | 'split' | 'background';
+  expanded: boolean;
+  color?: string;
+}
+
+/** Every group in the layout keeps its tabs out as focus moves between panes. */
+export function groupsInStrip(
+  groups: readonly TabGroup[],
+  stage: PaneNode | null,
+  tabs: readonly TerminalTab[],
+  folded: ReadonlySet<string>,
+): StripGroup[] {
+  const byId = new Map(tabs.map((tab) => [tab.id, tab]));
+  const visible = new Set(stage && panesInOrder(stage).map((pane) => pane.id));
+  return groups.map((group) => {
+    const members = orderedMembers(group, byId);
+    const onScreen = visible.has(group.key);
+    return {
+      group,
+      members,
+      placement: !onScreen ? 'background' : stage?.type === 'split' ? 'split' : 'single',
+      expanded: onScreen && (members.length === 1 || !folded.has(group.key)),
+      color: members.find((tab) => tab.color)?.color,
+    };
+  });
+}
+
+/** Include folded and background tabs in shortcut order. Keep duplicate numbers outside the clipped title. */
+export function ungroupedStrip(groups: readonly StripGroup[]) {
+  const tabs = groups.flatMap(({ members }) => members);
+  const byTitle = new Map<string, string[]>();
+  for (const tab of tabs) {
+    const title = tabTitleHint(tab);
+    const ids = byTitle.get(title);
+    if (ids) ids.push(tab.id);
+    else byTitle.set(title, [tab.id]);
+  }
+  const suffixes = new Map<string, number>();
+  for (const ids of byTitle.values()) {
+    if (ids.length > 1) ids.forEach((id, index) => suffixes.set(id, index + 1));
+  }
+  return { tabs, suffixes };
 }
 
 let sequence = 0;
@@ -130,6 +183,13 @@ interface GroupOptions {
 /** One leaf per tab. Switching groups never changes a tab's id or its mounted view. */
 export function groupCanvas(tabs: TerminalTab[], activeId: string | null, options: GroupOptions = {}) {
   const { previous = [], initialRoot, focus, split } = options;
+  // A session takes a new key once its server names it. A pane added to it follows.
+  const byId = new Map(tabs.map((tab) => [tab.id, tab]));
+  tabs = tabs.map((tab) => {
+    const source = tab.newPane && byId.get(tab.newPane.source);
+    const group = source && !source.newPane ? groupKey(source) : tab.newPane?.group;
+    return tab.newPane && group !== tab.newPane.group ? { ...tab, newPane: { ...tab.newPane, group: group! } } : tab;
+  });
   const buckets = new Map<string, TerminalTab[]>();
   for (const tab of tabs) {
     const key = groupKey(tab);

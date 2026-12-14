@@ -1,10 +1,11 @@
-import { isDesktopProfile, isManagementProfile, type PaneTool, type SessionProfile } from '@muxus/shared';
-import { create } from 'zustand';
-import { useTabsStore, type PaneDirection, type TerminalTab } from './state/tabs.js';
-import { groupKey, groupOf, keptSession, targetKey } from './state/tab-groups.js';
-import { canEndTabTerminal, rexSiblingProfile } from './rex-sessions.js';
+import { isDesktopProfile, isManagementProfile, SESSION_SERVERS, type PaneTool, type SessionProfile } from '@muxus/shared';
+import { isEmptyTab, useTabsStore, type PaneDirection, type TerminalTab } from './state/tabs.js';
+import { groupKey, groupMembers, groupOf, keptSession, targetKey } from './state/tab-groups.js';
+import { canEndTabTerminal, rexSiblingProfile, sessionServersOf } from './rex-sessions.js';
 import { HOST_KIND_LABELS } from './hosts-table.js';
-import type { KeptTabCloseAction } from './state/prefs.js';
+import type { EnvironmentStatus } from './state/environments.js';
+import type { KeptTabCloseAction, NewTerminalKind } from './state/prefs.js';
+import type { RexHostRecord } from './state/rex-hosts.js';
 import { automaticTitle, tabTitle } from './tab-titles.js';
 
 export { toolName } from './tab-titles.js';
@@ -40,7 +41,7 @@ export function closeButtonLabel(tab: TerminalTab, action: KeptTabCloseAction, t
 export function targetName(tab: TerminalTab) {
   const profile = tab.profile;
   if (!profile) return tab.title;
-  if (profile.kind === 'local') return 'Local';
+  if (profile.kind === 'local') return 'This computer';
   if (profile.kind === 'ssh' && keptSession(profile)) return profile.target;
   return automaticTitle(tab);
 }
@@ -85,14 +86,53 @@ export function hostProfile(profile: SessionProfile): SessionProfile {
   return host;
 }
 
+/** Before the first SSH connection either server can be requested explicitly. Only a detected server can be the default. */
+export function paneSessionOptions(
+  profile: SessionProfile | undefined,
+  record: RexHostRecord | undefined,
+  status: EnvironmentStatus | undefined,
+  preferred: NewTerminalKind,
+) {
+  const shell = profile?.kind === 'ssh' || profile?.kind === 'local';
+  const eligible = shell && !profile.environment && status !== 'unsupported';
+  const detected = eligible ? sessionServersOf(record) : [];
+  const unprobed = eligible && profile.kind === 'ssh' && !record && status !== 'ready';
+  return {
+    servers: unprobed ? SESSION_SERVERS : detected,
+    defaultServer: detected.find((kind) => kind === preferred),
+  };
+}
+
 export interface PaneRequest {
+  /** The tab to add the pane beside. Without one, the choice gets a tab of its own. */
   source?: string;
   direction?: PaneDirection;
-  other?: boolean;
 }
-export const usePaneRequest = create<{ request: PaneRequest | null }>(() => ({ request: null }));
-export function choosePane(request: PaneRequest | null) {
-  usePaneRequest.setState({ request });
+
+/**
+ * Open the pane that asks what it should show. Beside a session it is a pane
+ * of that session's group, which holds one such pane at a time; otherwise it
+ * is the window's "New tab".
+ */
+export function choosePane({ source, direction = 'right' }: PaneRequest): void {
+  const state = useTabsStore.getState();
+  const from = state.tabs.find((tab) => tab.id === source);
+  const group = state.groups && from?.profile ? groupOf(state.groups, from.paneId) : undefined;
+  if (from?.profile && group) {
+    const asking = groupMembers(group, state.tabs).find((tab) => tab.tool === 'new');
+    if (asking) state.activate(asking.id, { showSplits: true });
+    else {
+      state.openNewPane(
+        { profile: hostProfile(from.profile), title: targetName(from), color: from.color },
+        from.id,
+        direction,
+      );
+    }
+    return;
+  }
+  const empty = state.tabs.find(isEmptyTab);
+  if (empty) state.activate(empty.id);
+  else state.openEmpty();
 }
 
 /** A serial console holds its port exclusively. Other profiles can open a second connection. */
@@ -100,7 +140,8 @@ export function canReopen(profile: SessionProfile): boolean {
   return profile.kind !== 'serial';
 }
 
-export async function splitSession(tab: TerminalTab, direction: PaneDirection) {
+/** Another terminal of the tab's session beside it, or in the pane `replaceId` that was asking. */
+export async function splitSession(tab: TerminalTab, direction: PaneDirection, replaceId?: string) {
   if (!tab.profile || !canReopen(tab.profile)) return;
   const kept = keptSession(tab.profile);
   const profile = kept ? await rexSiblingProfile(tab, direction) : tab.profile;
@@ -110,6 +151,7 @@ export async function splitSession(tab: TerminalTab, direction: PaneDirection) {
     { profile, color: tab.color, title: tab.tool ? targetName(tab) : automaticTitle(tab) },
     undefined,
     { source: tab.id, direction },
+    replaceId,
   );
 }
 

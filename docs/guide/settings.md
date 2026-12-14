@@ -50,9 +50,10 @@ policy should not change under a running recorder.
 
 ## Tabs & panes
 
-**Group tabs by target and session** is on by default. Terminals and tools on one target
-share a strip, and each persistent session has its own group. Turn this off for independent
-strips in every pane. See [Comparing hosts](tabs-and-panes.md#comparing-hosts).
+**Use one tab strip for all panes** is on by default. The strip starts with all tabs
+ungrouped. Click **Show tab groups** on the strip to group tabs by target or persistent
+session. Turn the setting off for independent strips in each pane.
+See [Comparing hosts](tabs-and-panes.md#comparing-hosts).
 
 **Confirm before closing a live terminal** asks before ending a local or SSH shell.
 For persistent sessions, see [Rex & tmux](#rex-tmux).

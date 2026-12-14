@@ -59,6 +59,11 @@ interface TabBase {
   color?: string;
   /** Pinned tabs stay grouped at the start of their pane. */
   pinned?: boolean;
+  /**
+   * On a pane that still asks what it should show (`tool: 'new'`): the group it
+   * was added to, the tab it was added beside and on which side.
+   */
+  newPane?: { group: string; source: string; direction: PaneDirection };
   /** Files open in the Monaco workspace attached to this session. */
   editorPaths: string[];
   activeEditorPath?: string;
@@ -209,6 +214,8 @@ interface TabsState {
   setGroupRoot: (root: PaneNode) => void;
   swapPanes: (first: string, second: string) => boolean;
   openPane: (entry: SessionSetEntry, tool?: PaneTool, split?: { source: string; direction: PaneDirection }, replaceId?: string) => string;
+  /** Add a pane beside `source`, in its group, that asks what it should show. Grouped tabs only. */
+  openNewPane: (entry: SessionSetEntry, source: string, direction: PaneDirection) => string | undefined;
   adoptTab: (tabs: TerminalTab[], id: string) => void;
   tabs: TerminalTab[];
   /** Terminal tabs with output that arrived while they were not visible. */
@@ -679,16 +686,48 @@ export const useTabsStore = create<TabsState>()((commit, get) => {
       ...entry, id, paneId: state.activePaneId, tool, status: 'connecting', connectOnMount: true,
       searchRequest: 0, editorPaths: [], loggingPaused: false, captureInput: false, reconnectRequest: 0,
     };
-    const tabs = state.tabs.filter((candidate) => !(candidate.id === replaceId && isEmptyTab(candidate)));
+    const replaced = state.tabs.find(
+      (candidate) => candidate.id === replaceId && (isEmptyTab(candidate) || candidate.tool === 'new'),
+    );
+    const tabs = state.tabs.filter((candidate) => candidate !== replaced);
     tabs.push(tab);
     if (state.groups) {
-      set(groupCanvas(tabs, id, { previous: state.groups, stage: state.stage, activePaneId: state.activePaneId, split }));
+      // Fill a New tab in its current split, or a New pane in its own group.
+      const inPlace = replaced && (isEmptyTab(replaced) ? !split : groupKey(tab) === groupKey(replaced));
+      const retarget = (node: PaneNode): PaneNode =>
+        node.type === 'split'
+          ? { ...node, children: [retarget(node.children[0]), retarget(node.children[1])] }
+          : node.activeTabId === replaced?.id ? { ...node, activeTabId: id } : node;
+      const previous = inPlace
+        ? state.groups.map((group) => ({
+            ...group,
+            root: retarget(group.root),
+            focused: group.focused === replaced.id ? id : group.focused,
+          }))
+        : state.groups;
+      set(groupCanvas(tabs, id, { previous, stage: state.stage, activePaneId: state.activePaneId, split: inPlace ? undefined : split }));
     } else {
       const paneId = split ? state.split(state.activePaneId, split.direction) : state.activePaneId;
       tab.paneId = paneId ?? state.activePaneId;
       set({ tabs });
       get().activate(id);
     }
+    return id;
+  },
+  openNewPane: (entry, source, direction) => {
+    const state = get();
+    const from = state.tabs.find((tab) => tab.id === source);
+    if (!state.groups || !from) return undefined;
+    const id = newId('tab');
+    // It connects to nothing: it only keeps its host's place in the group.
+    const tab: SessionTab = {
+      ...entry, id, paneId: state.activePaneId, tool: 'new', status: 'connected', connectOnMount: false,
+      newPane: { group: groupKey(from), source, direction },
+      searchRequest: 0, editorPaths: [], loggingPaused: false, captureInput: false, reconnectRequest: 0,
+    };
+    set(groupCanvas([...state.tabs, tab], id, {
+      previous: state.groups, stage: state.stage, activePaneId: state.activePaneId, split: { source, direction },
+    }));
     return id;
   },
   tabs: [],

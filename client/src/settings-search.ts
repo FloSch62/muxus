@@ -33,7 +33,7 @@ export const SETTINGS_SEARCH_INDEX: readonly SettingsSearchEntry[] = [
   { section: 'appearance', group: 'Status bar', label: 'Status bar items', row: 'Items', keywords: ['cpu', 'memory', 'disk', 'load', 'network', 'uptime', 'users'] },
 
   // Tabs & panes
-  { section: 'tabs', group: 'Tabs', label: 'Group tabs by target and session', keywords: ['host', 'groups', 'layout', 'rex', 'tmux'] },
+  { section: 'tabs', group: 'Tabs', label: 'Use one tab strip for all panes', keywords: ['group tabs', 'host', 'target', 'session', 'groups', 'layout', 'rex', 'tmux'] },
   { section: 'tabs', group: 'Tabs', label: 'Confirm before closing a live terminal', keywords: ['close tab', 'live session', 'warning', 'prompt', 'shell', 'ssh'] },
   { section: 'tabs', group: 'Tabs', label: 'Confirm before closing a desktop or device connection', keywords: ['close tab', 'warning', 'prompt', 'disconnect', 'rdp', 'vnc', 'gnmi', 'netconf', 'serial', 'telnet', 'desktop'] },
   { section: 'tabs', group: 'Tabs', label: 'Close the tab when its shell exits', keywords: ['exit', 'logout', 'ctrl+d', 'close tab', 'session ended'] },

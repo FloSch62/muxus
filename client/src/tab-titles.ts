@@ -11,6 +11,7 @@ import type { TerminalTab } from './state/tabs.js';
 
 export const toolNames: Record<PaneTool, string> = {
   files: 'SFTP', ports: 'Port forwarding', git: 'Source control', workloads: 'Workloads', stats: 'Host monitor',
+  new: 'New pane',
 };
 
 export function toolName(tool: PaneTool, local: boolean) {

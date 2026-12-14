@@ -334,6 +334,7 @@ export interface PrefsState {
   interfaceZoom: number;
   /** Splitting a pane opens a second session on the same host. */
   splitInheritsSession: boolean;
+  /** One shared strip with per-target layouts and optional group headers. */
   groupTabs: boolean;
   /** When window-wide shortcut numbers are shown on terminal tabs. */
   tabNumberVisibility: TabNumberVisibility;

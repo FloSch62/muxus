@@ -4,23 +4,26 @@ icon: lucide/columns-3
 
 # Tabs & panes
 
-The strip groups terminals, tools, desktops and workbenches by target. Each persistent session gets
-its own group, whether Rex or tmux keeps it running. A [workspace](workspaces.md) holds
-all the groups in a window, including the ones currently out of view.
+By default, one row shows every tab in the [workspace](workspaces.md). Tabs use a
+muted shade of their host or flag colour, with a deeper tint on the active tab.
+
+Click **Show tab groups** at the right end of the strip to group tabs by target.
+Each Rex or tmux session gets its own group. Click the button again to
+**Show all tabs ungrouped**. Switching views preserves your splits and folded groups.
 
 <figure markdown="span">
   ![The web-01 group with a terminal beside its SFTP browser](../assets/screenshots/grouped-panes.png#only-light){ .shadow }
   ![The web-01 group with a terminal beside its SFTP browser](../assets/screenshots/grouped-panes-dark.png#only-dark){ .shadow }
-  <figcaption>Click web-02 to switch hosts. Click web-01 to bring both panes back.</figcaption>
+  <figcaption>Click web-02 to switch hosts, or the split button beside its name to keep web-01 in view.</figcaption>
 </figure>
 
-A stack icon marks each group. Its name and tabs share a rounded background, with the
-selected tab raised inside it. Click the group name to restore the split or a tab to
+Each group opens with its host's icon, or the tmux or Rex mark for a persistent session.
+Its name and tabs share a rounded background, with the selected tab raised inside it. Click the group name to restore the split or a tab to
 focus one pane. Standalone views such as Sessions and Host monitor appear outside the groups.
 
-The label beside the group name identifies **Normal**, **tmux** and **Rex** terminals.
-For desktops, workbenches and consoles, it shows the protocol. In narrow windows,
-hover over the group name to see the full label.
+Each tab's icon shows what its pane holds: a terminal, files, port forwarding, source
+control, workloads or host statistics. Hover over the group name to see what kind of
+group it is: a tmux or Rex session, or the protocol of a desktop, workbench or console.
 
 Closing an RDP or VNC desktop, a gNMI or NETCONF workbench, or a Telnet or serial
 console disconnects that tab. The [Tabs & panes settings](settings.md#tabs-panes)
@@ -42,42 +45,56 @@ Use the **…** beside a Rex or tmux group name to act on the whole session.
 
 ## Starting a session
 
-Use **+** or ++ctrl+shift+t++ to search hosts and sessions, or enter a destination such
-as `user@host:2222`. Choose a target and then what to open. You can start with a shell,
-files, port forwarding, source control, workloads or a host monitor, depending on the
-target. When the host has a session server, the shell selector also offers it.
+Use **+** or ++ctrl+shift+t++ to open a **New tab**. Its search field has the keyboard:
+type to narrow the list, or enter a destination such as `user@host:2222`. Move with
+++arrow-up++ and ++arrow-down++, and press ++enter++ to open what is marked.
 
-For a saved host, Muxus offers the matching [RDP or VNC desktop](remote-desktop.md),
-[gNMI or NETCONF workbench](netconf-gnmi.md), or Telnet or serial console.
-Web hosts open in a separate window.
+- The cards open something on this computer: a terminal, files, source control, workloads
+  or a host monitor. Where Rex or tmux is installed, a card starts a session there.
+- **Sessions** lets you resume a running Rex or tmux session.
+- **Hosts** lists your saved hosts. A click opens a terminal, or the matching
+  [RDP or VNC desktop](remote-desktop.md), [gNMI or NETCONF workbench](netconf-gnmi.md),
+  or Telnet or serial console. Web hosts open in a separate window. A host marked
+  **open** is brought to the front.
+
+To start a new session on an SSH host, click the **Rex** or **tmux** icon at the end
+of its row. Muxus keeps the icons visible for servers it has detected. Before the
+first connection, hover over the host or type its address to see both options.
+Hovering also reveals the file browser and port forwarding controls.
+
+++esc++ clears what you typed, and closes the tab when the field is empty.
 
 ## Comparing hosts
 
-1. Open a session on the first host.
-2. Choose **Add pane → Another host** and pick a side.
-3. Choose the second host and its session or tool. If the group is already open, **Show open
-   panes alongside** brings it into view with its current layout.
+If both hosts are open, select **Show tab groups** and click the split button beside the
+second group's name to show it to the right of the focused group. Its **…** menu offers **Show to the right**
+and **Show below**. Each group on screen keeps its tabs visible as you switch focus.
 
-You can also open a background group's **…** menu and choose **Show alongside**.
-When groups share the screen, choose **… → Remove from split** on the group you want
-to put in the background. Its tabs stay open and **Show alongside** brings its panes
-back. Selecting a background group replaces the focused group and leaves its neighbours
-in place.
+To put a group away, click the crossed-out eye beside its name or choose
+**… → Move to background**. Its tabs stay open and the split button brings back
+its layout. Clicking a background group's name replaces the focused group and
+leaves its neighbours in place.
+
+To connect to another host, click **Add pane to the right** or **Add pane below**
+at the right end of the strip. In the new pane, choose a host under **Hosts** or
+a session under **Sessions**. A host marked **open** keeps its current layout.
 
 ## Arranging panes
 
-**Add pane** starts on the focused target. Choose a side and a tool, for example
-**Below → SFTP** to browse the host's files under its shell. From a persistent session,
-host tools open in the underlying target's group.
+**Add pane to the right** and **Add pane below** open a **New pane** beside the focused
+one, in the same group. Its cards are what the group's host offers: choose **SFTP** to
+browse the host's files beside its shell, for example. What you choose takes the pane's
+place. ++esc++ gives the pane back. A new pane in a Rex or tmux session offers another
+terminal of the session, and the host's tools open in the host's own group.
 
-**Layout** previews the result before you choose. **Visible groups** rearranges whole
-groups in the workspace. The section named for the focused group rearranges its panes.
-**View as tabs** shows one member at a time. Click the group name or choose **Show splits**
-to restore the split layout with the last-used pane focused. This also works when a
+**Layout**, beside the two, appears once there is more than one pane and previews the result before you choose. **Groups on screen**
+rearranges whole groups in the workspace. The section named for the focused group rearranges
+its panes. **Show panes as tabs** shows one member at a time. Click the group name or choose
+**Show panes side by side** to restore the split layout with the last-used pane focused. This also works when a
 pane is maximized. Drag a pane header onto another to swap positions. Dragging between
 hosts swaps the two groups together with their panes.
 
-Turn off **Group tabs by target and session** in [Settings → Tabs & panes](settings.md#tabs-panes)
+Turn off **Use one tab strip for all panes** in [Settings → Tabs & panes](settings.md#tabs-panes)
 for independent strips in each pane, as shown here.
 
 <figure markdown="span">
@@ -96,7 +113,7 @@ Turn off **New splits continue the current session** in
 Serial consoles always ask because a serial port supports one reader.
 
 ++alt+shift+equal++ and ++alt+shift+minus++ are alternative chords for the two most common
-splits on Windows and Linux, and **Add pane** offers the same directions with the mouse.
+splits on Windows and Linux, and the two **Add pane** buttons do the same with the mouse.
 
 ## Moving around
 
@@ -117,7 +134,7 @@ splits on Windows and Linux, and **Add pane** offers the same directions with th
     every pane, focus moves with ++cmd+option+left++ … instead.
 
 Drag a divider to resize it, double-click it to even the split, or give it focus and use
-the arrows. **Balance splits** in **Layout** evens out the layout.
+the arrows. **Even out panes** in **Layout** evens out the layout.
 
 ## Independent tab strips
 
@@ -157,8 +174,9 @@ keyboard sheet.
 
 ## Tabs
 
-A tab opens a session or a tool. To save space in the strip, open the active group's
-**…** menu and choose **Hide tab labels**. **Show tab labels** brings them back.
+A tab opens a session or a tool. To save space in the strip, choose **… → Hide tabs**
+on any visible group with several tabs. Its name shows a pane count and its panes
+stay on screen. **Show tabs** expands just that group again.
 
 <figure markdown="span">
   ![The tab context menu](../assets/screenshots/tab-menu.png#only-light){ .shadow }
@@ -183,9 +201,9 @@ A tab opens a session or a tool. To save space in the strip, open the active gro
 - **Rename**: double-click the title. An empty name gives the tab back the one Muxus has
   for it.
 - **Duplicate**: ++ctrl+shift+d++ opens a second session on the same host.
-- **Colour flags** are available from the right-click menu. The tab icon shows the flag
-  colour. Independent tabs also use it as a background tint. Tabs start with their host's
-  colour if it has one.
+- **Colour flags** are available from the right-click menu. Tabs start with their host's
+  colour if it has one. The colour tints each tab in an ungrouped strip and the group
+  label in grouped view.
 - **Open in new window**: opens the same profile as a fresh session in its own window.
 
 A connected tab shows nothing about its connection. A ring takes the place of the icon
