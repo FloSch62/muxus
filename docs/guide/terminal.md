@@ -93,7 +93,8 @@ for the first to finish. Closing the tab or losing the connection stops the past
     - The delay starts once the connection accepts the text. On a serial port,
       the line must finish transmitting first. Minimising the window keeps the pace.
     - In bracketed paste mode, one pair of markers surrounds the paste.
-      Cancelling closes the pair.
+      Cancelling closes the pair. Keys pressed while the paste runs are sent
+      after it, so they don't end up in the pasted text.
     - Local terminals follow the global settings. [Command buttons](commands.md)
       use the host's pace. With [multi-execution](commands.md#multi-execution),
       each host uses its own settings.

@@ -405,11 +405,36 @@ async function handleSession(
   let antiIdle: AntiIdleTimer | undefined;
   let socketOpen = true;
 
+  // Pasted input the backend paces; each kind of session sets how it is written.
+  let writePastedInput: ((data: Buffer) => Promise<void>) | undefined;
+  const pastePacer = new PastePacer(
+    (data) => {
+      if (!writePastedInput) return;
+      recorder?.input(data);
+      antiIdle?.input();
+      return writePastedInput(data);
+    },
+    (progress) => {
+      if (progress.state === 'stopped') recorder?.system(`Paste stopped: ${progress.message}`);
+      sendControl(socket, { op: 'paste-progress', ...progress });
+    },
+  );
+  // Closing the tab or losing the connection ends the session and the paste.
+  socket.once('close', () => pastePacer.close());
+
+  // Keys, and what the terminal sends by itself, such as a focus report. A
+  // paced paste keeps its bracket open across its waits, where the program
+  // would read them as pasted text; the pacer sends those once it has closed.
+  const typeInput = (data: Buffer): void => {
+    if (pastePacer.hold(data)) return;
+    if (writeInput) recorder?.input(data);
+    writeInput?.(data);
+    antiIdle?.input();
+  };
+
   socket.on('message', (data: Buffer, isBinary: boolean) => {
     if (isBinary) {
-      if (writeInput) recorder?.input(data);
-      writeInput?.(data);
-      antiIdle?.input();
+      typeInput(data);
       return;
     }
     try {
@@ -417,10 +442,7 @@ async function handleSession(
       if (parsed.success) control.push(parsed.data);
     } catch {
       // Non-JSON text frames are treated as input (some clients send text).
-      const input = Buffer.from(data.toString('utf8'), 'utf8');
-      if (writeInput) recorder?.input(input);
-      writeInput?.(input);
-      antiIdle?.input();
+      typeInput(Buffer.from(data.toString('utf8'), 'utf8'));
     }
   });
   socket.on('close', () => {
@@ -621,22 +643,6 @@ async function handleSession(
     );
     return true;
   };
-  // Pasted input the backend paces; each kind of session sets how it is written.
-  let writePastedInput: ((data: Buffer) => Promise<void>) | undefined;
-  const pastePacer = new PastePacer(
-    (data) => {
-      if (!writePastedInput) return;
-      recorder?.input(data);
-      antiIdle?.input();
-      return writePastedInput(data);
-    },
-    (progress) => {
-      if (progress.state === 'stopped') recorder?.system(`Paste stopped: ${progress.message}`);
-      sendControl(socket, { op: 'paste-progress', ...progress });
-    },
-  );
-  // Closing the tab or losing the connection ends the session and the paste.
-  socket.once('close', () => pastePacer.close());
   const handlePasteControl = (msg: TerminalClientMessage): boolean => {
     if (msg.op === 'paste') pastePacer.enqueue(msg);
     else if (msg.op === 'paste-cancel') pastePacer.cancel();

@@ -12,6 +12,8 @@ import { pastedLineText, PastePromptWatch, type PromptWatchResult } from './past
 
 /** Least time between two progress reports of a running paste. */
 const PROGRESS_INTERVAL_MS = 200;
+/** Most input kept for after an open bracket, in bytes; what comes beyond it is dropped. */
+const MAX_HELD_INPUT_BYTES = 64 * 1024;
 
 export interface PasteRequest extends PastePacing {
   text: string;
@@ -45,7 +47,8 @@ interface QueuedPaste extends PastePacing {
  * does not slow down, and each one starts once the transport has taken the
  * write before it, so a slow link cannot eat into the delay. A paste that
  * waits for the prompt reads the session's output after each line instead,
- * and stops at the first line the device rejects.
+ * and stops at the first line the device rejects. Other input that comes
+ * while a bracket is open is kept for after it.
  */
 export class PastePacer {
   private readonly queue: QueuedPaste[] = [];
@@ -62,6 +65,10 @@ export class PastePacer {
   private wake: (() => void) | undefined;
   private checkQueued = false;
   private stops = 0;
+  /** The start marker of a bracketed paste went out and its end marker has not. */
+  private bracketOpen = false;
+  private held: Buffer[] = [];
+  private heldBytes = 0;
 
   constructor(
     private readonly write: (data: Buffer) => Promise<void> | void,
@@ -108,6 +115,22 @@ export class PastePacer {
     this.cancel();
   }
 
+  /**
+   * Take input that is not part of the paste: keys, and what the terminal
+   * sends by itself, such as a focus report. The program reads everything
+   * inside an open bracket as pasted text, so input that comes there is kept
+   * and written, in the order it came, right behind the end marker. False
+   * when no bracket is open and the caller writes the input itself.
+   */
+  hold(data: Buffer): boolean {
+    if (!this.bracketOpen) return false;
+    if (this.heldBytes + data.length <= MAX_HELD_INPUT_BYTES) {
+      this.held.push(data);
+      this.heldBytes += data.length;
+    }
+    return true;
+  }
+
   /** Output from the session; only a paste waiting for the prompt reads it. */
   output(data: Uint8Array): void {
     if (!this.watch) return;
@@ -132,7 +155,6 @@ export class PastePacer {
       this.queue.length = 0;
       controller.abort();
     };
-    let bracketOpen = false;
     let failed = false;
     try {
       // A paste sent in the same tick as a cancel stays queued for the next run.
@@ -157,18 +179,17 @@ export class PastePacer {
           const next = steps.next();
           // Steps split prepared text at CR; the Enter key only changes what goes out.
           let data = withEnterKey(step.value.data, paste.enterKey);
-          if (paste.bracketed && !bracketOpen) {
+          if (paste.bracketed && !this.bracketOpen) {
             data = BRACKETED_PASTE_START + data;
-            bracketOpen = true;
+            this.bracketOpen = true;
           }
-          if (paste.bracketed && next.done) {
-            data += BRACKETED_PASTE_END;
-            bracketOpen = false;
-          }
+          const closesBracket = paste.bracketed && next.done;
+          if (closesBracket) data += BRACKETED_PASTE_END;
           // Only output from here on answers this line.
           const watch = step.value.lineEnd ? this.watch : undefined;
           watch?.reset();
-          await untilAborted(this.write(Buffer.from(data, 'utf8')), signal);
+          const written = this.write(Buffer.from(data, 'utf8'));
+          await untilAborted(closesBracket ? both(written, this.closeBracket()) : written, signal);
           this.sent += step.value.data.length;
           typed += step.value.data;
           if (step.value.lineEnd) {
@@ -197,13 +218,18 @@ export class PastePacer {
       failed = true;
     }
     const cancelled = signal.aborted || failed;
-    if (cancelled && bracketOpen && !this.closed && !failed) {
+    if (cancelled && this.bracketOpen && !this.closed && !failed) {
       try {
-        await this.write(Buffer.from(BRACKETED_PASTE_END, 'utf8'));
+        const written = this.write(Buffer.from(BRACKETED_PASTE_END, 'utf8'));
+        await both(written, this.closeBracket());
       } catch {
         /* the session is ending */
       }
     }
+    // A session that is ending takes nothing more, kept input included.
+    this.bracketOpen = false;
+    this.held = [];
+    this.heldBytes = 0;
     this.controller = undefined;
     this.watch = undefined;
     if (!this.closed && stopped !== undefined) {
@@ -226,6 +252,24 @@ export class PastePacer {
     this.lines = this.queue.reduce((sum, paste) => sum + paste.lines, 0);
     // A paste sent after a cancel but before this run wound down starts afresh.
     if (!this.closed && this.queue.length > 0) void this.run();
+  }
+
+  /**
+   * The end marker has been written: write the input kept for after it. Called
+   * in the same turn as that write, so input that comes next cannot overtake it.
+   */
+  private closeBracket(): Promise<void> | void {
+    this.bracketOpen = false;
+    if (this.held.length === 0) return undefined;
+    const data = Buffer.concat(this.held);
+    this.held = [];
+    this.heldBytes = 0;
+    try {
+      return this.write(data);
+    } catch (error) {
+      // Rejected like a failed write, so the write of the end marker is still awaited.
+      return Promise.reject(error instanceof Error ? error : new Error(String(error)));
+    }
   }
 
   private reportProgress(state: PasteProgress['state'], force = false): void {
@@ -298,6 +342,13 @@ function stopReason(
   return answer.kind === 'error'
     ? `${sent} was answered with “${answer.line}”`
     : `${sent}: ${answer.message}.`;
+}
+
+/** Settle once both writes have; a write that is done already returns nothing. */
+function both(first: Promise<void> | void, second: Promise<void> | void): Promise<void> | void {
+  if (!first) return second;
+  if (!second) return first;
+  return Promise.all([first, second]).then(() => undefined);
 }
 
 /** Settle with the write, or as soon as the paste is stopped. */
