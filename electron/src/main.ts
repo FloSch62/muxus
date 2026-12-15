@@ -44,6 +44,8 @@ import type {
   SavedHostProfilesResponse,
   SshConfigResponse,
   UpdateCheckResult,
+  WebPageBrowserResult,
+  WebPageBrowsers,
   WorkspaceSummary,
 } from '@muxus/shared';
 import {
@@ -88,7 +90,9 @@ import { initMainLog, installCrashCapture, mainLog, mainLogPath } from './main-l
 import { readLocalMobaXtermSessions } from './mobaxterm.js';
 import { workspaceOwnershipUpdate } from './workspace-window-state.js';
 import { pointInsideAnyWindow } from './tab-detach.js';
-import { closeAllWebWindows, handleWebCertificateError, registerWebWindows } from './web-windows.js';
+import { closeAllWebPages, handleWebCertificateError, isWebUrl, registerWebPages } from './web-pages.js';
+import { knownBrowserNamed, PageBrowsers } from './web-browser.js';
+import { forwardWindowChord } from './window-keys.js';
 import {
   parseWindowPlacement,
   trafficLightPosition,
@@ -424,7 +428,8 @@ function appWindowOptions(): BrowserWindowConstructorOptions {
       sandbox: true,
       webSecurity: true,
       allowRunningInsecureContent: false,
-      webviewTag: false,
+      // Saved web pages are shown in tabs; web-pages.ts decides which views attach.
+      webviewTag: true,
       navigateOnDragDrop: false,
     },
   };
@@ -505,32 +510,14 @@ function createWindow(
     // running headless.
     if (appWindows().length === 0) {
       settingsWindow?.close();
-      closeAllWebWindows();
+      closeAllWebPages();
     }
   });
   confineToAppOrigin(win, new URL(url).origin);
-  // Cmd+W is the macOS "close window" accelerator: hand it to the renderer so
-  // it closes the focused terminal tab first, and only closes the whole window
-  // when no tab is open. Ctrl+W is left alone everywhere else — the shell uses
-  // it to delete a word, and Ctrl+Shift+W closes the tab instead. Ctrl+Tab &
-  // friends cycle tabs.
+  // Chords the OS claims first (Cmd+W, Ctrl+Tab and friends) go to the
+  // renderer, which closes or cycles tabs.
   win.webContents.on('before-input-event', (event, input) => {
-    if (input.type !== 'keyDown') return;
-    const key = input.key.toLowerCase();
-    if (isMac && key === 'w' && !input.alt && !input.shift && input.meta && !input.control) {
-      event.preventDefault();
-      win.webContents.send('muxus:close-tab');
-      return;
-    }
-    if (input.control && !input.meta && !input.alt && key === 'tab') {
-      event.preventDefault();
-      win.webContents.send('muxus:cycle-tab', input.shift);
-      return;
-    }
-    if (isMac && input.meta && input.shift && !input.control && !input.alt && (input.code === 'BracketLeft' || input.code === 'BracketRight')) {
-      event.preventDefault();
-      win.webContents.send('muxus:cycle-tab', input.code === 'BracketLeft');
-    }
+    forwardWindowChord(win.webContents, event, input);
   });
   void win.loadURL(url);
   return win;
@@ -1085,24 +1072,83 @@ function systemLinkHandlers(): LinuxLinkHandlers | SystemLinkHandlers | null {
  */
 const KUBUS_ROUTE = /^\/(?!\/)[A-Za-z0-9/._~%|=&?:@+-]*$/;
 
-// Saved web hosts open in their own browser windows (see web-windows.ts).
-registerWebWindows(
+/** Stop a proxy forward that a web page was using. */
+function stopPageForward(forwardId: string): void {
+  const running = server;
+  if (!running) return;
+  void running.app
+    .inject({
+      method: 'DELETE',
+      url: `/api/forwards/${encodeURIComponent(forwardId)}`,
+      headers: { authorization: `Bearer ${running.token}` },
+    })
+    .catch(() => undefined);
+}
+
+// Saved web pages are shown in tabs of the app windows (see web-pages.ts).
+registerWebPages(
   isManagedWindowSender,
-  () => ({ icon: windowIcon() }),
-  (forwardId) => {
-    const running = server;
-    if (!running) return;
-    void running.app
-      .inject({
-        method: 'DELETE',
-        url: `/api/forwards/${encodeURIComponent(forwardId)}`,
-        headers: { authorization: `Bearer ${running.token}` },
-      })
-      .catch(() => undefined);
-  },
+  (contents) => appWindows().some((win) => win.webContents === contents),
+  stopPageForward,
 );
+
+/** What the OS calls its default browser: an app name, or a desktop entry on Linux. */
+function defaultBrowserName(): string | undefined {
+  try {
+    return app.getApplicationNameForProtocol('https://') || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+// A page can also be opened in a browser of this computer (see web-browser.ts).
+const pageBrowsers = new PageBrowsers({
+  profileRoot: () => path.join(app.getPath('userData'), 'web-browsers'),
+  stopForward: stopPageForward,
+  defaultBrowserName,
+  environment: () => withoutAppImagePaths(launchEnvironment(process.env)),
+});
+app.on('will-quit', () => pageBrowsers.closeAll());
+
+const WEB_PAGE_KEY = /^[A-Za-z0-9_-]{1,200}$/;
+const WEB_PAGE_PROXY = /^socks5:\/\/127\.0\.0\.1:\d{1,5}$/;
+const WEB_PAGE_FORWARD = /^[A-Za-z0-9_-]{1,64}$/;
+
+ipcMain.handle('muxus:web:browsers', (event, key: unknown): WebPageBrowsers => {
+  if (!isManagedWindowSender(event)) return { running: false };
+  const defaultName = knownBrowserNamed(defaultBrowserName())?.name;
+  const gatewayName = pageBrowsers.browser()?.name;
+  return {
+    ...(defaultName ? { defaultName } : {}),
+    ...(gatewayName ? { gatewayName } : {}),
+    running: typeof key === 'string' && pageBrowsers.isRunning(key),
+  };
+});
+
+ipcMain.handle('muxus:web:open-browser', async (event, value: unknown): Promise<WebPageBrowserResult> => {
+  const { key, url, proxy, forwardId, reuse } = (value ?? {}) as Record<string, unknown>;
+  const forward = typeof forwardId === 'string' && WEB_PAGE_FORWARD.test(forwardId) ? forwardId : undefined;
+  const refuse = (): WebPageBrowserResult => {
+    // The forward was started for this request; nothing will use it now.
+    if (forward) stopPageForward(forward);
+    return { ok: false, reason: 'invalid', message: 'This page cannot be opened in a browser.' };
+  };
+  if (!isManagedWindowSender(event)) return refuse();
+  if (typeof key !== 'string' || !WEB_PAGE_KEY.test(key)) return refuse();
+  if (typeof url !== 'string' || url.length > 4096 || !isWebUrl(url)) return refuse();
+  if (proxy !== undefined && (typeof proxy !== 'string' || !WEB_PAGE_PROXY.test(proxy))) return refuse();
+  if (reuse === true) return pageBrowsers.reuse(key, url);
+  if (typeof proxy === 'string') return pageBrowsers.open({ key, url, proxy, ...(forward ? { forwardId: forward } : {}) });
+  try {
+    await shell.openExternal(url);
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, reason: 'failed', message: err instanceof Error ? err.message : String(err) };
+  }
+});
+
 app.on('certificate-error', (event, contents, url, error, certificate, callback) => {
-  // Only web host windows may accept a certificate; app windows keep the refusal.
+  // Only web pages may accept a certificate; app windows keep the refusal.
   if (handleWebCertificateError(contents, url, error, certificate.fingerprint, callback)) {
     event.preventDefault();
   }
@@ -1624,6 +1670,11 @@ function parseWindowLaunch(value: unknown): AppWindowLaunch | undefined {
             Number.isInteger(profile.port) &&
             profile.port >= 1 &&
             profile.port <= 65_535))) ||
+      (profile.kind === 'web' &&
+        validProfileId(profile.profileId) &&
+        typeof profile.url === 'string' &&
+        profile.url.length <= 4096 &&
+        isWebUrl(profile.url)) ||
       (profile.kind === 'serial' &&
         validProfileId(profile.profileId) &&
         typeof profile.path === 'string' &&

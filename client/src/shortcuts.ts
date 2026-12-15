@@ -1,5 +1,5 @@
 import type { QueryClient } from '@tanstack/react-query';
-import { commandsForEvent } from './keymap/bindings.js';
+import { buildBindingIndex, commandsForEvent, type KeybindingOverrides } from './keymap/bindings.js';
 import { isModifierCode } from './keymap/chords.js';
 import { commandButtonCommands } from './keymap/command-buttons.js';
 import { runKeyCommand, type KeyCommand } from './keymap/commands.js';
@@ -7,8 +7,24 @@ import { IS_MAC } from './platform.js';
 import { requestClosePane } from './session-actions.js';
 import { usePrefsStore, type CommandButton } from './state/prefs.js';
 import { useTabsStore } from './state/tabs.js';
+import { runWebPageKey } from './web-page-views.js';
 
 let capturing = false;
+
+/** Tell the desktop app which chords a web page must not swallow, now and whenever they change. */
+function reserveWebPageChords(): (() => void) | undefined {
+  const bridge = window.muxusDesktop;
+  if (!bridge?.setWebPageShortcuts) return undefined;
+  let sent: KeybindingOverrides | undefined;
+  const send = () => {
+    const { keybindings } = usePrefsStore.getState();
+    if (keybindings === sent) return;
+    sent = keybindings;
+    bridge.setWebPageShortcuts?.(webPageReservedChords(keybindings));
+  };
+  send();
+  return usePrefsStore.subscribe(send);
+}
 
 /**
  * Suspend dispatch while the shortcut editor records a chord, so the keys
@@ -62,6 +78,54 @@ function typingTarget(target: EventTarget | null): 'text' | 'editor' | undefined
   return target.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]')
     ? 'text'
     : undefined;
+}
+
+/** Keys that move the caret or change the text in every text field. */
+const TEXT_KEYS = new Set([
+  'ArrowLeft',
+  'ArrowRight',
+  'ArrowUp',
+  'ArrowDown',
+  'Home',
+  'End',
+  'Backspace',
+  'Delete',
+]);
+
+/**
+ * Chords a web page keeps even when an app command is bound to them, because
+ * every page uses them to edit text: a caret key without Alt (Ctrl+Shift+→
+ * selects a word), a letter with Ctrl or Command alone (copy, find, bold, the
+ * page's own shortcuts), and redo on Ctrl/Cmd+Shift+Z. Digits and the rest
+ * stay the app's, as a browser keeps them from its pages.
+ */
+function pageKeepsChord(signature: string): boolean {
+  const separator = signature.indexOf(':');
+  const modifiers = signature.slice(0, separator);
+  const code = signature.slice(separator + 1);
+  const alt = modifiers.includes('A');
+  const shift = modifiers.includes('S');
+  const primary = modifiers.includes('C') || modifiers.includes('M');
+  if (TEXT_KEYS.has(code)) return !alt;
+  if (!primary || alt) return false;
+  return shift ? code === 'KeyZ' : /^Key[A-Z]$/.test(code);
+}
+
+/**
+ * The chords a web page must leave to the app while it has the keyboard:
+ * those of the commands for panes, tabs and the application, less the ones
+ * a page needs for its text. Terminal commands and command buttons need a
+ * terminal, so their keys stay the page's.
+ */
+export function webPageReservedChords(keybindings: KeybindingOverrides): string[] {
+  const reserved: string[] = [];
+  for (const [signature, commands] of buildBindingIndex(keybindings)) {
+    if (pageKeepsChord(signature)) continue;
+    if (commands.some((command) => command.category !== 'terminal' && command.category !== 'buttons')) {
+      reserved.push(signature);
+    }
+  }
+  return reserved;
 }
 
 /**
@@ -139,6 +203,18 @@ export function installShortcuts(queryClient?: QueryClient): () => void {
     window.muxusDesktop?.onCycleTab((backwards) => {
       runKeyCommand(backwards ? 'tab.previous' : 'tab.next');
     }),
+    // A chord pressed inside a web page arrives here instead of as a key event.
+    window.muxusDesktop?.onWebPageKey?.((key) => {
+      if (capturing) return;
+      const { keybindings, commandButtons } = usePrefsStore.getState();
+      for (const command of commandsForEvent(key, keybindings, shortcutCommands(commandButtons))) {
+        if (command.category === 'terminal' || command.category === 'buttons') continue;
+        if (command.run()) return;
+      }
+      // No command had a use for it (no pane on that side): the key is the page's again.
+      runWebPageKey(key);
+    }),
+    reserveWebPageChords(),
   ];
 
   return () => {

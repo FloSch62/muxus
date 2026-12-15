@@ -16,6 +16,7 @@ import LibraryAddOutlinedIcon from '@mui/icons-material/LibraryAddOutlined';
 import OpenInNewOutlinedIcon from '@mui/icons-material/OpenInNewOutlined';
 import PaletteOutlinedIcon from '@mui/icons-material/PaletteOutlined';
 import PlayArrowOutlinedIcon from '@mui/icons-material/PlayArrowOutlined';
+import PublicOutlinedIcon from '@mui/icons-material/PublicOutlined';
 import AccountTreeOutlinedIcon from '@mui/icons-material/AccountTreeOutlined';
 import SensorsOutlinedIcon from '@mui/icons-material/SensorsOutlined';
 import ViewInArOutlinedIcon from '@mui/icons-material/ViewInArOutlined';
@@ -44,6 +45,7 @@ import {
 } from '../../managed-hosts.js';
 import {
   connectManagedHost,
+  connectSavedHost,
   openManagedHostInNewWindow,
   requestCloseTabs,
 } from '../../session-actions.js';
@@ -52,6 +54,7 @@ import { addRexHost, connectInRex, keptServersLabel, serverName, sessionServersO
 import { usePrefsStore } from '../../state/prefs.js';
 import { recordHasServer, recordListed, rexLinkOf, useRexHostsStore } from '../../state/rex-hosts.js';
 import { useTabsStore } from '../../state/tabs.js';
+import { openWebHostInBrowser, useWebBrowserOffer } from '../../web-hosts.js';
 import {
   loadEnvironmentsPanel,
   loadFolderDialog,
@@ -154,6 +157,12 @@ export function HostContextMenu({
     hostKey ? state.tabs.reduce((count, tab) => count + (tabHostKey(tab) === hostKey ? 1 : 0), 0) : 0,
   );
 
+  /** A saved page: it is opened, not connected, and a browser can show it too. */
+  const page = menu?.host.kind === 'profile' && menu.host.entry.profile.kind === 'web' ? menu.host.entry : undefined;
+  const browserOffer = useWebBrowserOffer(page);
+  /** A page set to open in the browser: that is what opening it does, and the tab is the other way. */
+  const browserFirst = page?.profile.kind === 'web' && page.profile.openInBrowser === true && !!browserOffer;
+
   const systemHost = !!menu && managedHostUsesSystemOpenSsh(menu.host);
   const systemOnWindows = systemHost && platform === 'win32';
   const systemEnvironmentHost = systemHost ? environmentHostForManaged(menu.host) : undefined;
@@ -178,10 +187,18 @@ export function HostContextMenu({
         onClick={run(connectManagedHost)}
       >
         <ListItemIcon>
-          <PlayArrowOutlinedIcon fontSize="small" />
+          {browserFirst ? <PublicOutlinedIcon fontSize="small" /> : <PlayArrowOutlinedIcon fontSize="small" />}
         </ListItemIcon>
-        Connect
+        {browserFirst ? browserOffer?.label : page ? 'Open' : 'Connect'}
       </MenuItem>
+      {page && browserFirst ? (
+        <MenuItem onClick={run(() => void connectSavedHost(page, undefined, { inTab: true }))}>
+          <ListItemIcon>
+            <PlayArrowOutlinedIcon fontSize="small" />
+          </ListItemIcon>
+          Open in tab
+        </MenuItem>
+      ) : null}
       {connectsInRex ? (
         <MenuItem
           onMouseEnter={() => void loadTerminalViewImpl()}
@@ -204,6 +221,14 @@ export function HostContextMenu({
         </ListItemIcon>
         Open in new window
       </MenuItem>
+      {page && browserOffer && !browserFirst ? (
+        <MenuItem onClick={run(() => openWebHostInBrowser(page))}>
+          <ListItemIcon>
+            <PublicOutlinedIcon fontSize="small" />
+          </ListItemIcon>
+          {browserOffer.label}
+        </MenuItem>
+      ) : null}
       {keptServers.map((server) => (
         <MenuItem
           key={`connect-in-${server}`}

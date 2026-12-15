@@ -41,7 +41,7 @@ import { terminalHandle } from './terminal/terminal-registry.js';
 import { confirmDiscardRemoteEditors } from './editor/remote-editor-registry.js';
 import { findPane, visibleTabIds } from './state/workspace-layout.js';
 import { openAppWindow } from './window-management.js';
-import { openWebHost } from './web-hosts.js';
+import { openWebHostInBrowser, webHostOpensInBrowser, webTabsAvailable } from './web-hosts.js';
 import { createTabTransferId, shouldDetachTabDrag } from './tab-drag.js';
 
 /**
@@ -126,6 +126,11 @@ export interface OpenOptions {
    * keeps: what the entry that names it beside "New Rex session" opens.
    */
   plain?: boolean;
+  /**
+   * The host was given a place in the window, such as the pane it was
+   * dragged into: a page set to open in the browser is shown there.
+   */
+  inTab?: boolean;
 }
 
 /** Open the user's default local terminal. A named profile can replace the
@@ -192,10 +197,23 @@ export function connectSavedHost(
   replaceTabId?: string,
   options: OpenOptions = {},
 ): string {
-  // A web page opens in its own browser window, never in a tab.
   if (host.profile.kind === 'web') {
-    openWebHost(host);
-    return '';
+    // Only the desktop app can show a page in a tab; elsewhere the browser itself does.
+    if (!webTabsAvailable()) {
+      openWebHostInBrowser(host);
+      return '';
+    }
+    // A page set to open in the browser does, unless it was given a place in the window.
+    if (host.profile.openInBrowser && !options.inTab && !fillsNewPane(replaceTabId)) {
+      void openPageInItsBrowser(host, replaceTabId, options);
+      return '';
+    }
+    // A page that is open comes to the front, unless a place was picked for another view of it.
+    const open = replaceTabId === undefined ? openWebTab(host.id) : undefined;
+    if (open) {
+      useTabsStore.getState().activate(open);
+      return open;
+    }
   }
   const profile = savedHostSessionProfile(host.id, host.profile, options);
   const title = savedHostDisplayName(host);
@@ -234,13 +252,58 @@ export function connectManagedHost(host: ManagedHost, replaceTabId?: string, opt
 }
 
 /**
+ * Whether what opens now fills a pane that was just added: the tab named, or
+ * the one in front. What is picked for such a pane belongs there.
+ */
+function fillsNewPane(tabId: string | undefined): boolean {
+  const { tabs, activeId } = useTabsStore.getState();
+  return !!tabs.find((tab) => tab.id === (tabId ?? activeId))?.newPane;
+}
+
+/**
+ * Open a page that asks for the browser there. Without a browser that can
+ * take it, such as for a gateway's proxy, it opens in a tab after all.
+ */
+async function openPageInItsBrowser(
+  host: SavedHostProfile,
+  replaceTabId: string | undefined,
+  options: OpenOptions,
+): Promise<void> {
+  if (!(await webHostOpensInBrowser(host))) {
+    showToast(
+      'info',
+      `“${savedHostDisplayName(host)}” opened in a tab.`,
+      'No browser on this computer can open the page through its gateway.',
+    );
+    connectSavedHost(host, replaceTabId, { ...options, inTab: true });
+    return;
+  }
+  openWebHostInBrowser(host);
+  // The "New tab" it was picked in has nothing left to show.
+  const { tabs, close } = useTabsStore.getState();
+  const picked = replaceTabId ? tabs.find((tab) => tab.id === replaceTabId) : undefined;
+  if (picked && isEmptyTab(picked)) close(picked.id);
+}
+
+/**
+ * The tab of this window that shows a saved page, when the tab in front is
+ * not one that still asks what to show.
+ */
+function openWebTab(hostId: string): string | undefined {
+  const { tabs, activeId } = useTabsStore.getState();
+  const active = tabs.find((tab) => tab.id === activeId);
+  if (active && (isEmptyTab(active) || active.newPane)) return undefined;
+  return tabs.find((tab) => !tab.tool && tab.profile?.kind === 'web' && tab.profile.profileId === hostId)?.id;
+}
+
+/**
  * What a tab to a saved host opens: the host's profile, as a session of its
  * own on the host's Rex server or in its tmux where new terminals are those
  * and that server was found there.
  */
 function savedHostSessionProfile(
   id: string,
-  saved: Exclude<SavedHostProfile['profile'], { kind: 'web' }>,
+  saved: SavedHostProfile['profile'],
   options: OpenOptions = {},
 ): SessionProfile {
   const profile = { ...saved, profileId: id };
@@ -254,8 +317,9 @@ export async function launchManagedHostGroup(
   hosts: readonly ManagedHost[],
   layout: SessionSetLayout,
 ): Promise<string[]> {
-  // Web pages open in their own windows next to the tabs; only the rest
-  // replaces the tabs, so a group of pages alone leaves the tabs untouched.
+  // A page set to open in the browser, and outside the desktop app every page,
+  // opens there, next to the tabs; only the rest replaces them, so a group of
+  // such pages alone leaves them untouched.
   const sessions: SessionSetEntry[] = [];
   for (const host of hosts) {
     if (host.kind === 'ssh') {
@@ -270,8 +334,11 @@ export async function launchManagedHostGroup(
         title: host.entry.metadata?.displayName ?? alias,
         color: host.entry.metadata?.color,
       });
-    } else if (host.entry.profile.kind === 'web') {
-      openWebHost(host.entry);
+    } else if (
+      host.entry.profile.kind === 'web' &&
+      (!webTabsAvailable() || (await webHostOpensInBrowser(host.entry)))
+    ) {
+      openWebHostInBrowser(host.entry);
     } else {
       sessions.push({
         profile: savedHostSessionProfile(host.entry.id, host.entry.profile),
@@ -550,8 +617,8 @@ export function openHostInNewWindow(host: SshHostEntry): void {
 }
 
 export function openSavedHostInNewWindow(host: SavedHostProfile): void {
-  if (host.profile.kind === 'web') {
-    openWebHost(host);
+  if (host.profile.kind === 'web' && !webTabsAvailable()) {
+    openWebHostInBrowser(host);
     return;
   }
   openAppWindow({
@@ -578,7 +645,15 @@ async function confirmEndingLiveSessions(
   // A Rex or tmux tab only detaches: its terminal keeps running on the server.
   const live = useTabsStore
     .getState()
-    .tabs.filter((tab) => targets.includes(tab.id) && !tab.tool && tab.status === 'connected' && !isRexTab(tab));
+    .tabs.filter(
+      (tab) =>
+        targets.includes(tab.id) &&
+        !tab.tool &&
+        tab.status === 'connected' &&
+        !isRexTab(tab) &&
+        // A page closes like a browser tab: nothing ends that it does not keep itself.
+        tab.profile?.kind !== 'web',
+    );
   const connections = live.filter(disconnectsOnClose);
   const shells = live.length - connections.length;
   const prefs = usePrefsStore.getState();
@@ -589,7 +664,7 @@ async function confirmEndingLiveSessions(
   const single = targets.length === 1 ? connections[0] : undefined;
   const profile = single?.profile;
   let description: string;
-  if (single && profile && profile.kind !== 'ssh' && profile.kind !== 'local') {
+  if (single && profile && profile.kind !== 'ssh' && profile.kind !== 'local' && profile.kind !== 'web') {
     const address = profile.kind === 'serial' ? profile.path : `${profile.host}:${profile.port}`;
     title = `Disconnect from “${tabTitle(single)}”?`;
     description = `${connectionProtocol(profile)} · ${address}`;

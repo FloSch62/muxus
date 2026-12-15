@@ -110,6 +110,14 @@ function isSessionProfile(profile: Record<string, unknown>): boolean {
           validProfileId(gateway.profileId)))
     );
   }
+  if (profile.kind === 'web') {
+    return (
+      validProfileId(profile.profileId) &&
+      typeof profile.url === 'string' &&
+      profile.url.length <= 4096 &&
+      /^https?:\/\/[^\s/]+/i.test(profile.url)
+    );
+  }
   if (profile.kind !== 'serial' || typeof profile.path !== 'string' || !profile.path) {
     return false;
   }

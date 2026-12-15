@@ -59,5 +59,54 @@ describe('web host drafts', () => {
     expect(draft).toMatchObject({ name: 'Grafana copy', group: 'Monitoring' });
     expect(webDraftToInput(draft, 'w1').profile).toEqual(saved.profile);
   });
+
+  it('saves fallback gateways and the direct-first choice', () => {
+    const draft = {
+      ...blankWebDraft(),
+      name: 'Grafana',
+      url: 'https://grafana.internal',
+      sshGateway: { target: 'bastion-a' },
+      // A row left empty in the form is not a gateway.
+      sshGatewayFallbacks: [{ target: 'bastion-b' }, { target: '' }],
+      directFirst: true,
+    };
+    const { profile } = webDraftToInput(draft);
+    expect(profile).toEqual({
+      kind: 'web',
+      url: 'https://grafana.internal',
+      sshGateway: { target: 'bastion-a' },
+      sshGatewayFallbacks: [{ target: 'bastion-b' }],
+      directFirst: true,
+    });
+    const saved = { id: 'w1', kind: 'web', name: 'Grafana', profile, metadata: { connectCount: 0 } } as SavedHostProfile;
+    expect(webDraftFromProfile(saved, false)).toMatchObject({
+      sshGatewayFallbacks: [{ target: 'bastion-b' }],
+      directFirst: true,
+    });
+  });
+
+  it('saves the choice to open in the browser, and leaves it out when it is off', () => {
+    const draft = { ...blankWebDraft(), name: 'Grafana', url: 'https://grafana.internal', openInBrowser: true };
+    const { profile } = webDraftToInput(draft);
+    expect(profile).toEqual({ kind: 'web', url: 'https://grafana.internal', openInBrowser: true });
+    const saved = { id: 'w1', kind: 'web', name: 'Grafana', profile, metadata: { connectCount: 0 } } as SavedHostProfile;
+    expect(webDraftFromProfile(saved, false).openInBrowser).toBe(true);
+    expect(blankWebDraft().openInBrowser).toBe(false);
+    expect(webDraftToInput({ ...draft, openInBrowser: false }).profile).toEqual({
+      kind: 'web',
+      url: 'https://grafana.internal',
+    });
+  });
+
+  it('drops fallbacks and direct first when there is no gateway to fall back to', () => {
+    const { profile } = webDraftToInput({
+      ...blankWebDraft(),
+      name: 'Grafana',
+      url: 'https://grafana.internal',
+      sshGatewayFallbacks: [{ target: 'bastion-b' }],
+      directFirst: true,
+    });
+    expect(profile).toEqual({ kind: 'web', url: 'https://grafana.internal' });
+  });
 });
 

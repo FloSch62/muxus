@@ -17,6 +17,23 @@ describe('sessionProfileSchema', () => {
     expect(sessionProfileSchema.safeParse({ kind: 'local' }).success).toBe(true);
   });
 
+  it('accepts a web page with its routes', () => {
+    const page = {
+      kind: 'web',
+      url: 'https://ilo.lab/',
+      profileId: 'w1',
+      sshGateway: { target: 'bastion-a' },
+      sshGatewayFallbacks: [{ target: 'bastion-b', profileId: 'p2' }],
+      directFirst: true,
+      openInBrowser: true,
+    };
+    expect(sessionProfileSchema.parse(page)).toEqual(page);
+    expect(sessionProfileSchema.safeParse({ kind: 'web', url: 'https://ilo.lab/' }).success).toBe(true);
+    expect(sessionProfileSchema.safeParse({ kind: 'web', url: 'file:///etc/passwd' }).success).toBe(false);
+    expect(sessionProfileSchema.safeParse({ kind: 'web', url: 'https://ilo.lab/', directFirst: 'yes' }).success).toBe(false);
+    expect(sessionProfileSchema.safeParse({ kind: 'web', url: 'https://ilo.lab/', openInBrowser: 1 }).success).toBe(false);
+  });
+
   it('accepts structured local shell arguments and startup commands', () => {
     expect(
       sessionProfileSchema.parse({

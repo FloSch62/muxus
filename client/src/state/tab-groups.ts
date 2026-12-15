@@ -45,6 +45,7 @@ export function targetKey(profile: SessionProfile): string {
     ]);
   }
   if (profile.kind === 'serial') return 'serial:' + profile.path;
+  if (profile.kind === 'web') return 'web:' + profile.url;
   return JSON.stringify([profile.kind, profile.host, profile.port]);
 }
 

@@ -18,7 +18,7 @@ export function openDraggedHosts(paneId: string, hosts: readonly ManagedHost[], 
   for (const dragged of source.hosts) {
     const host = byKey.get(dragged.hostKey);
     if (!host) continue;
-    const id = connectManagedHost(host);
+    const id = connectManagedHost(host, undefined, { inTab: true });
     if (beside && id) {
       useTabsStore.getState().showBeside(id, 'right', beside);
       beside = id;

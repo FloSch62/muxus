@@ -47,6 +47,42 @@ async function closedPort(): Promise<number> {
   return port;
 }
 
+describe('POST /api/diagnostics/reachable', () => {
+  const reachable = (payload: Record<string, unknown>) =>
+    app.inject({
+      method: 'POST',
+      url: '/api/diagnostics/reachable',
+      headers: { authorization: `Bearer ${TOKEN}` },
+      payload,
+    });
+
+  it('says whether something accepts connections at an address', async () => {
+    const server = net.createServer((socket) => socket.destroy());
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as net.AddressInfo;
+    try {
+      const open = await reachable({ host: '127.0.0.1', port });
+      expect(open.statusCode).toBe(200);
+      expect(open.json()).toEqual({ reachable: true });
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+    const closed = await reachable({ host: '127.0.0.1', port: await closedPort() });
+    expect(closed.json()).toEqual({ reachable: false });
+  });
+
+  it('says no for a name that does not exist', async () => {
+    const missing = await reachable({ host: 'no-such-host.invalid', port: 443 });
+    expect(missing.json()).toEqual({ reachable: false });
+  });
+
+  it('refuses a request without a usable address', async () => {
+    expect((await reachable({ host: '', port: 443 })).statusCode).toBe(400);
+    expect((await reachable({ host: 'ilo.lab', port: 0 })).statusCode).toBe(400);
+    expect((await reachable({ host: 'ilo.lab' })).statusCode).toBe(400);
+  });
+});
+
 describe('POST /api/diagnostics/connection', () => {
   it('diagnoses a Telnet port nothing listens on', async () => {
     const port = await closedPort();

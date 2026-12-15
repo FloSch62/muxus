@@ -1,6 +1,8 @@
 import { useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import Box from '@mui/material/Box';
+import FormControlLabel from '@mui/material/FormControlLabel';
 import Stack from '@mui/material/Stack';
+import Switch from '@mui/material/Switch';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import AltRouteIcon from '@mui/icons-material/AltRoute';
@@ -15,7 +17,8 @@ import { FolderPathField } from './FolderPathField.js';
 import { HostColorPicker } from './HostColorPicker.js';
 import { HostIconPicker } from './HostIconPicker.js';
 import { EditorShell, type EditorSectionDef } from './host-editor/EditorShell.js';
-import { SshGatewayField } from './host-editor/SshGatewayField.js';
+import { SshGatewayRouteField } from './host-editor/SshGatewayRouteField.js';
+import { useWebBrowsers, webBrowserOffer, webTabsAvailable } from '../web-hosts.js';
 import {
   normalizeWebUrl,
   webDraftMetadataPatch,
@@ -25,6 +28,12 @@ import {
 } from './host-editor/web-draft.js';
 
 type EditorState = Exclude<HostEditorState, false>;
+
+/** "Open in Chrome" → "Chrome"; a browser that is not a known one is "your browser". */
+function browserName(label: string | undefined): string {
+  const name = label?.replace(/^Open in /, '');
+  return name && name !== 'browser' ? name : 'your browser';
+}
 type Section = 'general' | 'route';
 
 /** Editor for a saved web page, in the same shell as every other host kind. */
@@ -53,6 +62,10 @@ export function WebHostEditorContent({
   });
   const deleteProfile = useDeleteHostProfile(close);
   const problem = webDraftProblem(draft);
+  // Only the desktop app has a choice: elsewhere every page opens in the browser.
+  const tabs = webTabsAvailable();
+  const browsers = useWebBrowsers(tabs ? (existing?.id ?? 'new-page') : undefined);
+  const browser = webBrowserOffer(draft, browsers);
   const set = (patch: Partial<WebHostDraft>) => setDraft((current) => ({ ...current, ...patch }));
   const save = (connect: boolean) => {
     if (problem) return;
@@ -72,7 +85,7 @@ export function WebHostEditorContent({
       value: 'route',
       label: 'Connection route',
       icon: <AltRouteIcon fontSize="small" />,
-      count: draft.sshGateway ? 1 : undefined,
+      count: draft.sshGateway ? 1 + draft.sshGatewayFallbacks.filter((gateway) => gateway.target).length : undefined,
     },
   ];
 
@@ -125,6 +138,26 @@ export function WebHostEditorContent({
             onChange={(event) => set({ url: event.target.value })}
             onBlur={() => set({ url: normalizeWebUrl(draft.url) })}
           />
+          {tabs ? (
+            <FormControlLabel
+              control={
+                <Switch
+                  checked={draft.openInBrowser}
+                  onChange={(event) => set({ openInBrowser: event.target.checked })}
+                />
+              }
+              label={
+                <Stack spacing={0}>
+                  <Typography variant="body2">Open in the browser instead of a tab</Typography>
+                  <Typography variant="caption" color="textSecondary">
+                    {draft.openInBrowser && browsers && !browser
+                      ? 'No browser on this computer can open a page through a gateway, so it opens in a tab here.'
+                      : `Opening the page starts ${browserName(browser?.label)}. It still opens in Muxus when you drag it into a pane or choose Open in tab in its menu.`}
+                  </Typography>
+                </Stack>
+              }
+            />
+          ) : null}
           <FolderPathField
             value={draft.group}
             onChange={(group: string) => set({ group })}
@@ -147,11 +180,31 @@ export function WebHostEditorContent({
             </Typography>
             <Typography variant="body2" color="textSecondary">
               Open the page through an SSH host, like <code>ssh -D</code>: Muxus starts a SOCKS5 proxy on the
-              gateway and the page's window uses it for every request, name lookups included. Internal names,
-              HTTPS and links to other internal hosts work as they would on the gateway.
+              gateway and the page uses it for every request, name lookups included. Internal names, HTTPS and
+              links to other internal hosts work as they would on the gateway.
             </Typography>
           </Box>
-          <SshGatewayField value={draft.sshGateway} onChange={(sshGateway) => set({ sshGateway })} />
+          <SshGatewayRouteField
+            gateway={draft.sshGateway}
+            fallbacks={draft.sshGatewayFallbacks}
+            onChange={set}
+          />
+          {draft.sshGateway ? (
+            <FormControlLabel
+              control={
+                <Switch checked={draft.directFirst} onChange={(event) => set({ directFirst: event.target.checked })} />
+              }
+              label={
+                <Stack spacing={0}>
+                  <Typography variant="body2">Try a direct connection first</Typography>
+                  <Typography variant="caption" color="textSecondary">
+                    Use the gateways only when the address does not answer from this computer. Leave this off when
+                    the same address could be another device on the network you are on.
+                  </Typography>
+                </Stack>
+              }
+            />
+          ) : null}
         </Stack>
       )}
     </EditorShell>

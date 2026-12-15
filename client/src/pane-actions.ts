@@ -10,7 +10,7 @@ import { automaticTitle, tabTitle } from './tab-titles.js';
 
 export { toolName } from './tab-titles.js';
 
-/** Desktops, management sessions and device consoles disconnect when their tab closes. */
+/** What a tab that is not a shell speaks: RDP, Telnet, Web. */
 export function connectionProtocol(profile: SessionProfile | null): string | undefined {
   if (!profile || profile.kind === 'local' || profile.kind === 'ssh') return undefined;
   return HOST_KIND_LABELS[profile.kind];
@@ -20,11 +20,18 @@ function connectionViewName(profile: SessionProfile): string | undefined {
   if (isDesktopProfile(profile)) return 'Desktop';
   if (isManagementProfile(profile)) return 'Workbench';
   if (profile.kind === 'serial' || profile.kind === 'telnet') return 'Console';
+  if (profile.kind === 'web') return 'Page';
   return undefined;
 }
 
+/**
+ * Desktops, management sessions and device consoles disconnect when their tab
+ * closes. A web page does not: it closes like a browser tab.
+ */
 export function disconnectsOnClose(tab: TerminalTab): boolean {
-  return tab.status === 'connected' && !tab.tool && !!connectionProtocol(tab.profile);
+  return (
+    tab.status === 'connected' && !tab.tool && !!connectionProtocol(tab.profile) && tab.profile?.kind !== 'web'
+  );
 }
 
 export function closeButtonLabel(tab: TerminalTab, action: KeptTabCloseAction, tabs: readonly TerminalTab[]) {

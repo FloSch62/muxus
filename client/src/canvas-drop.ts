@@ -261,7 +261,7 @@ export function dropOnCanvas(drag: CanvasDrag, zone: DropZone, hosts: readonly M
     for (const dragged of source.hosts) {
       const host = byKey.get(dragged.hostKey);
       if (!host) continue;
-      const id = openAt(place, () => void connectManagedHost(host));
+      const id = openAt(place, () => void connectManagedHost(host, undefined, { inTab: true }));
       const paneId = store().tabs.find((tab) => tab.id === id)?.paneId;
       if (paneId) place = { kind: 'side', paneId, direction: onward, rect: zone.rect };
     }

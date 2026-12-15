@@ -122,6 +122,10 @@ Monaco's own bindings apply inside the [file editor](../guide/editor.md):
 
 - **The shell keeps its keys.** ++ctrl+w++ deletes a word and ++ctrl+2++ … ++ctrl+8++ send
   their control characters, so Muxus uses ++ctrl+shift+w++ and the ++alt++ number row.
+- **A web page keeps its keys.** Inside a [web page](../guide/web-pages.md#keys-inside-a-page)
+  the shortcuts for tabs and panes still work, except those on ++ctrl++ + one letter, on
+  ++ctrl+shift++ + an arrow key and on ++ctrl+shift+z++, which pages use for their text.
+  ++ctrl+w++ closes a page's tab.
 - **Numbered tabs are window-wide.** Hold ++alt++ to reveal the number on every tab;
   ++alt+1++ … ++alt+9++ activate those exact tabs across all panes. On macOS the key is
   ++cmd++, for the numbers and for the chords.

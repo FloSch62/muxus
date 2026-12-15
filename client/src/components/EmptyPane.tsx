@@ -47,6 +47,7 @@ import { hostKindIcon } from './host-kind-icon.js';
 import { managedHostIcon } from './host-icon.js';
 import { managedHostSupportsSftp } from './sidebar/host-sftp-action.js';
 import { EnvironmentLogo } from './environments/environment-icons.js';
+import { webTabsAvailable } from '../web-hosts.js';
 import { GroupMark } from './GroupControls.js';
 import { sessionKindIcon, toolIcons } from './pane-icons.js';
 
@@ -528,7 +529,8 @@ function NewPane({
       const ssh = environmentHostForManaged(host);
       const profile =
         ssh?.profile ??
-        (host.kind === 'profile' && host.entry.profile.kind !== 'web'
+        // A page is a pane only where a tab can show it; elsewhere it opens in the browser.
+        (host.kind === 'profile' && (host.entry.profile.kind !== 'web' || webTabsAvailable())
           ? { ...host.entry.profile, profileId: host.entry.id }
           : undefined);
       targets.push({
