@@ -87,6 +87,36 @@ describe('opening remote files locally', () => {
     expect(calls.cancelLocalCopy).not.toHaveBeenCalled();
   });
 
+  it('streams a remote file to the local copy before launching its program', async () => {
+    const { calls, chunks } = bridge();
+    const body = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new Uint8Array([1, 2]));
+        controller.enqueue(new Uint8Array([3]));
+        controller.close();
+      },
+    });
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(body)));
+    const source = { url: '/download', options: { onProgress: vi.fn() } };
+
+    await openDownloadedFile('dump.bin', source, { kind: 'default' }, calls);
+
+    expect(chunks).toEqual([2, 1]);
+    expect(calls.openLocalCopy).toHaveBeenCalledWith('copy-1', { kind: 'default' });
+  });
+
+  it('discards a local copy if the download ends early', async () => {
+    const { calls } = bridge();
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('cut', { headers: { 'content-length': '10' } })));
+    const source = { url: '/download', options: { onProgress: vi.fn() } };
+
+    await expect(openDownloadedFile('dump.bin', source, { kind: 'default' }, calls)).rejects.toThrow(
+      'stopped before it finished',
+    );
+    expect(calls.cancelLocalCopy).toHaveBeenCalledWith('copy-1');
+    expect(calls.openLocalCopy).not.toHaveBeenCalled();
+  });
+
   it('opens an empty file without writing anything', async () => {
     const { calls, chunks } = bridge();
     await openDownloadedFile('empty.txt', new Blob([]), { kind: 'system-chooser' }, calls);

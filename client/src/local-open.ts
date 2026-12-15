@@ -1,4 +1,5 @@
 import type { LocalOpenApplication, LocalOpenTarget } from '@muxus/shared';
+import { downloadToStreamWithProgress, type DownloadOptions } from './api/transfers.js';
 
 type DesktopBridge = NonNullable<Window['muxusDesktop']>;
 
@@ -72,22 +73,35 @@ export async function chooseLocalProgram(
   return choice.application;
 }
 
-/** Hand a downloaded remote file to the desktop app and open it; resolves to the copy's id. */
+/** Stream a remote file to the desktop app, or reuse the bytes of an existing preview. */
 export async function openDownloadedFile(
   name: string,
-  blob: Blob,
+  source: Blob | { url: string; options: DownloadOptions },
   target: LocalOpenTarget,
   bridge = localCopyBridge(),
 ): Promise<string> {
   if (!bridge) throw new Error('Opening files with local programs needs the Muxus desktop app.');
   const id = await bridge.beginLocalCopy(name);
   if (!id) throw new Error(`Could not create a local copy of ${name}.`);
-  try {
-    for (let offset = 0; offset < blob.size; offset += LOCAL_COPY_CHUNK_BYTES) {
-      const slice = blob.slice(offset, offset + LOCAL_COPY_CHUNK_BYTES);
-      if (!(await bridge.writeLocalCopy(id, new Uint8Array(await slice.arrayBuffer())))) {
+  const write = async (chunk: Uint8Array) => {
+    for (let offset = 0; offset < chunk.byteLength; offset += LOCAL_COPY_CHUNK_BYTES) {
+      // IPC can serialize the entire backing buffer of a subarray.
+      const part = chunk.buffer.byteLength > LOCAL_COPY_CHUNK_BYTES
+        ? chunk.slice(offset, offset + LOCAL_COPY_CHUNK_BYTES)
+        : chunk;
+      if (!(await bridge.writeLocalCopy(id, part))) {
         throw new Error(`Could not write the local copy of ${name}.`);
       }
+    }
+  };
+  try {
+    if (source instanceof Blob) {
+      for (let offset = 0; offset < source.size; offset += LOCAL_COPY_CHUNK_BYTES) {
+        const slice = source.slice(offset, offset + LOCAL_COPY_CHUNK_BYTES);
+        await write(new Uint8Array(await slice.arrayBuffer()));
+      }
+    } else {
+      await downloadToStreamWithProgress(source.url, async () => new WritableStream({ write }), source.options);
     }
   } catch (error) {
     void bridge.cancelLocalCopy(id).catch(() => undefined);

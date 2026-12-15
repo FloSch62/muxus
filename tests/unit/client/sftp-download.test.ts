@@ -5,6 +5,7 @@ import {
   canPickDownloadFolder,
   downloadFromRemote,
   downloadResume,
+  downloadSingleFile,
   downloadSummary,
   forgetInterruptedDownload,
   localFileName,
@@ -12,7 +13,6 @@ import {
   MAX_FOLDER_DOWNLOAD_ENTRIES,
   numberedFileName,
   pickDownloadFolder,
-  saveIntoFolder,
   type DownloadDeps,
   type DownloadProgress,
 } from '../../../client/src/sftp-download.js';
@@ -42,19 +42,26 @@ function memoryFolder(existing: Record<string, 'file' | 'directory'> = {}, refus
       if (!kind && !options?.create) throw new DOMException('Missing', 'NotFoundError');
       kinds.set(path, 'file');
       return {
+        name: child,
+        async getFile() {
+          return new Blob([written.get(path) ?? '']);
+        },
         async createWritable() {
           let content = '';
-          return {
-            async write(blob: Blob) {
-              content += await blob.text();
+          return new WritableStream<Uint8Array>({
+            write(chunk) {
+              content += new TextDecoder().decode(chunk);
             },
-            async close() {
+            close() {
               written.set(path, content);
             },
-            async abort() {},
-          };
+          });
         },
       };
+    },
+    async removeEntry(child: string) {
+      kinds.delete(prefix + child);
+      written.delete(prefix + child);
     },
     async getDirectoryHandle(child: string, options?: { create?: boolean }) {
       check(child);
@@ -68,29 +75,60 @@ function memoryFolder(existing: Record<string, 'file' | 'directory'> = {}, refus
   });
   const created = () =>
     [...kinds].filter(([path, kind]) => kind === 'directory' && !(path in existing)).map(([path]) => path);
-  return { folder: folderAt('', 'Downloads') as unknown as FileSystemDirectoryHandle, written, created };
+  return { folder: folderAt('', 'Downloads') as unknown as FileSystemDirectoryHandle, written, created, kinds };
 }
 
-describe('saving downloads into a folder', () => {
-  it('writes the file under its own name', async () => {
-    const { folder, written } = memoryFolder();
-
-    expect(await saveIntoFolder(folder, 'report.txt', new Blob(['payload']))).toBe('report.txt');
-    expect(written.get('report.txt')).toBe('payload');
+describe('saving downloads', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
-  it('numbers a name that is taken instead of replacing what is there', async () => {
+  it('picks the file before fetching and writes the response into it', async () => {
+    const { folder, written } = memoryFolder();
+    const showSaveFilePicker = vi.fn(() => folder.getFileHandle('picked.bin', { create: true }));
+    const fetch = vi.fn(async () => new Response('payload'));
+    vi.stubGlobal('window', { showSaveFilePicker });
+    vi.stubGlobal('fetch', fetch);
+
+    expect(await downloadSingleFile('/download', 'show:run?.bin', { onProgress: vi.fn() })).toBe(true);
+
+    expect(showSaveFilePicker).toHaveBeenCalledWith(expect.objectContaining({ suggestedName: 'show_run_.bin' }));
+    expect(showSaveFilePicker).toHaveBeenCalledBefore(fetch);
+    expect(written.get('picked.bin')).toBe('payload');
+  });
+
+  it('does not fetch or start a browser download after dismissing the picker', async () => {
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    vi.stubGlobal('window', { showSaveFilePicker: vi.fn().mockRejectedValue(new DOMException('Dismissed', 'AbortError')) });
+
+    expect(await downloadSingleFile('/download', 'test.bin', { onProgress: vi.fn() })).toBe(false);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('hands a file to the browser where there is no picker', async () => {
+    const anchor = { click: vi.fn(), href: '', download: '' };
+    vi.stubGlobal('window', {});
+    vi.stubGlobal('document', { createElement: () => anchor });
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('payload')));
+
+    expect(await downloadSingleFile('/download', 'test.bin', { onProgress: vi.fn() })).toBe(true);
+    expect(anchor.click).toHaveBeenCalledOnce();
+    expect(anchor.download).toBe('test.bin');
+    expect(anchor.href).toMatch(/^blob:/);
+  });
+
+  it('streams files into the picked folder, cleaning and numbering names without replacing existing files', async () => {
     const { folder, written } = memoryFolder({ 'report.txt': 'file', 'report (1).txt': 'directory' });
+    const { target } = remote({});
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('payload')));
 
-    expect(await saveIntoFolder(folder, 'report.txt', new Blob(['new']))).toBe('report (2).txt');
-    expect([...written.keys()]).toEqual(['report (2).txt']);
-  });
+    await downloadFromRemote('conn-1', [target('report.txt', 'file'), target('show:run?.txt', 'file')], folder, {
+      signal: new AbortController().signal,
+      onProgress: vi.fn(),
+    });
 
-  it('cleans remote names that local file systems refuse', async () => {
-    const { folder, written } = memoryFolder();
-
-    expect(await saveIntoFolder(folder, 'show run: 10/24?.txt', new Blob(['x']))).toBe('show run_ 10_24_.txt');
-    expect(written.has('show run_ 10_24_.txt')).toBe(true);
+    expect(Object.fromEntries(written)).toEqual({ 'report (2).txt': 'payload', 'show_run_.txt': 'payload' });
   });
 });
 
@@ -233,20 +271,19 @@ function remote(
       return { path: resolved[path] ?? path, entries: listing.map((entry) => toEntry(path, entry)) };
     }),
     download: vi.fn(async (...args: Parameters<DownloadDeps['download']>) => {
-      const [url, onProgress, , , resume] = args;
+      const [url, name, output, { onProgress, resume }] = args;
       const path = new URL(url, 'http://muxus').searchParams.get('path') ?? '';
       // A continued download asks for the rest and resolves with the whole file.
       const offset = resume?.partial?.blob.size;
       calls.push(offset ? `download ${path} from byte ${offset}` : `download ${path}`);
       onProgress({ loaded: path.length, total: path.length, bytesPerSecond: 10 });
-      return new Blob([path]);
+      if (output) await new Blob([path]).stream().pipeTo(await output.createWritable());
+      else saved.push(name);
+      return path.length;
     }),
     confirm: vi.fn(async (question: ConfirmOptions) => {
       asked.push(question);
       return answer;
-    }),
-    save: vi.fn((name: string) => {
-      saved.push(name);
     }),
   };
   /** A row of the listing of /srv, as selected in the file browser. */
@@ -365,7 +402,7 @@ describe('downloading folders', () => {
 
     const result = await downloadFromRemote('conn-1', [target('linux', 'dir')], folder, quietly(deps));
 
-    expect(calls).toEqual(['list /srv/linux', 'list /srv/linux/con', 'download /srv/linux/aux.c', 'download /srv/linux/main.c']);
+    expect(calls).toEqual(['list /srv/linux', 'list /srv/linux/con', 'download /srv/linux/main.c']);
     expect(created()).toEqual(['linux']);
     expect(Object.fromEntries(written)).toEqual({ 'linux/main.c': '/srv/linux/main.c' });
     expect(result).toEqual({
@@ -472,7 +509,7 @@ describe('stopping and continuing a folder download', () => {
     deps.download = vi.fn(async (...args: Parameters<DownloadDeps['download']>) => {
       if (!args[0].includes('b.log')) return download(...args);
       const error = stop();
-      args[4]?.onInterrupted(part('/srv/'));
+      args[3].resume?.onInterrupted(part('/srv/'));
       throw error;
     });
   }
@@ -501,7 +538,7 @@ describe('stopping and continuing a folder download', () => {
   it('keeps what was saved after Cancel, says how far it got, and drops what the file received', async () => {
     keep('/srv/logs/b.log', '/srv/logs/');
     const controller = new AbortController();
-    const { folder, written } = memoryFolder();
+    const { folder, written, kinds } = memoryFolder();
     const { deps, target } = remote(logs);
     stopAtSecondFile(deps, () => {
       controller.abort(TRANSFER_CANCELLED);
@@ -512,6 +549,7 @@ describe('stopping and continuing a folder download', () => {
 
     expect(result).toEqual({ downloaded: 1, fileCount: 3, folders: 1, skipped: [], cancelled: true });
     expect([...written.keys()]).toEqual(['logs/a.log']);
+    expect(kinds.has('logs/b.log')).toBe(false);
     expect(deps.download).toHaveBeenCalledTimes(2);
     expect(kept('/srv/logs/b.log')).toBeUndefined();
   });
@@ -560,7 +598,7 @@ describe('stopping and continuing a folder download', () => {
     await expect(
       downloadFromRemote('conn-1', [target('a.txt', 'file'), target('b.txt', 'file')], forFiles.folder, quietly(deps)),
     ).rejects.toThrow('Could not save a.txt: The request is not allowed.');
-    expect(deps.download).toHaveBeenCalledTimes(1);
+    expect(deps.download).not.toHaveBeenCalled();
     await expect(downloadFromRemote('conn-1', [target('logs', 'dir')], forFolders.folder, quietly(deps))).rejects.toThrow(
       'Could not create logs: The request is not allowed.',
     );

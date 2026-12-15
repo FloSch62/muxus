@@ -4,6 +4,8 @@ import { ApiError } from '../../../client/src/api/http.js';
 import {
   copyWithProgress,
   downloadBlobWithProgress,
+  downloadToStreamWithProgress,
+  MAX_INTERRUPTED_DOWNLOAD_BYTES,
   uploadRawWithProgress,
 } from '../../../client/src/api/transfers.js';
 
@@ -64,7 +66,7 @@ describe('SFTP transfer progress', () => {
     );
     const progress = vi.fn();
 
-    const blob = await downloadBlobWithProgress('/download', progress);
+    const blob = await downloadBlobWithProgress('/download', { onProgress: progress });
 
     expect(await blob.text()).toBe('payload');
     expect(progress).toHaveBeenLastCalledWith({
@@ -83,9 +85,9 @@ describe('SFTP transfer progress', () => {
     const progress = vi.fn();
     const onInterrupted = vi.fn();
 
-    const blob = await downloadBlobWithProgress('/download', progress, undefined, undefined, {
-      partial: { blob: new Blob(['pay']), etag: '"v1"' },
-      onInterrupted,
+    const blob = await downloadBlobWithProgress('/download', {
+      onProgress: progress,
+      resume: { partial: { blob: new Blob(['pay']), etag: '"v1"' }, onInterrupted },
     });
 
     expect(await blob.text()).toBe('payload');
@@ -103,9 +105,9 @@ describe('SFTP transfer progress', () => {
       vi.fn(async () => new Response('changed', { headers: { 'content-length': '7', etag: '"v2"' } })),
     );
 
-    const blob = await downloadBlobWithProgress('/download', vi.fn(), undefined, undefined, {
-      partial: { blob: new Blob(['pay']), etag: '"v1"' },
-      onInterrupted: vi.fn(),
+    const blob = await downloadBlobWithProgress('/download', {
+      onProgress: vi.fn(),
+      resume: { partial: { blob: new Blob(['pay']), etag: '"v1"' }, onInterrupted: vi.fn() },
     });
 
     expect(await blob.text()).toBe('changed');
@@ -132,13 +134,166 @@ describe('SFTP transfer progress', () => {
     const onInterrupted = vi.fn();
 
     await expect(
-      downloadBlobWithProgress('/download', vi.fn(), undefined, undefined, { onInterrupted }),
+      downloadBlobWithProgress('/download', { onProgress: vi.fn(), resume: { onInterrupted } }),
     ).rejects.toThrow('network error');
 
     expect(onInterrupted).toHaveBeenCalledOnce();
     const [partial] = onInterrupted.mock.calls[0]!;
     expect(partial.etag).toBe('"v1"');
     expect(await partial.blob.text()).toBe('pay');
+  });
+});
+
+describe('streaming a download to disk', () => {
+  it('keeps reads close to writes and reports the full 13 GiB byte count', async () => {
+    // Reuse a single buffer so the test itself needs only 1 MiB.
+    const chunk = new Uint8Array(1024 * 1024);
+    const total = 13 * 1024 ** 3;
+    let read = 0;
+    let written = 0;
+    const source = new ReadableStream({
+      pull(controller) {
+        if (read - written > 4 * chunk.length) throw new Error('Read ahead of the destination');
+        if (read === total) return controller.close();
+        controller.enqueue(chunk);
+        read += chunk.length;
+      },
+    });
+    const close = vi.fn();
+    const open = async () => new WritableStream<Uint8Array>({
+      write(bytes) { written += bytes.length; },
+      close,
+    });
+    const onProgress = vi.fn();
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(source, {
+      headers: { 'content-length': String(total), etag: '"v1"' },
+    })));
+
+    const onFinalizing = vi.fn();
+    const size = await downloadToStreamWithProgress('/download', open, {
+      onProgress, onFinalizing, resume: { onInterrupted: vi.fn() },
+    });
+
+    expect(written).toBe(total);
+    expect(size).toBe(total);
+    expect(close).toHaveBeenCalledOnce();
+    expect(onFinalizing).toHaveBeenCalledBefore(close);
+    expect(onProgress).toHaveBeenLastCalledWith({ loaded: total, total, bytesPerSecond: expect.any(Number) });
+  });
+
+  it.each([
+    [206, 'load', 'payload'],
+    [200, 'changed', 'changed'],
+  ] as const)('uses the saved prefix only when the server accepts the range (%i)', async (status, body, expected) => {
+    const parts: string[] = [];
+    const open = async () => new WritableStream<Uint8Array>({
+      write(chunk) { parts.push(new TextDecoder().decode(chunk)); },
+    });
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(body, { status })));
+
+    const size = await downloadToStreamWithProgress('/download', open, {
+      onProgress: vi.fn(),
+      resume: { partial: { blob: new Blob(['pay']), etag: '"v1"' }, onInterrupted: vi.fn() },
+    });
+
+    expect(parts.join('')).toBe(expected);
+    expect(size).toBe(expected.length);
+  });
+
+  it('aborts the output if a short response ends cleanly and keeps the prefix for retry', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('pay', { headers: { 'content-length': '7', etag: '"v1"' } })));
+    const abort = vi.fn();
+    const close = vi.fn();
+    const onInterrupted = vi.fn();
+    const open = async () => new WritableStream({ abort, close });
+
+    await expect(downloadToStreamWithProgress('/download', open, {
+      onProgress: vi.fn(),
+      resume: { onInterrupted },
+    })).rejects.toThrow('stopped before it finished');
+
+    expect(abort).toHaveBeenCalledOnce();
+    expect(close).not.toHaveBeenCalled();
+    expect(await onInterrupted.mock.calls[0]![0].blob.text()).toBe('pay');
+  });
+
+  it('does not assemble a partial file above the resume limit even with no content length', async () => {
+    const chunk = new Uint8Array(1024 * 1024);
+    let written = 0;
+    const source = new ReadableStream({
+      pull(controller) {
+        if (written > MAX_INTERRUPTED_DOWNLOAD_BYTES) controller.error(new Error('interrupted'));
+        else controller.enqueue(chunk);
+      },
+    });
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(source, { headers: { etag: '"v1"' } })));
+    const abort = vi.fn();
+    const open = async () => new WritableStream<Uint8Array>({
+      write(bytes) { written += bytes.length; },
+      abort,
+    });
+    const onInterrupted = vi.fn();
+
+    await expect(downloadToStreamWithProgress('/download', open, {
+      onProgress: vi.fn(),
+      resume: { onInterrupted },
+    })).rejects.toThrow('interrupted');
+
+    expect(abort).toHaveBeenCalledOnce();
+    expect(onInterrupted).not.toHaveBeenCalled();
+  });
+
+  it('cancels the response on a failed write', async () => {
+    const cancel = vi.fn();
+    const body = new ReadableStream({
+      start(controller) { controller.enqueue(new Uint8Array([1])); },
+      cancel,
+    });
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(body)));
+    const open = async () => new WritableStream({ write() { throw new Error('Disk full'); } });
+
+    await expect(downloadToStreamWithProgress('/download', open, { onProgress: vi.fn() })).rejects.toThrow('Disk full');
+    expect(cancel).toHaveBeenCalledOnce();
+  });
+
+  it('reports a failure to commit the output even after receiving every byte', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('done', { headers: { 'content-length': '4' } })));
+    const open = async () => new WritableStream({ close() { throw new Error('Cannot save'); } });
+    const onFinalizing = vi.fn();
+
+    await expect(downloadToStreamWithProgress('/download', open, {
+      onProgress: vi.fn(),
+      onFinalizing,
+    })).rejects.toThrow('Cannot save');
+    expect(onFinalizing).toHaveBeenCalledOnce();
+  });
+
+  it('creates an empty file for a zero-byte download', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { headers: { 'content-length': '0' } })));
+    const close = vi.fn();
+    const open = async () => new WritableStream({ close });
+
+    expect(await downloadToStreamWithProgress('/download', open, { onProgress: vi.fn() })).toBe(0);
+    expect(close).toHaveBeenCalledOnce();
+  });
+
+  it('cancels a pending read and aborts the destination on Cancel', async () => {
+    const controller = new AbortController();
+    const cancel = vi.fn();
+    const abort = vi.fn();
+    const body = new ReadableStream({
+      start(source) { source.enqueue(new Uint8Array([1])); },
+      cancel,
+    });
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(body)));
+    const open = async () => new WritableStream({ write() { controller.abort(); }, abort });
+
+    await expect(downloadToStreamWithProgress('/download', open, {
+      onProgress: vi.fn(),
+      signal: controller.signal,
+    })).rejects.toMatchObject({ name: 'AbortError' });
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(abort).toHaveBeenCalledOnce();
   });
 });
 

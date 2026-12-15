@@ -128,7 +128,12 @@ importLoginShellEnvironment(undefined, undefined, undefined, (err) =>
 // Keep the native Wayland app_id (and the X11 fallback's WM_CLASS) aligned
 // with the installed desktop file. Electron selects Wayland automatically
 // when the session supports it; no display-backend flag is needed.
-if (process.platform === 'linux') app.setDesktopName('muxus.desktop');
+if (process.platform === 'linux') {
+  app.setDesktopName('muxus.desktop');
+  // On X11 the native save dialog can completely cover a small file
+  // browser. Chromium then hides the page and cancels its own picker.
+  if (process.env.XDG_SESSION_TYPE === 'x11') app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
+}
 
 // The installer's shortcut ID, so windows and the jump list share its taskbar button.
 // Store packages keep the package's identity and get no jump list.

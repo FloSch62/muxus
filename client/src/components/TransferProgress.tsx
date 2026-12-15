@@ -36,7 +36,7 @@ function transferLabel(transfer: TransferProgressState, host: string | undefined
     return direction === 'upload' ? `Uploaded ${name}${toHost}` : `Downloaded ${name}`;
   }
   if (phase === 'cancelling') return `Cancelling ${name}…`;
-  if (phase === 'finalizing') return `Finishing ${name}${onHost}…`;
+  if (phase === 'finalizing') return direction === 'download' ? `Saving ${name}…` : `Finishing ${name}${onHost}…`;
   if (phase === 'preparing') return `Preparing ${name}…`;
   if (direction === 'copy') return `Copying ${name}${toHost}`;
   return direction === 'upload' ? `Uploading ${name}${toHost}` : `Downloading ${name}`;

@@ -26,9 +26,10 @@ the host's files over the same connection. A local terminal shows this computer'
 
 - **Upload** with :material-upload: or drag files into the listing. Muxus asks before
   replacing a file.
-- **Download** with :material-download: or drag a single file out. For several files
-  or a folder, choose the destination once. Existing names get a number, such as
-  `report (1).txt`.
+- **Download** with :material-download: or drag a single file out. In the desktop app
+  and Chromium browsers, choose where to save before the transfer starts. Muxus
+  writes to disk as the data arrives. For several files or a folder, choose the
+  destination once. Existing names get a number, such as `report (1).txt`.
 - **Cancel** stops a transfer. Closing or moving the browser, switching tabs or
   losing the connection also stops it. [Some interrupted transfers can resume](#transfer-safety).
 
@@ -44,7 +45,7 @@ You can keep typing in the terminal during a transfer.
     - Symbolic links, special files and unsupported names such as `aux.c`,
       `con.txt` or `desktop.ini` are skipped. A skipped folder includes all its
       contents. Check **Details** for the list and reasons.
-    - Each download accepts up to 10,000 files and folders and 10 GiB.
+    - Downloads that include folders accept up to 10,000 files and folders and 10 GiB.
       Download subfolders separately for larger transfers.
     - When running from source in a browser without folder access, such as
       Firefox or Safari, files go to Downloads and folder downloads are unavailable.

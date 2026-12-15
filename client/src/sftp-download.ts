@@ -1,19 +1,41 @@
 import type { SftpEntry, SftpListResponse } from '@muxus/shared';
 import { ApiError, apiFetch } from './api/http.js';
-import { downloadBlobWithProgress, type DownloadResume, type PartialDownload } from './api/transfers.js';
+import {
+  downloadBlobWithProgress,
+  downloadToStreamWithProgress,
+  MAX_INTERRUPTED_DOWNLOAD_BYTES,
+  type DownloadOptions,
+  type DownloadResume,
+  type PartialDownload,
+} from './api/transfers.js';
 import { formatSize } from './components/TransferProgress.js';
 import { joinRemotePath } from './sftp-upload.js';
 import { confirmAction } from './state/dialogs.js';
 import { TRANSFER_CANCELLED, type TransferProgressState } from './transfer-progress.js';
 
 /**
- * Saving several downloaded files at once, and folders with everything in
- * them. A download link asks where to save each file in the desktop app, so
- * where the page may write to a folder (the desktop app and Chromium
- * browsers), the folder is picked once and every file is written into it.
- * Elsewhere the files go to the browser's downloads, and folders cannot be
- * downloaded.
+ * The desktop app and Chromium browsers can stream straight to a picked
+ * file, or to one picked folder for a selection. Elsewhere files go to the
+ * browser's downloads, and folders cannot be downloaded.
  */
+
+type SaveFilePicker = (options: {
+  id: string;
+  suggestedName: string;
+  startIn: 'downloads';
+}) => Promise<FileSystemFileHandle>;
+
+/** Call from the click, before fetching. A dismissed picker cancels the download. */
+async function pickDownloadFile(name: string): Promise<FileSystemFileHandle | null | undefined> {
+  const pick = (window as Window & { showSaveFilePicker?: SaveFilePicker }).showSaveFilePicker;
+  if (!pick) return undefined;
+  try {
+    return await pick({ id: 'muxus-sftp-download', suggestedName: localFileName(name), startIn: 'downloads' });
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') return null;
+    throw error;
+  }
+}
 
 type DirectoryPicker = (options?: {
   id?: string;
@@ -70,30 +92,16 @@ export function numberedFileName(name: string, copy: number): string {
     : `${name} (${copy})`;
 }
 
-/**
- * Write `blob` into `folder` without replacing anything there: a taken name
- * gets a number, as browsers number repeated downloads. Resolves to the name
- * written.
- */
-export async function saveIntoFolder(
+/** A taken name gets a number, as browsers number repeated downloads. */
+async function newFileIn(
   folder: FileSystemDirectoryHandle,
   name: string,
-  blob: Blob,
-): Promise<string> {
+): Promise<FileSystemFileHandle> {
   const base = localFileName(name);
   for (let copy = 0; ; copy++) {
     const candidate = numberedFileName(base, copy);
     if (await folderHas(folder, candidate)) continue;
-    const file = await folder.getFileHandle(candidate, { create: true });
-    const writable = await file.createWritable();
-    try {
-      await writable.write(blob);
-      await writable.close();
-    } catch (error) {
-      await writable.abort().catch(() => undefined);
-      throw error;
-    }
-    return candidate;
+    return folder.getFileHandle(candidate, { create: true });
   }
 }
 
@@ -125,10 +133,8 @@ async function folderHas(folder: FileSystemDirectoryHandle, name: string): Promi
 
 // What downloads that stopped early received, by remote path, so that
 // downloading the file again continues them. They are held in memory, so only
-// the newest are kept, up to this many bytes in all.
-const MAX_INTERRUPTED_DOWNLOAD_BYTES = 256 * 1024 * 1024;
+// the newest are kept, up to MAX_INTERRUPTED_DOWNLOAD_BYTES in all.
 const interruptedDownloads = new Map<string, PartialDownload>();
-
 
 /**
  * Continue an interrupted download of the remote `file`, and keep what this one
@@ -194,13 +200,11 @@ export interface DownloadResult {
 
 export interface DownloadDeps {
   list: (connId: string, path: string, signal: AbortSignal) => Promise<SftpListResponse>;
-  download: typeof downloadBlobWithProgress;
+  download: typeof saveRemoteFile;
   confirm: typeof confirmAction;
-  /** Hands a file to the browser's downloads, where no folder was picked. */
-  save: (name: string, blob: Blob) => void;
 }
 
-/** Hand `blob` to the browser's downloads; the desktop app asks where to save it. */
+/** Hand an existing Blob to the browser's downloads. */
 export function saveDownload(name: string, blob: Blob): void {
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
@@ -210,12 +214,32 @@ export function saveDownload(name: string, blob: Blob): void {
   setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
+/** A picked file is committed only when the stream closes successfully. */
+async function saveRemoteFile(
+  url: string,
+  name: string,
+  file: FileSystemFileHandle | undefined,
+  options: DownloadOptions,
+): Promise<number> {
+  if (file) return downloadToStreamWithProgress(url, () => file.createWritable(), options);
+  const blob = await downloadBlobWithProgress(url, options);
+  saveDownload(name, blob);
+  return blob.size;
+}
+
+/** A single Download asks where to write before the first byte is requested. */
+export async function downloadSingleFile(url: string, name: string, options: DownloadOptions): Promise<boolean> {
+  const file = await pickDownloadFile(name);
+  if (file === null) return false;
+  await saveRemoteFile(url, name, file, options);
+  return true;
+}
+
 export const defaultDownloadDeps: DownloadDeps = {
   list: (connId, path, signal) =>
     apiFetch<SftpListResponse>(`/api/sftp/${connId}/list?path=${encodeURIComponent(path)}`, { signal }),
-  download: downloadBlobWithProgress,
+  download: saveRemoteFile,
   confirm: confirmAction,
-  save: saveDownload,
 };
 
 interface RemoteItem {
@@ -386,41 +410,49 @@ export async function downloadFromRemote(
       signal.throwIfAborted();
       const current = { name: file.relativePath, fileIndex: index + 1, fileCount: transfers.length };
       report({ ...current, loaded: completedBytes, total: transferBytes, bytesPerSecond: 0, phase: 'preparing' });
+      const parent = local.get(parentOf(file.relativePath));
+      const name = nameOf(file.relativePath);
+      let output: FileSystemFileHandle | undefined;
+      if (parent) {
+        try {
+          output = await newFileIn(parent, name);
+        } catch (error) {
+          if (!isRefusedName(error)) throw couldNot('save', file.relativePath, error, signal);
+          result.skipped.push(`${file.relativePath} (${REFUSED_NAME})`);
+          continue;
+        }
+      }
       const resume = downloadResume(file.path, signal);
-      let blob: Blob;
       try {
-        blob = await deps.download(
+        completedBytes += await deps.download(
           `/api/sftp/${connId}/download?path=${encodeURIComponent(file.path)}`,
-          (progress) =>
-            report({
-              ...current,
-              loaded: completedBytes + progress.loaded,
-              bytesPerSecond: progress.bytesPerSecond,
-              phase: 'transferring',
-            }),
-          signal,
-          undefined,
-          resume,
+          name,
+          output,
+          {
+            signal,
+            resume,
+            onProgress: (progress) =>
+              report({
+                ...current,
+                loaded: completedBytes + progress.loaded,
+                bytesPerSecond: progress.bytesPerSecond,
+                phase: 'transferring',
+              }),
+            onFinalizing: () => report({ phase: 'finalizing' }),
+          },
         );
       } catch (error) {
+        // getFileHandle creates an empty file even if the transfer fails.
+        if (parent && output) {
+          const placeholder = await output.getFile().catch(() => undefined);
+          if (placeholder?.size === 0) await parent.removeEntry(output.name).catch(() => undefined);
+        }
         throw couldNot('download', file.relativePath, error, signal);
       } finally {
         // A Cancel later in the job must leave what another download keeps of this file.
         resume.release();
       }
       forgetInterruptedDownload(file.path);
-      completedBytes += blob.size;
-      if (destination) {
-        try {
-          await saveIntoFolder(local.get(parentOf(file.relativePath))!, nameOf(file.relativePath), blob);
-        } catch (error) {
-          if (!isRefusedName(error)) throw couldNot('save', file.relativePath, error, signal);
-          result.skipped.push(`${file.relativePath} (${REFUSED_NAME})`);
-          continue;
-        }
-      } else {
-        deps.save(file.relativePath, blob);
-      }
       result.downloaded++;
     }
 
