@@ -33,7 +33,8 @@ the host's files over the same connection. A local terminal shows this computer'
 - **Cancel** stops a transfer. Closing or moving the browser, switching tabs or
   losing the connection also stops it. [Some interrupted transfers can resume](#transfer-safety).
 
-You can keep typing in the terminal during a transfer.
+You can keep typing in the terminal during a transfer. If the bar reaches 100%
+and still says **Saving**, wait for **Downloaded** before closing the window.
 
 ??? info "Folder downloads and limits"
 
@@ -53,9 +54,15 @@ You can keep typing in the terminal during a transfer.
 ## Two sides
 
 1. Click :material-view-split-vertical: **Show other files beside** in the header.
-2. Choose **This computer**, **The same server**, an open session or a saved
-   SSH host. Search by name and press ++enter++ to choose the first result.
+2. Choose **This computer** or **Same server, another folder**. To copy between
+   hosts, search for an open session or saved SSH host and click its name.
 3. Open the source and destination folders. Select the items to copy.
+
+<figure markdown="span">
+  ![Two files selected on web-01 for copying to web-02](../assets/screenshots/sftp-sides.png#only-light){ .shadow }
+  ![Two files selected on web-01 for copying to web-02](../assets/screenshots/sftp-sides-dark.png#only-dark){ .shadow }
+  <figcaption>The session stays on the right. Click the left arrow to copy the selection to web-02.</figcaption>
+</figure>
 
 ### Copying between the sides
 
@@ -193,7 +200,7 @@ Click the folder icon again to close the panel. Drag the sidebar's edge to
 make room for the **Modified** column and drag hint.
 
 Each SSH or local tab remembers its folder and expanded tree, even after reconnecting.
-**Follow terminal folder** changes that folder when the shell changes directory.
+By default **Follow terminal folder** changes that folder when the shell changes directory.
 Switching sidebar panels keeps the current folder and upload in progress.
 
 ## Full size
@@ -259,7 +266,7 @@ save dialog closes.
 | After a connection drops | How to resume |
 | --- | --- |
 | Upload | Upload the same local file to the same folder again. Files of at least 1 MiB can resume. |
-| Download | Reconnect and download the same file again in the same window. Up to 256 MiB of partial data is kept. |
+| Download | Reconnect and download the same file again in the same window. Muxus keeps up to 256 MiB in total across interrupted downloads, starting with the most recent. |
 
 **Cancel** removes the temporary upload or discards the partial download.
 Closing the window also discards partial downloads.
@@ -270,6 +277,7 @@ Closing the window also discards partial downloads.
     last bytes received still match. If the source changed, remove the old
     `.upload` file like any other file.
 
-    A changed size or modification time restarts a download. Dragging a file out
-    always downloads it in full. Retrying a folder resumes the interrupted file
-    and downloads the others in full.
+    If more than 256 MiB had arrived when the connection dropped, retrying starts
+    the file from the beginning. A change to its size or modification time also
+    restarts the download. Dragging a file out always downloads it in full.
+    Retrying a folder can resume the interrupted file and downloads the others in full.

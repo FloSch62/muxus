@@ -10,6 +10,9 @@ The badge counts active forwards.
 
 - Choose **+ Tunnel** for a connection you want to keep after closing your terminal.
 - Click **+** beside a connected host for a forward that ends with the connection.
+- To reach a [web page through an SSH gateway](web-pages.md#through-an-ssh-gateway-socks5),
+  choose the gateway in the page's **Connection route**. Muxus manages the SOCKS5
+  proxy for you.
 
 <figure markdown="span">
   ![The forwarding panel](../assets/screenshots/tunnels.png#only-light){ .shadow }

@@ -4,8 +4,8 @@ icon: lucide/shield-check
 
 # Security model
 
-Muxus is a local single-user tool. It runs on the local machine, uses existing credentials,
-and sends nothing elsewhere. This page states what that means in detail.
+Muxus is a single-user tool. Its server runs on your computer and connects to the
+hosts and services you choose.
 
 ## The boundary
 
@@ -42,7 +42,7 @@ and history.
 ## What is stored, and what is refused
 
 The local SQLite database holds folders, colours, display names, sidebar order, workspaces,
-saved tunnels, Muxus-only SSH/Telnet/serial/RDP/VNC hosts, per-host highlighting and logging
+saved tunnels, Muxus-only hosts (including web pages), per-host highlighting and logging
 policy, connection timestamps, the fingerprints of trusted RDP certificates and VNC server
 keys, and encrypted
 passwords and secrets when the user opts in. It is created
@@ -200,8 +200,8 @@ logging rather than filling the disk. See
 ## Terminal clipboard access
 
 Terminal programs may replace the system clipboard through OSC 52 when **Allow terminal
-clipboard writes** is enabled in Terminal settings. It is enabled by default for tmux,
-Zellij and editor compatibility, and can be disabled at any time. OSC 52 clipboard reads
+clipboard writes** is enabled in [Settings → Input & clipboard](../guide/settings.md#input-clipboard).
+It is enabled by default for tmux, Zellij and editor compatibility. OSC 52 clipboard reads
 are always blocked: a local or remote terminal program receives an empty value instead of
 the clipboard contents.
 
@@ -296,9 +296,9 @@ from OpenSSH's askpass request to the Muxus prompt and are never stored.
 
 ## The desktop shell
 
-The Electron build embeds the server in-process, uses context isolation with a narrow
-preload bridge, and blocks unexpected navigation. There is no remote content: everything
-the window loads is served from the local server.
+The Electron build embeds the server in-process. The main interface loads from that
+local server, uses context isolation with a narrow preload bridge and blocks
+unexpected navigation.
 
 Packaged builds ignore `NODE_OPTIONS` and the `--inspect` switches, and load the app's code
 only from its archive, whose integrity macOS and Windows builds check at startup.
@@ -307,21 +307,36 @@ Muxus becomes the handler for `ssh://` and `telnet://` links only when asked in 
 A link is parsed into a host, user and port that are validated like `--connect` targets,
 so it cannot add options or reach a shell, and it never carries a password.
 
+For [in-app updates](../install/index.md#updating-muxus) from GitHub Releases, Muxus
+checks the download against the release's SHA-512 checksum. macOS also verifies
+the app's Developer ID signature. Windows handles Microsoft Store updates.
+
+### Web pages
+
+The desktop app loads [web pages](../guide/web-pages.md) in sandboxed views.
+These views have no access to Node.js or the Muxus preload bridge. Navigation
+is limited to HTTP and HTTPS. Muxus denies requests for camera, microphone,
+location and notification permissions.
+
+Each saved page has its own persistent cookie store. Its tabs and pop-ups share
+that store and the same connection route. If you accept an untrusted certificate,
+the exception applies to that host and certificate for the current page session.
+Closing the last tab ends the session after a short delay and stops its SSH proxy.
+
+Opening a page [in an external browser](../guide/web-pages.md#opening-a-page-in-your-browser)
+through a gateway uses a separate browser profile and proxy. The browser keeps
+its own cookies for the page.
+
 ## What Muxus does not do
 
-- It does not collect telemetry. Its only background request is a version check, which
-  stops when update notifications are turned off. The desktop app reads the release feed
-  of the Muxus GitHub repository; the web app, development builds and `.deb` installs
-  read the static `latest.json` on the Muxus documentation site. The request contains no
-  personal information. Updates download only from the Muxus GitHub releases
-  (or, for Store installs, from Microsoft Store), only when you choose to, and must match
-  the release's SHA-512 checksum; macOS additionally requires Muxus's Developer ID
-  signature.
-- It does not proxy traffic through anything.
-- It does not store a password unless the user explicitly selects **Remember this
-  password**. A master password protects viewing and editing, and the configured prompt
-  policy controls routine SSH use.
-- It does not run as a service or accept connections from other machines.
+- Muxus does not collect telemetry. See the [privacy policy](../privacy.md#network-connections)
+  for update checks and optional downloads for Nokia config checking.
+- Session traffic goes directly to your hosts or through the gateways you configure.
+  Muxus operates no relay service.
+- Muxus saves connection passwords in the [vault](#password-vault) only when you
+  choose **Remember this password**. A master password protects viewing and editing,
+  and the configured prompt policy controls routine SSH use.
+- The local application server does not accept connections from other machines.
 
 ## Reporting a problem
 

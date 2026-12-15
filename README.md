@@ -4,12 +4,17 @@ Muxus is a free, open-source SSH client for Windows, macOS and Linux.
 Open a host from `~/.ssh/config`, split the terminal and edit files over SFTP
 with one login.
 
-[Try the browser demo](https://muxus.app/#demo) · [Install Muxus](https://muxus.app/install/) · [Quickstart](https://muxus.app/quickstart/)
+[Try the browser demo](https://muxus.app/#demo) · [Install Muxus](https://muxus.app/install/) · [Quickstart](https://muxus.app/quickstart/) · [Release notes](https://muxus.app/release-notes/)
 
-![Two panes on the same SSH host in Muxus](docs/assets/screenshots/grouped-panes.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/grouped-panes-dark.png">
+  <img src="docs/assets/screenshots/grouped-panes.png" alt="An SSH terminal and SFTP browser side by side on web-01">
+</picture>
 
 ## Documentation
 
+- [Resume a Rex session](https://muxus.app/guide/rex/) or [attach to tmux](https://muxus.app/guide/tmux/) after disconnecting
+- [Copy files between hosts](https://muxus.app/guide/files/#two-sides), [review Git changes](https://muxus.app/guide/source-control/) or [open a web page through SSH](https://muxus.app/guide/web-pages/)
 - [User guide](https://muxus.app/guide/) for workspaces, tunnels, Telnet, serial, RDP, VNC and device management with NETCONF, gNMI, gNOI and gNSI
 - [Reference](https://muxus.app/reference/) for shortcuts, command-line flags and OpenSSH options
 - [Contributing and development](https://muxus.app/community/)

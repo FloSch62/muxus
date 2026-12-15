@@ -35,7 +35,8 @@ Press ++esc++ to clear the search, then again to close the empty tab.
 - The cards open local tools, including a terminal, files and the host monitor.
 - **Sessions** resumes a [Rex](rex.md) or [tmux](tmux.md) session.
 - **Hosts** opens a saved connection. A host marked **open** brings its tab to the
-  front. [Web pages](web-pages.md) are listed here too and open in the tab.
+  front. The desktop app also lists [web pages](web-pages.md). These open in a tab
+  unless you set the page to [open in your browser](web-pages.md#always-in-the-browser).
 
 Hover over an SSH host for file and port forwarding actions. Use the **Rex** or
 **tmux** icon to start a persistent session. Detected servers keep their icons visible.
@@ -169,8 +170,9 @@ On macOS, ++option+left++ and ++option+right++ always [move by word](terminal.md
 | Close | ++ctrl+shift+w++ or ++cmd+w++ on macOS |
 
 <figure markdown="span">
-  ![Right-click menu for a terminal tab](../assets/screenshots/tab-menu.png#only-light){ .shadow }
-  ![Right-click menu for a terminal tab](../assets/screenshots/tab-menu-dark.png#only-dark){ .shadow }
+  ![Terminal tab menu with Send special key expanded](../assets/screenshots/tab-menu.png#only-light){ .shadow }
+  ![Terminal tab menu with Send special key expanded](../assets/screenshots/tab-menu-dark.png#only-dark){ .shadow }
+  <figcaption>Send special key targets just this terminal, even during multi-execution.</figcaption>
 </figure>
 
 Choose **… → Hide tabs** on a group to keep its panes visible and replace its

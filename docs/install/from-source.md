@@ -35,6 +35,11 @@ pnpm start
 `127.0.0.1` only and mints a random bearer token for that run. The browser receives it in
 the URL fragment, which the client removes immediately.
 
+For [web pages in tabs](../guide/web-pages.md) and the native
+[file save dialog](../guide/files.md#transfer-safety), run `pnpm electron`.
+When using `pnpm start`, [web pages](../guide/web-pages.md#in-the-browser-version-of-muxus)
+and [downloads](../guide/files.md#transferring) depend on your browser.
+
 !!! warning "Not a shared service"
 
     Muxus is a single-user local tool, not a hosted terminal. Do not put it behind a

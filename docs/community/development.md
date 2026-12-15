@@ -150,15 +150,17 @@ A pull request that changes the documentation gets a preview of the built site, 
 in a comment on the pull request. The site at muxus.app is published with each release
 (see [Installers](#installers)); a merge into `main` alone does not change it.
 
-The screenshot tools run against local sample hosts.
+The screenshot tools run against local sample hosts. To refresh just the screens
+you changed, pass a regular expression matching their names and run it in both
+themes. This keeps unrelated timestamp changes out of the commit.
 
 ```bash
 pnpm build         # the capture drives the built client
-pnpm capture-docs  # both themes
+shots='^(sftp-sides|source-control|web-editor-route|tab-menu)$'
+node hack/capture.mjs "$shots"             # light → docs/assets/screenshots/*.png
+THEME=dark node hack/capture.mjs "$shots"  # dark  → *-dark.png
 
-node hack/capture.mjs               # light only  → docs/assets/screenshots/*.png
-THEME=dark node hack/capture.mjs    # dark only   → *-dark.png
-node hack/capture.mjs sftp          # only shots whose name contains "sftp"
+pnpm capture-docs  # full set in both themes
 ```
 
 `hack/capture.mjs` boots the sandbox in `hack/demo-env.mjs` first, which provides:
@@ -171,9 +173,10 @@ node hack/capture.mjs sftp          # only shots whose name contains "sftp"
 - demo hostnames mapped onto loopback ports by a `--import` hook, so the screenshots show
   `web-01.prod.internal` while talking to `127.0.0.1`.
 
-The demo hosts run on your computer, so `hack/capture-fakes.mjs` answers the status bar,
-the host monitor, container discovery and listening ports with invented readings instead of
-your machine's own.
+The demo hosts run on your computer. `hack/capture-fakes.mjs` supplies sample
+readings for the status bar, host monitor, containers and listening ports. It also
+provides the Rex sessions on `build-01` and the sample Git repository for the
+source control screenshot.
 
 The images-in-the-terminal shot browses a folder of generated pictures
 (`hack/demo-gallery.mjs`) with [yazi](https://yazi-rs.github.io). The sandbox does not

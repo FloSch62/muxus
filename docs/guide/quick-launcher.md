@@ -18,9 +18,11 @@ to use the highlighted result. For example, `prod db` finds `db-01` in
 
 | Category | Action |
 | --- | --- |
-| **Saved hosts** (SSH, Telnet, serial, RDP, VNC) | Connect |
+| **Saved hosts** | Connect to a terminal, remote desktop or network device, or open a [web page](web-pages.md) |
+| [Rex](rex.md) and [tmux](tmux.md) terminals | Resume a running terminal by name, program or directory |
+| [Workloads](environments.md) | Open a container, lab node, VM or Kubernetes context |
 | **Open tabs** | Switch to it, or reconnect if it dropped |
-| **Editor files** open in a session | Jump to the file |
+| **Editor files** open in a session | Jump to a file or [Git diff](source-control.md#comparing) |
 | **Workspaces** | Open it |
 | **Saved command buttons**, also by group name | Send the command, or type its secret, in the focused terminal |
 | **Keyboard commands** (the whole keymap) | Run it, with its chord shown |

@@ -9,7 +9,7 @@
 // tunnel and file on screen is invented. Set CHROME to override the browser.
 import fs from 'node:fs/promises';
 import { chromium } from 'playwright-core';
-import { fakeHostMonitor, installCaptureFakes } from './capture-fakes.mjs';
+import { fakeHostMonitor, fakeSourceControl, installCaptureFakes } from './capture-fakes.mjs';
 import { GALLERY_HOST, HAS_YAZI, startDemoEnv } from './demo-env.mjs';
 
 const ONLY = process.argv[2];
@@ -288,6 +288,23 @@ add('rdp-editor', async () => {
   await page.close_();
 });
 
+add('web-editor-route', async () => {
+  const page = await open();
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'New host…' }).click();
+  await page.getByRole('tab', { name: 'Web', exact: true }).click();
+  await page.getByRole('textbox', { name: /^Name/ }).fill('Service dashboard');
+  await page.getByRole('textbox', { name: /^Address/ }).fill('https://metrics.internal');
+  await page.getByRole('tab', { name: 'Connection route' }).click();
+  await page.getByRole('combobox', { name: 'SSH gateway' }).fill('bastion');
+  await page.getByRole('option', { name: /bastion/ }).click();
+  await page.getByRole('button', { name: 'Add fallback gateway' }).click();
+  await page.getByRole('combobox', { name: /Then try/ }).fill('web-02');
+  await page.getByRole('option', { name: /web-02/ }).click();
+  await shot(page, 'web-editor-route', { scale: 'css', clip: await page.getByRole('dialog').boundingBox() });
+  await page.close_();
+});
+
 add('remote-desktop', async () => {
   const page = await open();
   await connect(page, 'web-01');
@@ -372,6 +389,39 @@ add('sftp', async () => {
   await page.locator('nav[aria-label="Sidebar"] [aria-label$="ile browser"]').click();
   await wait(2000);
   await shot(page, 'sftp');
+  await page.close_();
+});
+
+add('sftp-sides', async () => {
+  const page = await open();
+  await connect(page, 'web-01');
+  await page.locator('nav[aria-label="Sidebar"] [aria-label$="ile browser"]').click();
+  await page.getByRole('button', { name: 'Show other files beside' }).click();
+  await page.getByPlaceholder('Search sessions and hosts').fill('web-02');
+  await page.getByRole('button', { name: /^web-02 / }).click();
+  const listing = page.locator('[data-file-browser]');
+  await listing.getByText('notes.txt', { exact: true }).waitFor();
+  for (const name of ['deploy.sh', 'docker-compose.yml']) {
+    await listing.getByText(name, { exact: true }).click({ modifiers: ['ControlOrMeta'] });
+  }
+  const action = 'Copy 2 selected items to web-02';
+  await page.getByRole('button', { name: action }).hover();
+  await page.getByRole('tooltip', { name: action }).waitFor();
+  await wait(400);
+  await shot(page, 'sftp-sides', {
+    scale: 'css', keepPointer: true, clip: { x: 0, y: 0, width: VIEW.width, height: 480 },
+  });
+  await page.close_();
+});
+
+add('source-control', async () => {
+  const page = await open({ sidebarWidth: 450 });
+  await fakeSourceControl(page);
+  await connect(page, 'web-01');
+  await page.getByRole('tab', { name: 'Source control' }).click();
+  await page.getByText('docker-compose.yml', { exact: true }).click();
+  await page.locator('.monaco-diff-editor .view-lines').filter({ hasText: '2.14.1' }).first().waitFor();
+  await shot(page, 'source-control', { scale: 'css', clip: { x: 0, y: 0, width: VIEW.width, height: 570 } });
   await page.close_();
 });
 
@@ -547,11 +597,15 @@ add('settings-logging', async () => {
 
 add('tab-menu', async () => {
   const page = await open();
+  await page.setViewportSize({ width: 1040, height: 1000 });
   await connect(page, 'web-01');
-  await run(page, 'status', 700);
   await page.locator('[aria-label="Session tabs"] [role="tab"]').first().click({ button: 'right' });
-  await wait(800);
-  await shot(page, 'tab-menu', { keepPointer: true });
+  await page.getByRole('menuitem', { name: 'Send special key' }).hover();
+  await page.getByRole('menu', { name: 'Send special key' }).waitFor();
+  await wait(400);
+  await shot(page, 'tab-menu', {
+    scale: 'css', keepPointer: true, clip: { x: 330, y: 54, width: 710, height: 916 },
+  });
   await page.close_();
 });
 

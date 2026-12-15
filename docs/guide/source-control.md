@@ -20,6 +20,8 @@ The badge counts changed files once, even if a file has both staged and unstaged
   Right-click the panel header to copy a path.
 - Switching local or SSH tabs updates the view. Other tab types leave the last
   session visible.
+- To keep a repository visible while you work, drag **Source control** onto a
+  session tab or [the side of a pane](tabs-and-panes.md#moving-a-tab-or-pane).
 
 ## A repository
 
@@ -42,6 +44,12 @@ with credentials removed. Active Git operations appear below the row.
 
 Click a file to open a read-only comparison. Choose **Side by side** or **Inline**.
 Double-click to keep the tab. Use the file button to edit a working copy.
+
+<figure markdown="span">
+  ![Git changes on web-01 with a side-by-side diff of docker-compose.yml](../assets/screenshots/source-control.png#only-light){ .shadow }
+  ![Git changes on web-01 with a side-by-side diff of docker-compose.yml](../assets/screenshots/source-control-dark.png#only-dark){ .shadow }
+  <figcaption>Only deploy.sh is staged. The changes to docker-compose.yml are still in the working tree.</figcaption>
+</figure>
 
 | File | Compared versions |
 | --- | --- |
