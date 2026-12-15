@@ -29,7 +29,7 @@ SSH, SFTP, Telnet, serial, RDP and VNC in a tiling terminal interface.
 
 <section class="muxus-preview" id="demo" aria-label="Interactive Muxus demo">
   <video controls playsinline preload="none" aria-label="Muxus desktop tour with on-screen instructions"
-         src="assets/screenshots/tour.mp4" poster="assets/screenshots/tour-dark-poster.png"></video>
+         src="assets/screenshots/tour-dark.mp4" poster="assets/screenshots/tour-dark-poster.png"></video>
 </section>
 
 <nav class="muxus-topics" aria-label="Featured guides" markdown>

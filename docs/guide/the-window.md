@@ -38,7 +38,7 @@ Use ++ctrl+b++ to hide or restore the entire sidebar.
 
 | Rail | What it does |
 | --- | --- |
-| :material-server-outline: **Sessions** | The saved hosts, described below, and the [Rex sessions](rex.md) that run on them |
+| :material-server-outline: **Sessions** | Saved hosts, open tabs and running [Rex](rex.md) and [tmux](tmux.md) sessions |
 | :material-folder-outline: **File browser** | The [file browser](files.md) of the active SSH or local session, which can also [fill the window](files.md#full-size) |
 | :material-source-branch: **Source control** | The [git repositories](source-control.md) your sessions are in, with their changes, stashes and commits |
 | :material-cube-outline: **Workloads** | The [containers, clusters and VMs](environments.md) of this computer and every connected host, with each host's listening ports |
@@ -87,6 +87,10 @@ in [Settings → Tabs & panes](settings.md#tabs-panes).
 
 ## Side panels
 
+Drag **File browser**, **Source control**, **Workloads** or **Port forwarding**
+onto a session tab to open the tool for that host. Drop the icon on the
+[side of a pane](tabs-and-panes.md#moving-a-tab-or-pane) to see both at once.
+
 The [file browser](files.md#in-the-sidebar) follows the active SSH or local tab.
 Both the file browser and [Workloads](environments.md) can **Fill the window**
 without resizing the panes. Press ++esc++ to return to the sidebar.
@@ -121,7 +125,8 @@ the bar to choose items or hide it. Bring it back under **Settings → Appearanc
       during connection. Plain consoles and hosts with shell integration disabled
       are skipped. A failed check isn't retried on that connection.
     - Local terminals report this computer's statistics. Windows omits logged-in
-      users and network traffic. Telnet, serial and desktop tabs show no statistics.
+      users and network traffic. Telnet, serial, remote desktop and web tabs show
+      no statistics.
     - Only the active tab is polled. Refreshes slow to every 15 seconds when the
       window loses focus and stop when it's minimised or the bar is hidden.
 

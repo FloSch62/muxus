@@ -84,7 +84,8 @@ Open **Settings → About → Check for updates**.
 | Microsoft Store | Choose **Update now** to ask Windows to install the update |
 | Linux `.deb` | Download the new package and run the same `apt install` command |
 
-Muxus checks at startup and every four hours. To check manually only, turn off
+Windows installer, macOS and AppImage builds check at startup and every four
+hours. Linux `.deb` installs check once at startup. To check manually only, turn off
 **Notify me when a new version is available** in [Settings → About](../guide/settings.md#about).
 
 ??? info "What happens during an update?"
@@ -134,9 +135,11 @@ You can also [save a host only in Muxus](../guide/adding-hosts.md).
 
 ## What the desktop build adds
 
-The desktop app includes native support for local shells and serial ports.
+The desktop app can open [web pages in tabs](../guide/web-pages.md) beside
+terminals and [edit remote files in local programs](../guide/files.md#opening-files-with-local-programs).
 You can move a tab or the file browser into its own window and keep the same
-SSH connection. See [how the desktop app handles credentials](../reference/security.md).
+SSH connection. When [downloading a single file](../guide/files.md#transfer-safety),
+the desktop app keeps an existing file intact until the transfer succeeds.
 
 ## Where your data lives
 

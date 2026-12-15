@@ -4,6 +4,8 @@
 // and open ports of whoever runs the capture. Each page answers those with the
 // values below instead; everything else still reaches the sandbox.
 
+import { REMOTE_TREE } from './demo-hosts.mjs';
+
 const GiB = 1024 ** 3;
 
 /** What each host claims to be. Rates are per second; counters grow with the clock. */
@@ -173,6 +175,34 @@ export async function installCaptureFakes(page, api) {
     return route.fulfill({ json: rex ? { ...reading, environments: [...reading.environments, rex] } : reading });
   });
 
+}
+
+/** Give the demo host a working tree without reading the capture machine's Git repositories. */
+export async function fakeSourceControl(page) {
+  const root = '/home/deploy/edge';
+  const file = 'docker-compose.yml';
+  const original = REMOTE_TREE['web-01'][file].replace(/test: .*/, 'test: curl -fsS localhost:8080/healthz');
+  const modified = original.replace('2.8.1', '2.14.1').replace('interval: 10s', 'interval: 5s\n      retries: 3');
+  const repo = {
+    root,
+    folders: [root],
+    head: { branch: 'rollout', upstream: 'origin/rollout', ahead: 1, behind: 0 },
+    changes: [
+      { path: 'deploy.sh', area: 'staged', kind: 'modified', additions: 4, deletions: 1 },
+      { path: file, area: 'unstaged', kind: 'modified', additions: 3, deletions: 2 },
+      { path: 'README.md', area: 'unstaged', kind: 'modified', additions: 2, deletions: 0 },
+    ],
+    stashes: [],
+    commits: [],
+    remotes: [{ name: 'origin', url: 'https://git.example.net/ops/edge.git' }],
+  };
+  await page.route('**/api/source-control/status', (route) =>
+    route.fulfill({ json: { status: 'ok', repositories: [repo], problems: [] } }),
+  );
+  await page.route('**/api/source-control/file', (route) => {
+    const { version } = route.request().postDataJSON();
+    return route.fulfill({ json: { status: 'ok', text: version.kind === 'worktree' ? modified : original } });
+  });
 }
 
 /**

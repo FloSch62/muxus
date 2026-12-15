@@ -35,7 +35,8 @@ icon: lucide/book-open
 
 ## Work with files and services
 
-- [Transfer files over SFTP](files.md) or [edit them on the host](editor.md)
+- [Transfer files over SFTP](files.md) or [copy between hosts](files.md#two-sides)
+- [Edit a file on the host](editor.md) or [check a Nokia SR config](editor.md#nokia-sr-os-and-sr-linux-configs)
 - [Review changes and commit with Git](source-control.md)
 - [Forward a port](tunnels.md) or [open a graphical app over X11](x11.md)
 - [Inspect containers, clusters and VMs](environments.md)

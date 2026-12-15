@@ -4,14 +4,15 @@ icon: lucide/globe
 
 # Web pages
 
-Save a dashboard, device console or wiki as a **Web** host. Click the host to open the
-page in a tab, beside your terminals. A page can sit in a pane of its own, and it can
-reach sites that only an SSH host can see.
+Save a dashboard, device console or wiki as a **Web** host. In the desktop app,
+click the host to open a tab or drag it beside a terminal. You can reach internal
+sites through an SSH gateway. See [what works in the browser version](#in-the-browser-version-of-muxus).
 
 ## Adding a page
 
-Choose **Add host → Web** and enter a name and URL. Include `https://` for
-HTTPS. Without a scheme Muxus uses `http://`. Pages are saved locally in Muxus.
+In **Sessions**, choose **+ → New host… → Web**. Fill in **Name** and **Address**.
+Include `https://` for HTTPS. Without a scheme Muxus uses `http://`.
+Choose **Save & connect** to save the page locally and open it.
 
 ## The page's tab
 
@@ -65,8 +66,9 @@ Click outside the page first, or use the buttons on the tab strip.
 
 ## Through an SSH gateway (SOCKS5)
 
-**Connection route → SSH gateway** opens the page through any SSH host in the list, like
-`ssh -D`. When you open the page, Muxus connects to the gateway, starts a SOCKS5 proxy on a
+Under **Connection route → SSH gateway**, choose a host that uses the
+[built-in SSH client](../reference/ssh-config.md#system-openssh).
+When you open the page, Muxus connects to the gateway, starts a SOCKS5 proxy on a
 free local port, and points the page at it. Every request goes through the gateway, name
 lookups included, so:
 
@@ -88,6 +90,12 @@ same gateway leaves it running.
 be reached or refuses the login. The tab says which gateway it is trying, and the browser
 bar shows the one that worked. A cancelled password prompt or a rejected host key stops
 there instead of moving on.
+
+<figure markdown="span">
+  ![Web connection route with bastion as the SSH gateway and web-02 as a fallback](../assets/screenshots/web-editor-route.png#only-light){ .shadow }
+  ![Web connection route with bastion as the SSH gateway and web-02 as a fallback](../assets/screenshots/web-editor-route-dark.png#only-dark){ .shadow }
+  <figcaption>With direct access turned off, Muxus tries bastion first, then web-02.</figcaption>
+</figure>
 
 ### Trying a direct connection first
 

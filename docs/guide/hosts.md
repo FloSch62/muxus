@@ -24,8 +24,9 @@ Type in the sidebar search box and press ++enter++.
 | `user@host`, `host:port` or `user@host:port` | If no saved host matches, connect directly. |
 
 Search checks aliases, addresses, users, descriptions, display names and folders.
-It also checks tab titles and working directories, plus [Rex](rex.md) session names,
-programs and directories. Clear the search to restore the previous folder view.
+It also checks tab titles and working directories, plus [Rex](rex.md) and
+[tmux](tmux.md) session names, programs and directories. Type `tmux` to see
+tmux sessions across hosts. Clear the search to restore the previous folder view.
 
 <figure markdown="span">
   ![An unsaved SSH address in the sidebar search box](../assets/screenshots/quick-connect.png#only-light){ .shadow }

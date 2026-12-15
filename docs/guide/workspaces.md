@@ -47,6 +47,7 @@ tabs, tool types, focus, titles and colours.
 | --- | --- |
 | Local terminal | A fresh shell |
 | SSH, Telnet, serial or remote desktop | A new connection. Sign in if prompted. |
+| [Web page](web-pages.md) in the desktop app | The page opens at its saved address and uses its own stored cookies. |
 | Rex or tmux | The original terminal if it's still running |
 | Terminal scrollback | About 1,000 recent lines above a divider, with new output below |
 

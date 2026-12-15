@@ -78,6 +78,16 @@ Closing is ++ctrl+shift+w++ (++cmd+w++ on macOS), and tabs use ++alt+1++ … ++a
 (++cmd+1++ … ++cmd+9++ on macOS). Any binding can be changed in the
 [shortcut sheet](../reference/keyboard-shortcuts.md).
 
+Inside a [web page](../guide/web-pages.md#keys-inside-a-page), ++ctrl+w++
+(++cmd+w++ on macOS) closes the page tab.
+
+### Can I keep a command running after I close the window?
+
+Start it in a [Rex](../guide/rex.md) or [tmux](../guide/tmux.md) session.
+Choose **Detach** when closing the tab, then reopen the session from **Sessions**.
+An ordinary [workspace](../guide/workspaces.md#what-restore-does) restores the
+layout and opens fresh shells for regular terminal tabs.
+
 ### Does splitting a pane log in twice?
 
 Usually one SSH login covers both panes. If the server refuses another

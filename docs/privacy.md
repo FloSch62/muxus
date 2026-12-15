@@ -4,7 +4,7 @@ icon: lucide/lock
 
 # Privacy policy
 
-*Last updated: December 13, 2026*
+*Last updated: December 15, 2026*
 
 Muxus is a free, open-source SSH, Telnet, serial and remote-desktop client that runs
 entirely on your computer. It has no accounts, no analytics and no telemetry, and the
@@ -12,7 +12,7 @@ developer receives no data from it.
 
 ## What Muxus stores
 
-Everything Muxus keeps stays on your computer, in your user profile:
+Muxus keeps the following data on your computer.
 
 - **Connection settings**: hosts, folders, workspaces, tunnels and preferences in a local
   database. OpenSSH hosts stay in your own `~/.ssh/config`.
@@ -24,29 +24,39 @@ Everything Muxus keeps stays on your computer, in your user profile:
   and the operating system's credential store (Windows Credential Manager, macOS Keychain
   or the Linux Secret Service).
 - **Session history and logs**, only if you turn them on. They are kept in a folder you
-  can choose and remove at any time.
+  can choose and remove at any time. Separately, [workspace restore](guide/workspaces.md#what-restore-does)
+  saves recent terminal output by default. Turn off **Restore terminal history** under
+  **Settings → History & logging** to disable this.
+- **Web page data** includes cookies and site storage for each saved
+  [web page](guide/web-pages.md). Tabs of the same page share that data. Opening a
+  page through an SSH gateway in an external browser uses a separate browser profile
+  for that page in the Muxus data folder.
+- **Local working copies** are created when you [open a remote file in another
+  program](guide/files.md#opening-files-with-local-programs). Muxus removes copies
+  untouched for a day the next time it starts or opens another copy.
 
 Muxus reads the SSH configuration and key files you point it at in order to connect. It
-does not upload them anywhere. Uninstalling Muxus and deleting its data folder removes
-everything it stored; the [command-line reference](reference/cli.md) lists where that
-folder is.
+does not upload them anywhere. See [where your data lives](install/index.md#where-your-data-lives).
+Deleting the Muxus data folder leaves your SSH files, downloads, temporary working
+copies and any logs you saved elsewhere in place.
 
 ## Network connections
 
-Muxus connects only where you tell it to: the SSH, Telnet, RDP and VNC servers, serial
-devices, tunnels and X11 displays you open. That traffic goes directly between your
-computer and those systems, never through a Muxus server.
+Muxus connects to the hosts, devices, tunnels and sites you choose. Connections can
+go directly to the destination or through gateways you configure. A web page can
+load content from other sites and send them requests, as in a browser. If you enable
+[Try a direct connection first](guide/web-pages.md#trying-a-direct-connection-first),
+Muxus checks the address from your computer before trying the SSH gateways.
 
-The one request Muxus makes on its own, unless you set up the checking of Nokia configs
-described below, is an update check. Installers downloaded from
-GitHub read the latest release information from the Muxus repository on GitHub at
-startup and every four hours. Linux `.deb` installs instead read a small `latest.json`
-file from the Muxus documentation site, also hosted by GitHub, once at startup. The
-request contains no personal information, and an update is downloaded from GitHub only
-when you choose to. Turning off **Notify me when a new version is available** under
-**Settings → About** stops the background checks. As with any website, GitHub may record
-the request's IP address under the
-[GitHub privacy statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement).
+Windows installers from GitHub, macOS builds and Linux AppImages check GitHub for
+updates at startup and every four hours. Linux `.deb` installs, development builds
+and the browser version read `https://muxus.app/latest.json` once at startup.
+The documentation site runs on Cloudflare. The service handling a request sees
+your IP address. GitHub handles requests under its
+[privacy statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement).
+Muxus downloads an update only when you choose to. Turning off
+**Notify me when a new version is available** under **Settings → About** stops
+the background update checks.
 
 Checking Nokia SR OS and SR Linux configs in the editor downloads the srpls language
 server and YANG models from GitHub only after you choose **Set up checking** or a model
