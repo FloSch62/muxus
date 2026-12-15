@@ -99,7 +99,8 @@ Some consoles act on a BREAK signal rather than on any key: Cisco ROMMON and pas
 recovery, the OpenBoot `ok` prompt on Sun and Oracle machines, magic SysRq on a Linux serial
 console, and console servers that pass BREAK through to the attached port.
 
-**Send BREAK** is in the terminal-actions menu, in the tab's right-click menu, and in the
+Choose **Send special key → Send BREAK** from **Terminal actions** or the tab's
+right-click menu. You can also search for **Send BREAK** in the
 [quick launcher](quick-launcher.md). It has no shortcut until one is recorded for it under
 **Terminal → Send BREAK** in the [keyboard sheet](../reference/keyboard-shortcuts.md).
 

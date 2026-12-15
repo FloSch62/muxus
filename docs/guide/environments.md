@@ -96,6 +96,12 @@ VNC opens a [remote desktop](remote-desktop.md) through the hypervisor.
 Opening a serial console can take it over from another client, including
 an earlier tab or virt-manager.
 
+To leave a libvirt serial console and keep the VM running, click **Detach console**
+in the [status bar](the-window.md#status-bar). The default `virsh` escape is
+++ctrl+bracket-right++. On a German QWERTZ keyboard, ++ctrl+5++ sends the same
+character. If your browser intercepts the shortcut, you can also use
+[Send special key](terminal.md#sending-a-special-key) → **Ctrl+]**.
+
 ## Adding to the sidebar
 
 **Add to hosts** in the :material-dots-horizontal: menu of a container, a lab node or a

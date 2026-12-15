@@ -7,7 +7,6 @@ import IconButton from '@mui/material/IconButton';
 import InputAdornment from '@mui/material/InputAdornment';
 import ListItemIcon from '@mui/material/ListItemIcon';
 import ListItemText from '@mui/material/ListItemText';
-import Menu from '@mui/material/Menu';
 import MenuItem from '@mui/material/MenuItem';
 import Paper from '@mui/material/Paper';
 import TextField from '@mui/material/TextField';
@@ -162,6 +161,7 @@ import {
 import { HostKeyDialog, type HostKeyRequest } from './HostKeyDialog.js';
 import { PasteConfirmDialog } from './PasteConfirmDialog.js';
 import { PasteProgressOverlay } from './PasteProgress.js';
+import { SpecialKeyMenuItem, TerminalMenu } from './TerminalMenu.js';
 import { useTerminalFileDrop } from './TerminalFileDrop.js';
 import {
   AUTO_RECONNECT_STABLE_MS,
@@ -2382,7 +2382,7 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
         </Tooltip>
       ) : null}
       {fileDrop.overlay}
-      <Menu
+      <TerminalMenu
         open={!!ctxMenu}
         onClose={closeCtxMenu}
         anchorReference="anchorPosition"
@@ -2423,6 +2423,7 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
             Ctrl+Shift+V
           </Typography>
         </MenuItem>
+        <SpecialKeyMenuItem tab={tab} onClose={closeCtxMenu} />
         <Divider />
         <MenuItem
           onClick={() => {
@@ -2501,7 +2502,7 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
             Ctrl+Shift+K
           </Typography>
         </MenuItem>
-      </Menu>
+      </TerminalMenu>
       <PasteProgressOverlay tabId={tab.id} />
       {loginSequence ? (
         <Paper

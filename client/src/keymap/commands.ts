@@ -19,6 +19,7 @@ import { useUiStore } from '../state/ui.js';
 import { saveTerminalOutput } from '../terminal/save-output.js';
 import { sendBreak } from '../terminal/send-break.js';
 import { requestSendTextFile } from '../terminal/send-text-file.js';
+import { sendSpecialKey, SPECIAL_KEYS, type SpecialKey } from '../terminal/special-keys.js';
 import { terminalHandle } from '../terminal/terminal-registry.js';
 import type { PaneDirection } from '../state/workspace-layout.js';
 
@@ -38,6 +39,8 @@ export interface KeyCommand {
   inEditor?: boolean;
   /** Types into the active session, so its chords only answer while a terminal has focus. */
   typesIntoSession?: boolean;
+  /** One literal control character, shared with the terminal's special key menu. */
+  specialKey?: SpecialKey;
   /**
    * Runs the command. Returning `false` means "not applicable right now" and
    * leaves the key to whatever would have received it — on Windows and Linux
@@ -492,12 +495,25 @@ export const KEY_COMMANDS: readonly KeyCommand[] = [
     title: 'Send BREAK',
     category: 'terminal',
     defaultChords: [],
-    keywords: ['break', 'serial', 'telnet', 'console', 'rommon', 'sysrq', 'openboot'],
+    keywords: ['send special key', 'break', 'serial', 'telnet', 'console', 'rommon', 'sysrq', 'openboot'],
     run: () => {
       const state = tabs();
       return sendBreak(state.tabs.find((tab) => tab.id === state.activeId));
     },
   },
+  ...SPECIAL_KEYS.map((key): KeyCommand => ({
+    id: key.id,
+    title: `Send ${key.label}`,
+    category: 'terminal',
+    defaultChords: [],
+    keywords: ['send special key', key.description, ...key.keywords],
+    typesIntoSession: true,
+    specialKey: key,
+    run: () => {
+      const state = tabs();
+      return sendSpecialKey(state.tabs.find((tab) => tab.id === state.activeId), key);
+    },
+  })),
   {
     id: 'terminal.send-text-file',
     title: 'Send text file…',

@@ -6,7 +6,6 @@ import Divider from '@mui/material/Divider';
 import IconButton from '@mui/material/IconButton';
 import ListItemIcon from '@mui/material/ListItemIcon';
 import ListItemText from '@mui/material/ListItemText';
-import Menu from '@mui/material/Menu';
 import MenuItem from '@mui/material/MenuItem';
 import Stack from '@mui/material/Stack';
 import Toolbar from '@mui/material/Toolbar';
@@ -29,7 +28,6 @@ import WorkspacesOutlinedIcon from '@mui/icons-material/WorkspacesOutlined';
 import TerminalIcon from '@mui/icons-material/Terminal';
 import PauseCircleOutlineIcon from '@mui/icons-material/PauseCircleOutlineOutlined';
 import PlayCircleOutlineIcon from '@mui/icons-material/PlayCircleOutlineOutlined';
-import PowerInputOutlinedIcon from '@mui/icons-material/PowerInputOutlined';
 import StopCircleOutlinedIcon from '@mui/icons-material/StopCircleOutlined';
 import UploadFileOutlinedIcon from '@mui/icons-material/UploadFileOutlined';
 import VisibilityOffOutlinedIcon from '@mui/icons-material/VisibilityOffOutlined';
@@ -45,12 +43,14 @@ import { usePrefsStore } from '../state/prefs.js';
 import { useTabsStore } from '../state/tabs.js';
 import { useUiStore } from '../state/ui.js';
 import { useWorkspacesStore } from '../state/workspaces.js';
-import { canSendBreak, isLineSession, sendBreak, supportsBreak } from '../terminal/send-break.js';
+import { isLineSession } from '../terminal/send-break.js';
+import { supportsSpecialKeys } from '../terminal/special-keys.js';
 import { saveTerminalOutput } from '../terminal/save-output.js';
 import { canSendTextFile, requestSendTextFile } from '../terminal/send-text-file.js';
 import { terminalHandle } from '../terminal/terminal-registry.js';
 import { ChordHint, withChord } from '../components/ChordHint.js';
 import { MultiExecControl } from '../components/MultiExecControl.js';
+import { SpecialKeyMenuItem, TerminalMenu } from '../components/TerminalMenu.js';
 import { loadCommandButtonsDialog, loadWorkspaceDialog } from '../lazy-features.js';
 
 export const TopBar = memo(function TopBar() {
@@ -76,7 +76,6 @@ export const TopBar = memo(function TopBar() {
   const zoomInChord = useChordLabel('terminal.zoom-in');
   const zoomOutChord = useChordLabel('terminal.zoom-out');
   const zoomResetChord = useChordLabel('terminal.zoom-reset');
-  const sendBreakChord = useChordLabel('terminal.send-break');
   const sendTextFileChord = useChordLabel('terminal.send-text-file');
   // Re-render hook so the zoom percentage in the open menu stays current.
   const [, setZoomTick] = useState(0);
@@ -183,7 +182,7 @@ export const TopBar = memo(function TopBar() {
         </Tooltip>
       </Toolbar>
 
-      <Menu open={!!terminalMenu} anchorEl={terminalMenu} onClose={closeMenu}>
+      <TerminalMenu open={!!terminalMenu} anchorEl={terminalMenu} onClose={closeMenu}>
         <MenuItem
           onClick={() => {
             closeMenu();
@@ -342,22 +341,8 @@ export const TopBar = memo(function TopBar() {
             </ListItemText>
           </MenuItem>
         ) : null}
-        {isLineSession(activeTab) ? <Divider /> : null}
-        {supportsBreak(activeTab) ? (
-          <MenuItem
-            disabled={!canSendBreak(activeTab)}
-            onClick={() => {
-              closeMenu();
-              sendBreak(activeTab);
-            }}
-          >
-            <ListItemIcon>
-              <PowerInputOutlinedIcon fontSize="small" />
-            </ListItemIcon>
-            <ListItemText>Send BREAK</ListItemText>
-            <ChordHint chord={sendBreakChord} />
-          </MenuItem>
-        ) : null}
+        {supportsSpecialKeys(activeTab) || isLineSession(activeTab) ? <Divider /> : null}
+        <SpecialKeyMenuItem key={activeTab?.id} tab={activeTab} onClose={closeMenu} />
         {isLineSession(activeTab) ? (
           <MenuItem
             disabled={!canSendTextFile(activeTab)}
@@ -421,7 +406,7 @@ export const TopBar = memo(function TopBar() {
           <ListItemText>Reset zoom</ListItemText>
           <ChordHint chord={zoomResetChord} />
         </MenuItem>
-      </Menu>
+      </TerminalMenu>
     </AppBar>
   );
 });

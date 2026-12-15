@@ -70,6 +70,7 @@ resetting them.
 | Clear scrollback | ++ctrl+shift+k++ |
 | [Save terminal output](../guide/terminal.md#copy-paste-and-export) as text / as HTML | *(unbound by default)* |
 | Toggle [multi-execution](../guide/commands.md#multi-execution) | ++ctrl+shift+m++ |
+| [Send a special key](../guide/terminal.md#sending-a-special-key) (`Ctrl+C`, `Ctrl+D`, `Ctrl+Z`, `Ctrl+]`, `Ctrl+^` or `Escape`) | *(unbound by default)* |
 | [Send BREAK](../guide/telnet-serial.md#send-break) to a serial or Telnet session | *(unbound by default)* |
 | [Send text file…](../guide/terminal.md#sending-a-text-file) to a serial, Telnet or SSH session | *(unbound by default)* |
 | Cancel the running [login sequence](../guide/adding-hosts.md#login-sequence) | *(unbound by default)* |

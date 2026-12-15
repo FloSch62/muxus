@@ -87,9 +87,9 @@ export function installShortcuts(queryClient?: QueryClient): () => void {
     }
     return buttonCommands;
   };
-  // A click never repeats, so a held button chord runs once; its auto-repeats
-  // are swallowed rather than typed into the shell.
-  let heldButtonId: string | undefined;
+  // One press runs a button or sends a special key once. Repeating Ctrl+D,
+  // for example, could also log out of the parent shell.
+  let heldCommandId: string | undefined;
   // The numbers show under the modifier that selects a numbered tab by default.
   const updateTabNumberReveal = (event: KeyboardEvent) => {
     if (!isModifierCode(event.code)) return;
@@ -100,7 +100,7 @@ export function installShortcuts(queryClient?: QueryClient): () => void {
   };
   const onKeyDown = (event: KeyboardEvent) => {
     updateTabNumberReveal(event);
-    if (!event.repeat) heldButtonId = undefined;
+    if (!event.repeat) heldCommandId = undefined;
     if (capturing || event.defaultPrevented || event.isComposing) return;
     if (isModifierCode(event.code)) return;
     const typing = typingTarget(event.target);
@@ -113,9 +113,10 @@ export function installShortcuts(queryClient?: QueryClient): () => void {
       // A button, like any command that types into the active session, only answers
       // keys the terminal itself would have taken, never one aimed at a dialog or the sidebar.
       if ((button || command.typesIntoSession) && !inTerminal) continue;
-      const handled = button && event.repeat ? command.id === heldButtonId : command.run();
+      const once = button || !!command.specialKey;
+      const handled = once && event.repeat ? command.id === heldCommandId : command.run();
       if (!handled) continue;
-      if (button) heldButtonId = command.id;
+      if (once) heldCommandId = command.id;
       // The page and the session saw no press, so they get no release either.
       if ((button || command.typesIntoSession) && !event.repeat) swallowKeyUp(event.code);
       event.preventDefault();
