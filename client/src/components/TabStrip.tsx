@@ -64,7 +64,7 @@ import ViewQuiltOutlinedIcon from '@mui/icons-material/ViewQuiltOutlined';
 import ViewWeekOutlinedIcon from '@mui/icons-material/ViewWeekOutlined';
 import PodcastsOutlinedIcon from '@mui/icons-material/PodcastsOutlined';
 import { isTerminalProfile } from '@muxus/shared';
-import { draggedSession, resumeDroppedSession } from '../canvas-drop.js';
+import { draggedRail, draggedSession, endRailDrag, railTabAction, resumeDroppedSession, type RailDrag } from '../canvas-drop.js';
 import { showFileBrowser } from '../file-browser.js';
 import { useChordLabel } from '../keymap/hints.js';
 import { ChordHint, withChord } from './ChordHint.js';
@@ -110,7 +110,7 @@ import { editableManagedHostForProfile } from '../managed-hosts.js';
 import { useUiStore } from '../state/ui.js';
 import { loadHostEditorDialog } from '../lazy-features.js';
 import { useSessionHostIcon } from './host-icon.js';
-import { SessionTabGroup, GroupActions, TabMark, TileDropHint, tabPlacementItems } from './GroupControls.js';
+import { SessionTabGroup, GroupActions, TabMark, TileDropHint, tabPlacementItems, type StripDropAction } from './GroupControls.js';
 import { viewTabIcon } from './pane-icons.js';
 import { groupKey, groupsInStrip, tabsInStrip, type TabLabel } from '../state/tab-groups.js';
 import { canReopen, closeButtonLabel, disconnectsOnClose, groupName, memberName } from '../pane-actions.js';
@@ -185,7 +185,7 @@ interface StripDrop {
   targetId: string | null;
   edge: 'before' | 'after';
   group?: boolean;
-  action?: 'join' | 'swap' | 'separate';
+  action?: StripDropAction;
 }
 
 function PinIcon(props: SvgIconProps) {
@@ -508,6 +508,28 @@ export function TabStrip({
     setRenaming(null);
   };
 
+  // Rail tools use the entire tab as a host target, including a folded group's header.
+  function handleRailDrag(event: DragEvent<HTMLElement>, item: RailDrag) {
+    const element = (event.target as HTMLElement).closest<HTMLElement>('[data-muxus-tab], [data-muxus-group]');
+    const targetId = element?.dataset.muxusTab ?? element?.dataset.muxusGroup;
+    const open = railTabAction(item, paneId, targetId);
+    if (open) event.preventDefault();
+    if (event.type === 'drop') {
+      endRailDrag();
+      open?.();
+    } else {
+      event.dataTransfer.dropEffect = open ? 'copy' : 'none';
+      const specific = item !== 'monitor' && item !== 'pane' && !!targetId;
+      setHostDropOver(!!open && !specific);
+      setDropIndicator((current) => {
+        if (!open || !specific) return null;
+        const group = !!element?.dataset.muxusGroup;
+        if (current?.action === 'open' && current.targetId === targetId && current.group === group) return current;
+        return { targetId, group, edge: 'after', action: 'open' };
+      });
+    }
+  }
+
   // The ends of a tab reorder. Its centre targets that tab's layout, even
   // when it is behind the one on screen or under a different host name.
   function stripDrop(event: DragEvent<HTMLElement>, source?: TerminalTab, opening = false): StripDrop | undefined {
@@ -662,7 +684,8 @@ export function TabStrip({
           setHostDropOver(!place);
           return;
         }
-        if (!hasTabTransfer(event.dataTransfer)) return;
+        const rail = draggedRail(event.dataTransfer);
+        if (!rail && !hasTabTransfer(event.dataTransfer)) return;
         if (scrollState.overflow) {
           const viewport = event.currentTarget;
           const bounds = viewport.getBoundingClientRect();
@@ -670,6 +693,7 @@ export function TabStrip({
           if (event.clientX < bounds.left + TAB_SCROLL_EDGE) viewport.scrollLeft -= 18;
           else if (event.clientX > right - TAB_SCROLL_EDGE) viewport.scrollLeft += 18;
         }
+        if (rail) return handleRailDrag(event, rail);
         const local = activeTabTransfer();
         const dragged = local && allTabs.find((tab) => tab.id === local.tabId);
         const place = stripDrop(event, dragged);
@@ -702,6 +726,8 @@ export function TabStrip({
       }}
       onDrop={(event) => {
         setDropIndicator(null);
+        const rail = draggedRail(event.dataTransfer);
+        if (rail) return handleRailDrag(event, rail);
         const session = draggedSession(event.dataTransfer);
         if (hostDragging || session) {
           event.preventDefault();

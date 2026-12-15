@@ -73,6 +73,12 @@ You can also drag a session from the sidebar onto a tab or pane. A session
 that is already open moves its front tab. Resuming a detached tmux or Rex
 session brings its split with it.
 
+Drag **Workloads**, **Port forwarding**, **File browser** or **Source control**
+from the sidebar onto a session tab or group name to open the tool for that
+host. Drop on empty space in the tab strip to use the focused session. If the
+tool already has a tab for that host, Muxus brings it to the front.
+To see a tool beside a terminal, drop its icon on the side of the pane.
+
 ### Going back to one
 
 Drag a pane heading out of the layout onto the sidebar or top bar. The

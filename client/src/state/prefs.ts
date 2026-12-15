@@ -105,6 +105,7 @@ export type SidebarOpenGesture = 'click' | 'double-click';
 export type SidebarHostView = 'tree' | 'list' | 'scope';
 /** What the flat host list is grouped by. */
 export type SidebarHostGrouping = 'recent' | 'name' | 'kind';
+export type WorkloadGrouping = 'host' | 'tool';
 /** How the hosts tab shows the hosts. */
 export type HostsTabView = 'cards' | 'table';
 /** Where the host editor saves a new SSH host unless told otherwise. */
@@ -421,6 +422,8 @@ export interface PrefsState extends ThemePreferences {
   fileBrowserLocalSide: boolean;
   /** Width of the containers and VMs panel. */
   environmentsPanelWidth: number;
+  /** Browse the tools on a host, or the hosts running a tool. */
+  workloadGrouping: WorkloadGrouping;
   /** Check Nokia SR OS and SR Linux config files with the srpls language server. */
   srLanguageServer: boolean;
   /** Verbose diagnostic logging plus access to the log viewer and export. */
@@ -470,6 +473,10 @@ export function isSidebarHostView(value: unknown): value is SidebarHostView {
 
 export function isSidebarHostGrouping(value: unknown): value is SidebarHostGrouping {
   return value === 'recent' || value === 'name' || value === 'kind';
+}
+
+export function isWorkloadGrouping(value: unknown): value is WorkloadGrouping {
+  return value === 'host' || value === 'tool';
 }
 
 export function isHostsTabView(value: unknown): value is HostsTabView {
@@ -556,6 +563,7 @@ export function migratePrefsState(persisted: unknown, version: number): unknown 
   if (typeof state.sidebarRailPinned !== 'boolean') delete state.sidebarRailPinned;
   if (!isSidebarHostView(state.sidebarHostView)) delete state.sidebarHostView;
   if (!isSidebarHostGrouping(state.sidebarHostGrouping)) delete state.sidebarHostGrouping;
+  if (!isWorkloadGrouping(state.workloadGrouping)) delete state.workloadGrouping;
   if (!isHostsTabView(state.hostsTabView)) delete state.hostsTabView;
   if (!isHostsTableSort(state.hostsTabSort)) delete state.hostsTabSort;
   if (!isTerminalFileLinkActivation(state.terminalFileLinkActivation)) {
@@ -917,6 +925,7 @@ export const usePrefsStore = create<PrefsState>()(
       fileBrowserOpenGesture: 'click',
       fileBrowserLocalSide: false,
       environmentsPanelWidth: DEFAULT_ENVIRONMENTS_PANEL_WIDTH,
+      workloadGrouping: 'host',
       srLanguageServer: true,
       debugMode: false,
       set: (patch) => set(patch),

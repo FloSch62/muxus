@@ -39,7 +39,7 @@ import {
 } from '../../rex-sessions.js';
 import type { EnvironmentHost } from '../../state/environments.js';
 import { useRexHostsStore } from '../../state/rex-hosts.js';
-import { EnvironmentLogo } from './environment-icons.js';
+import { ToolHeading } from './WorkloadNavigation.js';
 import type { SectionProps } from './EnvironmentSections.js';
 import { LineAction, LineMenu, NoteLine, TreeLine } from './EnvironmentTree.js';
 import { RexStateIcon } from './RexStateIcon.js';
@@ -178,13 +178,12 @@ export function RexSection({ environment, ...props }: SectionProps & { environme
 
   return (
     <>
-      <TreeLine
-        depth={depth}
+      <ToolHeading
+        section={props}
+        tool={environment.kind}
         open={open}
         onToggle={() => expansion.toggle(key, true)}
-        icon={<EnvironmentLogo kind={environment.kind} />}
-        title={tmux ? 'tmux' : 'Rex'}
-        detail={environment.version ? `${environment.kind} ${environment.version}` : undefined}
+        version={environment.version}
         status={running ? plural(environment.sessions.length, 'session') : 'not running'}
         actions={
           <>

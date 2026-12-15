@@ -8,10 +8,28 @@ Click :material-cube-outline: **Workloads** to open a container shell, view
 pod logs or connect to a VM. Muxus runs the host's own tools over your existing
 SSH connection. It also checks this computer.
 
+Use the menu in the Workloads header to choose how to group the list.
+The sidebar remembers your choice.
+
+- **By host** shows one host's tools. Choose **All hosts** to see them
+  together. Expand **Idle tools** to see tools with no workloads.
+- **By tool** gives each tool a tab. Choose **Docker** to compare containers
+  across hosts. Choose **All** to expand several tools in the same list.
+
+Expand **Stopped containers** in a project or under its runtime to see
+ordinary stops. Kubernetes groups successful runs under **Completed pods**.
+Proxmox separates **Templates** from **Stopped guests**, and libvirt groups
+powered-off machines under **Shut off VMs**. Failed exits, failed pods and
+paused machines stay in the main list.
+
+Use **Fill the window** to spread Workloads over the panes. Press ++esc++
+to return to the same sidebar width. If you're typing in the search box,
+the first ++esc++ clears the search.
+
 <figure markdown="span">
   ![The Workloads panel with a Compose project and the listening ports of web-01](../assets/screenshots/environments.png#only-light){ .shadow }
   ![The Workloads panel with a Compose project and the listening ports of web-01](../assets/screenshots/environments-dark.png#only-dark){ .shadow }
-  <figcaption>A host's Compose project and its listening ports; port 8080 is forwarded to this computer.</figcaption>
+  <figcaption>A host's Compose project and its listening ports. Port 8080 is forwarded to this computer.</figcaption>
 </figure>
 
 | Tool on the host | What Muxus shows | What opens |
@@ -28,8 +46,12 @@ SSH connection. It also checks this computer.
 
 - **Sidebar**. Hover over the tool icons beside a connected host to see counts.
   Click them to open that host's workloads.
-- **Workloads**. Filter by name, image or address. Choose **Stopped** to include
-  inactive items. Double-click a row or press ++enter++ for its main action.
+- **Workloads**. Search by name, image or address. Search reveals matches in
+  collapsed groups. Clear it to restore the previous view. Open a Kubernetes
+  context or port list to load its contents before searching them.
+  Double-click a row or press ++enter++ for its main action.
+- **Tab or pane**. Drag the Workloads icon onto a session tab to open that
+  host's workloads in their own tab, or onto the side of a pane to split it.
 - **Quick launcher**. Press ++ctrl+k++ and type a container, lab node, VM or context name.
 
 For a disconnected host, right-click → **Workloads**. Muxus signs in without

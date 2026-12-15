@@ -2,9 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Box from '@mui/material/Box';
 import IconButton from '@mui/material/IconButton';
 import Tooltip from '@mui/material/Tooltip';
-import CloseFullscreenIcon from '@mui/icons-material/CloseFullscreen';
 import FolderOpenOutlinedIcon from '@mui/icons-material/FolderOpenOutlined';
-import OpenInFullIcon from '@mui/icons-material/OpenInFull';
 import OpenInNewOutlinedIcon from '@mui/icons-material/OpenInNewOutlined';
 import VerticalSplitOutlinedIcon from '@mui/icons-material/VerticalSplitOutlined';
 import { fileBrowserConnection } from '../file-browser.js';
@@ -30,7 +28,7 @@ import {
 } from './files/FilePane.js';
 import { FileSidePicker } from './files/FileSidePicker.js';
 import { FileSideStatus } from './files/FileSideStatus.js';
-import { PanelHeader } from './sidebar/PanelHeader.js';
+import { PanelFillButton, PanelHeader } from './sidebar/PanelHeader.js';
 
 const THIS_COMPUTER = 'This computer';
 
@@ -206,16 +204,11 @@ export function SftpPanel({
           </IconButton>
         </Tooltip>
         {onFullChange && (
-          <Tooltip title={full ? 'Back to the sidebar (Esc)' : 'Fill the window'}>
-            <IconButton
-              size="small"
-              aria-label={full ? 'Shrink file browser back to the sidebar' : 'Fill the window with the file browser'}
-              aria-pressed={full}
-              onClick={() => onFullChange(!full)}
-            >
-              {full ? <CloseFullscreenIcon /> : <OpenInFullIcon />}
-            </IconButton>
-          </Tooltip>
+          <PanelFillButton
+            label={full ? 'Shrink file browser back to the sidebar' : 'Fill the window with the file browser'}
+            full={full}
+            onFullChange={onFullChange}
+          />
         )}
         {onOpenInNewWindow && (
           <Tooltip title="Open file browser in new window">

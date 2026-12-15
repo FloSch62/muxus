@@ -171,10 +171,11 @@ export function openTool(
   tool: PaneTool,
   title: string,
   color?: string,
-  split?: { source: string; direction: PaneDirection },
+  from?: { source: string; direction?: PaneDirection },
   replaceId?: string,
 ) {
   const state = useTabsStore.getState();
+  const split = from?.direction ? { source: from.source, direction: from.direction } : undefined;
   const host = hostProfile(profile);
   const same = state.tabs.filter((item) => item.profile && targetKey(item.profile) === targetKey(host));
   const existing = same.find((item) => item.tool === tool);
@@ -188,7 +189,7 @@ export function openTool(
     state.activate(existing.id);
     return;
   }
-  const source = same.find((item) => item.id === split?.source) ?? same.find((item) => item.terminalCwd);
+  const source = same.find((item) => item.id === from?.source) ?? same.find((item) => item.terminalCwd);
   const id = state.openPane({ profile: host, title, color }, tool, split, replaceId);
   const cwd = source?.terminalCwd ?? source?.sftpPlace?.path;
   if (cwd || tool === 'git') state.update(id, { terminalCwd: cwd ?? '.' });

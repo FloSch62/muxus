@@ -109,7 +109,7 @@ export function AppShell({
       <PaneExitDrop />
       <TopBar />
       {focusMode || commandBarAtBottom ? null : <ActionBar position="top" />}
-      {/* Positioned, so the sidebar's file browser can spread over the panes. */}
+      {/* A sidebar panel can fill this row without resizing the panes. */}
       <Box sx={{ flex: 1, display: 'flex', minHeight: 0, position: 'relative' }}>
         {showSidebar && !sidebarOnRight ? <Sidebar /> : null}
         <Box

@@ -89,6 +89,7 @@ import {
   isHostsTabView,
   isSidebarHostGrouping,
   isSidebarHostView,
+  isWorkloadGrouping,
   isKeptTabCloseAction,
   isNewTerminalKind,
   isRexOpenLinks,
@@ -210,6 +211,7 @@ const PREFERENCE_PLACEMENT = {
   fileBrowserOpenGesture: 'backup',
   fileBrowserLocalSide: 'backup',
   environmentsPanelWidth: 'backup',
+  workloadGrouping: 'backup',
   srLanguageServer: 'backup',
   // Follows the screen in front of this computer.
   interfaceZoom: 'local',
@@ -1594,6 +1596,7 @@ export function sanitizePreferences(
   if (finiteRange(input.environmentsPanelWidth, MIN_ENVIRONMENTS_PANEL_WIDTH, 10_000)) {
     output.environmentsPanelWidth = input.environmentsPanelWidth;
   }
+  if (isWorkloadGrouping(input.workloadGrouping)) output.workloadGrouping = input.workloadGrouping;
   if (boundedPathList(input.sidebarCollapsedFolders)) {
     output.sidebarCollapsedFolders = input.sidebarCollapsedFolders;
   }
