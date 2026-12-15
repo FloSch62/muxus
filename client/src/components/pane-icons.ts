@@ -8,6 +8,7 @@ import SwapHorizOutlinedIcon from '@mui/icons-material/SwapHorizOutlined';
 import TerminalIcon from '@mui/icons-material/Terminal';
 import ViewInArOutlinedIcon from '@mui/icons-material/ViewInArOutlined';
 import { isKeptTarget, type PaneTool, type SessionProfile } from '@muxus/shared';
+import type { TerminalTab } from '../state/tabs.js';
 import { environmentTabIcon, hostKindIcon } from './host-kind-icon.js';
 import { SourceControlIcon } from './source-control-icon.js';
 
@@ -43,4 +44,20 @@ export function paneIcon(profile: SessionProfile, tool?: PaneTool): IconComponen
   // A terminal of a Rex or tmux session is a terminal like any other.
   if (isKeptTarget(profile.environment)) return TerminalIcon;
   return environmentTabIcon(profile) ?? TerminalIcon;
+}
+
+/**
+ * The icon of a tab, in the strip and on the heading of its pane: its host's.
+ * Inside a group the label names the host, so the tab shows what its pane holds.
+ */
+export function tabIcon(
+  tab: TerminalTab,
+  grouped: boolean,
+  hostIcon: (profile: Exclude<SessionProfile, { kind: 'local' }>) => IconComponent,
+): IconComponent {
+  const { profile, tool } = tab;
+  if (profile === null) return viewTabIcon(tab.view);
+  if (grouped) return paneIcon(profile, tool);
+  if (tool) return toolIcons[tool];
+  return environmentTabIcon(profile) ?? (profile.kind === 'local' ? TerminalIcon : hostIcon(profile));
 }

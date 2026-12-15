@@ -65,8 +65,8 @@ import { EnvironmentLogo } from './environments/environment-icons.js';
 import { useSessionHostIcon } from './host-icon.js';
 import { LocalShellIcon } from './LocalShellIcon.js';
 import { offerPaneActionSlot, withdrawPaneActionSlot } from './pane-action-slots.js';
-import { paneIcon } from './pane-icons.js';
-import { STICKY_GROUP_WIDTH, TAB_COLOR_VAR, groupSurfaceSx, layoutAccent } from './tab-style.js';
+import { paneIcon, tabIcon } from './pane-icons.js';
+import { STICKY_GROUP_WIDTH, TAB_COLOR_VAR, groupSurfaceSx, layoutAccent, tabInkSx } from './tab-style.js';
 import { tabDragHandlers } from './tab-drag-handlers.js';
 
 /** Chrome text beside the tabs: their size, weight and tracking (see treeLabelSx). */
@@ -88,26 +88,6 @@ export function TileDropHint({ action, ready = true }: { action: 'join' | 'swap'
     >
       <Icon sx={{ fontSize: 15 }} />
       {action === 'join' ? 'Tile right' : action === 'swap' ? 'Swap' : 'Separate'}
-    </Box>
-  );
-}
-
-/** The filled cell is this tab's position in the actual layout. */
-export function TileMap({ label, id }: { label: TabLabel; id: string }) {
-  const { tile } = label;
-  if (!tile) return null;
-  return (
-    <Box
-      component="span"
-      data-muxus-tile-map={tile.index}
-      sx={(theme) => ({
-        display: 'flex',
-        color: layoutAccent(theme, tile.index),
-        flexShrink: 0,
-        opacity: tile.visible ? 1 : 0.8,
-      })}
-    >
-      <LayoutDiagram root={tile.root} active={id} width={21} />
     </Box>
   );
 }
@@ -284,6 +264,45 @@ export function GroupMark({ tab }: { tab: SessionTab }) {
   return <HostIcon sx={{ fontSize: 16 }} />;
 }
 
+/**
+ * A tab's icon, the same in the strip and on the heading of its pane: the mark
+ * of a Rex or tmux session or a WSL distribution's own where there is one,
+ * else what `tabIcon` picks.
+ */
+export function TabMark({
+  tab,
+  grouped,
+  hostIcon,
+  size = 16,
+  className,
+}: {
+  tab: TerminalTab;
+  /** Inside a group the label shows the host, and the tab what its pane holds. */
+  grouped: boolean;
+  hostIcon: ReturnType<typeof useSessionHostIcon>;
+  size?: number;
+  className?: string;
+}) {
+  const kept = !grouped && !tab.tool && keptSession(tab.profile);
+  if (kept) {
+    return (
+      <Box component="span" className={className} sx={{ display: 'flex' }}>
+        <EnvironmentLogo kind={kept.kind} size={size} />
+      </Box>
+    );
+  }
+  const Icon = tabIcon(tab, grouped, hostIcon);
+  // A WSL tab shows its distribution's own icon, as Windows Terminal does.
+  return (
+    <LocalShellIcon
+      launch={tab.profile?.kind === 'local' ? tab.profile : {}}
+      size={size}
+      className={className}
+      fallback={<Icon className={className} sx={{ fontSize: size }} />}
+    />
+  );
+}
+
 export function SessionTabGroup({
   entry,
   tab,
@@ -415,7 +434,6 @@ export function SessionTabGroup({
                 {label}
               </Typography>
             </Box>
-            {!expanded && <TileMap label={labels.get(front.id)!} id={front.id} />}
             {members.some((item) => unread.has(item.id)) && (
               <Box
                 component="span"
@@ -691,6 +709,9 @@ export function GroupActions() {
 /** The bar on top of each pane of a layout: what the pane holds, and the pane's own actions. */
 export function PaneHeading({ tab, label }: { tab: TerminalTab; label: TabLabel }) {
   const headers = useTabsStore((s) => s.groupHeaders);
+  const sessionHostIcon = useSessionHostIcon();
+  // In a group the label in the strip wears the host's color, once for all its panes.
+  const color = headers || tab.status === 'closed' ? undefined : tab.color;
   const title = headers ? memberName(tab) : tabTitleHint(tab);
   const addedTo = useTabsStore((s) => s.tabs.find((item) => item.id === tab.newPane?.source));
   const owner = tab.profile && (headers || tab.autoTitle !== undefined || tab.newPane) ? groupName(addedTo ?? tab) : '';
@@ -717,7 +738,9 @@ export function PaneHeading({ tab, label }: { tab: TerminalTab; label: TabLabel 
       aria-label={title}
       {...tabDragHandlers(tab)}
       onDoubleClick={() => store().toggleZoom(tab.paneId)}
+      style={color ? ({ [TAB_COLOR_VAR]: color } as CSSProperties) : undefined}
       sx={(theme) => ({
+        ...(color && tabInkSx(theme)),
         height: 30,
         flexShrink: 0,
         cursor: 'grab',
@@ -741,7 +764,9 @@ export function PaneHeading({ tab, label }: { tab: TerminalTab; label: TabLabel 
         color: focused ? 'text.primary' : 'text.secondary',
       })}
     >
-      <TileMap label={label} id={tab.id} />
+      <Box component="span" sx={{ display: 'flex', flexShrink: 0, color: color ? 'var(--tab-ink)' : 'inherit' }}>
+        <TabMark tab={tab} grouped={headers} hostIcon={sessionHostIcon} size={15} />
+      </Box>
       <Typography
         noWrap
         title="Drag to move this pane or drop it on the sidebar to remove it from the split. Double-click to maximize."

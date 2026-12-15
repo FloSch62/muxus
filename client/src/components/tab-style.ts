@@ -11,7 +11,7 @@ export const TAB_COLOR_VAR = '--tab-color';
 /** Below this width the group header and its tabs scroll together so neither covers the other. */
 export const STICKY_GROUP_WIDTH = 488;
 
-/** The layout colour is separate from the user's tab flags and host colours. */
+/** The layout colour is separate from the user's tab flags and host colours. It draws a split's outline, never a surface. */
 const LAYOUT_COLORS = {
   light: ['#365cce', '#047d70', '#9c4ab6', '#a3540c', '#b24067', '#137591', '#67751a', '#7051cd'],
   dark: ['#9bb7ff', '#58d5be', '#dd98ef', '#f4ab60', '#ff96b6', '#72cce9', '#b9ce65', '#b5a0ff'],
@@ -22,17 +22,22 @@ export function layoutAccent(theme: Theme, index: number) {
   return colors[index % colors.length]!;
 }
 
-/** A continuous, rounded tray joins adjacent members. Separated tabs keep the same map and tint. */
+/**
+ * A continuous, rounded tray joins adjacent members, and a member apart from
+ * the others keeps the tray's outline. The outline is all a split adds: the
+ * surface inside stays the tab's own, so a host's color reads the same in a
+ * split as out of one.
+ */
 export function tileSurfaceSx(theme: Theme, label: TabLabel, active: boolean, flat: boolean) {
   const { tile, joinedLeft, joinedRight } = label;
-  if (!tile) {
-    // Keep a standalone tab distinct even between two runs of tiled tabs.
-    return flat && !active ? { backgroundColor: `color-mix(in srgb, ${theme.palette.text.primary} 5%, var(--tab-bg))` } : {};
-  }
+  // A tab at rest stays distinct from the strip, in a tray or on its own.
+  const surface = flat && !active
+    ? { backgroundColor: `color-mix(in srgb, ${theme.palette.text.primary} 5%, var(--tab-bg))` }
+    : {};
+  if (!tile) return surface;
   const accent = layoutAccent(theme, tile.index);
   const left = flat && joinedLeft;
   const right = flat && joinedRight;
-  const tint = (amount: number) => `color-mix(in srgb, ${accent} ${amount}%, var(--tab-bg))`;
   const edge = `1px solid ${alpha(accent, tile.visible ? 0.42 : 0.25)}`;
   return {
     '--layout-accent': accent,
@@ -42,8 +47,7 @@ export function tileSurfaceSx(theme: Theme, label: TabLabel, active: boolean, fl
     borderLeft: left ? 0 : edge,
     borderRight: right ? 0 : edge,
     boxShadow: right ? `inset -1px 0 ${alpha(accent, 0.2)}` : 'none',
-    backgroundColor: tint(active ? 15 : tile.visible ? 8 : 5),
-    '&:hover': { backgroundColor: tint(active ? 17 : 13) },
+    ...surface,
   };
 }
 

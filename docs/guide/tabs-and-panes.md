@@ -46,12 +46,14 @@ Drag one tab onto the middle of another to see them side by side. With one
 shared strip you can keep several splits open. A split can include ordinary
 terminals, tools, Rex and tmux from different hosts.
 
-- A standalone tab has its own icon. Click it to use the whole window.
-- Tabs in a split share a small diagram. The bright cell shows where that tab
-  sits in the split. Click any member to bring back the entire split and focus
-  that pane. Hover over a tab or a pane heading to highlight its match.
-- Adjacent members share an outline in the ungrouped strip. If you move a tab
-  away from its neighbours, its diagram and colour still show where it belongs.
+- Click a standalone tab to use the whole window.
+- Tabs in a split share an outline. Each keeps the icon and colour of its host,
+  in the strip and on the heading of its pane. Click any member to bring back
+  the entire split and focus that pane. Hover over a tab or a pane heading to
+  highlight its match.
+- Adjacent members form one outlined block in the ungrouped strip. If you move
+  a tab away from its neighbours, the colour of its outline still shows where
+  it belongs.
 
 ### Moving a tab or pane
 
