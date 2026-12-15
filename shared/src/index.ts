@@ -16,3 +16,5 @@ export * from './host-monitor.js';
 export * from './local-files.js';
 export * from './source-control.js';
 export * from './sr-language.js';
+export * from './key-chords.js';
+export type * from './web-pages.js';

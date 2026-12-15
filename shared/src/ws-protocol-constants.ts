@@ -3,6 +3,7 @@ import type {
   ManagementProfile,
   SessionProfile,
   TerminalProfile,
+  WebProfile,
 } from './ws-protocol.js';
 
 /** Fixed subprotocol selected by the server for terminal sockets. */
@@ -18,6 +19,8 @@ export const MAX_SSH_KEEPALIVE_INTERVAL_SECONDS = 3600;
 export const MAX_JUMP_FALLBACKS = 4;
 /** Hops in one ProxyJump chain. */
 export const MAX_JUMP_HOPS = 8;
+/** Failures that end the attempt instead of trying another route or gateway. */
+export const STOP_FALLBACK = /authentication cancelled|host key verification failed|host denied/i;
 
 /** The ServerAliveInterval fallback Muxus uses unless Settings say otherwise. */
 export const DEFAULT_SSH_KEEPALIVE_INTERVAL_SECONDS = 30;
@@ -54,7 +57,11 @@ export function isManagementProfile(profile: SessionProfile): profile is Managem
   return profile.kind === 'gnmi' || profile.kind === 'netconf';
 }
 
-/** Sessions with a terminal: everything but remote desktops and management sessions. */
+export function isWebProfile(profile: SessionProfile): profile is WebProfile {
+  return profile.kind === 'web';
+}
+
+/** Sessions with a terminal: everything but remote desktops, management sessions and web pages. */
 export function isTerminalProfile(profile: SessionProfile): profile is TerminalProfile {
-  return !isDesktopProfile(profile) && !isManagementProfile(profile);
+  return !isDesktopProfile(profile) && !isManagementProfile(profile) && !isWebProfile(profile);
 }

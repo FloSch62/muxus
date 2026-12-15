@@ -1679,6 +1679,11 @@ export interface ConnectionCheck {
   detail: string;
 }
 
+/** Whether an address accepted a TCP connection from this computer. */
+export interface ReachableResponse {
+  reachable: boolean;
+}
+
 /**
  * Network checks run from this computer against the first host a session
  * dials: name resolution, ICMP echo, a TCP connect per address and, for SSH,

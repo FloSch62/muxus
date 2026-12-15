@@ -16,6 +16,7 @@ import {
   type TerminalBackspaceKey,
   listedHostFor,
   savedHostHopId,
+  STOP_FALLBACK,
 } from '@muxus/shared';
 import { TERMINAL_DEFAULTS } from '../terminal-environment.js';
 import {
@@ -1991,8 +1992,7 @@ function isChannelOpenRefusal(err: unknown): boolean {
  */
 const routeFailures = new WeakMap<Error, string>();
 
-/** Failures that end the attempt instead of trying another route or gateway. */
-export const STOP_FALLBACK = /authentication cancelled|host key verification failed|host denied/i;
+export { STOP_FALLBACK };
 
 const NETWORK_FAILURE =
   /connection refused|could not resolve|timed out|connection reset|no route to|network is unreachable|ECONNRESET|EHOSTUNREACH|ENETUNREACH|EPIPE/i;

@@ -16,6 +16,7 @@ import {
   isDesktopProfile,
   isManagementProfile,
   isTerminalProfile,
+  isWebProfile,
 } from '@muxus/shared';
 import { paneFocusOpacity, usePrefsStore } from '../state/prefs.js';
 import { multiExecPaneIds, useMultiExecStore } from '../state/multi-exec.js';
@@ -57,6 +58,7 @@ import { tabLinksSx } from '../components/tab-style.js';
 import { TerminalView, useDefaultTerminalBackground } from '../components/TerminalView.js';
 import { RemoteDesktopView } from '../components/RemoteDesktopView.js';
 import { ManagementView } from '../components/ManagementView.js';
+import { WebPageView } from '../components/WebPageView.js';
 import { HostMonitorView } from '../components/HostMonitorView.js';
 import { HostsView } from '../components/hosts/HostsView.js';
 import { useForwardingRefresh } from '../forwarding-refresh.js';
@@ -463,6 +465,14 @@ function PaneCanvas({
               ) : tab.profile && isManagementProfile(tab.profile) ? (
                 <ErrorBoundary label="This management session">
                   <ManagementView
+                    tab={tab}
+                    profile={tab.profile}
+                    active={visible && tab.paneId === activePaneId}
+                  />
+                </ErrorBoundary>
+              ) : tab.profile && isWebProfile(tab.profile) ? (
+                <ErrorBoundary label="This page">
+                  <WebPageView
                     tab={tab}
                     profile={tab.profile}
                     active={visible && tab.paneId === activePaneId}

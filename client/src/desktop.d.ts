@@ -13,6 +13,12 @@ import type {
   LocalProgramChoice,
   MobaXtermSessionSource,
   UpdateCheckResult,
+  WebPageBrowserRequest,
+  WebPageBrowserResult,
+  WebPageBrowsers,
+  WebPageKey,
+  WebPageRoute,
+  WebPageSession,
 } from '@muxus/shared';
 
 type DesktopClipboardContent =
@@ -41,20 +47,24 @@ declare global {
       };
       setTitleBarOverlay(options: { color: string; symbolColor: string; height: number }): void;
       /**
-       * Open a saved web host's browser window, through `proxy` (a SOCKS5
-       * forward on its SSH gateway) when set. The window owns `forwardId`
-       * and stops it when it closes, or at once when it was already open
-       * ('focused').
+       * Set the route of a saved web page's session before a tab shows the
+       * page: through `proxy` (a SOCKS5 forward on an SSH gateway) when set.
+       * The session owns `forwardId` and stops it when its last view closes.
+       * Undefined when the route was refused.
        */
-      openWebWindow?(request: {
-        key: string;
-        url: string;
-        title: string;
-        proxy?: string;
-        forwardId?: string;
-      }): Promise<'opened' | 'focused' | 'invalid'>;
-      /** Bring a web host's open window to the front; false when it has none. */
-      focusWebWindow?(key: string): Promise<boolean>;
+      setWebPageRoute?(route: WebPageRoute): Promise<WebPageSession | undefined>;
+      /** The session of a page that is being shown, for another tab that joins it. */
+      webPageSession?(key: string): Promise<WebPageSession | undefined>;
+      /** The chords of the app's own commands, which a page must not swallow. */
+      setWebPageShortcuts?(chords: string[]): void;
+      /** A chord of the app pressed while a page had the keyboard; returns unsubscribe. */
+      onWebPageKey?(callback: (key: WebPageKey) => void): () => void;
+      /** A mouse button went down inside the embedded view with this id; returns unsubscribe. */
+      onWebPagePress?(callback: (viewId: number) => void): () => void;
+      /** Which browsers of this computer a page can be opened in. */
+      webPageBrowsers?(key: string): Promise<WebPageBrowsers>;
+      /** Open a page in a browser of this computer, which then owns (and stops) `forwardId`. */
+      openWebPageInBrowser?(request: WebPageBrowserRequest): Promise<WebPageBrowserResult>;
       /** Scale the whole window natively (the interface zoom preference). */
       setZoomFactor(factor: number): void;
       getAppInfo(): Promise<AppInfo | undefined>;

@@ -24,7 +24,11 @@ export function hostDetailLines(
       return lines;
     }
     if (profile.kind === 'web') {
-      if (profile.sshGateway) lines.push(`via SOCKS5 on ${profile.sshGateway.target}`);
+      if (profile.sshGateway) {
+        lines.push(`via SOCKS5 on ${gatewayChain(profile.sshGateway, profile.sshGatewayFallbacks)}`);
+        if (profile.directFirst) lines.push('Direct connection tried first');
+      }
+      if (profile.openInBrowser) lines.push('Opens in the browser');
       return lines;
     }
     if (profile.kind === 'gnmi' || profile.kind === 'netconf') {

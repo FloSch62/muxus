@@ -4,6 +4,7 @@ import type {
   SavedHostProfileInput,
   SshGateway,
 } from '@muxus/shared';
+import { savedGatewayFallbacks } from './SshGatewayRouteField.js';
 
 /** Form state for a saved web page. */
 export interface WebHostDraft {
@@ -14,6 +15,12 @@ export interface WebHostDraft {
   icon?: string;
   /** SSH host whose SOCKS5 proxy carries the page; undefined connects directly. */
   sshGateway?: SshGateway;
+  /** Gateways tried in order when the one before cannot be reached. */
+  sshGatewayFallbacks: SshGateway[];
+  /** Try the address from this computer before any gateway. */
+  directFirst: boolean;
+  /** Opening the page starts a browser instead of a tab. */
+  openInBrowser: boolean;
 }
 
 export function blankWebDraft(prefillTarget = '', group = '', sshGateway?: SshGateway): WebHostDraft {
@@ -25,6 +32,9 @@ export function blankWebDraft(prefillTarget = '', group = '', sshGateway?: SshGa
     color: undefined,
     icon: undefined,
     sshGateway,
+    sshGatewayFallbacks: [],
+    directFirst: false,
+    openInBrowser: false,
   };
 }
 
@@ -38,6 +48,9 @@ export function webDraftFromProfile(saved: SavedHostProfile, duplicate: boolean)
     color: saved.metadata.color,
     icon: saved.metadata.icon,
     sshGateway: profile.sshGateway,
+    sshGatewayFallbacks: profile.sshGatewayFallbacks ?? [],
+    directFirst: profile.directFirst === true,
+    openInBrowser: profile.openInBrowser === true,
   };
 }
 
@@ -66,6 +79,7 @@ export function webDraftProblem(draft: WebHostDraft): string | null {
 }
 
 export function webDraftToInput(draft: WebHostDraft, existingId?: string): SavedHostProfileInput {
+  const fallbacks = savedGatewayFallbacks(draft.sshGateway, draft.sshGatewayFallbacks);
   return {
     id: existingId,
     name: draft.name.trim(),
@@ -73,6 +87,10 @@ export function webDraftToInput(draft: WebHostDraft, existingId?: string): Saved
       kind: 'web',
       url: normalizeWebUrl(draft.url),
       ...(draft.sshGateway ? { sshGateway: draft.sshGateway } : {}),
+      ...(fallbacks ? { sshGatewayFallbacks: fallbacks } : {}),
+      // Without a gateway every connection is direct; the choice means nothing.
+      ...(draft.sshGateway && draft.directFirst ? { directFirst: true } : {}),
+      ...(draft.openInBrowser ? { openInBrowser: true } : {}),
     },
   };
 }

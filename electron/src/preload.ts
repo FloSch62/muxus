@@ -12,6 +12,12 @@ import type {
   LocalOpenTarget,
   LocalProgramChoice,
   MobaXtermSessionSource,
+  WebPageBrowserRequest,
+  WebPageBrowserResult,
+  WebPageBrowsers,
+  WebPageKey,
+  WebPageRoute,
+  WebPageSession,
 } from '@muxus/shared';
 
 // Client state is mirrored here and persisted with fire-and-forget messages.
@@ -283,19 +289,44 @@ contextBridge.exposeInMainWorld('muxusDesktop', {
   registerLinkHandler(scheme: ConnectionLinkScheme): Promise<LinkHandlerRegistration | undefined> {
     return ipcRenderer.invoke('muxus:link-handlers:register', scheme);
   },
-  /** Open a saved web host's browser window, which then owns (and stops) `forwardId`. */
-  openWebWindow(request: {
-    key: string;
-    url: string;
-    title: string;
-    proxy?: string;
-    forwardId?: string;
-  }): Promise<'opened' | 'focused' | 'invalid'> {
-    return ipcRenderer.invoke('muxus:web:open', request);
+  /**
+   * Set the route of a saved web page's session before a tab shows the page.
+   * The session owns `forwardId` and stops it when its last view closes.
+   */
+  setWebPageRoute(route: WebPageRoute): Promise<WebPageSession | undefined> {
+    return ipcRenderer.invoke('muxus:web:route', route);
   },
-  /** Bring a web host's open window to the front; false when it has none. */
-  focusWebWindow(key: string): Promise<boolean> {
-    return ipcRenderer.invoke('muxus:web:focus', key);
+  /** The session of a page that is being shown, for another tab that joins it. */
+  webPageSession(key: string): Promise<WebPageSession | undefined> {
+    return ipcRenderer.invoke('muxus:web:session', key);
+  },
+  /** The chords of the app's own commands, which a page must not swallow. */
+  setWebPageShortcuts(chords: string[]): void {
+    void ipcRenderer.invoke('muxus:web:shortcuts', chords);
+  },
+  /** A chord of the app pressed while a page had the keyboard; returns unsubscribe. */
+  onWebPageKey(callback: (key: WebPageKey) => void): () => void {
+    const listener = (_event: unknown, value: unknown): void => {
+      if (value && typeof value === 'object') callback(value as WebPageKey);
+    };
+    ipcRenderer.on('muxus:web:key', listener);
+    return () => ipcRenderer.removeListener('muxus:web:key', listener);
+  },
+  /** A mouse button went down inside the embedded view with this id; returns unsubscribe. */
+  onWebPagePress(callback: (viewId: number) => void): () => void {
+    const listener = (_event: unknown, value: unknown): void => {
+      if (typeof value === 'number') callback(value);
+    };
+    ipcRenderer.on('muxus:web:press', listener);
+    return () => ipcRenderer.removeListener('muxus:web:press', listener);
+  },
+  /** Which browsers of this computer a page can be opened in. */
+  webPageBrowsers(key: string): Promise<WebPageBrowsers> {
+    return ipcRenderer.invoke('muxus:web:browsers', key);
+  },
+  /** Open a page in a browser of this computer, which then owns (and stops) `forwardId`. */
+  openWebPageInBrowser(request: WebPageBrowserRequest): Promise<WebPageBrowserResult> {
+    return ipcRenderer.invoke('muxus:web:open-browser', request);
   },
   kubusAvailable(): Promise<boolean> {
     return ipcRenderer.invoke('muxus:kubus:available');

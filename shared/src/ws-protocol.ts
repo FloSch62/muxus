@@ -326,10 +326,9 @@ export const netconfProfileSchema = z.object({
 });
 
 /**
- * A web page, opened in a Muxus browser window. With an SSH gateway the
- * window's traffic goes through a SOCKS proxy on that gateway, so names and
- * addresses only the gateway can reach work, and HTTPS stays end to end.
- * Saved hosts only: it has no session of its own.
+ * A web page, shown in a tab of its own. With an SSH gateway the page's
+ * traffic goes through a SOCKS proxy on that gateway, so names and addresses
+ * only the gateway can reach work, and HTTPS stays end to end.
  */
 export const webProfileSchema = z.object({
   kind: z.literal('web'),
@@ -342,8 +341,18 @@ export const webProfileSchema = z.object({
     .max(4096)
     .refine((value) => /^https?:\/\/[^\s/]+/i.test(value), 'Enter an http:// or https:// address'),
   sshGateway: sshGatewaySchema.optional(),
+  sshGatewayFallbacks: sshGatewayFallbacksSchema.optional(),
+  /**
+   * Try the address from this computer before any gateway. Off by default:
+   * a private address can belong to another device on the local network.
+   */
+  directFirst: z.boolean().optional(),
+  /**
+   * Opening the page starts a browser of this computer instead of a tab.
+   * A page that is given a place in a window still opens there.
+   */
+  openInBrowser: z.boolean().optional(),
 });
-export type WebProfile = z.infer<typeof webProfileSchema>;
 
 /** Sessions rendered by xterm.js over /ws/terminal. */
 export const terminalProfileSchema = z.discriminatedUnion('kind', [
@@ -374,6 +383,7 @@ export const sessionProfileSchema = z.discriminatedUnion('kind', [
   vncProfileSchema,
   gnmiProfileSchema,
   netconfProfileSchema,
+  webProfileSchema,
 ]);
 export type SessionProfile = z.infer<typeof sessionProfileSchema>;
 export type SshProfile = Extract<SessionProfile, { kind: 'ssh' }>;
@@ -384,6 +394,7 @@ export type RdpProfile = Extract<SessionProfile, { kind: 'rdp' }>;
 export type VncProfile = Extract<SessionProfile, { kind: 'vnc' }>;
 export type GnmiProfile = Extract<SessionProfile, { kind: 'gnmi' }>;
 export type NetconfProfile = Extract<SessionProfile, { kind: 'netconf' }>;
+export type WebProfile = Extract<SessionProfile, { kind: 'web' }>;
 export type SshGateway = z.infer<typeof sshGatewaySchema>;
 export type DesktopProfile = z.infer<typeof desktopProfileSchema>;
 export type TerminalProfile = z.infer<typeof terminalProfileSchema>;

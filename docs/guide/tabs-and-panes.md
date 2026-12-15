@@ -35,7 +35,7 @@ Press ++esc++ to clear the search, then again to close the empty tab.
 - The cards open local tools, including a terminal, files and the host monitor.
 - **Sessions** resumes a [Rex](rex.md) or [tmux](tmux.md) session.
 - **Hosts** opens a saved connection. A host marked **open** brings its tab to the
-  front. [Web pages](web-pages.md) open in a separate window.
+  front. [Web pages](web-pages.md) are listed here too and open in the tab.
 
 Hover over an SSH host for file and port forwarding actions. Use the **Rex** or
 **tmux** icon to start a persistent session. Detected servers keep their icons visible.

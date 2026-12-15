@@ -1435,6 +1435,7 @@ function profileSummary(profile: SessionProfile): string {
   if (profile.kind === 'vnc') return `VNC · ${profile.host}:${profile.port}`;
   if (profile.kind === 'gnmi') return `gNMI · ${profile.host}:${profile.port}`;
   if (profile.kind === 'netconf') return `NETCONF · ${profile.host}:${profile.port}`;
+  if (profile.kind === 'web') return `Web · ${profile.url}`;
   return `Local${profile.cwd ? ` · ${profile.cwd}` : ''}`;
 }
 
