@@ -254,6 +254,132 @@ describe('paced pastes', () => {
   });
 });
 
+const FOCUS_IN = Buffer.from('\x1b[I');
+const FOCUS_OUT = Buffer.from('\x1b[O');
+
+describe('input that comes while a paste is typed', () => {
+  it('keeps what comes inside an open bracket for right behind the end marker', async () => {
+    const { pacer, writes } = recordingPacer();
+    expect(pacer.hold(FOCUS_IN)).toBe(false);
+
+    pacer.enqueue(paste('one\ntwo\nthree', 100, 0, true));
+    // The terminal has its focus back from the paste preview: reports, not pasted text.
+    expect(pacer.hold(FOCUS_IN)).toBe(true);
+    await vi.advanceTimersByTimeAsync(150);
+    expect(pacer.hold(FOCUS_OUT)).toBe(true);
+    expect(pacer.hold(FOCUS_IN)).toBe(true);
+    await vi.runAllTimersAsync();
+
+    expect(writes).toEqual([
+      { at: 0, data: '\x1b[200~one\r' },
+      { at: 100, data: 'two\r' },
+      { at: 200, data: 'three\x1b[201~' },
+      { at: 200, data: '\x1b[I\x1b[O\x1b[I' },
+    ]);
+    expect(pacer.hold(FOCUS_IN)).toBe(false);
+  });
+
+  it('keeps nothing while a paste without a bracket is typed', async () => {
+    const { pacer, writes } = recordingPacer();
+
+    pacer.enqueue(paste('one\ntwo\n', 100));
+    await vi.advanceTimersByTimeAsync(50);
+    expect(pacer.hold(FOCUS_IN)).toBe(false);
+    await vi.runAllTimersAsync();
+
+    expect(writes.map((write) => write.data)).toEqual(['one\r', 'two\r']);
+  });
+
+  it('writes what it kept in the same turn as the end marker, ahead of input that comes next', async () => {
+    let release!: () => void;
+    const { pacer, writes } = recordingPacer((data) =>
+      data.toString().endsWith('\x1b[201~')
+        ? new Promise<void>((resolve) => {
+            release = resolve;
+          })
+        : undefined,
+    );
+
+    pacer.enqueue(paste('one\ntwo', 100, 0, true));
+    pacer.hold(FOCUS_IN);
+    await vi.advanceTimersByTimeAsync(100);
+
+    // The transport is still sending the end marker, and the bracket is closed all the same.
+    expect(writes.map((write) => write.data)).toEqual(['\x1b[200~one\r', 'two\x1b[201~', '\x1b[I']);
+    expect(pacer.hold(FOCUS_OUT)).toBe(false);
+    expect(pacer.running).toBe(true);
+    release();
+    await vi.runAllTimersAsync();
+    expect(pacer.running).toBe(false);
+  });
+
+  it('writes what it kept behind the end marker of a cancelled paste', async () => {
+    const { pacer, writes } = recordingPacer();
+
+    pacer.enqueue(paste('a\nb\nc\n', 100, 0, true));
+    await vi.advanceTimersByTimeAsync(50);
+    pacer.hold(Buffer.from('x'));
+    pacer.cancel();
+    await vi.runAllTimersAsync();
+
+    expect(writes.map((write) => write.data)).toEqual(['\x1b[200~a\r', '\x1b[201~', 'x']);
+    expect(pacer.hold(Buffer.from('y'))).toBe(false);
+  });
+
+  it('writes what it kept before the paste queued behind starts', async () => {
+    const { pacer, writes } = recordingPacer();
+
+    pacer.enqueue(paste('a\nb', 100, 0, true));
+    pacer.enqueue(paste('c\nd', 100, 0, true));
+    await vi.advanceTimersByTimeAsync(50);
+    pacer.hold(Buffer.from('x'));
+    await vi.advanceTimersByTimeAsync(100);
+    pacer.hold(Buffer.from('y'));
+    await vi.runAllTimersAsync();
+
+    expect(writes.map((write) => write.data)).toEqual([
+      '\x1b[200~a\r',
+      'b\x1b[201~',
+      'x',
+      '\x1b[200~c\r',
+      'd\x1b[201~',
+      'y',
+    ]);
+  });
+
+  it('drops what it kept once the session is gone or its transport has failed', async () => {
+    const gone = recordingPacer();
+    gone.pacer.enqueue(paste('a\nb\n', 100, 0, true));
+    await vi.advanceTimersByTimeAsync(50);
+    gone.pacer.hold(Buffer.from('x'));
+    gone.pacer.close();
+    await vi.runAllTimersAsync();
+    expect(gone.writes.map((write) => write.data)).toEqual(['\x1b[200~a\r']);
+    expect(gone.pacer.hold(Buffer.from('y'))).toBe(false);
+
+    const failing = recordingPacer((data) =>
+      data.toString() === 'b\r' ? Promise.reject(new Error('port closed')) : undefined,
+    );
+    failing.pacer.enqueue(paste('a\nb\nc\n', 100, 0, true));
+    failing.pacer.hold(Buffer.from('x'));
+    await vi.runAllTimersAsync();
+    expect(failing.writes.map((write) => write.data)).toEqual(['\x1b[200~a\r', 'b\r']);
+    expect(failing.pacer.hold(Buffer.from('y'))).toBe(false);
+  });
+
+  it('keeps at most 64 KiB and drops what comes beyond', async () => {
+    const { pacer, writes } = recordingPacer();
+
+    pacer.enqueue(paste('a\nb', 100, 0, true));
+    expect(pacer.hold(Buffer.alloc(64 * 1024, 'k'))).toBe(true);
+    expect(pacer.hold(Buffer.from('late'))).toBe(true);
+    await vi.runAllTimersAsync();
+
+    expect(writes).toHaveLength(3);
+    expect(writes[2]!.data).toBe('k'.repeat(64 * 1024));
+  });
+});
+
 const PROMPT = 'R1(config)#';
 const REJECTED = "% Invalid input detected at '^' marker.";
 const prompted = (overrides: Partial<PastePromptWait> = {}) => ({

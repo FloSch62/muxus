@@ -26,6 +26,11 @@ class TestSocket extends EventEmitter {
     this.emit('message', Buffer.from(JSON.stringify(message)), false);
   }
 
+  /** Keys, or a report the terminal sends by itself. */
+  input(data: string): void {
+    this.emit('message', Buffer.from(data, 'utf8'), true);
+  }
+
   frames(): Array<{ op: string; [key: string]: unknown }> {
     return this.send.mock.calls
       .filter(([frame]) => typeof frame === 'string')
@@ -173,6 +178,45 @@ describe('paced pastes over the terminal socket', () => {
       '\x1b[201~',
     ]);
     expect(socket.frames().at(-1)).toMatchObject({ op: 'paste-progress', state: 'cancelled' });
+    socket.close(1000, TERMINAL_SESSION_CLOSE_REASON);
+  });
+
+  it('sends focus reports and keys that come inside a bracketed paste once it has closed', async () => {
+    const { socket, written } = await sshSession();
+
+    socket.control({ op: 'paste', text: 'one\ntwo\nthree', bracketed: true, lineDelayMs: 100, charDelayMs: 0 });
+    // The terminal has its focus back from the paste preview while line one is out.
+    socket.input('\x1b[I');
+    socket.input('\x1b[O');
+    socket.input('\x1b[I');
+    await vi.advanceTimersByTimeAsync(150);
+    socket.input('x');
+    await vi.advanceTimersByTimeAsync(1000);
+    socket.input('y');
+
+    expect(written()).toEqual([
+      { at: 0, data: '\x1b[200~one\r' },
+      { at: 100, data: 'two\r' },
+      { at: 200, data: 'three\x1b[201~' },
+      { at: 200, data: '\x1b[I\x1b[O\x1b[Ix' },
+      { at: 1150, data: 'y' },
+    ]);
+    socket.close(1000, TERMINAL_SESSION_CLOSE_REASON);
+  });
+
+  it('sends keys at once while a paste without a bracket is typed', async () => {
+    const { socket, written } = await sshSession();
+
+    socket.control({ op: 'paste', text: 'one\ntwo\n', bracketed: false, lineDelayMs: 100, charDelayMs: 0 });
+    await vi.advanceTimersByTimeAsync(50);
+    socket.input('\x03');
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(written()).toEqual([
+      { at: 0, data: 'one\r' },
+      { at: 50, data: '\x03' },
+      { at: 100, data: 'two\r' },
+    ]);
     socket.close(1000, TERMINAL_SESSION_CLOSE_REASON);
   });
 
