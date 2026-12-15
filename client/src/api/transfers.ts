@@ -17,8 +17,25 @@ export interface PartialDownload {
 export interface DownloadResume {
   /** Bytes an earlier attempt received: only the rest is asked for, unless the file changed. */
   partial?: PartialDownload;
-  /** Receives everything this attempt has when it stops early. */
+  /** Receives the prefix if the download stops within the resume limit. */
   onInterrupted: (partial: PartialDownload) => void;
+}
+
+export const MAX_INTERRUPTED_DOWNLOAD_BYTES = 256 * 1024 * 1024;
+
+export interface DownloadOptions {
+  onProgress: (progress: ByteProgress) => void;
+  /** All bytes have arrived. Closing the destination can still take time. */
+  onFinalizing?: () => void;
+  signal?: AbortSignal;
+  onHeaders?: (headers: Headers) => void;
+  resume?: DownloadResume;
+}
+
+/** Used to detect remote edits before uploading a local copy back to its host. */
+export function downloadMtimeMs(headers: Headers): number | undefined {
+  const modified = Date.parse(headers.get('last-modified') ?? '');
+  return Number.isNaN(modified) ? undefined : modified;
 }
 
 /**
@@ -116,20 +133,18 @@ export function uploadRawWithProgress(
   });
 }
 
-/** Stream an authenticated download while retaining byte-level progress. */
-export async function downloadBlobWithProgress(
+/** Let the destination drive the read rate, including when the local disk is slow. */
+async function downloadWithProgress<T>(
   path: string,
-  onProgress: (progress: ByteProgress) => void,
-  signal?: AbortSignal,
-  onHeaders?: (headers: Headers) => void,
-  resume?: DownloadResume,
-): Promise<Blob> {
+  { onProgress, onFinalizing, signal, onHeaders, resume }: DownloadOptions,
+  consume: (body: ReadableStream<Uint8Array<ArrayBuffer>>, prefix: Blob | undefined, type: string) => Promise<T>,
+): Promise<{ size: number; result: T }> {
+  signal?.throwIfAborted();
   const partial = resume?.partial;
   const response = await apiFetchRaw(path, {
     signal,
     ...(partial ? { headers: { range: `bytes=${partial.blob.size}-`, 'if-range': partial.etag } } : {}),
   });
-  onHeaders?.(response.headers);
   // The server sends the rest with 206, or the whole file once it changed.
   const prefix = response.status === 206 ? partial?.blob : undefined;
   const offset = prefix?.size ?? 0;
@@ -138,33 +153,63 @@ export async function downloadBlobWithProgress(
   const header = headerValue === null ? undefined : Number(headerValue);
   const total = header !== undefined && Number.isFinite(header) && header >= 0 ? offset + header : undefined;
   const report = progressReporter(onProgress, offset);
-  report(offset, total, true);
-  if (!response.body) {
-    const blob = await response.blob();
-    report(offset + blob.size, total ?? offset + blob.size, true);
-    return prefix ? new Blob([prefix, blob], { type: blob.type }) : blob;
-  }
-
-  const reader = response.body.getReader();
-  const chunks: BlobPart[] = prefix ? [prefix] : [];
+  // Only a resumable prefix needs to survive a failed read. Drop it as soon
+  // as it would be too big to keep, before ever constructing a Blob.
+  let kept: BlobPart[] | undefined = resume && etag ? (prefix ? [prefix] : []) : undefined;
   let loaded = offset;
+  const body = (response.body ?? new Blob().stream()).pipeThrough(
+    new TransformStream<Uint8Array<ArrayBuffer>, Uint8Array<ArrayBuffer>>({
+      transform(chunk, controller) {
+        loaded += chunk.byteLength;
+        if (loaded > MAX_INTERRUPTED_DOWNLOAD_BYTES) kept = undefined;
+        kept?.push(chunk);
+        report(loaded, total);
+        controller.enqueue(chunk);
+      },
+      flush() {
+        if (total !== undefined && loaded !== total) throw new Error('The download stopped before it finished');
+        kept = undefined;
+        report(loaded, total ?? loaded, true);
+        onFinalizing?.();
+      },
+    }),
+  );
   try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      const copy = value.slice();
-      chunks.push(copy.buffer as ArrayBuffer);
-      loaded += copy.byteLength;
-      report(loaded, total);
-    }
+    onHeaders?.(response.headers);
+    report(offset, total, true);
+    signal?.throwIfAborted();
+    const result = await consume(body, prefix, response.headers.get('content-type') ?? 'application/octet-stream');
+    return { size: loaded, result };
   } catch (error) {
-    if (etag && loaded > 0) resume?.onInterrupted({ blob: new Blob(chunks), etag });
+    // The destination may fail to open before it has taken the stream.
+    await body.cancel().catch(() => undefined);
+    if (etag && kept && loaded > offset) resume?.onInterrupted({ blob: new Blob(kept), etag });
     throw error;
   }
-  report(loaded, total ?? loaded, true);
-  return new Blob(chunks, {
-    type: response.headers.get('content-type') ?? 'application/octet-stream',
+}
+
+/** Open the destination only after a successful response. pipeTo aborts it on cancellation or read failure. */
+export async function downloadToStreamWithProgress(
+  path: string,
+  open: () => Promise<WritableStream<Uint8Array>>,
+  options: DownloadOptions,
+): Promise<number> {
+  const { signal } = options;
+  const { size } = await downloadWithProgress(path, options, async (body, prefix) => {
+    const writable = await open();
+    if (prefix) await prefix.stream().pipeTo(writable, { signal, preventClose: true });
+    await body.pipeTo(writable, { signal });
   });
+  return size;
+}
+
+/** Previews and browsers without file pickers need a Blob. Let the browser back it with its own storage. */
+export async function downloadBlobWithProgress(path: string, options: DownloadOptions): Promise<Blob> {
+  const { result } = await downloadWithProgress(path, options, async (body, prefix, type) => {
+    const blob = await new Response(body, { headers: { 'content-type': type } }).blob();
+    return prefix ? new Blob([prefix, blob], { type }) : blob;
+  });
+  return result;
 }
 
 /**

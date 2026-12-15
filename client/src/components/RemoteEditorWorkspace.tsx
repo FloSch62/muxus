@@ -30,9 +30,9 @@ import {
   type EditorFileSaveResponse,
   type LocalOpenTarget,
 } from '@muxus/shared';
-import { ApiError, apiFetch, apiFetchRaw } from '../api/http.js';
+import { ApiError, apiFetch } from '../api/http.js';
 import { useAppInfo } from '../api/queries.js';
-import { downloadBlobWithProgress } from '../api/transfers.js';
+import { downloadBlobWithProgress, downloadMtimeMs } from '../api/transfers.js';
 import {
   GENERAL_TEXT_LANGUAGE_ID,
   languageForPath,
@@ -56,6 +56,7 @@ import {
   openDownloadedFile,
   openLocalFile,
 } from '../local-open.js';
+import { downloadSingleFile, saveDownload } from '../sftp-download.js';
 import {
   diffTabFile,
   isDiffTabPath,
@@ -114,15 +115,6 @@ function baseName(path: string): string {
 /** What a strip entry is called and shows: a file's name, or a comparison's title. */
 function entryName(path: string, diff: DiffTab | undefined): string {
   return diff ? diff.request.title : baseName(path);
-}
-
-function downloadBlob(name: string, blob: Blob): void {
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = name;
-  anchor.click();
-  setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
 const stripTabSx = (active: boolean) => (theme: Theme) => ({
@@ -306,20 +298,18 @@ export function RemoteEditorWorkspace({
       let mtimeMs: number | undefined;
       setPreviews((current) => ({ ...current, [path]: { loading: true, loaded: 0 } }));
       try {
-        const bytes = await downloadBlobWithProgress(
-          url,
-          ({ loaded, total }) => {
+        const bytes = await downloadBlobWithProgress(url, {
+          signal: controller.signal,
+          onProgress: ({ loaded, total }) => {
             stopIfTooLarge(loaded);
             if (superseded() || tooLarge) return;
             setPreviews((current) => ({ ...current, [path]: { loading: true, loaded, total } }));
           },
-          controller.signal,
-          (headers) => {
+          onHeaders: (headers) => {
             stopIfTooLarge(Number(headers.get('content-length') ?? 0));
-            const modified = Date.parse(headers.get('last-modified') ?? '');
-            mtimeMs = Number.isNaN(modified) ? undefined : modified;
+            mtimeMs = downloadMtimeMs(headers);
           },
-        );
+        });
         if (superseded()) return;
         setPreviews((current) => ({
           ...current,
@@ -591,15 +581,12 @@ export function RemoteEditorWorkspace({
       try {
         const name = baseName(path);
         // What is on screen is what opens: a file already fetched is not fetched twice.
-        let blob = previews[path]?.blob;
         let remoteMtimeMs = previews[path]?.mtimeMs;
-        if (!blob) {
-          blob = await downloadBlobWithProgress(url, () => undefined, undefined, (headers) => {
-            const modified = Date.parse(headers.get('last-modified') ?? '');
-            remoteMtimeMs = Number.isNaN(modified) ? undefined : modified;
-          });
-        }
-        const id = await openDownloadedFile(name, blob, target);
+        const onHeaders = (headers: Headers) => {
+          remoteMtimeMs = downloadMtimeMs(headers);
+        };
+        const source = previews[path]?.blob ?? { url, options: { onProgress: () => undefined, onHeaders } };
+        const id = await openDownloadedFile(name, source, target);
         useLocalCopiesStore.getState().track({
           id,
           connId,
@@ -633,9 +620,8 @@ export function RemoteEditorWorkspace({
     const url = downloadUrl(path);
     if (!url) return;
     const held = previews[path]?.blob;
-    void (held ? Promise.resolve(held) : apiFetchRaw(url).then((response) => response.blob()))
-      .then((blob) => downloadBlob(baseName(path), blob))
-      .catch(showErrorToast);
+    if (held) saveDownload(baseName(path), held);
+    else void downloadSingleFile(url, baseName(path), { onProgress: () => undefined }).catch(showErrorToast);
   };
 
   const activateRelative = (offset: number) => {

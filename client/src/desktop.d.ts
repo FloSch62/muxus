@@ -107,6 +107,18 @@ declare global {
       cancelLocalCopy?(id: string): Promise<void>;
       /** Close the copy and open it with the chosen program. */
       openLocalCopy?(id: string, target: LocalOpenTarget): Promise<LocalOpenResult>;
+      /**
+       * Ask where to save a download named `name`; resolves to its handle, or
+       * undefined when the dialog is dismissed. A file of the picked name stays
+       * as it is until `finishDownload`.
+       */
+      pickDownloadFile?(name: string): Promise<string | undefined>;
+      /** Append the next chunk of a picked download. */
+      writeDownload?(id: string, chunk: Uint8Array): Promise<LocalOpenResult>;
+      /** Every byte has arrived: put the file in place under the picked name. */
+      finishDownload?(id: string): Promise<LocalOpenResult>;
+      /** Drop a picked download and what it received. */
+      cancelDownload?(id: string): Promise<void>;
       /** Open a file of this computer where it is, with the chosen program. */
       openLocalFile?(file: string, target: LocalOpenTarget): Promise<LocalOpenResult>;
       /** Read an opened copy back in slices, starting at 0; an empty slice ends it. */

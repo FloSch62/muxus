@@ -61,7 +61,7 @@ import {
 } from '@muxus/shared';
 import { apiFetch } from '../../api/http.js';
 import { useAppInfo, useSftpList } from '../../api/queries.js';
-import { downloadBlobWithProgress } from '../../api/transfers.js';
+import { downloadMtimeMs, type DownloadOptions } from '../../api/transfers.js';
 import { openCompare, remoteFileCompareText } from '../../compare-sources.js';
 import { editorFileUrl, READ_AHEAD_MAX_BYTES, readEditorFileAhead } from '../../editor-files.js';
 import { filePreviewFormat } from '../../file-preview.js';
@@ -85,10 +85,10 @@ import {
   canPickDownloadFolder,
   downloadFromRemote,
   downloadResume,
+  downloadSingleFile,
   downloadSummary,
   forgetInterruptedDownload,
   pickDownloadFolder,
-  saveDownload,
 } from '../../sftp-download.js';
 import {
   emptySftpListingLabel,
@@ -580,10 +580,10 @@ export function FilePane({
   };
   const waitYourTurn = () => showToast('warning', 'Wait for the current file operation to finish.');
 
-  /** Download `file` with progress, then hand the bytes and the remote modification time to `deliver`. */
+  /** Track a download to a picked file or to a local program's working copy. */
   const fetchFile = (
     { entry, path: file }: FileTarget,
-    deliver: (blob: Blob, remoteMtimeMs: number | undefined) => Promise<void> | void,
+    transferFile: (url: string, options: DownloadOptions) => Promise<boolean>,
   ) => {
     if (busy) {
       waitYourTurn();
@@ -598,45 +598,39 @@ export function FilePane({
         bytesPerSecond: 0,
         phase: 'preparing',
       });
+      const resume = downloadResume(file, controller.signal);
       let done = false;
       try {
-        let remoteMtimeMs: number | undefined;
-        const blob = await downloadBlobWithProgress(
-          `/api/sftp/${connId}/download?path=${encodeURIComponent(file)}`,
-          (progress) => setTransfer({ id, ...shape, ...progress, phase: 'transferring' }),
-          controller.signal,
-          (headers) => {
-            const modified = Date.parse(headers.get('last-modified') ?? '');
-            remoteMtimeMs = Number.isNaN(modified) ? undefined : modified;
+        let loaded = 0;
+        done = await transferFile(`/api/sftp/${connId}/download?path=${encodeURIComponent(file)}`, {
+          signal: controller.signal,
+          resume,
+          onProgress: (progress) => {
+            loaded = progress.loaded;
+            setTransfer({ id, ...shape, ...progress, phase: 'transferring' });
           },
-          downloadResume(file, controller.signal),
-        );
-        forgetInterruptedDownload(file);
-        setTransfer({
-          id,
-          ...shape,
-          loaded: blob.size,
-          total: blob.size,
-          bytesPerSecond: 0,
-          phase: 'complete',
+          onFinalizing: () => setTransfer({ id, ...shape, loaded, total: loaded, bytesPerSecond: 0, phase: 'finalizing' }),
         });
-        await deliver(blob, remoteMtimeMs);
-        done = true;
+        if (!done) return;
+        forgetInterruptedDownload(file);
+        setTransfer({ id, ...shape, loaded, total: loaded, bytesPerSecond: 0, phase: 'complete' });
       } catch (downloadError) {
         reportStoppedTransfer(downloadError, controller.signal, {
           cancelled: `Cancelled download of ${entry.name}`,
           connectionLost: `Download of ${entry.name} stopped: connection lost`,
         });
       } finally {
+        resume.release();
         finish(id, controller, done);
       }
     })();
   };
 
   const download = (target: FileTarget) =>
-    fetchFile(target, (blob) => {
-      saveDownload(target.entry.name, blob);
-      showToast('success', `Downloaded ${target.entry.name}`);
+    fetchFile(target, async (url, options) => {
+      const saved = await downloadSingleFile(url, target.entry.name, options);
+      if (saved) showToast('success', `Downloaded ${target.entry.name}`);
+      return saved;
     });
 
   /**
@@ -708,8 +702,12 @@ export function FilePane({
       if (native) void openLocalFile(native, program).catch(showErrorToast);
       return;
     }
-    fetchFile(target, async (blob, remoteMtimeMs) => {
-      const id = await openDownloadedFile(target.entry.name, blob, program);
+    fetchFile(target, async (url, options) => {
+      let remoteMtimeMs: number | undefined;
+      const onHeaders = (headers: Headers) => {
+        remoteMtimeMs = downloadMtimeMs(headers);
+      };
+      const id = await openDownloadedFile(target.entry.name, { url, options: { ...options, onHeaders } }, program);
       useLocalCopiesStore.getState().track({
         id,
         connId,
@@ -719,6 +717,7 @@ export function FilePane({
         ...(remoteMtimeMs === undefined ? {} : { remoteMtimeMs }),
         autoUpload: false,
       });
+      return true;
     });
   };
 
