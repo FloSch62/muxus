@@ -27,3 +27,16 @@ export function chordSx(size: number = CHORD_FONT_SIZE) {
     whiteSpace: 'nowrap',
   } as const;
 }
+
+/** A literal terminal key, visually distinct from a shortcut assigned to send it. */
+export function keycapSx(size: number) {
+  return {
+    ...chordSx(size),
+    textAlign: 'center',
+    fontWeight: 500,
+    border: 1,
+    borderColor: 'divider',
+    borderRadius: '4px',
+    bgcolor: 'action.hover',
+  } as const;
+}

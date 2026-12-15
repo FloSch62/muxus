@@ -233,6 +233,20 @@ arguments, starting directory and startup commands. Launch the profile from
 the sidebar or quick launcher. On Windows, installed WSL distributions appear
 automatically. Right-click a distribution to save it as a profile.
 
+## Sending a special key
+
+Open **Terminal actions → Send special key** or right-click a terminal tab.
+Choose `Ctrl+C`, `Ctrl+D`, `Ctrl+Z`, `Ctrl+]`, `Ctrl+^` or `Escape` to send the
+character directly, even if your keyboard layout or browser makes it hard to type.
+Serial and Telnet sessions also offer [Send BREAK](telnet-serial.md#send-break).
+The same menu appears inside the terminal if you enable the right-click menu
+under [Input & clipboard](settings.md#input-clipboard).
+
+Search for `send special key` in the [quick launcher](quick-launcher.md) to send a
+key, or in [Settings → Keyboard](../reference/keyboard-shortcuts.md) to assign
+a shortcut. Each action targets only the chosen session, even during
+[multi-execution](commands.md#multi-execution).
+
 ## Keys and echo
 
 For a device with different line endings or erase keys, open **Terminal

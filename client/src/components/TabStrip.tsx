@@ -63,12 +63,12 @@ import ViewColumnOutlinedIcon from '@mui/icons-material/ViewColumnOutlined';
 import ViewQuiltOutlinedIcon from '@mui/icons-material/ViewQuiltOutlined';
 import ViewWeekOutlinedIcon from '@mui/icons-material/ViewWeekOutlined';
 import PodcastsOutlinedIcon from '@mui/icons-material/PodcastsOutlined';
-import PowerInputOutlinedIcon from '@mui/icons-material/PowerInputOutlined';
 import { isTerminalProfile } from '@muxus/shared';
 import { draggedSession, resumeDroppedSession } from '../canvas-drop.js';
 import { showFileBrowser } from '../file-browser.js';
 import { useChordLabel } from '../keymap/hints.js';
 import { ChordHint, withChord } from './ChordHint.js';
+import { SpecialKeyMenuItem, TerminalMenu } from './TerminalMenu.js';
 import {
   arrangeOpenTabs,
   duplicateTab,
@@ -102,7 +102,7 @@ import { findPane } from '../state/workspace-layout.js';
 import { layout, statusTextColor } from '../theme.js';
 import { useMultiExecStore } from '../state/multi-exec.js';
 import { saveTerminalOutput } from '../terminal/save-output.js';
-import { canSendBreak, isLineSession, sendBreak, supportsBreak } from '../terminal/send-break.js';
+import { isLineSession } from '../terminal/send-break.js';
 import { canSendTextFile, requestSendTextFile } from '../terminal/send-text-file.js';
 import { terminalHandle } from '../terminal/terminal-registry.js';
 import { useSavedHostProfiles, useSshConfig } from '../api/queries.js';
@@ -311,7 +311,6 @@ export function TabStrip({
   const zoomChord = useChordLabel('pane.zoom');
   const closePaneChord = useChordLabel('pane.close');
   const saveOutputChord = useChordLabel('terminal.save-output');
-  const sendBreakChord = useChordLabel('terminal.send-break');
   const sendTextFileChord = useChordLabel('terminal.send-text-file');
 
   const splitPane = (direction: PaneDirection) => {
@@ -1381,7 +1380,7 @@ export function TabStrip({
         {layoutItems(() => setLayoutMenuAnchor(null))}
       </Menu>
 
-      <Menu
+      <TerminalMenu
         open={!!menu}
         onClose={() => setMenu(null)}
         anchorReference="anchorPosition"
@@ -1729,21 +1728,7 @@ export function TabStrip({
             <ChordHint chord={saveOutputChord} />
           </MenuItem>
         )}
-        {supportsBreak(menuTab) ? (
-          <MenuItem
-            disabled={!canSendBreak(menuTab)}
-            onClick={() => {
-              sendBreak(menuTab);
-              setMenu(null);
-            }}
-          >
-            <ListItemIcon>
-              <PowerInputOutlinedIcon fontSize="small" />
-            </ListItemIcon>
-            <ListItemText>Send BREAK</ListItemText>
-            <ChordHint chord={sendBreakChord} />
-          </MenuItem>
-        ) : null}
+        <SpecialKeyMenuItem tab={menuTab} onClose={() => setMenu(null)} />
         {isLineSession(menuTab) ? (
           <MenuItem
             disabled={!canSendTextFile(menuTab)}
@@ -1826,7 +1811,7 @@ export function TabStrip({
             </ListItemText>
           </MenuItem>
         ) : null}
-      </Menu>
+      </TerminalMenu>
 
       <Dialog open={!!renaming} onClose={() => setRenaming(null)} maxWidth="xs" fullWidth>
         <DialogTitle>Rename tab</DialogTitle>

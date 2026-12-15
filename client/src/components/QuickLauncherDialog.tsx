@@ -113,6 +113,7 @@ import {
 import { ENVIRONMENT_KINDS, EnvironmentLogo } from './environments/environment-icons.js';
 import { useWorkspacesStore } from '../state/workspaces.js';
 import { isLineSession, sessionAttached, supportsBreak } from '../terminal/send-break.js';
+import { canSendSpecialKey, isLibvirtConsole, specialKeyDescription } from '../terminal/special-keys.js';
 import { formatTimestamp } from '../time-format.js';
 import { findVaultSecret, runCommandButton, vaultSecretMissing } from '../vault-secrets.js';
 import { focusOpenWorkspace, openWorkspace } from '../workspace-persistence.js';
@@ -229,6 +230,9 @@ export function QuickLauncherDialog() {
       : 'waiting'
     : 'none';
   const activeBreak = supportsBreak(activeTab);
+  const activeSpecialKeys = canSendSpecialKey(activeTab)
+    ? isLibvirtConsole(activeTab) ? 'libvirt' : 'terminal'
+    : undefined;
   const activeSystemOpenSsh = activeTab?.systemOpenSsh === true;
   const liveCount = tabs.filter(
     (tab) =>
@@ -320,10 +324,11 @@ export function QuickLauncherDialog() {
         activeFiles: !!activeFiles,
         activeLine,
         activeBreak,
+        activeSpecialKeys,
         activeSystemOpenSsh,
         keybindings,
       }),
-    [activeBreak, activeConnected, activeFiles, activeLine, activeSystemOpenSsh, keybindings],
+    [activeBreak, activeConnected, activeFiles, activeLine, activeSpecialKeys, activeSystemOpenSsh, keybindings],
   );
   const allResults = useMemo(
     () => [...catalogResults, ...queryResults, ...environmentResults, ...actionResults],
@@ -1158,6 +1163,7 @@ function buildActionResults({
   activeFiles,
   activeLine,
   activeBreak,
+  activeSpecialKeys,
   activeSystemOpenSsh,
   keybindings,
 }: {
@@ -1168,6 +1174,7 @@ function buildActionResults({
   activeLine: 'none' | 'waiting' | 'ready';
   /** Send BREAK only exists for serial and Telnet tabs. */
   activeBreak: boolean;
+  activeSpecialKeys: 'terminal' | 'libvirt' | undefined;
   activeSystemOpenSsh: boolean;
   keybindings: KeybindingOverrides;
 }): LauncherResult[] {
@@ -1258,14 +1265,18 @@ function buildActionResults({
       command.id === 'terminal.send-break' || command.id === 'terminal.send-text-file';
     if (forLine && activeLine === 'none') continue;
     if (command.id === 'terminal.send-break' && !activeBreak) continue;
+    if (command.specialKey && !activeSpecialKeys) continue;
     const chords = chordLabels(command.id, keybindings);
+    const category = COMMAND_CATEGORY_LABELS[command.category];
     results.push({
       id: `keymap:${command.id}`,
       kind: 'keymap',
       command,
       chord: chords[0],
       label: command.title,
-      detail: COMMAND_CATEGORY_LABELS[command.category],
+      detail: command.specialKey
+        ? `${category} · ${specialKeyDescription(command.specialKey, activeSpecialKeys === 'libvirt')}`
+        : category,
       keywords: [...(command.keywords ?? []), ...chords, command.category, 'shortcut'],
       priority: 60,
       showWhenEmpty: false,

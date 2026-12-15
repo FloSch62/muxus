@@ -152,8 +152,8 @@ Each terminal also sends ++backspace++ and ++enter++ as its own host's
     This includes any session where a prompt is waiting for confirmation. The control stays
     visibly **Active** while mirroring is on.
 
-[Send BREAK](telnet-serial.md#send-break) is not mirrored. It only reaches the session it
-was sent from.
+[Send special key](terminal.md#sending-a-special-key) and [Send BREAK](telnet-serial.md#send-break)
+reach only the chosen session. Keys you type directly into the terminal are still mirrored.
 
 ### Switching it off and on
 

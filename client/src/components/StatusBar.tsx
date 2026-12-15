@@ -1,5 +1,6 @@
-import { memo, useState, type ReactNode } from 'react';
+import { memo, useMemo, useState, type ReactNode } from 'react';
 import Box from '@mui/material/Box';
+import ButtonBase from '@mui/material/ButtonBase';
 import Divider from '@mui/material/Divider';
 import IconButton from '@mui/material/IconButton';
 import ListItemIcon from '@mui/material/ListItemIcon';
@@ -9,6 +10,7 @@ import MenuItem from '@mui/material/MenuItem';
 import Tooltip from '@mui/material/Tooltip';
 import CheckBoxIcon from '@mui/icons-material/CheckBox';
 import CheckBoxOutlineBlankIcon from '@mui/icons-material/CheckBoxOutlineBlank';
+import LinkOffOutlinedIcon from '@mui/icons-material/LinkOffOutlined';
 import TuneOutlinedIcon from '@mui/icons-material/TuneOutlined';
 import VisibilityOffOutlinedIcon from '@mui/icons-material/VisibilityOffOutlined';
 import { useHostStats, type HostStatsSource } from '../api/host-stats.js';
@@ -25,8 +27,12 @@ import {
   type HostStatsView,
   type StatusBarItem,
 } from '../host-stats.js';
+import { consoleEscapeLabels } from '../keymap/hints.js';
 import { usePrefsStore } from '../state/prefs.js';
-import { useTabsStore, type TerminalTab } from '../state/tabs.js';
+import { useTabsStore, type SessionTab, type TerminalTab } from '../state/tabs.js';
+import { canSendSpecialKey, CONSOLE_ESCAPE, isLibvirtConsole, sendSpecialKey } from '../terminal/special-keys.js';
+import { terminalHandle } from '../terminal/terminal-registry.js';
+import { keycapSx } from './chord-style.js';
 import { UsageMeter } from './usage-meter.js';
 
 export const STATUS_BAR_HEIGHT = 26;
@@ -58,12 +64,17 @@ export const StatusBar = memo(function StatusBar() {
 function StatusBarContent() {
   const items = usePrefsStore((state) => state.statusBarItems);
   const setPrefs = usePrefsStore((state) => state.set);
+  const activeId = useTabsStore((state) => state.activeId);
   const activeTab = useTabsStore((state) => {
     const tab = state.tabs.find((item) => item.id === state.activeId);
     // A pane that still asks what to show stands for the session it was added beside.
     return (tab?.newPane && state.tabs.find((item) => item.id === tab.newPane?.source)) || tab;
   });
   const source = tabSource(activeTab);
+  // A new pane can borrow another tab's statistics, but never its detach button.
+  const consoleTab = activeTab?.id === activeId && isLibvirtConsole(activeTab) && canSendSpecialKey(activeTab)
+    ? activeTab
+    : undefined;
   const stats = useHostStats(typeof source === 'string' || items.length === 0 ? undefined : source);
   const [menu, setMenu] = useState<{ top: number; left: number } | null>(null);
 
@@ -101,6 +112,13 @@ function StatusBarContent() {
           alignItems: 'center',
           gap: 2,
           minWidth: 0,
+          // Keep the last reading whole when the console button needs the space.
+          ...(consoleTab && {
+            flexWrap: 'wrap',
+            height: STATUS_BAR_HEIGHT,
+            overflow: 'hidden',
+            '& > *': { height: STATUS_BAR_HEIGHT },
+          }),
           opacity: stats.stale ? 0.55 : 1,
           transition: 'opacity 200ms',
         }}
@@ -141,6 +159,7 @@ function StatusBarContent() {
       <Box sx={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', overflow: 'hidden' }}>
         {content}
       </Box>
+      {consoleTab ? <DetachConsole tab={consoleTab} /> : null}
       <Tooltip title="Status bar items" placement="top">
         <IconButton
           size="small"
@@ -200,6 +219,45 @@ function StatusBarContent() {
         </MenuItem>
       </Menu>
     </Box>
+  );
+}
+
+/** The libvirt profile explicitly starts virsh with its default escape. */
+function DetachConsole({ tab }: { tab: SessionTab }) {
+  const bindings = usePrefsStore((state) => state.keybindings);
+  const keys = useMemo(() => consoleEscapeLabels(bindings), [bindings]);
+
+  return (
+    <Tooltip placement="top" title="Leave the serial console and keep the VM running">
+      <ButtonBase
+        aria-label="Detach console"
+        onClick={() => {
+          if (sendSpecialKey(tab, CONSOLE_ESCAPE)) terminalHandle(tab.id)?.focus();
+        }}
+        sx={{
+          flexShrink: 0,
+          height: 22,
+          px: 0.75,
+          gap: 0.75,
+          borderRadius: '5px',
+          color: 'sidebarInk',
+          fontSize: 12,
+          fontWeight: 500,
+          '&:hover, &.Mui-focusVisible': { bgcolor: 'action.selected', color: 'primary.main' },
+        }}
+      >
+        <LinkOffOutlinedIcon sx={{ fontSize: 15 }} />
+        Detach console
+        {keys.map((key, index) => (
+          <Box key={key} component="span" sx={{ display: 'inline-flex', gap: 0.75, alignItems: 'center' }}>
+            {index ? <Box component="span" sx={{ fontSize: 11, color: 'text.secondary' }}>or</Box> : null}
+            <Box component="kbd" sx={{ ...keycapSx(10.5), px: 0.5, lineHeight: '15px' }}>
+              {key}
+            </Box>
+          </Box>
+        ))}
+      </ButtonBase>
+    </Tooltip>
   );
 }
 

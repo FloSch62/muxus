@@ -339,6 +339,25 @@ describe('pressing a button shortcut', () => {
     expect(useUiStore.getState().commandButtonMenuOpen).toBe(true);
   });
 
+  it('sends a bound special key once per press, only with terminal focus', () => {
+    const id = openTab({ kind: 'local' });
+    const sendKeyboardInput = vi.fn(() => true);
+    const unregister = registerTerminal(id, { sendKeyboardInput } as unknown as TerminalHandle);
+    usePrefsStore.setState({ keybindings: { 'terminal.send-ctrl-d': ['F8'] } });
+    const press = install();
+    try {
+      expect(press('F8', 'F8', {}, false, elsewhereFocus)).toBe(false);
+      expect(press('F8', 'F8', {}, false, textFieldFocus)).toBe(false);
+      expect(press('F8', 'F8', {})).toBe(true);
+      expect(press('F8', 'F8', {}, true)).toBe(true);
+      expect(release('F8', 'F8')).toBe(false);
+      expect(sendKeyboardInput).toHaveBeenCalledExactlyOnceWith('\x04');
+    } finally {
+      unregister();
+      usePrefsStore.setState({ keybindings: {} });
+    }
+  });
+
   it('types a line jump only from a focused terminal, as it runs a button', () => {
     const id = openTab({ kind: 'local' });
     const sendKeyboardInput = vi.fn(() => true);
