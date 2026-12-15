@@ -28,6 +28,7 @@ import VerticalSplitOutlinedIcon from '@mui/icons-material/VerticalSplitOutlined
 import ViewQuiltOutlinedIcon from '@mui/icons-material/ViewQuiltOutlined';
 import VisibilityOffOutlinedIcon from '@mui/icons-material/VisibilityOffOutlined';
 import SwapHorizRoundedIcon from '@mui/icons-material/SwapHorizRounded';
+import TabOutlinedIcon from '@mui/icons-material/TabOutlined';
 import { useChordLabel } from '../keymap/hints.js';
 import { choosePane, closeButtonLabel, connectionProtocol, groupName, memberName } from '../pane-actions.js';
 import { askEndGroupSession } from '../rex-actions.js';
@@ -73,8 +74,16 @@ import { tabDragHandlers } from './tab-drag-handlers.js';
 const stripTextSx = { fontSize: 13, lineHeight: '16px', letterSpacing: -0.1 } as const;
 const groupButtonSx = { width: 27, height: 27, color: 'text.secondary' };
 
-export function TileDropHint({ action, ready = true }: { action: 'join' | 'swap' | 'separate'; ready?: boolean }) {
-  const Icon = action === 'join' ? VerticalSplitOutlinedIcon : action === 'swap' ? SwapHorizRoundedIcon : CropSquareOutlinedIcon;
+const DROP_HINTS = {
+  join: { Icon: VerticalSplitOutlinedIcon, label: 'Tile right' },
+  swap: { Icon: SwapHorizRoundedIcon, label: 'Swap' },
+  separate: { Icon: CropSquareOutlinedIcon, label: 'Separate' },
+  open: { Icon: TabOutlinedIcon, label: 'Open tab' },
+};
+export type StripDropAction = keyof typeof DROP_HINTS;
+
+export function TileDropHint({ action, ready = true }: { action: StripDropAction; ready?: boolean }) {
+  const { Icon, label } = DROP_HINTS[action];
   return (
     <Box
       data-muxus-strip-drop={action}
@@ -87,7 +96,7 @@ export function TileDropHint({ action, ready = true }: { action: 'join' | 'swap'
       }}
     >
       <Icon sx={{ fontSize: 15 }} />
-      {action === 'join' ? 'Tile right' : action === 'swap' ? 'Swap' : 'Separate'}
+      {label}
     </Box>
   );
 }
@@ -322,7 +331,7 @@ export function SessionTabGroup({
   current: boolean;
   labels: ReadonlyMap<string, TabLabel>;
   dropEdge?: 'before' | 'after';
-  dropAction?: 'join' | 'swap' | 'separate';
+  dropAction?: StripDropAction;
   toggleLabels: () => void;
 }) {
   const tabs = useTabsStore((s) => s.tabs);

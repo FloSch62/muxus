@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Box from '@mui/material/Box';
 import CircularProgress from '@mui/material/CircularProgress';
 import MenuItem from '@mui/material/MenuItem';
@@ -14,7 +14,7 @@ import {
 } from '@muxus/shared';
 import { fetchKubernetesNamespaces, fetchKubernetesPods } from '../../api/environments.js';
 import { copyToClipboard } from '../../clipboard.js';
-import { environmentSource, podWorkload } from '../../environments.js';
+import { environmentSource } from '../../environments.js';
 import {
   kubusAvailable,
   kubusPodRoute,
@@ -22,9 +22,10 @@ import {
   openInKubus,
 } from '../../environment-sessions.js';
 import type { HostEnvironmentsEntry } from '../../state/environments.js';
-import { ENVIRONMENT_KINDS, EnvironmentLogo } from './environment-icons.js';
+import { podGroups, type PodGroup } from '../../workload-groups.js';
+import { ToolHeading } from './WorkloadNavigation.js';
 import type { SectionProps } from './EnvironmentSections.js';
-import { LineAction, LineMenu, MONO, NoteLine, StatusDot, TreeLine, type Health } from './EnvironmentTree.js';
+import { LineAction, LineMenu, MONO, NoteLine, StatusDot, TreeLine, useLazyLine, type Health } from './EnvironmentTree.js';
 
 const ALL_NAMESPACES = '';
 
@@ -42,10 +43,9 @@ function podHealth(pod: KubernetesPod): Health {
  * the rest of the host: a cluster can be slow or far away.
  */
 export function KubernetesSection({ environment, ...props }: SectionProps & { environment: KubernetesEnvironment }) {
-  const { host, depth, expansion } = props;
-  const kind = ENVIRONMENT_KINDS.kubernetes;
+  const { host, depth, expansion, byTool, filter } = props;
   const key = `${host.key}/kubernetes`;
-  const open = expansion.isOpen(key, true);
+  const open = expansion.isOpen(key, byTool);
   const [kubus, setKubus] = useState(false);
   useEffect(() => {
     // Kubus reads this computer's kubeconfig: a remote host's contexts are not there.
@@ -59,32 +59,51 @@ export function KubernetesSection({ environment, ...props }: SectionProps & { en
     };
   }, [host.profile]);
 
+  // Keep the loaded lists here so a search can hide the entire heading when
+  // nothing matches. Mounted contexts retain their namespace while filtering.
+  const [lists, setLists] = useState<ReadonlyMap<string, PodsState>>(new Map());
+  const setPods = useCallback((context: string, pods: PodsState) => {
+    setLists((previous) => new Map(previous).set(context, pods));
+  }, []);
+  const contexts = environment.contexts.map((context) => {
+    const current = context === environment.currentContext;
+    const pods = lists.get(context) ?? { status: 'loading' as const };
+    const matches = !filter || context.toLowerCase().includes(filter);
+    const loaded = pods.status === 'ready' ? pods.pods : [];
+    const visible = matches ? loaded : loaded.filter((pod) =>
+      pod.name.includes(filter) || pod.namespace.includes(filter) || pod.owner?.name.includes(filter),
+    );
+    const show = matches || (visible.length > 0 && expansion.stored(`${key}/${context}`, current));
+    return { context, current, pods, visible, show };
+  });
+  const showHeading = !filter || contexts.some((item) => item.show);
+
   return (
     <>
-      <TreeLine
-        depth={depth}
-        open={open}
-        onToggle={() => expansion.toggle(key, true)}
-        icon={<EnvironmentLogo kind="kubernetes" />}
-        title={kind.label}
-        detail={environment.version ? `kubectl ${environment.version}` : undefined}
-        status={`${environment.contexts.length} context${environment.contexts.length === 1 ? '' : 's'}`}
-        actions={
-          kubus ? <LineAction label="Open Kubus" Icon={OpenInNewOutlinedIcon} onClick={() => openInKubus('/')} /> : null
-        }
-      />
-      {open
-        ? environment.contexts.map((context) => (
-            <ContextLines
-              key={context}
-              {...props}
-              depth={depth + 1}
-              context={context}
-              current={context === environment.currentContext}
-              kubus={kubus}
-            />
-          ))
-        : null}
+      {showHeading && (
+        <ToolHeading
+          section={props}
+          tool="kubernetes"
+          open={open}
+          onToggle={() => expansion.toggle(key, byTool)}
+          version={environment.version ? `kubectl ${environment.version}` : undefined}
+          status={`${environment.contexts.length} context${environment.contexts.length === 1 ? '' : 's'}`}
+          actions={
+            kubus ? <LineAction label="Open Kubus" Icon={OpenInNewOutlinedIcon} onClick={() => openInKubus('/')} /> : null
+          }
+        />
+      )}
+      {open && contexts.map((item) => (
+        <ContextLines
+          key={item.context}
+          {...props}
+          {...item}
+          depth={depth + 1}
+          setPods={setPods}
+          kubus={kubus}
+        />
+      ))}
+      {open && !filter && contexts.length === 0 && <NoteLine depth={depth + 1}>No contexts.</NoteLine>}
     </>
   );
 }
@@ -95,18 +114,22 @@ type PodsState =
   | { status: 'error'; message: string };
 
 function ContextLines({
-  context,
-  current,
-  kubus,
-  ...props
-}: SectionProps & { context: string; current: boolean; kubus: boolean }) {
-  const { host, depth, filter, showStopped, expansion } = props;
+  context, current, kubus, pods, visible, show, setPods, ...props
+}: SectionProps & {
+  context: string;
+  current: boolean;
+  kubus: boolean;
+  pods: PodsState;
+  visible: KubernetesPod[];
+  show: boolean;
+  setPods: (context: string, pods: PodsState) => void;
+}) {
+  const { host, depth, filter, expansion } = props;
   const key = `${host.key}/kubernetes/${context}`;
   // Only the current context opens by itself; the others may be far-away clusters.
-  const open = expansion.isOpen(key, current);
+  const { open, onToggle } = useLazyLine(expansion, key, current);
   const [namespace, setNamespace] = useState('default');
   const [namespaces, setNamespaces] = useState<string[]>([]);
-  const [pods, setPods] = useState<PodsState>({ status: 'loading' });
   const [generation, setGeneration] = useState(0);
   // The entry object changes with every reading; the effects follow its key.
   const hostRef = useRef(host);
@@ -142,7 +165,7 @@ function ContextLines({
     const again = shownFor.current === listKey;
     if (!again) {
       shownFor.current = undefined;
-      setPods({ status: 'loading' });
+      setPods(context, { status: 'loading' });
     }
     void (async () => {
       try {
@@ -151,45 +174,28 @@ function ContextLines({
         const { pods: list } = await fetchKubernetesPods(source, context, namespace || undefined);
         if (!live) return;
         shownFor.current = listKey;
-        setPods({ status: 'ready', pods: list });
+        setPods(context, { status: 'ready', pods: list });
       } catch (error) {
         if (!live) return;
         shownFor.current = undefined;
-        setPods({ status: 'error', message: error instanceof Error ? error.message : String(error) });
+        setPods(context, { status: 'error', message: error instanceof Error ? error.message : String(error) });
       }
     })();
     return () => {
       live = false;
     };
-  }, [open, host.key, context, namespace, generation, host.sampledAt]);
+  }, [open, host.key, context, namespace, generation, host.sampledAt, setPods]);
 
+  if (!show) return null;
   const choices = [...new Set([ALL_NAMESPACES, 'default', ...namespaces, namespace])];
-  const visible =
-    pods.status === 'ready'
-      ? pods.pods.filter(
-          (pod) =>
-            (!filter || pod.name.includes(filter) || pod.namespace.includes(filter)) &&
-            (showStopped || pod.phase !== 'Succeeded'),
-        )
-      : [];
-  const groups = new Map<string, { label: string; pods: KubernetesPod[] }>();
-  for (const pod of visible) {
-    const workload = podWorkload(pod);
-    const id = workload ? `${pod.namespace}/${workload.kind}/${workload.name}` : `${pod.namespace}//`;
-    const group = groups.get(id) ?? {
-      label: workload ? `${workload.name}` : 'Standalone pods',
-      pods: [],
-    };
-    group.pods.push(pod);
-    groups.set(id, group);
-  }
+  const groups = podGroups(visible);
 
   return (
     <>
       <TreeLine
         depth={depth}
         open={open}
-        onToggle={() => expansion.toggle(key, current)}
+        onToggle={onToggle}
         icon={<StatusDot health={current ? 'up' : 'off'} />}
         title={context}
         detail={current ? 'current' : undefined}
@@ -237,17 +243,16 @@ function ContextLines({
         </NoteLine>
       ) : null}
       {open && pods.status === 'ready' && visible.length === 0 ? (
-        <NoteLine depth={depth + 1}>No pods{namespace ? ` in ${namespace}` : ''}.</NoteLine>
+        <NoteLine depth={depth + 1}>{filter ? 'No matching pods' : 'No pods'}{namespace ? ` in ${namespace}` : ''}.</NoteLine>
       ) : null}
       {open
-        ? [...groups.entries()].map(([id, group]) => (
+        ? [...groups].map(([id, group]) => (
             <WorkloadLines
               key={id}
               {...props}
               depth={depth + 1}
               id={`${key}/${id}`}
-              label={group.label}
-              pods={group.pods}
+              group={group}
               context={context}
               kubus={kubus}
               showNamespace={!namespace}
@@ -260,33 +265,32 @@ function ContextLines({
 
 function WorkloadLines({
   id,
-  label,
-  pods,
+  group,
   context,
   kubus,
   showNamespace,
   ...props
 }: SectionProps & {
   id: string;
-  label: string;
-  pods: KubernetesPod[];
+  group: PodGroup;
   context: string;
   kubus: boolean;
   showNamespace: boolean;
 }) {
   const { host, depth, expansion } = props;
-  const open = expansion.isOpen(id, true);
+  const { completed, kind, label, namespace, pods } = group;
+  const open = expansion.isOpen(id, !completed);
   const ready = pods.filter((pod) => podHealth(pod) === 'up').length;
-  const workload = pods[0] ? podWorkload(pods[0]) : undefined;
   return (
     <>
       <TreeLine
         depth={depth}
         open={open}
-        onToggle={() => expansion.toggle(id, true)}
+        onToggle={() => expansion.toggle(id, !completed)}
         title={label}
-        detail={`${workload?.kind ?? ''}${showNamespace && pods[0] ? ` · ${pods[0].namespace}` : ''}`}
-        status={`${ready} / ${pods.length} ready`}
+        count={completed ? pods.length : undefined}
+        detail={[kind, showNamespace && namespace].filter(Boolean).join(' · ')}
+        status={completed ? undefined : `${ready} / ${pods.length} ready`}
       />
       {open ? pods.map((pod) => <PodLine key={`${pod.namespace}/${pod.name}`} host={host} depth={depth + 1} pod={pod} context={context} kubus={kubus} />) : null}
     </>
@@ -327,7 +331,7 @@ function PodLine({
         title={<Box component="span" sx={{ ...MONO, fontSize: 12 }}>{pod.name}</Box>}
         label={pod.name}
         detail={pod.restarts > 0 ? `${pod.restarts} restart${pod.restarts === 1 ? '' : 's'}` : undefined}
-        status={pod.ready}
+        status={pod.phase === 'Succeeded' ? 'Completed' : running ? pod.ready : pod.phase}
         hint={[
           ['Namespace', pod.namespace],
           ['Phase', pod.reason ? `${pod.phase} (${pod.reason})` : pod.phase],

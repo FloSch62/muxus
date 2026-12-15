@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Box from '@mui/material/Box';
 import CircularProgress from '@mui/material/CircularProgress';
-import LanOutlinedIcon from '@mui/icons-material/LanOutlined';
 import LinkOffOutlinedIcon from '@mui/icons-material/LinkOffOutlined';
 import OpenInNewOutlinedIcon from '@mui/icons-material/OpenInNewOutlined';
 import RefreshOutlinedIcon from '@mui/icons-material/RefreshOutlined';
@@ -31,6 +30,7 @@ import {
 import { showErrorToast } from '../../state/toast.js';
 import { unavailableWithSystemOpenSsh } from '../../system-openssh.js';
 import type { SectionProps } from './EnvironmentSections.js';
+import { ToolHeading } from './WorkloadNavigation.js';
 import {
   LineAction,
   LineMenu,
@@ -39,6 +39,7 @@ import {
   PortChip,
   StatusDot,
   TreeLine,
+  useLazyLine,
   type MenuEntry,
 } from './EnvironmentTree.js';
 
@@ -57,9 +58,10 @@ function openInBrowser(url: string): void {
  * the browser from its own line. The list is read when the section opens,
  * not with the rest of the host.
  */
-export function PortsSection({ host, depth, filter, expansion }: Pick<SectionProps, 'host' | 'depth' | 'filter' | 'expansion'>) {
+export function PortsSection(props: SectionProps) {
+  const { host, depth, filter, expansion } = props;
   const key = `${host.key}/ports`;
-  const open = expansion.isOpen(key, false);
+  const { open, onToggle } = useLazyLine(expansion, key, false);
   const [state, setState] = useState<PortsState>({ status: 'loading' });
   const [generation, setGeneration] = useState(0);
   // The entry object changes with every reading; the effect follows its key.
@@ -100,18 +102,19 @@ export function PortsSection({ host, depth, filter, expansion }: Pick<SectionPro
   const publishers = useMemo(() => portPublishers(host.environments), [host.environments]);
   const ports = state.status === 'ready' ? withPublishedPorts(state.ports, publishers) : [];
   const shown = ports.filter((port) => portMatches(port, filter, publishers.get(port.port)?.container));
+  // In the Ports tab keep unread hosts available so they can be opened to search.
+  if (filter && !open && state.status === 'loading' && !(props.byTool && depth === 0)) return null;
   if (filter && state.status === 'ready' && shown.length === 0) return null;
 
   return (
     <>
-      <TreeLine
-        depth={depth}
+      <ToolHeading
+        section={props}
+        tool="ports"
         open={open}
-        onToggle={() => expansion.toggle(key, false)}
-        icon={<LanOutlinedIcon sx={{ fontSize: 16, color: 'text.secondary' }} />}
-        title="Listening ports"
+        onToggle={onToggle}
         status={
-          !open ? undefined : state.status === 'loading' ? (
+          !open ? (props.byTool ? 'Expand to read' : undefined) : state.status === 'loading' ? (
             <CircularProgress size={12} sx={{ display: 'block' }} />
           ) : state.status === 'ready' ? (
             portCountLabel(shown.length, ports.length)
@@ -236,14 +239,11 @@ function PortLine({
       detail={service}
       status={
         forward ? (
-          // A double click on the chip is two clicks on it, not the line's own action.
-          <Box component="span" onDoubleClick={(event) => event.stopPropagation()}>
-            <PortChip
-              label={`localhost:${forward.bindPort}`}
-              title={`Open ${forwardedPortUrl(forward.bindPort, scheme)}`}
-              onClick={() => open()}
-            />
-          </Box>
+          <PortChip
+            label={`localhost:${forward.bindPort}`}
+            title={`Open ${forwardedPortUrl(forward.bindPort, scheme)}`}
+            onClick={() => open()}
+          />
         ) : (
           portReach(port)
         )

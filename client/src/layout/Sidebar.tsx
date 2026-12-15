@@ -112,7 +112,7 @@ const ForwardingPanel = lazy(() =>
 
 /**
  * The panes stack their own parts up to 6 (a zoomed pane). The rail sits
- * above all of it, and so does the file browser while it fills the window —
+ * above all of it, and so does a panel while it fills the window —
  * just below the rail, whose labels still open over it.
  */
 const RAIL_Z_INDEX = 12;
@@ -128,7 +128,7 @@ function useViewOrder(): readonly SidebarView[] {
   return sourceControl ? ALL_VIEWS : VIEWS_WITHOUT_SOURCE_CONTROL;
 }
 
-// `drag` is what the view opens as a pane where its icon is dropped on the canvas.
+// `drag` determines what opens when the icon is dropped on a pane or the tab strip.
 const VIEW_META: Record<SidebarView, { label: string; icon: ReactNode; preload?: () => void; drag: RailDrag }> = {
   hosts: { label: SESSIONS_PANEL_LABEL, icon: <DnsOutlinedIcon />, drag: 'pane' },
   files: { label: 'File browser', icon: <FolderOutlinedIcon />, preload: () => void loadSftpPanel(), drag: 'files' },
@@ -172,10 +172,7 @@ export const Sidebar = memo(function Sidebar() {
   const sidebarView = useUiStore((state) => state.sidebarView);
   const panelOpen = useUiStore((state) => state.sidebarPanelOpen);
   const frameRef = useRef<HTMLDivElement>(null);
-  /** The containers view widened to take what a usable workspace leaves. */
-  const [environmentsWide, setEnvironmentsWide] = useState(false);
-  /** The file browser spread over the panes instead of keeping to the sidebar's width. */
-  const [filesFull, setFilesFull] = useState(false);
+  const [fullView, setFullView] = useState<SidebarView | null>(null);
   const viewOrder = useViewOrder();
   const sourceControlTabId = useSourceControlTabId(viewOrder.includes('source-control'));
   // A view taken off the rail leaves the hosts in its place.
@@ -186,24 +183,21 @@ export const Sidebar = memo(function Sidebar() {
   const side = onRight ? 'right' : 'left';
   const away = onRight ? 'left' : 'right';
   const railWidth = pinned ? RAIL_PINNED_WIDTH : RAIL_WIDTH;
-  const wide = view === 'environments' && environmentsWide;
-  const full = panelOpen && view === 'files' && filesFull;
+  const full = panelOpen && view === fullView;
+  const setFull = useCallback((fill: boolean) => setFullView(fill ? view : null), [view]);
   // The first rail item stands level with the card's top edge and runs
   // straight into it, so the card has no corner to round there.
   const joinedAtTop = panelOpen && viewOrder.indexOf(view) === 0;
-  // Filling the window is a look at the files, not a state of the sidebar:
-  // going anywhere else ends it.
+  // Changing views or closing the panel always ends the overlay.
   useEffect(() => {
-    if (!panelOpen || view !== 'files') setFilesFull(false);
-  }, [panelOpen, view]);
+    if (!full) setFullView(null);
+  }, [full]);
 
   // Hosts, files and source control share one width, so switching between them never reflows
   // the terminals. The other two keep the widths they were designed for.
   const width =
     view === 'environments'
-      ? wide
-        ? `calc(100% - ${560 + railWidth}px)`
-        : environmentsWidth
+      ? environmentsWidth
       : view === 'forwarding'
         ? Math.max(sidebarWidth, layout.forwardingPanelWidth)
         : sidebarWidth;
@@ -214,13 +208,13 @@ export const Sidebar = memo(function Sidebar() {
       data-sidebar-frame
       sx={{
         display: panelOpen ? 'flex' : 'none',
-        // Unpositioned while the files fill the window, so that what it holds
+        // Unpositioned while a panel fills the window, so that what it holds
         // is laid out against the whole row. The frame itself keeps its place
         // and its width either way: the panes beside it are never resized.
         position: full ? 'static' : 'relative',
         width,
         minWidth: view === 'environments' ? MIN_ENVIRONMENTS_PANEL_WIDTH : undefined,
-        maxWidth: wide ? '75%' : view === 'environments' ? 'calc(100% - 560px)' : '45%',
+        maxWidth: view === 'environments' ? 'calc(100% - 560px)' : '45%',
         flexShrink: 0,
         height: '100%',
         boxSizing: 'border-box',
@@ -231,7 +225,7 @@ export const Sidebar = memo(function Sidebar() {
       onKeyDown={(event) => {
         if (!full || event.key !== 'Escape' || event.defaultPrevented) return;
         event.preventDefault();
-        setFilesFull(false);
+        setFullView(null);
       }}
     >
       <Box
@@ -254,13 +248,14 @@ export const Sidebar = memo(function Sidebar() {
                 [away]: 0,
                 zIndex: FULL_PANEL_Z_INDEX,
                 // It grows out of the sidebar it was, rather than appearing.
-                animation: `muxus-files-fill-${side} 200ms cubic-bezier(0.2, 0, 0, 1)`,
-                '@keyframes muxus-files-fill-left': {
-                  from: { clipPath: `inset(0 calc(100% - ${sidebarWidth}px) 0 0)` },
+                animation: `muxus-panel-fill-${side} 200ms cubic-bezier(0.2, 0, 0, 1)`,
+                '--panel-width': `${width}px`,
+                '@keyframes muxus-panel-fill-left': {
+                  from: { clipPath: 'inset(0 calc(100% - var(--panel-width)) 0 0)' },
                   to: { clipPath: 'inset(0 0 0 0)' },
                 },
-                '@keyframes muxus-files-fill-right': {
-                  from: { clipPath: `inset(0 0 0 calc(100% - ${sidebarWidth}px))` },
+                '@keyframes muxus-panel-fill-right': {
+                  from: { clipPath: 'inset(0 0 0 calc(100% - var(--panel-width)))' },
                   to: { clipPath: 'inset(0 0 0 0)' },
                 },
                 '@media (prefers-reduced-motion: reduce)': { animation: 'none' },
@@ -297,8 +292,8 @@ export const Sidebar = memo(function Sidebar() {
             <SidebarPanel view="files" shown={view === 'files'}>
               <SidebarFileBrowser
                 shown={panelOpen && view === 'files'}
-                full={full}
-                onFullChange={setFilesFull}
+                full={full && view === 'files'}
+                onFullChange={setFull}
               />
             </SidebarPanel>
             {sourceControlOpened && viewOrder.includes('source-control') ? (
@@ -314,7 +309,7 @@ export const Sidebar = memo(function Sidebar() {
               <SidebarPanel view="environments" shown>
                 <ErrorBoundary label="The workloads panel">
                   <Suspense fallback={null}>
-                    <EnvironmentsPanel wide={environmentsWide} onWideChange={setEnvironmentsWide} />
+                    <EnvironmentsPanel full={full} onFullChange={setFull} />
                   </Suspense>
                 </ErrorBoundary>
               </SidebarPanel>
@@ -344,7 +339,7 @@ export const Sidebar = memo(function Sidebar() {
           onWidthChange={(nextSidebarWidth) => setPrefs({ sidebarWidth: nextSidebarWidth })}
           label="Resize sidebar"
         />
-      ) : view === 'environments' && !wide ? (
+      ) : view === 'environments' ? (
         <PanelResizeHandle
           panelRef={frameRef}
           inside

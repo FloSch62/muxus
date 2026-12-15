@@ -7,7 +7,7 @@ import { groupsInStrip, tabLabels, workspaceGroupFocus, workspaceRoot } from '..
 import {
   dropZoneAt, flattenPaneLayout, panesInOrder, serializeWorkspace, type PaneNode,
 } from '../../../client/src/state/workspace-layout.js';
-import { aimCanvasDrop, dropOnCanvas } from '../../../client/src/canvas-drop.js';
+import { aimCanvasDrop, dropOnCanvas, railTabAction } from '../../../client/src/canvas-drop.js';
 import {
   choosePane, closeButtonLabel, connectionProtocol, memberName, openTool, paneSessionOptions, splitSession,
 } from '../../../client/src/pane-actions.js';
@@ -705,6 +705,59 @@ describe('one pane per tab', () => {
     expect(visible()).toEqual([b]);
     state().showBeside(a, 'down');
     expect(visible()).toEqual([b, a]);
+  });
+});
+
+describe('dropping sidebar icons on the tab strip', () => {
+  it('uses the tab under the pointer and leaves its split intact', () => {
+    const a = state().openPane(host('a'));
+    const b = state().openPane(host('b'), undefined, { source: a, direction: 'right' });
+    const pane = state().activePaneId;
+    const open = railTabAction('workloads', pane, a);
+    expect(visible()).toEqual([a, b]);
+    expect(state().activeId).toBe(b);
+    open!();
+    const tool = state().activeId!;
+    expect(visible()).toEqual([tool]);
+    expect(state().tabs.find((tab) => tab.id === tool)).toMatchObject({ profile: ssh('a'), tool: 'workloads' });
+    state().activate(b);
+    expect(visible()).toEqual([a, b]);
+    railTabAction('workloads', pane, a)!();
+    expect(state().activeId).toBe(tool);
+    expect(state().tabs).toHaveLength(3);
+  });
+
+  it('uses the current session on empty space and respects the chosen session’s capabilities', () => {
+    const local = state().openPane({ profile: { kind: 'local' }, title: 'Local' });
+    const sshId = state().openPane(host('a'));
+    const pane = state().activePaneId;
+    expect(railTabAction('ports', pane, local)).toBeUndefined();
+    expect(railTabAction('files', pane, 'missing')).toBeUndefined();
+    state().update(sshId, { sftpAvailable: false });
+    expect(railTabAction('git', pane)).toBeUndefined();
+    expect(railTabAction('workloads', pane)).toBeUndefined();
+    railTabAction('ports', pane)!();
+    expect(state().tabs.at(-1)).toMatchObject({ profile: ssh('a'), tool: 'ports' });
+  });
+
+  it('opens files in the chosen terminal’s directory, including on an independent strip', () => {
+    state().setGrouped(false);
+    const first = state().openPane(host('a'));
+    state().update(first, { terminalCwd: '/first' });
+    const other = state().openPane(host('a'));
+    state().update(other, { terminalCwd: '/other' });
+    const pane = state().activePaneId;
+    state().openPane(host('b'), undefined, { source: other, direction: 'right' });
+    railTabAction('files', pane, other)!();
+    expect(state().activePaneId).toBe(pane);
+    expect(state().tabs.at(-1)).toMatchObject({ paneId: pane, tool: 'files', terminalCwd: '/other' });
+  });
+
+  it('opens the Sessions and Host monitor tabs without a host', () => {
+    state().openEmpty();
+    railTabAction('pane', state().activePaneId)!();
+    railTabAction('monitor', state().activePaneId)!();
+    expect(state().tabs.map((tab) => tab.view)).toEqual(['hosts', 'monitor']);
   });
 });
 

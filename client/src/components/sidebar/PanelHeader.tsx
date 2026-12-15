@@ -1,8 +1,12 @@
 import { createContext, useContext, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import Box from '@mui/material/Box';
+import IconButton from '@mui/material/IconButton';
 import Stack from '@mui/material/Stack';
+import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
+import CloseFullscreenIcon from '@mui/icons-material/CloseFullscreen';
+import OpenInFullIcon from '@mui/icons-material/OpenInFull';
 import { layout } from '../../theme.js';
 
 /**
@@ -11,6 +15,29 @@ import { layout } from '../../theme.js';
  * it is, so the panel adds its actions there and draws no title row of its own.
  */
 export const PanelActionsSlotContext = createContext<HTMLElement | null>(null);
+
+export function PanelFillButton({
+  label,
+  full,
+  onFullChange,
+}: {
+  label: string;
+  full: boolean;
+  onFullChange: (full: boolean) => void;
+}) {
+  return (
+    <Tooltip title={full ? 'Back to the sidebar (Esc)' : 'Fill the window'}>
+      <IconButton
+        size="small"
+        aria-label={label}
+        aria-pressed={full}
+        onClick={() => onFullChange(!full)}
+      >
+        {full ? <CloseFullscreenIcon /> : <OpenInFullIcon />}
+      </IconButton>
+    </Tooltip>
+  );
+}
 
 /**
  * The title row a sidebar panel opens with: what it shows, and its few

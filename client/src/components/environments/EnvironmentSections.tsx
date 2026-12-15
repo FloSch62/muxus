@@ -44,7 +44,8 @@ import {
 import type { EnvironmentHost, HostEnvironmentsEntry } from '../../state/environments.js';
 import { unavailableWithSystemOpenSsh } from '../../system-openssh.js';
 import { showToast } from '../../state/toast.js';
-import { ENVIRONMENT_KINDS, EnvironmentLogo } from './environment-icons.js';
+import { containerFailed, containerGroup, domainGroup, guestGroup } from '../../workload-groups.js';
+import { ToolHeading } from './WorkloadNavigation.js';
 import {
   ChipRow,
   LineAction,
@@ -54,6 +55,7 @@ import {
   PortChip,
   StatusDot,
   TreeLine,
+  WorkloadList,
   type Expansion,
   type Health,
   type MenuEntry,
@@ -61,10 +63,11 @@ import {
 
 export interface SectionProps {
   host: HostEnvironmentsEntry;
+  /** In the tool view, the host takes the tool's place on the heading. */
+  byTool: boolean;
   depth: number;
   /** Lower-cased search text; empty shows everything. */
   filter: string;
-  showStopped: boolean;
   expansion: Expansion;
   /** Run a lifecycle action, asking first when `confirm` says so, then read the host again. */
   act: (action: EnvironmentAction, confirm?: { title: string; description: string }) => void;
@@ -133,16 +136,6 @@ async function withSource<T>(
   }
 }
 
-function HiddenNote({ depth, hidden, noun }: { depth: number; hidden: number; noun: string }) {
-  if (hidden === 0) return null;
-  return (
-    <NoteLine depth={depth}>
-      {hidden} stopped {noun}
-      {hidden === 1 ? '' : 's'} hidden
-    </NoteLine>
-  );
-}
-
 // ---------------------------------------------------------------------------
 // Docker and Podman
 // ---------------------------------------------------------------------------
@@ -152,7 +145,7 @@ function containerHealth(container: ContainerInfo): Health {
   if (container.state === 'restarting' || container.state === 'paused' || container.state === 'created') {
     return 'warn';
   }
-  if (container.state === 'dead' || /^exited \((?!0\))/i.test(container.status)) return 'down';
+  if (containerFailed(container)) return 'down';
   return 'off';
 }
 
@@ -160,38 +153,35 @@ export function ContainersSection({
   environment,
   ...props
 }: SectionProps & { environment: ContainerRuntimeEnvironment }) {
-  const { host, depth, filter, showStopped, expansion } = props;
-  const kind = ENVIRONMENT_KINDS[environment.runtime];
+  const { host, depth, filter, expansion } = props;
   const all = plainContainers(environment.containers);
   const running = all.filter((container) => isRunning(container.state)).length;
   const matching = all.filter((container) =>
     matches(filter, container.name, container.image, container.composeProject),
   );
-  const visible = matching.filter((container) => showStopped || isRunning(container.state));
   const key = `${host.key}/${environment.runtime}`;
   const open = expansion.isOpen(key, true);
 
   const projects = new Map<string, ContainerInfo[]>();
   const standalone: ContainerInfo[] = [];
-  for (const container of visible) {
+  for (const container of matching) {
     if (container.composeProject) {
       const group = projects.get(container.composeProject) ?? [];
       group.push(container);
       projects.set(container.composeProject, group);
     } else standalone.push(container);
   }
-  if (filter && visible.length === 0) return null;
+  if (filter && matching.length === 0) return null;
 
   return (
     <>
-      <TreeLine
-        depth={depth}
+      <ToolHeading
+        section={props}
+        tool={environment.runtime}
         open={open}
         onToggle={() => expansion.toggle(key, true)}
-        icon={<EnvironmentLogo kind={environment.runtime} />}
-        title={kind.label}
-        detail={environment.version ? `v${environment.version}` : undefined}
-        status={`${running} / ${all.length} running`}
+        version={environment.version}
+        status={`${running} of ${all.length} running`}
       />
       {open ? (
         <>
@@ -205,11 +195,12 @@ export function ContainersSection({
               containers={containers}
             />
           ))}
-          {standalone.map((container) => (
-            <ContainerLine key={container.id} {...props} depth={depth + 1} environment={environment} container={container} />
-          ))}
+          <WorkloadList items={standalone} groupOf={containerGroup} scope={key} depth={depth + 1} expansion={expansion}>
+            {(container, rowDepth) => (
+              <ContainerLine key={container.id} {...props} depth={rowDepth} environment={environment} container={container} />
+            )}
+          </WorkloadList>
           {all.length === 0 ? <NoteLine depth={depth + 1}>No containers.</NoteLine> : null}
-          <HiddenNote depth={depth + 1} hidden={matching.length - visible.length} noun="container" />
         </>
       ) : null}
     </>
@@ -224,7 +215,8 @@ function ComposeGroup({
 }: SectionProps & { environment: ContainerRuntimeEnvironment; project: string; containers: ContainerInfo[] }) {
   const { host, depth, expansion, act } = props;
   const key = `${host.key}/${environment.runtime}/compose/${project}`;
-  const open = expansion.isOpen(key, true);
+  const stopped = containers.every((container) => containerGroup(container));
+  const open = expansion.isOpen(key, !stopped);
   const running = containers.filter((container) => isRunning(container.state)).length;
   const compose = (action: 'start' | 'stop' | 'restart') =>
     act(
@@ -238,11 +230,11 @@ function ComposeGroup({
       <TreeLine
         depth={depth}
         open={open}
-        onToggle={() => expansion.toggle(key, true)}
+        onToggle={() => expansion.toggle(key, !stopped)}
         icon={<LayersOutlinedIcon sx={{ fontSize: 16, color: 'text.secondary' }} />}
         title={project}
         detail="Compose"
-        status={`${running} running`}
+        status={stopped ? `${containers.length} stopped` : `${running} of ${containers.length} running`}
         actions={
           <LineMenu
             label={`More actions for ${project}`}
@@ -254,11 +246,19 @@ function ComposeGroup({
           />
         }
       />
-      {open
-        ? containers.map((container) => (
-            <ContainerLine key={container.id} {...props} depth={depth + 1} environment={environment} container={container} />
-          ))
-        : null}
+      {open && (
+        <WorkloadList
+          items={containers}
+          groupOf={stopped ? () => undefined : containerGroup}
+          scope={key}
+          depth={depth + 1}
+          expansion={expansion}
+        >
+          {(container, rowDepth) => (
+            <ContainerLine key={container.id} {...props} depth={rowDepth} environment={environment} container={container} />
+          )}
+        </WorkloadList>
+      )}
     </>
   );
 }
@@ -271,6 +271,8 @@ function ContainerLine({
   const { host, depth, act } = props;
   const { runtime } = environment;
   const up = isRunning(container.state);
+  const paused = container.state === 'paused';
+  const canStart = ['created', 'stopped', 'exited'].includes(container.state);
   const hosts = useHostDirectory();
   const shell = (shellName?: 'bash' | 'sh') =>
     openEnvironmentTarget(host, {
@@ -303,12 +305,12 @@ function ContainerLine({
     ...(up
       ? [
           { label: 'Restart', onClick: () => lifecycle('restart') },
-          container.state === 'paused'
-            ? { label: 'Resume', onClick: () => lifecycle('unpause') }
-            : { label: 'Pause', onClick: () => lifecycle('pause') },
+          { label: 'Pause', onClick: () => lifecycle('pause') },
           { label: 'Stop…', onClick: () => lifecycle('stop'), destructive: true, divider: true },
         ]
-      : [{ label: 'Start', onClick: () => lifecycle('start'), divider: true }]),
+      : paused
+        ? [{ label: 'Resume', onClick: () => lifecycle('unpause'), divider: true }]
+        : canStart ? [{ label: 'Start', onClick: () => lifecycle('start'), divider: true }] : []),
     {
       label: 'Add to hosts',
       onClick: () => addEnvironmentToHosts(host, hosts, container.name, { kind: 'container', runtime, container: container.name }),
@@ -325,54 +327,49 @@ function ContainerLine({
   ];
 
   return (
-    <>
-      <TreeLine
-        depth={depth}
-        icon={<StatusDot health={containerHealth(container)} />}
-        title={container.name}
-        detail={<Box component="span" sx={MONO}>{container.image}</Box>}
-        status={container.status}
-        hint={[
-          ['Image', container.image],
-          ['Status', container.status],
-          ['Compose', container.composeProject],
-          ['ID', container.id.slice(0, 12)],
-          [
-            'Ports',
-            container.ports
-              .map((port) =>
-                port.hostPort
-                  ? `${port.hostIp ? `${port.hostIp}:` : ''}${port.hostPort}→${port.containerPort}/${port.protocol}`
-                  : `${port.containerPort}/${port.protocol}`,
-              )
-              .join(', '),
-          ],
-        ]}
-        dim={!up}
-        onOpen={up ? () => shell() : logs}
-        actions={
-          <>
-            {up ? <LineAction label="Open shell" Icon={TerminalOutlinedIcon} onClick={() => shell()} /> : null}
-            {!up ? <LineAction label="Start" Icon={PlayArrowOutlinedIcon} onClick={() => lifecycle('start')} /> : null}
-            <LineAction label="Follow logs" Icon={SubjectOutlinedIcon} onClick={logs} />
-            <LineMenu label={`More actions for ${container.name}`} entries={menu} />
-          </>
-        }
-      />
-      {up && published.length > 0 ? (
-        <ChipRow depth={depth}>
-          {published.map((port) => (
-            <PortChip
-              key={`${port.hostPort}:${port.containerPort}`}
-              label={`${port.hostPort} → ${port.containerPort}`}
-              disabled={host.systemOpenSsh}
-              title={host.systemOpenSsh ? unavailableWithSystemOpenSsh('Open this port') : `Open ${portScheme(port.hostPort!)}://…:${port.hostPort}${host.profile ? `, forwarded from ${host.label}` : ''}`}
-              onClick={() => void openHostPort(host, port.hostIp, port.hostPort!)}
-            />
-          ))}
-        </ChipRow>
-      ) : null}
-    </>
+    <TreeLine
+      depth={depth}
+      icon={<StatusDot health={containerHealth(container)} />}
+      title={container.name}
+      detail={<Box component="span" sx={MONO}>{container.image}</Box>}
+      status={container.status}
+      hint={[
+        ['Image', container.image],
+        ['Status', container.status],
+        ['Compose', container.composeProject],
+        ['ID', container.id.slice(0, 12)],
+        [
+          'Ports',
+          container.ports
+            .map((port) =>
+              port.hostPort
+                ? `${port.hostIp ? `${port.hostIp}:` : ''}${port.hostPort}→${port.containerPort}/${port.protocol}`
+                : `${port.containerPort}/${port.protocol}`,
+            )
+            .join(', '),
+        ],
+      ]}
+      dim={!!containerGroup(container)}
+      onOpen={up ? () => shell() : logs}
+      actions={
+        <>
+          {up ? <LineAction label="Open shell" Icon={TerminalOutlinedIcon} onClick={() => shell()} /> : null}
+          {canStart && <LineAction label="Start" Icon={PlayArrowOutlinedIcon} onClick={() => lifecycle('start')} />}
+          {paused && <LineAction label="Resume" Icon={PlayArrowOutlinedIcon} onClick={() => lifecycle('unpause')} />}
+          <LineAction label="Follow logs" Icon={SubjectOutlinedIcon} onClick={logs} />
+          <LineMenu label={`More actions for ${container.name}`} entries={menu} />
+        </>
+      }
+      ports={up && published.map((port) => (
+        <PortChip
+          key={`${port.hostPort}:${port.containerPort}`}
+          label={port.hostPort === port.containerPort ? String(port.hostPort) : `${port.hostPort} → ${port.containerPort}`}
+          disabled={host.systemOpenSsh}
+          title={host.systemOpenSsh ? unavailableWithSystemOpenSsh('Open this port') : `Open ${portScheme(port.hostPort!)}://…:${port.hostPort}${host.profile ? `, forwarded from ${host.label}` : ''}`}
+          onClick={() => void openHostPort(host, port.hostIp, port.hostPort!)}
+        />
+      ))}
+    />
   );
 }
 
@@ -386,7 +383,6 @@ export function ContainerlabSection({
   ...props
 }: SectionProps & { environment: ContainerlabEnvironment; onTopology: (lab: ContainerlabLab) => void }) {
   const { host, depth, filter, expansion } = props;
-  const kind = ENVIRONMENT_KINDS.containerlab;
   const key = `${host.key}/containerlab`;
   const open = expansion.isOpen(key, true);
   const labs = environment.labs.filter(
@@ -395,12 +391,11 @@ export function ContainerlabSection({
   if (filter && labs.length === 0) return null;
   return (
     <>
-      <TreeLine
-        depth={depth}
+      <ToolHeading
+        section={props}
+        tool="containerlab"
         open={open}
         onToggle={() => expansion.toggle(key, true)}
-        icon={<EnvironmentLogo kind="containerlab" />}
-        title={kind.label}
         status={`${environment.labs.length} lab${environment.labs.length === 1 ? '' : 's'}`}
       />
       {open
@@ -417,14 +412,13 @@ function LabLines({
   onTopology,
   ...props
 }: SectionProps & { lab: ContainerlabLab; onTopology: (lab: ContainerlabLab) => void }) {
-  const { host, depth, filter, showStopped, expansion } = props;
+  const { host, depth, filter, expansion } = props;
   const key = `${host.key}/containerlab/${lab.name}`;
   const open = expansion.isOpen(key, true);
   const running = lab.nodes.filter((node) => isRunning(node.state));
   const hosts = useHostDirectory();
   const labMatches = matches(filter, lab.name);
-  const matching = lab.nodes.filter((node) => labMatches || matches(filter, node.name, node.kind, node.ipv4));
-  const nodes = matching.filter((node) => showStopped || isRunning(node.state));
+  const nodes = lab.nodes.filter((node) => labMatches || matches(filter, node.name, node.kind, node.ipv4));
   const file = lab.topologyFile?.split('/').pop();
   return (
     <>
@@ -467,7 +461,7 @@ function LabLines({
                   icon={<StatusDot health={up ? 'up' : 'off'} />}
                   title={node.name}
                   detail={node.kind}
-                  status={node.ipv4 ? <Box component="span" sx={MONO}>{node.ipv4}</Box> : node.state}
+                  status={up && node.ipv4 ? <Box component="span" sx={MONO}>{node.ipv4}</Box> : node.state}
                   hint={[
                     ['Kind', node.kind],
                     ['Image', node.image],
@@ -572,7 +566,6 @@ function LabLines({
             );
           })
         : null}
-      {open ? <HiddenNote depth={depth + 1} hidden={matching.length - nodes.length} noun="node" /> : null}
     </>
   );
 }
@@ -593,13 +586,12 @@ async function sshToGuest(host: HostEnvironmentsEntry, guest: ProxmoxGuest): Pro
 }
 
 export function ProxmoxSection({ environment, ...props }: SectionProps & { environment: ProxmoxEnvironment }) {
-  const { host, depth, filter, showStopped, expansion, act } = props;
-  const kind = ENVIRONMENT_KINDS.proxmox;
+  const { host, depth, filter, expansion, act } = props;
   const key = `${host.key}/proxmox`;
   const open = expansion.isOpen(key, true);
   const guests = environment.guests.filter((guest) => matches(filter, guest.name, String(guest.vmid)));
-  const visible = guests.filter((guest) => showStopped || (guest.status === 'running' && !guest.template));
-  const running = environment.guests.filter((guest) => guest.status === 'running').length;
+  const instances = environment.guests.filter((guest) => !guest.template);
+  const running = instances.filter((guest) => guest.status === 'running').length;
   const hosts = useHostDirectory();
   if (filter && guests.length === 0) return null;
 
@@ -615,14 +607,13 @@ export function ProxmoxSection({ environment, ...props }: SectionProps & { envir
 
   return (
     <>
-      <TreeLine
-        depth={depth}
+      <ToolHeading
+        section={props}
+        tool="proxmox"
         open={open}
         onToggle={() => expansion.toggle(key, true)}
-        icon={<EnvironmentLogo kind="proxmox" />}
-        title={kind.label}
-        detail={environment.version}
-        status={`${running} / ${environment.guests.length} running`}
+        version={environment.version}
+        status={`${running} of ${instances.length} running`}
         actions={
           <LineAction
             label={
@@ -636,9 +627,11 @@ export function ProxmoxSection({ environment, ...props }: SectionProps & { envir
           />
         }
       />
-      {open
-        ? visible.map((guest) => {
-            const up = guest.status === 'running';
+      {open && (
+        <WorkloadList items={guests} groupOf={guestGroup} scope={key} depth={depth + 1} expansion={expansion}>
+          {(guest, rowDepth) => {
+            const up = !guest.template && guest.status === 'running';
+            const canStart = !guest.template && guest.status === 'stopped';
             const console = () =>
               openEnvironmentTarget(
                 host,
@@ -655,7 +648,7 @@ export function ProxmoxSection({ environment, ...props }: SectionProps & { envir
             return (
               <TreeLine
                 key={guest.vmid}
-                depth={depth + 1}
+                depth={rowDepth}
                 icon={<StatusDot health={up ? 'up' : guest.status === 'paused' ? 'warn' : 'off'} />}
                 title={guest.name}
                 detail={`${guest.type === 'qemu' ? 'VM' : 'CT'} ${guest.vmid}${guest.node ? ` · ${guest.node}` : ''}`}
@@ -667,7 +660,7 @@ export function ProxmoxSection({ environment, ...props }: SectionProps & { envir
                   ['Status', guest.template ? 'template' : guest.status],
                   ['Load', up && guest.maxcpu ? load : undefined],
                 ]}
-                dim={!up}
+                dim={!!guestGroup(guest)}
                 onOpen={up ? console : undefined}
                 actions={
                   <>
@@ -686,7 +679,7 @@ export function ProxmoxSection({ environment, ...props }: SectionProps & { envir
                         onClick={() => void sshToGuest(host, guest)}
                       />
                     ) : null}
-                    {!up && !guest.template ? (
+                    {canStart ? (
                       <LineAction label="Start" Icon={PlayArrowOutlinedIcon} onClick={() => power(guest, 'start')} />
                     ) : null}
                     <LineMenu
@@ -698,9 +691,7 @@ export function ProxmoxSection({ environment, ...props }: SectionProps & { envir
                               { label: 'Shut down…', onClick: () => power(guest, 'shutdown') },
                               { label: 'Stop (force)…', onClick: () => power(guest, 'stop'), destructive: true, divider: true },
                             ]
-                          : guest.template
-                            ? []
-                            : [{ label: 'Start', onClick: () => power(guest, 'start'), divider: true }]),
+                          : canStart ? [{ label: 'Start', onClick: () => power(guest, 'start'), divider: true }] : []),
                         ...(guest.template
                           ? []
                           : [
@@ -725,9 +716,10 @@ export function ProxmoxSection({ environment, ...props }: SectionProps & { envir
                 }
               />
             );
-          })
-        : null}
-      {open ? <HiddenNote depth={depth + 1} hidden={guests.length - visible.length} noun="guest" /> : null}
+          }}
+        </WorkloadList>
+      )}
+      {open && guests.length === 0 && <NoteLine depth={depth + 1}>No guests.</NoteLine>}
     </>
   );
 }
@@ -737,12 +729,10 @@ export function ProxmoxSection({ environment, ...props }: SectionProps & { envir
 // ---------------------------------------------------------------------------
 
 export function LibvirtSection({ environment, ...props }: SectionProps & { environment: LibvirtEnvironment }) {
-  const { host, depth, filter, showStopped, expansion, act } = props;
-  const kind = ENVIRONMENT_KINDS.libvirt;
+  const { host, depth, filter, expansion, act } = props;
   const key = `${host.key}/libvirt`;
   const open = expansion.isOpen(key, true);
   const domains = environment.domains.filter((domain) => matches(filter, domain.name));
-  const visible = domains.filter((domain) => showStopped || domain.state === 'running');
   const running = environment.domains.filter((domain) => domain.state === 'running').length;
   const hosts = useHostDirectory();
   if (filter && domains.length === 0) return null;
@@ -778,24 +768,25 @@ export function LibvirtSection({ environment, ...props }: SectionProps & { envir
 
   return (
     <>
-      <TreeLine
-        depth={depth}
+      <ToolHeading
+        section={props}
+        tool="libvirt"
         open={open}
         onToggle={() => expansion.toggle(key, true)}
-        icon={<EnvironmentLogo kind="libvirt" />}
-        title={kind.label}
-        detail={environment.version ? `libvirt ${environment.version}` : undefined}
-        status={`${running} / ${environment.domains.length} running`}
+        version={environment.version}
+        status={`${running} of ${environment.domains.length} running`}
       />
-      {open
-        ? visible.map((domain) => {
+      {open && (
+        <WorkloadList items={domains} groupOf={domainGroup} scope={key} depth={depth + 1} expansion={expansion}>
+          {(domain, rowDepth) => {
             const up = domain.state === 'running';
+            const canStart = domain.state === 'shut off' || domain.state === 'crashed';
             const console = () => openEnvironmentTarget(host, { kind: 'libvirt-console', domain: domain.name, uri: domain.uri });
             return (
               <TreeLine
                 key={`${domain.uri ?? ''}:${domain.name}`}
-                depth={depth + 1}
-                icon={<StatusDot health={up ? 'up' : domain.state === 'paused' ? 'warn' : 'off'} />}
+                depth={rowDepth}
+                icon={<StatusDot health={up ? 'up' : domain.state === 'crashed' ? 'down' : domainGroup(domain) ? 'off' : 'warn'} />}
                 title={domain.name}
                 detail={domain.uri === 'qemu:///session' ? 'user session' : undefined}
                 status={domain.state}
@@ -804,14 +795,14 @@ export function LibvirtSection({ environment, ...props }: SectionProps & { envir
                   ['Connection', domain.uri],
                   ['ID', domain.id],
                 ]}
-                dim={!up}
+                dim={!!domainGroup(domain)}
                 onOpen={up ? console : undefined}
                 actions={
                   <>
                     {up ? <LineAction label="Serial console (virsh console)" Icon={TerminalOutlinedIcon} onClick={console} /> : null}
                     {up ? <LineAction label={host.systemOpenSsh ? unavailableWithSystemOpenSsh('VNC display') : 'VNC display'} disabled={host.systemOpenSsh} Icon={ScreenShareOutlinedIcon} onClick={() => void vnc(domain)} /> : null}
                     {up ? <LineAction label={host.systemOpenSsh ? unavailableWithSystemOpenSsh('SSH to the VM') : 'SSH to the VM'} disabled={host.systemOpenSsh} Icon={LoginOutlinedIcon} onClick={() => void ssh(domain)} /> : null}
-                    {!up ? <LineAction label="Start" Icon={PlayArrowOutlinedIcon} onClick={() => power(domain, 'start')} /> : null}
+                    {canStart ? <LineAction label="Start" Icon={PlayArrowOutlinedIcon} onClick={() => power(domain, 'start')} /> : null}
                     <LineMenu
                       label={`More actions for ${domain.name}`}
                       entries={
@@ -822,7 +813,7 @@ export function LibvirtSection({ environment, ...props }: SectionProps & { envir
                                 { label: 'Shut down…', onClick: () => power(domain, 'shutdown') },
                                 { label: 'Force off…', onClick: () => power(domain, 'destroy'), destructive: true, divider: true },
                               ]
-                            : [{ label: 'Start', onClick: () => power(domain, 'start'), divider: true }]),
+                            : canStart ? [{ label: 'Start', onClick: () => power(domain, 'start'), divider: true }] : []),
                           {
                             label: 'Add to hosts',
                             disabled: jumpUnavailable(host),
@@ -842,9 +833,10 @@ export function LibvirtSection({ environment, ...props }: SectionProps & { envir
                 }
               />
             );
-          })
-        : null}
-      {open ? <HiddenNote depth={depth + 1} hidden={domains.length - visible.length} noun="VM" /> : null}
+          }}
+        </WorkloadList>
+      )}
+      {open && domains.length === 0 && <NoteLine depth={depth + 1}>No VMs.</NoteLine>}
     </>
   );
 }

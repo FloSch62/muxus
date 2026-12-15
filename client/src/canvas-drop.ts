@@ -6,7 +6,7 @@ import { connectManagedHost } from './session-actions.js';
 import type { HostSessionRow } from './sidebar-sessions.js';
 import { useHostDragStore } from './state/host-drag.js';
 import { useSessionDragStore } from './state/session-drag.js';
-import { canPlaceTabBeside, isOnScreen, useTabsStore, type TerminalTab } from './state/tabs.js';
+import { canPlaceTabBeside, isOnScreen, useTabsStore, type SessionTab, type TerminalTab } from './state/tabs.js';
 import { showErrorToast } from './state/toast.js';
 import {
   edgeRect, findPane, flattenPaneLayout, halfRect, removePane, type DropZone, type PaneDirection,
@@ -21,7 +21,7 @@ import { activeTabTransfer, hasTabTransfer, readTabTransfer } from './tab-drag.j
  * beside everything on screen.
  */
 
-/** What a rail item opens when it is dropped on the canvas: a tool of the host there, or a view of Muxus's own. */
+/** A rail icon can open a tool of the host at the drop or a view of Muxus itself. */
 export type RailDrag = Exclude<PaneTool, 'new' | 'stats'> | 'monitor' | 'pane';
 
 const RAIL_DRAG_TYPE = 'application/x-muxus-rail';
@@ -36,6 +36,10 @@ export function beginRailDrag(dataTransfer: DataTransfer, item: RailDrag): void 
 
 export function endRailDrag(): void {
   railDrag = undefined;
+}
+
+export function draggedRail(data: DataTransfer): RailDrag | undefined {
+  return railDrag && Array.from(data.types).includes(RAIL_DRAG_TYPE) ? railDrag : undefined;
 }
 
 // A detached session has no tab to transfer yet. Keep connection details out of the system drag payload.
@@ -86,7 +90,8 @@ export function canvasDrag(dataTransfer: DataTransfer): CanvasDrag | undefined {
   }
   const row = draggedSession(dataTransfer);
   if (row) return { kind: 'session', row };
-  if (railDrag && Array.from(dataTransfer.types).includes(RAIL_DRAG_TYPE)) return { kind: 'rail', item: railDrag };
+  const item = draggedRail(dataTransfer);
+  if (item) return { kind: 'rail', item };
   return useHostDragStore.getState().source?.kind === 'host' ? { kind: 'hosts' } : undefined;
 }
 
@@ -107,8 +112,31 @@ function paneTab(state: TabsState, paneId: string): TerminalTab | undefined {
 }
 
 /** Whether the host of a tab has this tool to show. */
-function offersTool(tab: TerminalTab | undefined, tool: Exclude<PaneTool, 'new'>): tab is TerminalTab {
+function offersTool(tab: TerminalTab | undefined, tool: Exclude<PaneTool, 'new'>): tab is SessionTab {
   return !!tab?.profile && toolsOf(tab.profile, tab.sftpAvailable === false || !!tab.systemOpenSsh).includes(tool);
+}
+
+/** A drop on the strip opens a tab. An explicit tab or group picks the host,
+ * even in the background. Only empty strip space uses the pane's current tab. */
+export function railTabAction(item: RailDrag, paneId: string, targetId?: string): (() => void) | undefined {
+  const state = useTabsStore.getState();
+  const tab = targetId ? state.tabs.find((candidate) => candidate.id === targetId) : paneTab(state, paneId);
+  const focusStrip = () => {
+    if (!state.groups) state.focusPane(paneId);
+    state.stopTiling();
+  };
+  if (item === 'monitor' || item === 'pane') {
+    return () => {
+      focusStrip();
+      if (item === 'monitor') state.openMonitor();
+      else state.openHosts();
+    };
+  }
+  if (!offersTool(tab, item)) return undefined;
+  return () => {
+    focusStrip();
+    openTool(tab.profile, item, tab.title, tab.color, { source: tab.id });
+  };
 }
 
 function tileRight(zone: Extract<DropZone, { kind: 'center' }>, effect: CanvasAim['effect']): CanvasAim {

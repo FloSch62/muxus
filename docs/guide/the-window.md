@@ -88,7 +88,9 @@ in [Settings → Tabs & panes](settings.md#tabs-panes).
 ## Side panels
 
 The [file browser](files.md#in-the-sidebar) follows the active SSH or local tab.
-Use **Fill the window** or **Open in new window** for a larger view.
+Both the file browser and [Workloads](environments.md) can **Fill the window**
+without resizing the panes. Press ++esc++ to return to the sidebar.
+The file browser can also **Open in new window**.
 
 ## Status bar
 

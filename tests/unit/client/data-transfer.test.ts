@@ -1132,6 +1132,7 @@ describe('which settings a backup carries', () => {
       monitorIntervalMs: 10_000,
       monitorKeptHosts: ['ssh:web-01', 'profile:edge'],
       environmentsPanelWidth: 520,
+      workloadGrouping: 'tool' as const,
     };
     usePrefsStore.setState(chosen);
     mockBackupSnapshot();
@@ -1164,6 +1165,7 @@ describe('which settings a backup carries', () => {
         monitorIntervalMs: 1,
         monitorKeptHosts: [42],
         environmentsPanelWidth: 12,
+        workloadGrouping: 'runtime',
         restoreScrollback: false,
       }),
     );
