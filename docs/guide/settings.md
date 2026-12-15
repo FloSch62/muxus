@@ -23,9 +23,18 @@ requires **Save**. SSH keepalive changes apply to new connections.
 
 ## Appearance
 
+Muxus follows your device by default, switching between the original **Light**
+and **Dark** themes. Preview themes in **Settings → Appearance** or switch from
+the sidebar's **Appearance** menu.
+
+- Other light themes include **Cloud** (cool white and blue), **Linen** (warm
+  paper and copper) and **Latte** (Catppuccin's soft greys and violet).
+- Other dark themes include **Fjord** (navy and teal), **Dracula** (purple and
+  pink) and **Nord** (slate and ice blue).
+
 | Setting | What to change |
 | --- | --- |
-| **Application theme** | Light, dark or follow the system |
+| **Theme** | Pick a preview for a fixed theme. With **System**, choose one light and one dark theme. Muxus switches between them with your device. |
 | **Interface scale** | Resize the whole interface. Use [per-tab zoom](terminal.md#per-tab-zoom) for terminal text. |
 | **Layout** | Dock the sidebar left or right and the [command bar](commands.md) at the top or bottom |
 | **Status bar** | Hide the [host statistics](the-window.md#status-bar) or select individual items. All are visible by default. |
@@ -86,8 +95,10 @@ the side that types characters takes priority.
 
 ## Terminal display
 
-- Choose a **Light terminal theme** and **Dark terminal theme**. The app switches
-  between them with the interface. Override text or background colours individually.
+- **Light terminal theme** and **Dark terminal theme** each follow the window
+  theme by default. Choose a specific scheme to keep it when you switch themes
+  in that mode. The **Match** option restores automatic colours.
+- Override text or background colours individually.
   **Use scheme color** restores each default.
 - [Create or import a colour scheme](terminal.md#custom-colour-schemes).
 - Set font, size, line height, cursor shape, blinking and scrollback length.

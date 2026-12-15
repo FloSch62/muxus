@@ -45,7 +45,7 @@ Use ++ctrl+b++ to hide or restore the entire sidebar.
 | :material-swap-horizontal: **Port forwarding** | Saved [tunnels](tunnels.md) and the forwards on live connections; the badge counts forwards and turns amber while a tunnel [reconnects or could not start](tunnels.md#starting-with-muxus-and-reconnecting) |
 | :material-pulse: **Host monitor** | The [host monitor](host-monitor.md): statistics of every connected host in one tab |
 | :material-history: **Session history** | [Session history](session-history.md) |
-| :material-weather-night: **Appearance** | Theme: light, dark, or follow the system |
+| :material-weather-night: **Appearance** | Switch [themes](settings.md#appearance) or follow the system |
 | :material-keyboard: **Keyboard shortcuts** | [Keyboard shortcuts](../reference/keyboard-shortcuts.md), searchable and rebindable |
 | :material-cog: **Settings** | [Settings](settings.md) |
 | :material-pin-outline: **Pin labels** | Widen the rail so every icon keeps its label beside it |

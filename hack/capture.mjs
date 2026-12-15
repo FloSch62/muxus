@@ -81,7 +81,7 @@ async function open(prefs = {}, seed) {
       ? route.fulfill({ json: { workspace: null } })
       : route.continue(),
   );
-  const state = JSON.stringify({ state: { ...BASE_PREFS, ...prefs }, version: 19 });
+  const state = JSON.stringify({ state: { ...BASE_PREFS, ...prefs }, version: 21 });
   await page.addInitScript((value) => localStorage.setItem('muxus-prefs', value), state);
   await page.goto(`${env.url}/?token=${env.token}`, { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('[aria-label="Add"]');
@@ -482,7 +482,8 @@ function paneLayout(name, hosts) {
 }
 
 add('settings', async () => {
-  const page = await open();
+  // Let the previews show each theme's own terminal colors.
+  const page = await open({ lightTerminalScheme: '', darkTerminalScheme: '' });
   await page.locator('[aria-label="Settings"]').click();
   await wait(1200);
   await scrollDialogTop(page);
@@ -506,7 +507,7 @@ add('settings-x11', async () => {
 });
 
 add('settings-terminal', async () => {
-  const page = await open();
+  const page = await open({ lightTerminalScheme: '', darkTerminalScheme: '' });
   await page.locator('[aria-label="Settings"]').click();
   await wait(900);
   await page.getByRole('tab', { name: 'Display', exact: true }).click();
