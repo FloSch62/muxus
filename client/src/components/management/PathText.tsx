@@ -67,7 +67,7 @@ export function PathText({
                 <Box component="span" sx={{ color: 'text.disabled' }}>
                   [{key}=
                 </Box>
-                <Box component="span" sx={{ color: 'secondary.main', fontWeight: 550 }}>
+                <Box component="span" sx={{ color: statusTextColor('secondary'), fontWeight: 550 }}>
                   {value}
                 </Box>
                 <Box component="span" sx={{ color: 'text.disabled' }}>

@@ -4,6 +4,7 @@ import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import CircularProgress from '@mui/material/CircularProgress';
 import Stack from '@mui/material/Stack';
+import { useTheme } from '@mui/material/styles';
 import { useQueries } from '@tanstack/react-query';
 import type { SourceControlFileResponse } from '@muxus/shared';
 import { fetchSourceControlFile } from '../api/source-control.js';
@@ -34,12 +35,10 @@ function sideProblem(response: SourceControlFileResponse | undefined, label: str
 export function GitDiffView({
   diff,
   inline,
-  dark,
   active,
 }: {
   diff: DiffTab;
   inline: boolean;
-  dark: boolean;
   /** In front of the focused pane, so it takes focus. */
   active: boolean;
 }) {
@@ -96,7 +95,6 @@ export function GitDiffView({
       language={language}
       label={request.title}
       inline={inline}
-      dark={dark}
       active={active}
     />
   );
@@ -108,7 +106,6 @@ function DiffPane({
   language,
   label,
   inline,
-  dark,
   active,
 }: {
   original: string;
@@ -116,9 +113,9 @@ function DiffPane({
   language: string;
   label: string;
   inline: boolean;
-  dark: boolean;
   active: boolean;
 }) {
+  const { palette } = useTheme();
   const editorRef = useRef<monaco.editor.IStandaloneDiffEditor | null>(null);
   // The wrapper disposes its models before the diff widget lets go of them,
   // which Monaco reports as an error. Detach first, then dispose them here.
@@ -159,14 +156,14 @@ function DiffPane({
   );
 
   return (
-    <Box className="muxus-monaco" data-theme={dark ? 'dark' : 'light'} sx={{ height: '100%' }}>
+    <Box className="muxus-monaco" sx={{ height: '100%' }}>
       <div className="muxus-monaco__editor">
         <DiffEditor
           height="100%"
           original={original}
           modified={modified}
           language={language}
-          theme={dark ? 'vs-dark' : 'light'}
+          theme={palette.appThemeId}
           loading=""
           keepCurrentOriginalModel
           keepCurrentModifiedModel

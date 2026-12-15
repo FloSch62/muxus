@@ -1002,7 +1002,6 @@ export function RemoteEditorWorkspace({
               key={activePath}
               diff={activeDiff}
               inline={inlineDiff}
-              dark={theme.palette.mode === 'dark'}
               active={active && !terminalShown}
             />
           </Suspense>
@@ -1019,7 +1018,6 @@ export function RemoteEditorWorkspace({
                 active={active && !terminalShown && textShown}
                 language={editorLanguage}
                 value={documents[editorPath]?.content ?? ''}
-                dark={theme.palette.mode === 'dark'}
                 readOnly={!available}
                 onChange={(content) =>
                   setDocuments((current) => ({

@@ -1,19 +1,8 @@
 .muxus-monaco {
-  --monaco-status-bg: #f1f1f3;
-  --monaco-status-border: rgba(0, 0, 0, 0.1);
-  --monaco-status-fg: #5f5f68;
-  --monaco-status-hover: rgba(0, 0, 0, 0.08);
   display: flex;
   height: 100%;
   min-height: 0;
   flex-direction: column;
-}
-
-.muxus-monaco[data-theme='dark'] {
-  --monaco-status-bg: #1d1d22;
-  --monaco-status-border: rgba(255, 255, 255, 0.09);
-  --monaco-status-fg: #b1b1ba;
-  --monaco-status-hover: rgba(255, 255, 255, 0.1);
 }
 
 .muxus-monaco__body {
@@ -125,11 +114,11 @@
 }
 
 .muxus-monaco__sr-ok > span {
-  color: #2e9b5f;
+  color: var(--monaco-success);
 }
 
 .muxus-monaco__sr-warn > span {
-  color: #c98a12;
+  color: var(--monaco-warning);
 }
 
 .muxus-monaco__sr-busy {
@@ -233,11 +222,11 @@
 }
 
 .muxus-sr-tree__state.is-up {
-  background: #2e9b5f;
+  background: var(--monaco-success);
 }
 
 .muxus-sr-tree__state.is-down {
-  background: #d0453f;
+  background: var(--monaco-error);
 }
 
 .muxus-sr-tree__label {

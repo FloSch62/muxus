@@ -105,6 +105,7 @@ import { showToast } from '../state/toast.js';
 import { confirmAction } from '../state/dialogs.js';
 import { useUiStore, type SettingsSection, type SettingsTarget } from '../state/ui.js';
 import { terminalScheme } from '../terminal/palette.js';
+import { themeForMode, type AppTheme } from '../appearance.js';
 import { statusTextColor } from '../theme.js';
 import {
   terminalFileLinkActivationForPlatform,
@@ -132,6 +133,7 @@ import {
 } from './SettingsLayout.js';
 import { SettingsSearch, type SettingsSectionInfo } from './SettingsSearch.js';
 import { ShortcutSettings } from './ShortcutEditor.js';
+import { ThemePicker } from './ThemePicker.js';
 import { TerminalSchemeSelect } from './TerminalSchemeSelect.js';
 import { SourceControlOffHosts } from './source-control-hosts.js';
 import { DataTransferSection } from './DataTransferSection.js';
@@ -200,7 +202,7 @@ const NAV_TAB_SX = {
   '& .MuiTab-icon': { fontSize: 18, m: 0, color: 'text.secondary' },
   '&:hover': { bgcolor: 'action.hover', color: 'text.primary' },
   '&.Mui-selected': {
-    color: 'primary.main',
+    color: statusTextColor('primary'),
     bgcolor: (theme: Theme) =>
       alpha(theme.palette.primary.main, theme.palette.mode === 'dark' ? 0.16 : 0.09),
     '& .MuiTab-icon': { color: 'primary.main' },
@@ -649,12 +651,14 @@ function AppearanceSection() {
   return (
     <SettingsPage
       title="Appearance"
-      description="How the Muxus window looks on this machine: its theme and scale, where the sidebar and command bar sit, and the status bar."
+      description="Choose your themes, interface scale and window layout."
     >
       <SettingsGroup title="Window">
         <SettingRow
           label="Theme"
-          description="System follows your operating system's light or dark setting."
+          description={prefs.themeMode === 'os'
+            ? 'Choose one light and one dark theme. System switches between them automatically.'
+            : 'Pick a theme, or use System to follow your device.'}
           control={
             <ToggleButtonGroup
               exclusive
@@ -676,7 +680,9 @@ function AppearanceSection() {
               </ToggleButton>
             </ToggleButtonGroup>
           }
-        />
+        >
+          <ThemePicker prefs={prefs} />
+        </SettingRow>
         <SettingRow
           label="Interface scale"
           description={`Scales the whole window. Terminal text has its own zoom${
@@ -1139,9 +1145,19 @@ function SidebarSection() {
   );
 }
 
+function terminalThemeDescription(theme: AppTheme) {
+  const scheme = terminalScheme(theme.terminalScheme);
+  if (theme.id === theme.mode) return `Uses ${scheme.name} by default.`;
+  return scheme.name === theme.name
+    ? `Follows the ${theme.name} window theme by default.`
+    : `${theme.name} uses ${scheme.name} by default.`;
+}
+
 function TerminalSection() {
   const prefs = usePrefsStore();
   const effectiveThemeMode = useTheme().palette.mode;
+  const lightTheme = themeForMode(prefs, 'light');
+  const darkTheme = themeForMode(prefs, 'dark');
   const [installedFontFamilies, setInstalledFontFamilies] = useState<readonly string[]>();
   const [fontCatalogLoading, setFontCatalogLoading] = useState(
     () => window.muxusDesktop?.listLocalFontFamilies !== undefined,
@@ -1183,13 +1199,14 @@ function TerminalSection() {
       <SettingsGroup title="Terminal colors">
         <SettingRow
           label="Light terminal theme"
-          description="Used while the application theme is light."
+          description={terminalThemeDescription(lightTheme)}
           control={
-            <Box sx={{ width: 280 }}>
+            <Box sx={{ width: 280, maxWidth: '100%' }}>
               <TerminalSchemeSelect
                 id="light-terminal-theme"
                 label="Light terminal theme"
                 hideLabel
+                matchTheme={lightTheme}
                 value={prefs.lightTerminalScheme}
                 onChange={(lightTerminalScheme) => prefs.set({ lightTerminalScheme })}
               />
@@ -1198,14 +1215,15 @@ function TerminalSection() {
         />
         <SettingRow
           label="Dark terminal theme"
-          description="Used while the application theme is dark."
+          description={terminalThemeDescription(darkTheme)}
           control={
-            <Box sx={{ width: 280 }}>
+            <Box sx={{ width: 280, maxWidth: '100%' }}>
               <TerminalSchemeSelect
                 id="dark-terminal-theme"
                 label="Dark terminal theme"
                 hideLabel
                 firstMode="dark"
+                matchTheme={darkTheme}
                 value={prefs.darkTerminalScheme}
                 onChange={(darkTerminalScheme) => prefs.set({ darkTerminalScheme })}
               />

@@ -1,3 +1,4 @@
+import { ALL_APP_THEMES } from './appearance.js';
 import type { SettingsSection } from './state/ui.js';
 
 /**
@@ -25,7 +26,7 @@ export interface SettingsSearchEntry {
 
 export const SETTINGS_SEARCH_INDEX: readonly SettingsSearchEntry[] = [
   // Appearance
-  { section: 'appearance', group: 'Window', label: 'Theme', keywords: ['dark mode', 'light mode', 'system', 'appearance'] },
+  { section: 'appearance', group: 'Window', label: 'Theme', keywords: ['dark mode', 'light mode', 'system', 'appearance', ...ALL_APP_THEMES.map((theme) => theme.name)] },
   { section: 'appearance', group: 'Window', label: 'Interface scale', keywords: ['zoom', 'ui size', 'scaling', 'bigger', 'smaller'] },
   { section: 'appearance', group: 'Layout', label: 'Sidebar', keywords: ['left', 'right', 'position', 'dock', 'rail', 'hosts', 'file browser'] },
   { section: 'appearance', group: 'Layout', label: 'Command bar', keywords: ['command buttons', 'top', 'bottom', 'position'] },

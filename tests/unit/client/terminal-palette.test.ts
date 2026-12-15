@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { ALL_APP_THEMES, themeForMode } from '../../../client/src/appearance.js';
+import { buildTheme, statusTextColor, titleBarColors } from '../../../client/src/theme.js';
 import {
   TERMINAL_MINIMUM_CONTRAST_RATIO,
   TERMINAL_SCHEMES,
@@ -49,6 +51,63 @@ function contrastRatio(first: string, second: string): number {
     .sort((a, b) => b - a);
   return (lighter! + 0.05) / (darker! + 0.05);
 }
+
+it('keeps the original surfaces, accents and neutral selection in Light', () => {
+  const { palette } = buildTheme(themeForMode({}, 'light'));
+  expect(palette).toMatchObject({
+    sidebar: '#f1f1f3',
+    sidebarEdge: '#dbdbe0',
+    sidebarInk: '#3f3f49',
+    background: { default: '#ffffff', paper: '#ffffff' },
+    primary: { main: '#3b66f5' },
+    secondary: { main: '#0d9488' },
+    text: { primary: '#1c1c21', secondary: '#666670' },
+    action: { selected: 'rgba(0, 0, 0, 0.07)', hover: 'rgba(0, 0, 0, 0.045)' },
+  });
+});
+
+it('keeps the original surfaces, accents and neutral selection in Dark', () => {
+  const { palette } = buildTheme(themeForMode({}, 'dark'));
+  expect(palette).toMatchObject({
+    sidebar: '#1d1d22',
+    sidebarEdge: '#393941',
+    background: { default: '#26262c', paper: '#2e2e35' },
+    primary: { main: '#7b95fc' },
+    secondary: { main: '#2dd4bf' },
+    text: { primary: '#ececf0', secondary: '#b0b0bb' },
+    action: { selected: 'rgba(255, 255, 255, 0.1)' },
+  });
+});
+
+describe.each(ALL_APP_THEMES)('$name window theme', (preset) => {
+  const theme = buildTheme(preset);
+  const { background, sidebar, sidebarInk, text, primary, secondary } = theme.palette;
+
+  it('pairs with a built-in terminal scheme of the same mode', () => {
+    const scheme = terminalScheme(preset.terminalScheme);
+    expect(scheme.id).toBe(preset.terminalScheme);
+    expect(scheme.light ? 'light' : 'dark').toBe(preset.mode);
+    expect(contrastRatio(scheme.theme.foreground!, scheme.theme.background!)).toBeGreaterThanOrEqual(7);
+  });
+
+  it('keeps text and status colors readable on every window surface', () => {
+    const tones = ['primary', 'secondary', 'info', 'success', 'warning', 'error'] as const;
+    const coloredText = tones.map((tone) => statusTextColor(tone)(theme));
+    for (const surface of [background.default, background.paper, sidebar]) {
+      for (const ink of [text.primary, text.secondary, sidebarInk, ...coloredText]) {
+        expect(contrastRatio(ink, surface), `${ink} on ${surface}`).toBeGreaterThanOrEqual(4.5);
+      }
+      for (const accent of [primary.main, secondary.main]) {
+        expect(contrastRatio(accent, surface), `${accent} control on ${surface}`).toBeGreaterThanOrEqual(3);
+      }
+    }
+    expect(contrastRatio(primary.contrastText, primary.main)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('matches the native window controls to the top bar', () => {
+    expect(titleBarColors(preset)).toEqual({ color: sidebar, symbolColor: text.primary });
+  });
+});
 
 describe('terminal palettes', () => {
   it('offers the new light schemes with unique ids', () => {

@@ -1,9 +1,10 @@
 import { expect, it } from 'vitest';
+import { ALL_APP_THEMES } from '../../../client/src/appearance.js';
 import { tabSurfaceSx } from '../../../client/src/components/tab-style.js';
 import { buildTheme } from '../../../client/src/theme.js';
 
-it.each(['light', 'dark'] as const)('uses the %s tab tint when the shared strip hides group headers', (mode) => {
-  const theme = buildTheme(mode);
+it.each(ALL_APP_THEMES)('uses the $name tab tint when the shared strip hides group headers', (preset) => {
+  const theme = buildTheme(preset);
   for (const active of [false, true]) {
     const flat = tabSurfaceSx(theme, { active, colored: true, mode: 'flat' });
     const independent = tabSurfaceSx(theme, { active, colored: true, mode: 'independent' });

@@ -14,8 +14,9 @@ import type { AppWindowLaunch } from '@muxus/shared';
 import { setDebugLogging } from './api/logs.js';
 import { putX11Settings, X11_STATUS_KEY } from './api/x11.js';
 import { applyInterfaceZoom } from './interface-zoom.js';
+import { themeForMode } from './appearance.js';
 import { buildTheme } from './theme.js';
-import { setTitleBarMode } from './titlebar-overlay.js';
+import { setTitleBarTheme } from './titlebar-overlay.js';
 import { usePrefsStore } from './state/prefs.js';
 import { useUiStore } from './state/ui.js';
 import { AppShell } from './layout/AppShell.js';
@@ -131,7 +132,6 @@ const SettingsWindow = lazy(() =>
 );
 
 export default function App({ launch }: { launch?: AppWindowLaunch }) {
-  const themeMode = usePrefsStore((s) => s.themeMode);
   const interfaceZoom = usePrefsStore((s) => s.interfaceZoom);
   const debugMode = usePrefsStore((s) => s.debugMode);
   const x11Enabled = usePrefsStore((s) => s.x11Enabled);
@@ -172,8 +172,10 @@ export default function App({ launch }: { launch?: AppWindowLaunch }) {
     window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light',
   );
   const finishStartup = useCallback(() => setStartupReady(true), []);
-  const effectiveMode = themeMode === 'os' ? osTheme : themeMode;
-  const theme = useMemo(() => buildTheme(effectiveMode), [effectiveMode]);
+  const appTheme = usePrefsStore((prefs) =>
+    themeForMode(prefs, prefs.themeMode === 'os' ? osTheme : prefs.themeMode),
+  );
+  const theme = useMemo(() => buildTheme(appTheme), [appTheme]);
   const initialWorkspace: WorkspaceInitialSelection | undefined =
     standaloneLaunch
       ? { kind: 'blank' }
@@ -188,8 +190,8 @@ export default function App({ launch }: { launch?: AppWindowLaunch }) {
             : undefined;
   useLayoutEffect(() => {
     // Keep the desktop app's native window controls in sync with the theme.
-    setTitleBarMode(effectiveMode);
-  }, [effectiveMode]);
+    setTitleBarTheme(appTheme);
+  }, [appTheme]);
   useLayoutEffect(() => {
     applyInterfaceZoom(interfaceZoom);
   }, [interfaceZoom]);
