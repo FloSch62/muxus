@@ -28,6 +28,7 @@ import {
   type RunningServer,
 } from '@muxus/server';
 import { isNewerVersion } from '@muxus/shared';
+import { readClientState, withInstalledFolderStyles } from './client-state.js';
 import type {
   AppWindowLaunch,
   CommandLineLaunch,
@@ -191,7 +192,7 @@ interface UpdateManifest {
 
 const windowStateFile = () => path.join(app.getPath('userData'), 'window-state.json');
 const settingsWindowStateFile = () => path.join(app.getPath('userData'), 'settings-window-state.json');
-const clientStateFile = () => path.join(app.getPath('userData'), 'client-state.json');
+const clientStateFile = (directory = app.getPath('userData')) => path.join(directory, 'client-state.json');
 
 const SETTINGS_WINDOW_SIZE = { width: 1000, height: 720 };
 
@@ -251,18 +252,7 @@ function saveSettingsWindowPlacement(win: BrowserWindow): void {
 let clientStateCache: Record<string, string> | undefined;
 
 function loadClientState(): Record<string, string> {
-  if (!clientStateCache) {
-    try {
-      const parsed: unknown = JSON.parse(readFileSync(clientStateFile(), 'utf8'));
-      clientStateCache =
-        !parsed || typeof parsed !== 'object' || Array.isArray(parsed)
-          ? {}
-          : Object.fromEntries(Object.entries(parsed).filter((entry): entry is [string, string] => typeof entry[1] === 'string'));
-    } catch {
-      clientStateCache = {};
-    }
-  }
-  return clientStateCache;
+  return clientStateCache ??= readClientState(clientStateFile());
 }
 
 function saveClientState(state: Record<string, string>): void {
@@ -1844,6 +1834,12 @@ if (!app.requestSingleInstanceLock(initialCommandLineLaunch ?? {})) {
           app.getPath('userData'),
           new SystemVaultKeyStore(),
         );
+        if (seed.databaseCopied) {
+          clientStateCache = withInstalledFolderStyles(
+            loadClientState(),
+            readClientState(clientStateFile(installedUserDataPath)),
+          );
+        }
         mainLog(
           'info',
           seed.databaseCopied
