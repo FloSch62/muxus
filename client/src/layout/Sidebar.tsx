@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from 'react';
 import Box from '@mui/material/Box';
+import Divider from '@mui/material/Divider';
 import ListItemIcon from '@mui/material/ListItemIcon';
 import ListItemText from '@mui/material/ListItemText';
 import Menu from '@mui/material/Menu';
@@ -18,6 +19,7 @@ import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { ThemeProvider } from '@mui/material/styles';
 import BrightnessAutoOutlinedIcon from '@mui/icons-material/BrightnessAutoOutlined';
+import CheckIcon from '@mui/icons-material/Check';
 import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
 import DnsOutlinedIcon from '@mui/icons-material/DnsOutlined';
 import FolderOffOutlinedIcon from '@mui/icons-material/FolderOffOutlined';
@@ -86,7 +88,8 @@ import {
   MIN_SIDEBAR_WIDTH,
 } from '../sidebar-width.js';
 import { ENVIRONMENTS_PANEL_LABEL, SESSIONS_PANEL_LABEL } from '../panel-names.js';
-import { usePrefsStore, type ThemeMode } from '../state/prefs.js';
+import { ALL_APP_THEMES, themeForMode, themeLabel, themePreference } from '../appearance.js';
+import { usePrefsStore } from '../state/prefs.js';
 import type { SftpPlace } from '../sftp-panel-state.js';
 import { useTabsStore } from '../state/tabs.js';
 import { tabTitle } from '../tab-titles.js';
@@ -145,11 +148,11 @@ const VIEW_META: Record<SidebarView, { label: string; icon: ReactNode; preload?:
   forwarding: { label: 'Port forwarding', icon: <SwapHorizOutlinedIcon />, drag: 'ports' },
 };
 
-const APPEARANCE_OPTIONS = [
-  { mode: 'light', label: 'Light', icon: <LightModeOutlinedIcon fontSize="small" /> },
-  { mode: 'os', label: 'System', icon: <BrightnessAutoOutlinedIcon fontSize="small" /> },
-  { mode: 'dark', label: 'Dark', icon: <DarkModeOutlinedIcon fontSize="small" /> },
-] as const satisfies readonly { mode: ThemeMode; label: string; icon: ReactNode }[];
+const APPEARANCE_ICONS = {
+  light: <LightModeOutlinedIcon fontSize="small" />,
+  os: <BrightnessAutoOutlinedIcon fontSize="small" />,
+  dark: <DarkModeOutlinedIcon fontSize="small" />,
+};
 
 /**
  * The window sidebar: a rail of icons along the window edge and, beside it,
@@ -428,7 +431,9 @@ function SidebarRail({
   panelOpen: boolean;
   sourceControlTabId?: string;
 }) {
-  const themeMode = usePrefsStore((state) => state.themeMode);
+  const appearance = usePrefsStore((state) =>
+    state.themeMode === 'os' ? null : themeForMode(state, state.themeMode),
+  );
   const setPrefs = usePrefsStore((state) => state.set);
   const toggleSidebarView = useUiStore((state) => state.toggleSidebarView);
   const setSidebarView = useUiStore((state) => state.setSidebarView);
@@ -461,8 +466,6 @@ function SidebarRail({
     neighbor >= 0 && neighbor === connectedIndex ? 'flat' : 'shoulder';
   const tabViews = views;
   const rovingView = connectedView ?? tabViews[0];
-  const appearance =
-    APPEARANCE_OPTIONS.find((option) => option.mode === themeMode) ?? APPEARANCE_OPTIONS[1];
   const away = side === 'left' ? 'right' : 'left';
 
   // Arrow keys move between the views and bring the one they land on to the front.
@@ -579,9 +582,9 @@ function SidebarRail({
         onClick={() => setHistoryOpen(true)}
       />
       <RailItem
-        label={`Appearance: ${appearance.label}`}
+        label={`Appearance: ${appearance?.name ?? 'System'}`}
         shortLabel="Appearance"
-        icon={appearance.icon}
+        icon={APPEARANCE_ICONS[appearance?.mode ?? 'os']}
         pinned={pinned}
         side={side}
         hasPopup="menu"
@@ -623,21 +626,63 @@ function SidebarRail({
         anchorOrigin={{ vertical: 'center', horizontal: away }}
         transformOrigin={{ vertical: 'center', horizontal: side }}
         // Just past the rail's edge, level with the item it belongs to.
-        slotProps={{ paper: { sx: { ml: side === 'left' ? '10px' : '-10px' } } }}
+        slotProps={{
+          list: { 'aria-label': 'Appearance' },
+          paper: { sx: { ml: side === 'left' ? '10px' : '-10px' } },
+        }}
       >
-        {APPEARANCE_OPTIONS.map((option) => (
+        <MenuItem
+          role="menuitemradio"
+          aria-checked={!appearance}
+          selected={!appearance}
+          onClick={() => {
+            setPrefs({ themeMode: 'os' });
+            setAppearanceMenu(null);
+          }}
+        >
+          <ListItemIcon>{APPEARANCE_ICONS.os}</ListItemIcon>
+          <ListItemText>System</ListItemText>
+          {!appearance && <CheckIcon fontSize="small" color="primary" />}
+        </MenuItem>
+        <Divider />
+        {ALL_APP_THEMES.map((theme) => (
           <MenuItem
-            key={option.mode}
-            selected={option.mode === themeMode}
+            key={theme.id}
+            role="menuitemradio"
+            aria-label={themeLabel(theme)}
+            aria-checked={appearance === theme}
+            selected={appearance === theme}
             onClick={() => {
-              setPrefs({ themeMode: option.mode });
+              setPrefs({ themeMode: theme.mode, ...themePreference(theme) });
               setAppearanceMenu(null);
             }}
           >
-            <ListItemIcon>{option.icon}</ListItemIcon>
-            <ListItemText>{option.label}</ListItemText>
+            <ListItemIcon>
+              <Box
+                sx={{
+                  display: 'grid', placeItems: 'center', width: 24, height: 24,
+                  bgcolor: theme.sheet, color: theme.primary, borderRadius: 0.75,
+                  border: 1, borderColor: theme.sidebarEdge,
+                  '& svg': { fontSize: 16 },
+                }}
+              >
+                {APPEARANCE_ICONS[theme.mode]}
+              </Box>
+            </ListItemIcon>
+            <ListItemText sx={{ minWidth: 100 }}>{theme.name}</ListItemText>
+            {appearance === theme && <CheckIcon fontSize="small" color="primary" />}
           </MenuItem>
         ))}
+        <Divider />
+        <MenuItem
+          onClick={() => {
+            setAppearanceMenu(null);
+            useUiStore.getState().openSettings({ section: 'appearance' });
+          }}
+        >
+          <ListItemIcon><SettingsOutlinedIcon fontSize="small" /></ListItemIcon>
+          <ListItemText>Theme settings…</ListItemText>
+        </MenuItem>
       </Menu>
     </Box>
   );

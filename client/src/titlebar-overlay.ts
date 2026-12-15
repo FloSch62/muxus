@@ -1,6 +1,5 @@
+import { APP_THEMES, type AppTheme } from './appearance.js';
 import { layout, titleBarColors } from './theme.js';
-
-type TitleBarMode = 'light' | 'dark';
 
 export type TitleBarDimmer = {
   /** Report the backdrop's current opacity (0..1). */
@@ -8,7 +7,7 @@ export type TitleBarDimmer = {
   release(): void;
 };
 
-let currentMode: TitleBarMode = 'light';
+let currentTheme: AppTheme = APP_THEMES.light[0];
 let currentHeight: number = layout.topBarHeight;
 const backdropOpacities = new Map<object, number>();
 let lastApplied: string | undefined;
@@ -21,7 +20,7 @@ const transparentBackground = window.muxusDesktop?.platform === 'linux';
 
 function applyTitleBarOverlay() {
   const dim = backdropOpacities.size ? Math.max(...backdropOpacities.values()) : 0;
-  const colors = titleBarColors(currentMode, { dim });
+  const colors = titleBarColors(currentTheme, { dim });
   if (transparentBackground) colors.color = '#00000000';
   const key = `${colors.color}|${colors.symbolColor}|${currentHeight}`;
   if (key === lastApplied) return;
@@ -29,8 +28,8 @@ function applyTitleBarOverlay() {
   window.muxusDesktop?.setTitleBarOverlay({ ...colors, height: currentHeight });
 }
 
-export function setTitleBarMode(mode: TitleBarMode) {
-  currentMode = mode;
+export function setTitleBarTheme(theme: AppTheme) {
+  currentTheme = theme;
   applyTitleBarOverlay();
 }
 

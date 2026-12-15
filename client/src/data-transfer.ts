@@ -45,6 +45,7 @@ import {
   MAX_JUMP_HOPS,
   MAX_SSH_KEEPALIVE_INTERVAL_SECONDS,
 } from '@muxus/shared';
+import { savedThemeId } from './appearance.js';
 import { apiFetch } from './api/http.js';
 import { fetchHostPreview } from './api/ssh-config.js';
 import { savedProfileFolderDefaults } from './folder-defaults.js';
@@ -95,6 +96,7 @@ import {
   isSidebarPosition,
   isTabNumberVisibility,
   isTerminalFileLinkActivation,
+  isThemeMode,
   usePrefsStore,
   type FolderStyle,
   type PrefsState,
@@ -118,6 +120,8 @@ const JSON_HEADERS = { 'content-type': 'application/json' };
  */
 const PREFERENCE_PLACEMENT = {
   themeMode: 'backup',
+  lightTheme: 'backup',
+  darkTheme: 'backup',
   monoFontSize: 'backup',
   fontFamily: 'backup',
   lineHeight: 'backup',
@@ -1304,9 +1308,11 @@ export function sanitizePreferences(
   input: BackupPreferences & { terminalScheme?: unknown },
 ): Partial<PrefsState> {
   const output: Partial<PrefsState> = {};
-  if (['light', 'dark', 'os'].includes(input.themeMode)) {
-    output.themeMode = input.themeMode;
-  }
+  if (isThemeMode(input.themeMode)) output.themeMode = input.themeMode;
+  const lightTheme = savedThemeId('light', input.lightTheme);
+  const darkTheme = savedThemeId('dark', input.darkTheme);
+  if (lightTheme) output.lightTheme = lightTheme;
+  if (darkTheme) output.darkTheme = darkTheme;
   if (finiteRange(input.monoFontSize, 8, 24)) {
     output.monoFontSize = input.monoFontSize;
   }

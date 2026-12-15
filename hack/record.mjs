@@ -192,7 +192,7 @@ await page.route('**/api/workspaces/startup', (route) =>
 );
 await page.addInitScript(
   (value) => localStorage.setItem('muxus-prefs', value),
-  JSON.stringify({ state: PREFS, version: 19 }),
+  JSON.stringify({ state: PREFS, version: 21 }),
 );
 await page.addInitScript(overlay);
 await purgeWorkspaces();

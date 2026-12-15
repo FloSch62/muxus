@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Editor, { type OnMount } from '@monaco-editor/react';
+import Box from '@mui/material/Box';
+import { useTheme } from '@mui/material/styles';
 import { isSrLanguage } from '@muxus/shared';
 import type { EditorPosition } from '../editor-tabs.js';
 import { GENERAL_TEXT_LANGUAGE_ID } from '../editor/language-detection.js';
 import { monaco } from '../editor/monaco-setup.js';
+import { statusTextColor } from '../theme.js';
 import { SrLanguageStatus } from './sr-language/SrLanguageStatus.js';
 import { SrTreePanel } from './sr-language/SrTreePanel.js';
 import './MonacoTextEditor.css';
@@ -160,7 +163,6 @@ export default function MonacoTextEditor({
   active = false,
   language,
   value,
-  dark,
   readOnly,
   onChange,
   onLanguageChange,
@@ -178,7 +180,6 @@ export default function MonacoTextEditor({
   active?: boolean;
   language: string;
   value: string;
-  dark: boolean;
   readOnly: boolean;
   onChange: (value: string) => void;
   onLanguageChange: (language: string) => void;
@@ -188,6 +189,8 @@ export default function MonacoTextEditor({
   onNextTab: () => void;
   onPreviousTab: () => void;
 }) {
+  const theme = useTheme();
+  const { palette } = theme;
   const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
   const [mounted, setMounted] = useState(false);
   const mountedDisposablesRef = useRef<monaco.IDisposable[]>([]);
@@ -426,7 +429,18 @@ export default function MonacoTextEditor({
 
   const markerCount = status.errors + status.warnings;
   return (
-    <div className="muxus-monaco" data-theme={dark ? 'dark' : 'light'}>
+    <Box
+      className="muxus-monaco"
+      sx={{
+        '--monaco-status-bg': palette.sidebar,
+        '--monaco-status-border': palette.divider,
+        '--monaco-status-fg': palette.text.secondary,
+        '--monaco-status-hover': palette.action.hover,
+        '--monaco-success': statusTextColor('success')(theme),
+        '--monaco-warning': statusTextColor('warning')(theme),
+        '--monaco-error': statusTextColor('error')(theme),
+      }}
+    >
       <div className="muxus-monaco__body">
         <div className="muxus-monaco__editor">
           <Editor
@@ -434,7 +448,7 @@ export default function MonacoTextEditor({
             path={resource}
             language={language}
             value={value}
-            theme={dark ? 'vs-dark' : 'light'}
+            theme={palette.appThemeId}
             keepCurrentModel
             saveViewState
             options={options}
@@ -543,6 +557,6 @@ export default function MonacoTextEditor({
           ))}
         </select>
       </footer>
-    </div>
+    </Box>
   );
 }

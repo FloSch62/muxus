@@ -1,5 +1,6 @@
 import type { ElementType } from 'react';
 import { alpha, createTheme, type Theme } from '@mui/material/styles';
+import type { AppTheme } from './appearance.js';
 import { DEFAULT_SIDEBAR_WIDTH } from './sidebar-width.js';
 
 declare module '@mui/material/styles' {
@@ -14,12 +15,14 @@ declare module '@mui/material/styles' {
    *  color for sidebar rows: in light mode it sits below text.primary because
    *  a panel of near-black rows reads as a slab of ink. */
   interface Palette {
+    appThemeId: AppTheme['id'];
     sidebar: string;
     sidebarInk: string;
     sidebarSheet: string;
     sidebarEdge: string;
   }
   interface PaletteOptions {
+    appThemeId?: AppTheme['id'];
     sidebar?: string;
     sidebarInk?: string;
     sidebarSheet?: string;
@@ -70,75 +73,27 @@ export function sheetTheme(outer: Theme): Theme {
 
 const modalBackdropAlpha = 0.5;
 
-/** Status hue for small colored text. The bright palette mains pass contrast
- *  on dark paper but fail WCAG AA as 12-13px text on the light backgrounds,
- *  so light mode drops to the pinned `dark` variant. */
+/** Light uses brighter accents on controls and darker shades for small text. */
+const lightTextColors = {
+  primary: '#315be4',
+  secondary: '#0b736b',
+  success: '#157f3d',
+  warning: '#8f6209',
+  error: '#b91c1c',
+  info: '#1d4ed8',
+};
+
 export const statusTextColor =
-  (color: 'success' | 'error' | 'warning' | 'info') =>
+  (color: keyof typeof lightTextColors) =>
   (theme: Theme): string =>
-    theme.palette.mode === 'dark' ? theme.palette[color].main : theme.palette[color].dark;
+    theme.palette.appThemeId === 'light' ? theme.palette[color].dark : theme.palette[color].main;
 
-// Dark surfaces step up from the canvas: canvas, sheet, paper. They sit well
-// above black on purpose — light text on a near-black ground glares, and
-// surfaces a shade apart cannot be told from each other.
-const darkColors = {
-  primary: '#7b95fc',
-  secondary: '#2dd4bf',
-  bgDefault: '#26262c',
-  bgPaper: '#2e2e35',
-  sidebar: '#1d1d22',
-  sidebarInk: '#ececf0',
-  sidebarSheet: '#26262c',
-  sidebarEdge: '#393941',
-  divider: 'rgba(255, 255, 255, 0.1)',
-  textPrimary: '#ececf0',
-  textSecondary: '#b0b0bb',
-  disabledAlpha: 0.62,
-  success: '#4ade80',
-  warning: '#e7b341',
-  error: '#f87171',
-  info: '#60a5fa',
-  scrollThumb: 'rgba(255, 255, 255, 0.18)',
-  scrollThumbHover: 'rgba(255, 255, 255, 0.32)',
-  tooltipBg: '#3d3d46',
-  hover: 'rgba(255, 255, 255, 0.06)',
-  selectedPill: 'rgba(255, 255, 255, 0.1)',
-  selectedPillHover: 'rgba(255, 255, 255, 0.14)',
-};
-
-const lightColors = {
-  primary: '#3b66f5',
-  secondary: '#0d9488',
-  bgDefault: '#ffffff',
-  bgPaper: '#ffffff',
-  sidebar: '#f1f1f3',
-  sidebarInk: '#3f3f49',
-  sidebarSheet: '#ffffff',
-  sidebarEdge: '#dbdbe0',
-  divider: 'rgba(0, 0, 0, 0.09)',
-  textPrimary: '#1c1c21',
-  textSecondary: '#666670',
-  disabledAlpha: 0.68,
-  success: '#16a34a',
-  warning: '#b07a10',
-  error: '#dc2626',
-  info: '#2563eb',
-  scrollThumb: 'rgba(0, 0, 0, 0.18)',
-  scrollThumbHover: 'rgba(0, 0, 0, 0.34)',
-  tooltipBg: '#2e2e34',
-  hover: 'rgba(0, 0, 0, 0.045)',
-  selectedPill: 'rgba(0, 0, 0, 0.07)',
-  selectedPillHover: 'rgba(0, 0, 0, 0.1)',
-};
-
-/** Colors the desktop app paints the native window-controls overlay with —
- *  must match the rendered TopBar (AppBar uses `sidebar` as background). */
-export function titleBarColors(mode: 'light' | 'dark', options: { dim?: number } = {}): { color: string; symbolColor: string } {
-  const c = mode === 'dark' ? darkColors : lightColors;
+/** The desktop window controls share the TopBar's background and ink. */
+export function titleBarColors(c: AppTheme, options: { dim?: number } = {}): { color: string; symbolColor: string } {
   const dim = options.dim ?? 0;
   return {
     color: compositeModalBackdrop(c.sidebar, dim),
-    symbolColor: compositeModalBackdrop(c.textPrimary, dim),
+    symbolColor: compositeModalBackdrop(c.text, dim),
   };
 }
 
@@ -153,34 +108,66 @@ function compositeModalBackdrop(hex: string, backdropOpacity: number): string {
   return `#${channels.map((channel) => Math.round(channel * factor).toString(16).padStart(2, '0')).join('')}`;
 }
 
-export function buildTheme(mode: 'light' | 'dark', options: { modalBackdrop?: ElementType } = {}): Theme {
-  const dark = mode === 'dark';
-  const c = dark ? darkColors : lightColors;
+function surfaceColors(c: AppTheme) {
+  const dark = c.mode === 'dark';
+  // The original Light and Dark themes use neutral overlays for selected rows.
+  if (c.id === c.mode) {
+    const ink = dark ? '#fff' : '#000';
+    return {
+      active: dark ? '#fff' : alpha(ink, 0.54),
+      disabled: alpha(c.muted, dark ? 0.62 : 0.68),
+      divider: alpha(ink, dark ? 0.1 : 0.09),
+      hover: alpha(ink, dark ? 0.06 : 0.045),
+      selected: alpha(ink, dark ? 0.1 : 0.07),
+      selectedHover: alpha(ink, dark ? 0.14 : 0.1),
+      scrollThumb: alpha(ink, 0.18),
+      scrollThumbHover: alpha(ink, dark ? 0.32 : 0.34),
+      tooltipBg: dark ? '#3d3d46' : '#2e2e34',
+    };
+  }
+  return {
+    active: c.muted,
+    disabled: alpha(c.muted, dark ? 0.72 : 0.75),
+    divider: alpha(c.text, dark ? 0.12 : 0.13),
+    hover: alpha(c.text, dark ? 0.065 : 0.05),
+    selected: alpha(c.primary, dark ? 0.15 : 0.1),
+    selectedHover: alpha(c.primary, dark ? 0.21 : 0.15),
+    scrollThumb: alpha(c.muted, 0.36),
+    scrollThumbHover: alpha(c.muted, 0.56),
+    tooltipBg: dark ? c.sidebarEdge : c.text,
+  };
+}
+
+export function buildTheme(c: AppTheme, options: { modalBackdrop?: ElementType } = {}): Theme {
+  const dark = c.mode === 'dark';
+  const { active, disabled, divider, hover, selected, selectedHover, scrollThumb, scrollThumbHover, tooltipBg } =
+    surfaceColors(c);
+  const tone = (key: keyof typeof lightTextColors) =>
+    c.id === 'light' ? { main: c[key], dark: lightTextColors[key] } : { main: c[key] };
 
   return createTheme({
     palette: {
-      mode,
-      primary: { main: c.primary },
-      secondary: { main: c.secondary },
-      // Light mode pins the `dark` variants to hues that pass WCAG AA as
-      // small text on the near-white backgrounds (see statusTextColor).
-      success: { main: c.success, ...(dark ? {} : { dark: '#15803d' }) },
-      warning: { main: c.warning, ...(dark ? {} : { dark: '#8f6209' }) },
-      error: { main: c.error, ...(dark ? {} : { dark: '#b91c1c' }) },
-      info: { main: c.info, ...(dark ? {} : { dark: '#1d4ed8' }) },
-      divider: c.divider,
+      mode: c.mode,
+      appThemeId: c.id,
+      primary: { ...tone('primary'), contrastText: dark ? c.sidebar : c.paper },
+      secondary: tone('secondary'),
+      success: tone('success'),
+      warning: tone('warning'),
+      error: tone('error'),
+      info: tone('info'),
+      divider,
       sidebar: c.sidebar,
       sidebarInk: c.sidebarInk,
-      sidebarSheet: c.sidebarSheet,
+      sidebarSheet: c.sheet,
       sidebarEdge: c.sidebarEdge,
-      background: { default: c.bgDefault, paper: c.bgPaper },
+      background: { default: c.sheet, paper: c.paper },
       // `disabled` is used as the dimmest text tier; keying it off the
       // secondary hue keeps the two muted greys in the same family instead
       // of MUI's unrelated default.
-      text: { primary: c.textPrimary, secondary: c.textSecondary, disabled: alpha(c.textSecondary, c.disabledAlpha) },
+      text: { primary: c.text, secondary: c.muted, disabled },
       // One hover and one selection tint for rows, rail items, tabs and
       // segmented controls, whichever surface they sit on.
-      action: { hover: c.hover, selected: c.selectedPill },
+      action: { active, hover, selected },
     },
     shape: { borderRadius: 8 },
     typography: {
@@ -210,19 +197,20 @@ export function buildTheme(mode: 'light' | 'dark', options: { modalBackdrop?: El
           }
         : {}),
       MuiCssBaseline: {
+        defaultProps: { enableColorScheme: true },
         styleOverrides: {
           '*': {
             scrollbarWidth: 'thin',
-            scrollbarColor: `${c.scrollThumb} transparent`,
+            scrollbarColor: `${scrollThumb} transparent`,
           },
           '*::-webkit-scrollbar': { width: layout.scrollbarSize, height: layout.scrollbarSize },
           '*::-webkit-scrollbar-track': { background: 'transparent' },
           '*::-webkit-scrollbar-thumb': {
-            backgroundColor: c.scrollThumb,
+            backgroundColor: scrollThumb,
             borderRadius: 8,
             border: '2px solid transparent',
             backgroundClip: 'content-box',
-            '&:hover': { backgroundColor: c.scrollThumbHover },
+            '&:hover': { backgroundColor: scrollThumbHover },
           },
           '*::-webkit-scrollbar-corner': { background: 'transparent' },
           '::selection': { backgroundColor: alpha(c.primary, 0.3) },
@@ -251,7 +239,7 @@ export function buildTheme(mode: 'light' | 'dark', options: { modalBackdrop?: El
         styleOverrides: {
           root: {
             borderRadius: 8,
-            '& .MuiOutlinedInput-notchedOutline': { borderColor: c.divider },
+            '& .MuiOutlinedInput-notchedOutline': { borderColor: divider },
             '&:hover .MuiOutlinedInput-notchedOutline': { borderColor: alpha(c.primary, 0.5) },
           },
         },
@@ -263,20 +251,20 @@ export function buildTheme(mode: 'light' | 'dark', options: { modalBackdrop?: El
       MuiTooltip: {
         defaultProps: { arrow: true },
         styleOverrides: {
-          tooltip: { backgroundColor: c.tooltipBg, fontSize: 12, padding: '6px 10px', borderRadius: 6 },
-          arrow: { color: c.tooltipBg },
+          tooltip: { backgroundColor: tooltipBg, fontSize: 12, padding: '6px 10px', borderRadius: 6 },
+          arrow: { color: tooltipBg },
         },
       },
       MuiCard: {
         styleOverrides: {
-          root: { borderRadius: 10, borderColor: c.divider },
+          root: { borderRadius: 10, borderColor: divider },
         },
       },
       MuiMenu: {
         styleOverrides: {
           paper: {
             borderRadius: 10,
-            border: `1px solid ${c.divider}`,
+            border: `1px solid ${divider}`,
             boxShadow: dark ? '0 8px 28px rgba(0, 0, 0, 0.5)' : '0 8px 28px rgba(0, 0, 0, 0.12)',
           },
         },
@@ -285,7 +273,7 @@ export function buildTheme(mode: 'light' | 'dark', options: { modalBackdrop?: El
         styleOverrides: {
           paper: {
             borderRadius: 10,
-            border: `1px solid ${c.divider}`,
+            border: `1px solid ${divider}`,
             boxShadow: dark ? '0 8px 28px rgba(0, 0, 0, 0.5)' : '0 8px 28px rgba(0, 0, 0, 0.12)',
           },
         },
@@ -295,7 +283,7 @@ export function buildTheme(mode: 'light' | 'dark', options: { modalBackdrop?: El
         styleOverrides: {
           paper: {
             borderRadius: 12,
-            border: `1px solid ${c.divider}`,
+            border: `1px solid ${divider}`,
           },
         },
       },
@@ -320,15 +308,15 @@ export function buildTheme(mode: 'light' | 'dark', options: { modalBackdrop?: El
             textTransform: 'none',
             fontWeight: 550,
             minHeight: 40,
-            color: c.textSecondary,
-            '&.Mui-selected': { color: c.textPrimary },
+            color: c.muted,
+            '&.Mui-selected': { color: c.text },
           },
         },
       },
       MuiTabs: {
         styleOverrides: {
           root: { minHeight: 40 },
-          indicator: { height: 2, borderRadius: '2px 2px 0 0', backgroundColor: c.textPrimary },
+          indicator: { height: 2, borderRadius: '2px 2px 0 0', backgroundColor: c.text },
         },
       },
       MuiListItemButton: {
@@ -336,29 +324,29 @@ export function buildTheme(mode: 'light' | 'dark', options: { modalBackdrop?: El
           root: {
             borderRadius: 6,
             margin: '1px 6px',
-            '&:hover': { backgroundColor: c.hover },
+            '&:hover': { backgroundColor: hover },
             '&.Mui-selected': {
-              backgroundColor: c.selectedPill,
-              '&:hover': { backgroundColor: c.selectedPillHover },
-              '& .MuiListItemText-primary': { fontWeight: 600, color: c.textPrimary },
-              '& .MuiListItemIcon-root': { color: c.textPrimary },
+              backgroundColor: selected,
+              '&:hover': { backgroundColor: selectedHover },
+              '& .MuiListItemText-primary': { fontWeight: 600, color: c.text },
+              '& .MuiListItemIcon-root': { color: c.text },
             },
           },
         },
       },
       MuiTableCell: {
         styleOverrides: {
-          root: { borderBottomColor: c.divider },
+          root: { borderBottomColor: divider },
           head: {
             fontWeight: 550,
             fontSize: 12,
-            color: c.textSecondary,
+            color: c.muted,
           },
         },
       },
       MuiLinearProgress: {
         styleOverrides: {
-          root: { borderRadius: 3, backgroundColor: alpha(c.textSecondary, 0.15) },
+          root: { borderRadius: 3, backgroundColor: alpha(c.muted, 0.15) },
         },
       },
       MuiAlert: {

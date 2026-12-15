@@ -6,6 +6,7 @@ import {
   clampInterfaceZoom,
   interfaceZoomLabel,
 } from '../../../client/src/interface-zoom.js';
+import { themeForMode, themePreference } from '../../../client/src/appearance.js';
 import { DEFAULT_SIDEBAR_WIDTH } from '../../../client/src/sidebar-width.js';
 import {
   DEFAULT_INACTIVE_PANE_DIM_STRENGTH,
@@ -231,7 +232,53 @@ describe('look-alike paste preference', () => {
 
 describe('appearance preference', () => {
   it('defaults new installations to the system appearance', () => {
-    expect(usePrefsStore.getInitialState().themeMode).toBe('os');
+    const prefs = usePrefsStore.getInitialState();
+    expect(prefs.themeMode).toBe('os');
+    expect(themeForMode(prefs, 'light').id).toBe('light');
+    expect(themeForMode(prefs, 'dark').id).toBe('dark');
+  });
+
+  it.each(['light', 'dark', 'os'])('preserves the original palettes when upgrading from %s', (themeMode) => {
+    const saved = { themeMode, lightTerminalScheme: 'vscode-light', darkTerminalScheme: 'vscode-dark' };
+    const prefs = mergePersistedPrefs(migratePrefsState(saved, 19), usePrefsStore.getInitialState());
+    expect(prefs.themeMode).toBe(themeMode);
+    expect(prefs.lightTheme).toBe('light');
+    expect(prefs.darkTheme).toBe('dark');
+    expect(terminalSchemeIdForMode(prefs, 'light')).toBe('vscode-light');
+    expect(terminalSchemeIdForMode(prefs, 'dark')).toBe('vscode-dark');
+    expect(migratePrefsState({ ...saved, darkTheme: 'nord' }, 19)).toMatchObject({ darkTheme: 'nord' });
+  });
+
+  it.each(['graphite', 'classic', 'dark'])('updates the old Cloud and %s pair only once', (darkTheme) => {
+    const saved = { themeMode: 'light', lightTheme: 'cloud', darkTheme, lightTerminalScheme: 'paper' };
+    expect(migratePrefsState(saved, 20)).toEqual({ ...saved, lightTheme: 'light', darkTheme: 'dark' });
+    expect(migratePrefsState({ ...saved, darkTheme: 'dark' }, 21)).toEqual({ ...saved, darkTheme: 'dark' });
+  });
+
+  it('keeps custom pairs and replaces removed themes independently', () => {
+    const custom = { darkTheme: 'nord', lightTheme: 'cloud' };
+    expect(migratePrefsState(custom, 20)).toEqual(custom);
+    expect(migratePrefsState({ lightTheme: 'latte', darkTheme: 'graphite' }, 20))
+      .toEqual({ lightTheme: 'latte', darkTheme: 'dark' });
+  });
+
+  it('keeps the original Dark palette selected after the rename', () => {
+    const saved = { themeMode: 'dark', darkTheme: 'classic' };
+    const restored = mergePersistedPrefs(saved, usePrefsStore.getInitialState());
+    expect(restored.darkTheme).toBe('dark');
+    expect(themeForMode(restored, 'dark').name).toBe('Dark');
+  });
+
+  it('remembers each mode independently and ignores wrong-mode or unknown themes', () => {
+    const prefs = { lightTheme: 'linen', darkTheme: 'fjord' } as const;
+    expect(migratePrefsState(prefs, 19)).toEqual(prefs);
+    const cloud = themeForMode({ lightTheme: 'cloud' }, 'light');
+    expect({ ...prefs, ...themePreference(cloud) }).toEqual({ lightTheme: 'cloud', darkTheme: 'fjord' });
+    const invalid = { lightTheme: 'fjord', darkTheme: 'missing' };
+    expect(migratePrefsState(invalid, 19)).toEqual({});
+    const merged = mergePersistedPrefs(invalid, usePrefsStore.getInitialState());
+    expect(themeForMode(merged, 'light').id).toBe('light');
+    expect(themeForMode(merged, 'dark').id).toBe('dark');
   });
 
   it.each(['light', 'dark'] as const)(
@@ -573,8 +620,27 @@ describe('Option as Meta preference', () => {
 describe('terminal color scheme preferences', () => {
   it('defaults new installations to matching light and dark schemes', () => {
     const initial = usePrefsStore.getInitialState();
-    expect(initial.lightTerminalScheme).toBe('vscode-light');
-    expect(initial.darkTerminalScheme).toBe('vscode-dark');
+    expect(terminalSchemeIdForMode(initial, 'light')).toBe('vscode-light');
+    expect(terminalSchemeIdForMode(initial, 'dark')).toBe('vscode-dark');
+    const changed = { ...initial, lightTheme: 'linen', darkTheme: 'fjord' } as const;
+    expect(terminalSchemeIdForMode(changed, 'light')).toBe('paper');
+    expect(terminalSchemeIdForMode(changed, 'dark')).toBe('nord');
+    expect(terminalSchemeIdForMode({ ...changed, darkTerminalScheme: 'dracula' }, 'dark')).toBe('dracula');
+  });
+
+  it('moves the old default pair to automatic matching and preserves pinned schemes', () => {
+    const defaults = { lightTerminalScheme: 'vscode-light', darkTerminalScheme: 'vscode-dark' };
+    expect(migratePrefsState(defaults, 19)).toEqual({ lightTerminalScheme: '', darkTerminalScheme: '' });
+    expect(migratePrefsState(defaults, 20)).toEqual(defaults);
+    const customized = { ...defaults, darkTerminalScheme: 'scheme-custom' };
+    expect(migratePrefsState(customized, 19)).toEqual(customized);
+  });
+
+  it.each(['dracula', 'nord'] as const)('matches the %s terminal unless a scheme is pinned', (darkTheme) => {
+    const prefs = { ...usePrefsStore.getInitialState(), lightTheme: 'latte', darkTheme } as const;
+    expect(terminalSchemeIdForMode(prefs, 'light')).toBe('catppuccin-latte');
+    expect(terminalSchemeIdForMode(prefs, 'dark')).toBe(darkTheme);
+    expect(terminalSchemeIdForMode({ ...prefs, darkTerminalScheme: 'monokai' }, 'dark')).toBe('monokai');
   });
 
   it('selects the scheme for the effective appearance', () => {
@@ -638,7 +704,7 @@ describe('custom terminal color scheme preferences', () => {
         },
         custom.id,
       ),
-    ).toEqual({ customTerminalSchemes: [other], darkTerminalScheme: 'vscode-dark' });
+    ).toEqual({ customTerminalSchemes: [other], darkTerminalScheme: '' });
     expect(
       withoutCustomTerminalScheme(
         {
@@ -648,7 +714,7 @@ describe('custom terminal color scheme preferences', () => {
         },
         other.id,
       ),
-    ).toEqual({ customTerminalSchemes: [custom], lightTerminalScheme: 'vscode-light' });
+    ).toEqual({ customTerminalSchemes: [custom], lightTerminalScheme: '' });
   });
 });
 

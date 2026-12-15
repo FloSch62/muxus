@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
+import { APP_THEMES, savedThemeId, themeForMode, type ThemePreferences } from '../appearance.js';
 import { DEFAULT_SIDEBAR_WIDTH } from '../sidebar-width.js';
 import {
   isFileBrowserView,
@@ -219,7 +220,7 @@ export function terminalFontStack(family: string): string {
   return quoted === '"JetBrains Mono"' || quoted === 'monospace' ? MONO_FONT_FALLBACK : `${quoted}, ${MONO_FONT_FALLBACK}`;
 }
 
-export interface PrefsState {
+export interface PrefsState extends ThemePreferences {
   themeMode: ThemeMode;
   /** Base font size for the terminal. */
   monoFontSize: number;
@@ -227,9 +228,8 @@ export interface PrefsState {
   fontFamily: string;
   /** Terminal line height multiplier (1.0 = font metrics). */
   lineHeight: number;
-  /** Terminal color scheme id used while the effective application theme is light. */
+  /** An empty scheme follows the matching app theme in that mode. */
   lightTerminalScheme: string;
-  /** Terminal color scheme id used while the effective application theme is dark. */
   darkTerminalScheme: string;
   /** Color schemes the user created or imported, offered next to the built-in ones. */
   customTerminalSchemes: CustomTerminalScheme[];
@@ -428,7 +428,7 @@ export interface PrefsState {
   set: (patch: Partial<Omit<PrefsState, 'set'>>) => void;
 }
 
-function isThemeMode(value: unknown): value is ThemeMode {
+export function isThemeMode(value: unknown): value is ThemeMode {
   return value === 'light' || value === 'os' || value === 'dark';
 }
 
@@ -487,10 +487,11 @@ export function isTerminalFileLinkActivation(
 }
 
 export function terminalSchemeIdForMode(
-  prefs: Pick<PrefsState, 'lightTerminalScheme' | 'darkTerminalScheme'>,
+  prefs: Pick<PrefsState, 'lightTerminalScheme' | 'darkTerminalScheme'> & Partial<ThemePreferences>,
   mode: EffectiveThemeMode,
 ): string {
-  return mode === 'light' ? prefs.lightTerminalScheme : prefs.darkTerminalScheme;
+  const pinned = mode === 'light' ? prefs.lightTerminalScheme : prefs.darkTerminalScheme;
+  return pinned || themeForMode(prefs, mode).terminalScheme;
 }
 
 /** The user's custom schemes, ready for the terminal and the scheme pickers. */
@@ -531,6 +532,15 @@ export function migratePrefsState(persisted: unknown, version: number): unknown 
   };
   // A missing or invalid value falls through to the store's System default.
   if (!isThemeMode(state.themeMode)) delete state.themeMode;
+  state.lightTheme = savedThemeId('light', state.lightTheme);
+  state.darkTheme = savedThemeId('dark', state.darkTheme);
+  if (!state.lightTheme) delete state.lightTheme;
+  if (!state.darkTheme) delete state.darkTheme;
+  // v20 saved Cloud alongside both Graphite and the original Dark by default.
+  // Move that pair once so a later explicit choice of Cloud still sticks.
+  if (version === 20 && state.lightTheme === 'cloud' && state.darkTheme === 'dark') {
+    state.lightTheme = 'light';
+  }
   if (!isTabNumberVisibility(state.tabNumberVisibility)) delete state.tabNumberVisibility;
   if (!isMacOptionAsMeta(state.macOptionAsMeta)) delete state.macOptionAsMeta;
   if (!isSidebarPosition(state.sidebarPosition)) delete state.sidebarPosition;
@@ -651,6 +661,12 @@ export function migratePrefsState(persisted: unknown, version: number): unknown 
     }
   }
   delete state.terminalScheme;
+  // v20 pairs app themes with terminal schemes. The old default pair still
+  // looks the same, and follows the app if the user picks a different theme.
+  if (version < 20 && state.lightTerminalScheme === 'vscode-light' && state.darkTerminalScheme === 'vscode-dark') {
+    state.lightTerminalScheme = '';
+    state.darkTerminalScheme = '';
+  }
   if (!isCustomTerminalSchemeArray(state.customTerminalSchemes)) {
     delete state.customTerminalSchemes;
   }
@@ -785,6 +801,12 @@ export function mergePersistedPrefs(persisted: unknown, current: PrefsState): Pr
   const next: Record<string, unknown> = { ...live };
   for (const [key, value] of Object.entries(persisted)) {
     if (typeof live[key] === 'function') continue;
+    if (key === 'themeMode' && !isThemeMode(value)) continue;
+    if (key === 'lightTheme' || key === 'darkTheme') {
+      const id = savedThemeId(key === 'lightTheme' ? 'light' : 'dark', value);
+      if (id) next[key] = id;
+      continue;
+    }
     next[key] = sameJson(live[key], value) ? live[key] : value;
   }
   return next as unknown as PrefsState;
@@ -804,11 +826,13 @@ export const usePrefsStore = create<PrefsState>()(
   persist(
     (set) => ({
       themeMode: 'os',
+      lightTheme: APP_THEMES.light[0].id,
+      darkTheme: APP_THEMES.dark[0].id,
       monoFontSize: 14,
       fontFamily: 'JetBrains Mono',
       lineHeight: 1.0,
-      lightTerminalScheme: 'vscode-light',
-      darkTerminalScheme: 'vscode-dark',
+      lightTerminalScheme: '',
+      darkTerminalScheme: '',
       customTerminalSchemes: [],
       fontColor: '',
       backgroundColor: '',
@@ -899,8 +923,8 @@ export const usePrefsStore = create<PrefsState>()(
     }),
     {
       name: PREFS_STORAGE_NAME,
-      // 19: closing desktops and devices has its own confirmation preference.
-      version: 19,
+      // 21: restore Light and Dark as the default theme pair.
+      version: 21,
       migrate: migratePrefsState,
       merge: mergePersistedPrefs,
       storage: createJSONStorage(() => muxusStateStorage),

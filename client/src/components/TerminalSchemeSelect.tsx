@@ -6,6 +6,7 @@ import MenuItem from '@mui/material/MenuItem';
 import Select from '@mui/material/Select';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
+import type { AppTheme } from '../appearance.js';
 import { useCustomTerminalSchemes } from '../state/prefs.js';
 import {
   TERMINAL_SCHEMES,
@@ -48,6 +49,7 @@ export function TerminalSchemeSelect({
   label,
   value,
   inheritLabel,
+  matchTheme,
   hideLabel = false,
   mixed = false,
   firstMode,
@@ -57,6 +59,8 @@ export function TerminalSchemeSelect({
   label: string;
   value: string;
   inheritLabel?: string;
+  /** In the global pickers, an empty value uses this theme's terminal scheme. */
+  matchTheme?: AppTheme;
   /** No floating label: a settings row labels the picker; `label` stays its accessible name. */
   hideLabel?: boolean;
   /** Several hosts with different schemes: shows "Multiple values" until one is picked. */
@@ -67,10 +71,15 @@ export function TerminalSchemeSelect({
 }) {
   const labelId = `${id}-label`;
   const customSchemes = useCustomTerminalSchemes();
+  const inherit = matchTheme ? (
+    <SchemeLabel scheme={terminalScheme(matchTheme.terminalScheme)} label={`Match ${matchTheme.name}`} />
+  ) : inheritLabel ? (
+    <Typography variant="body2" color="textSecondary">{inheritLabel}</Typography>
+  ) : null;
   return (
     <FormControl fullWidth>
       {hideLabel ? null : (
-        <InputLabel id={labelId} shrink={inheritLabel || mixed ? true : undefined}>{label}</InputLabel>
+        <InputLabel id={labelId} shrink={inherit || mixed ? true : undefined}>{label}</InputLabel>
       )}
       <Select
         id={id}
@@ -78,17 +87,15 @@ export function TerminalSchemeSelect({
         value={mixed ? MIXED_VALUE : value}
         label={hideLabel ? undefined : label}
         inputProps={hideLabel ? { 'aria-label': label } : undefined}
-        displayEmpty={Boolean(inheritLabel)}
+        displayEmpty={Boolean(inherit)}
         onChange={(event) => onChange(event.target.value)}
         renderValue={(schemeId) =>
           schemeId === MIXED_VALUE ? (
             <Typography variant="body2" color="textSecondary">
               Multiple values
             </Typography>
-          ) : !schemeId && inheritLabel ? (
-            <Typography variant="body2" color="textSecondary">
-              {inheritLabel}
-            </Typography>
+          ) : !schemeId && inherit ? (
+            inherit
           ) : (
             <SchemeLabel scheme={terminalScheme(schemeId, customSchemes)} showMode />
           )
@@ -100,7 +107,7 @@ export function TerminalSchemeSelect({
             Multiple values
           </MenuItem>
         ) : null}
-        {inheritLabel ? <MenuItem value="">{inheritLabel}</MenuItem> : null}
+        {inherit ? <MenuItem value="">{inherit}</MenuItem> : null}
         {terminalSchemeGroups(customSchemes, firstMode).flatMap((group) => [
           <ListSubheader key={group.label}>{group.label}</ListSubheader>,
           ...group.schemes.map((scheme) => (
@@ -117,9 +124,11 @@ export function TerminalSchemeSelect({
 /** Compact terminal preview used by both the closed selector and its menu. */
 export function SchemeLabel({
   scheme,
+  label = scheme.name,
   showMode = false,
 }: {
   scheme: TerminalScheme;
+  label?: string;
   showMode?: boolean;
 }) {
   const theme = scheme.theme;
@@ -149,7 +158,7 @@ export function SchemeLabel({
         ))}
       </Box>
       <Typography variant="body2" noWrap sx={{ fontWeight: 500 }}>
-        {scheme.name}
+        {label}
       </Typography>
       {showMode ? (
         <Typography variant="caption" color="textSecondary" sx={{ ml: 'auto !important', pr: 0.5 }}>

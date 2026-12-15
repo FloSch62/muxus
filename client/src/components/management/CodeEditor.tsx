@@ -98,10 +98,6 @@ const BASE_OPTIONS: monaco.editor.IStandaloneEditorConstructionOptions = {
   formatOnPaste: true,
 };
 
-export function useDarkMode(): boolean {
-  return useTheme().palette.mode === 'dark';
-}
-
 export function CodeEditor({
   value,
   onChange,
@@ -129,7 +125,7 @@ export function CodeEditor({
   /** Stable model URI, so undo history survives re-renders. */
   modelPath?: string;
 }) {
-  const dark = useDarkMode();
+  const { palette } = useTheme();
   const runRef = useRef(onRun);
   runRef.current = onRun;
   const [contentHeight, setContentHeight] = useState<number | undefined>(undefined);
@@ -167,14 +163,14 @@ export function CodeEditor({
         borderColor: 'divider',
         borderRadius: 1,
         overflow: 'hidden',
-        bgcolor: dark ? '#1e1e1e' : '#fff',
+        bgcolor: 'background.default',
         '&:focus-within': { borderColor: 'primary.main' },
       }}
     >
       <Editor
         value={value}
         language={language === 'shell' ? 'shell' : language}
-        theme={dark ? 'vs-dark' : 'light'}
+        theme={palette.appThemeId}
         path={modelPath}
         onChange={(next) => onChange?.(next ?? '')}
         onMount={handleMount}
@@ -232,7 +228,7 @@ export function DiffViewer({
   /** Lines that differ only in leading or trailing whitespace count as unchanged. */
   ignoreTrimWhitespace?: boolean;
 }) {
-  const dark = useDarkMode();
+  const { palette } = useTheme();
   const editorRef = useRef<monaco.editor.IStandaloneDiffEditor | null>(null);
   if (language === 'yang') registerYang();
   // The wrapper disposes its models before the diff widget lets go of them,
@@ -254,7 +250,7 @@ export function DiffViewer({
         original={original}
         modified={modified}
         language={language}
-        theme={dark ? 'vs-dark' : 'light'}
+        theme={palette.appThemeId}
         loading={null}
         keepCurrentOriginalModel
         keepCurrentModifiedModel

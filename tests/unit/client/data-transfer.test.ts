@@ -34,6 +34,8 @@ beforeEach(() => {
     showStatusBar: false,
     statusBarItems: ['hostname', 'cpu'],
     backgroundColor: '',
+    lightTheme: 'light',
+    darkTheme: 'dark',
     lightTerminalScheme: 'vscode-light',
     darkTerminalScheme: 'vscode-dark',
     customTerminalSchemes: [],
@@ -451,6 +453,20 @@ describe('backing up preferences', () => {
     expect(document.data.preferences.terminalFileLinkActivation).toBe('ctrl');
   });
 
+  it('round-trips both window themes and a mix of automatic and pinned terminal colors', async () => {
+    const themes = {
+      lightTheme: 'linen',
+      darkTheme: 'fjord',
+      lightTerminalScheme: '',
+      darkTerminalScheme: 'dracula',
+    } as const;
+    usePrefsStore.setState(themes);
+    mockBackupSnapshot();
+
+    const document = await createBackupDocument();
+    expect(sanitizePreferences(document.data.preferences)).toMatchObject(themes);
+  });
+
   it('includes custom terminal color schemes', async () => {
     const custom = customSchemeCopyOf(terminalScheme('nord'), []);
     usePrefsStore.setState({ customTerminalSchemes: [custom], darkTerminalScheme: custom.id });
@@ -614,6 +630,14 @@ describe('restoring paste pacing preferences', () => {
 
 describe('restoring terminal color scheme preferences', () => {
   const prefs = (patch: Record<string, unknown>) => patch as unknown as BackupPreferences;
+
+  it('drops unknown themes and those from the other mode', () => {
+    expect(sanitizePreferences(prefs({ lightTheme: 'midnight', darkTheme: 'linen' }))).toEqual({});
+  });
+
+  it.each(['classic', 'graphite'])('maps %s in older backups to Dark', (darkTheme) => {
+    expect(sanitizePreferences(prefs({ darkTheme }))).toEqual({ darkTheme: 'dark' });
+  });
 
   it('restores separate light and dark selections', () => {
     expect(

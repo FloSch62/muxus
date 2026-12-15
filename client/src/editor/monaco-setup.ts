@@ -25,6 +25,7 @@ import htmlWorker from 'monaco-editor/language/html/html.worker?worker';
 import jsonWorker from 'monaco-editor/language/json/json.worker?worker';
 import tsWorker from 'monaco-editor/language/typescript/ts.worker?worker';
 /* oxlint-enable import/default */
+import { ALL_APP_THEMES } from '../appearance.js';
 import { GENERAL_TEXT_LANGUAGE_ID } from './language-detection.js';
 import { registerSrLanguages } from './sr-language/grammar.js';
 import { installSrLanguageSupport } from './sr-language/providers.js';
@@ -39,6 +40,42 @@ self.MonacoEnvironment = {
   },
 };
 loader.config({ monaco });
+
+// Register once in this lazy chunk. Changing theme keeps editors and their
+// models alive, including an unsaved file hidden behind a terminal.
+for (const c of ALL_APP_THEMES) {
+  const base = c.mode === 'dark' ? 'vs-dark' : 'vs';
+  if (c.id === c.mode) {
+    monaco.editor.defineTheme(c.id, { base, inherit: true, rules: [], colors: {} });
+    continue;
+  }
+  const syntax = 'syntax' in c ? c.syntax : { keyword: 'primary', number: 'warning', string: 'secondary' } as const;
+  monaco.editor.defineTheme(c.id, {
+    base,
+    inherit: true,
+    rules: [
+      { token: 'comment', foreground: c.muted },
+      { token: 'keyword', foreground: c[syntax.keyword] },
+      { token: 'number', foreground: c[syntax.number] },
+      { token: 'string', foreground: c[syntax.string] },
+      { token: 'type', foreground: c.info },
+    ],
+    colors: {
+      'editor.background': c.sheet,
+      'editor.foreground': c.text,
+      'editorLineNumber.foreground': c.muted,
+      'editorLineNumber.activeForeground': c.primary,
+      'editorCursor.foreground': c.primary,
+      'editor.selectionBackground': c.primary + '40',
+      'editor.inactiveSelectionBackground': c.primary + '28',
+      'editor.lineHighlightBackground': c.primary + '0e',
+      'editor.lineHighlightBorder': '#00000000',
+      'editorWidget.background': c.paper,
+      'editorWidget.border': c.sidebarEdge,
+      'focusBorder': c.primary,
+    },
+  });
+}
 
 if (!monaco.languages.getLanguages().some((language) => language.id === GENERAL_TEXT_LANGUAGE_ID)) {
   monaco.languages.register({
