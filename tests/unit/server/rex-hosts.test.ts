@@ -53,6 +53,15 @@ describe('parseRexStatus', () => {
     });
   });
 
+  it('unescapes a socket path Rex writes as a URL', () => {
+    // The macOS app's server listens under ~/Library/Application Support.
+    const status = parseRexStatus(
+      ran(JSON.stringify({ endpoint: 'unix:///Users/alice/Library/Application%20Support/rex/server.sock', rex_version: '1.0.1' })),
+    );
+    expect(status.socket).toBe('/Users/alice/Library/Application Support/rex/server.sock');
+    expect(status.problem).toBeUndefined();
+  });
+
   it('tells a server that is not running from rex failing', () => {
     expect(parseRexStatus(NOT_RUNNING)).toEqual({ installed: true, running: false });
     expect(parseRexStatus(ran('', 2, 'rex: permission denied'))).toMatchObject({

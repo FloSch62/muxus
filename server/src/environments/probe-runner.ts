@@ -31,10 +31,14 @@ const MAX_OUTPUT = 16 * 1024 * 1024;
 /**
  * Where a host's tools are looked for beyond the PATH a command gets, as a
  * line of sh. ~/.local/bin is where tools a user installed for themselves
- * live, Rex among them, and /opt/homebrew/bin is Homebrew's on a Mac.
+ * live, Rex among them, and /opt/homebrew/bin is Homebrew's on a Mac. The Rex
+ * app for macOS keeps its `rex` in its own support folder and puts it on no
+ * PATH; the app itself looks there last, after the PATH and ~/.local/bin.
  */
+export const REX_APP_CLI_DIR =
+  'Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS';
 export const HOST_TOOL_PATH =
-  'PATH="$PATH:/usr/local/bin:/usr/bin:/bin:/usr/local/sbin:/usr/sbin:/sbin:/snap/bin:/opt/homebrew/bin:$HOME/.local/bin"';
+  `PATH="$PATH:/usr/local/bin:/usr/bin:/bin:/usr/local/sbin:/usr/sbin:/sbin:/snap/bin:/opt/homebrew/bin:$HOME/.local/bin:$HOME/${REX_APP_CLI_DIR}"`;
 
 const SECTION = '@@muxus-env:';
 const EXIT = '@@muxus-env-exit:';
