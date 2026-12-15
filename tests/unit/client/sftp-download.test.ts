@@ -106,6 +106,39 @@ describe('saving downloads', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it('removes the empty file the picker created when the download fails', async () => {
+    const { folder, kinds } = memoryFolder();
+    const remove = vi.fn(async () => {
+      kinds.delete('picked.bin');
+    });
+    const showSaveFilePicker = vi.fn(async () =>
+      Object.assign(await folder.getFileHandle('picked.bin', { create: true }), { remove }),
+    );
+    vi.stubGlobal('window', { showSaveFilePicker });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(JSON.stringify({ message: 'Permission denied' }), { status: 403 })),
+    );
+
+    await expect(downloadSingleFile('/download', 'secret.key', { onProgress: vi.fn() })).rejects.toThrow(
+      'Permission denied',
+    );
+
+    expect(remove).toHaveBeenCalledOnce();
+    expect(kinds.has('picked.bin')).toBe(false);
+  });
+
+  it('keeps a picked file that holds data when a later download fails', async () => {
+    const remove = vi.fn();
+    const file = { name: 'picked.bin', getFile: async () => new Blob(['kept']), remove };
+    vi.stubGlobal('window', { showSaveFilePicker: vi.fn(async () => file) });
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('no', { status: 500 })));
+
+    await expect(downloadSingleFile('/download', 'test.bin', { onProgress: vi.fn() })).rejects.toThrow();
+
+    expect(remove).not.toHaveBeenCalled();
+  });
+
   it('hands a file to the browser where there is no picker', async () => {
     const anchor = { click: vi.fn(), href: '', download: '' };
     vi.stubGlobal('window', {});
@@ -129,6 +162,188 @@ describe('saving downloads', () => {
     });
 
     expect(Object.fromEntries(written)).toEqual({ 'report (2).txt': 'payload', 'show_run_.txt': 'payload' });
+  });
+});
+
+describe('saving a download in the desktop app', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  /** The desktop bridge, with a save dialog that is answered or dismissed, and what reached the picked file. */
+  function desktop({ dismissed = false } = {}) {
+    const chunks: Uint8Array[] = [];
+    const bridge = {
+      pickDownloadFile: vi.fn(async (_name: string) => (dismissed ? undefined : 'download-1')),
+      writeDownload: vi.fn(async (_id: string, chunk: Uint8Array) => {
+        chunks.push(chunk);
+        return { ok: true } as { ok: true } | { ok: false; message: string };
+      }),
+      finishDownload: vi.fn(async (_id: string) => ({ ok: true }) as { ok: true } | { ok: false; message: string }),
+      cancelDownload: vi.fn(async (_id: string) => undefined),
+    };
+    const saved = () => new TextDecoder().decode(new Uint8Array(chunks.flatMap((chunk) => [...chunk])));
+    return { bridge, chunks, saved };
+  }
+
+  it('asks the app where to save, not the page, and streams the answer there', async () => {
+    const { bridge, saved } = desktop();
+    const showSaveFilePicker = vi.fn();
+    const fetch = vi.fn(async () => new Response('payload'));
+    vi.stubGlobal('window', { muxusDesktop: bridge, showSaveFilePicker });
+    vi.stubGlobal('fetch', fetch);
+
+    expect(await downloadSingleFile('/download', 'router.cfg', { onProgress: vi.fn() })).toBe(true);
+
+    // The page's picker would empty a file chosen for replacement before the host answers.
+    expect(showSaveFilePicker).not.toHaveBeenCalled();
+    expect(bridge.pickDownloadFile).toHaveBeenCalledWith('router.cfg');
+    expect(bridge.pickDownloadFile).toHaveBeenCalledBefore(fetch);
+    expect(saved()).toBe('payload');
+    expect(bridge.finishDownload).toHaveBeenCalledWith('download-1');
+    expect(bridge.writeDownload).toHaveBeenCalledBefore(bridge.finishDownload);
+    expect(bridge.cancelDownload).not.toHaveBeenCalled();
+  });
+
+  it('does not fetch after the save dialog is dismissed', async () => {
+    const { bridge } = desktop({ dismissed: true });
+    const fetch = vi.fn();
+    vi.stubGlobal('window', { muxusDesktop: bridge });
+    vi.stubGlobal('fetch', fetch);
+
+    expect(await downloadSingleFile('/download', 'router.cfg', { onProgress: vi.fn() })).toBe(false);
+
+    expect(fetch).not.toHaveBeenCalled();
+    expect(bridge.cancelDownload).not.toHaveBeenCalled();
+  });
+
+  it('writes nothing and drops the pick when the host refuses the file', async () => {
+    const { bridge } = desktop();
+    vi.stubGlobal('window', { muxusDesktop: bridge });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(JSON.stringify({ message: 'Permission denied' }), { status: 403 })),
+    );
+
+    await expect(downloadSingleFile('/download', 'router.cfg', { onProgress: vi.fn() })).rejects.toThrow(
+      'Permission denied',
+    );
+
+    expect(bridge.writeDownload).not.toHaveBeenCalled();
+    expect(bridge.finishDownload).not.toHaveBeenCalled();
+    expect(bridge.cancelDownload).toHaveBeenCalledWith('download-1');
+  });
+
+  it('drops what arrived, without finishing, when the connection is lost midway', async () => {
+    const { bridge, saved } = desktop();
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('half'));
+      },
+      pull(controller) {
+        controller.error(new TypeError('network error'));
+      },
+    });
+    vi.stubGlobal('window', { muxusDesktop: bridge });
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(body, { headers: { 'content-length': '8' } })));
+
+    await expect(downloadSingleFile('/download', 'router.cfg', { onProgress: vi.fn() })).rejects.toThrow(
+      'network error',
+    );
+
+    expect(saved()).toBe('half');
+    expect(bridge.finishDownload).not.toHaveBeenCalled();
+    expect(bridge.cancelDownload).toHaveBeenCalledWith('download-1');
+  });
+
+  it('drops what arrived after Cancel', async () => {
+    const { bridge } = desktop();
+    const controller = new AbortController();
+    const body = new ReadableStream<Uint8Array>({
+      start(stream) {
+        stream.enqueue(new TextEncoder().encode('half'));
+      },
+    });
+    bridge.writeDownload.mockImplementation(async () => {
+      controller.abort(TRANSFER_CANCELLED);
+      return { ok: true };
+    });
+    vi.stubGlobal('window', { muxusDesktop: bridge });
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(body)));
+
+    await expect(
+      downloadSingleFile('/download', 'router.cfg', { onProgress: vi.fn(), signal: controller.signal }),
+    ).rejects.toBe(TRANSFER_CANCELLED);
+
+    expect(bridge.finishDownload).not.toHaveBeenCalled();
+    expect(bridge.cancelDownload).toHaveBeenCalledWith('download-1');
+  });
+
+  it('stops with the reason when the disk refuses a chunk', async () => {
+    const { bridge } = desktop();
+    bridge.writeDownload.mockResolvedValue({ ok: false, message: 'ENOSPC: no space left on device, write' });
+    vi.stubGlobal('window', { muxusDesktop: bridge });
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('payload')));
+
+    await expect(downloadSingleFile('/download', 'big.iso', { onProgress: vi.fn() })).rejects.toThrow(
+      'Could not save big.iso: ENOSPC: no space left on device, write',
+    );
+
+    expect(bridge.finishDownload).not.toHaveBeenCalled();
+    expect(bridge.cancelDownload).toHaveBeenCalledWith('download-1');
+  });
+
+  it('fails when the file cannot take its name at the end', async () => {
+    const { bridge } = desktop();
+    bridge.finishDownload.mockResolvedValue({ ok: false, message: 'EPERM: operation not permitted, rename' });
+    vi.stubGlobal('window', { muxusDesktop: bridge });
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('payload')));
+
+    await expect(downloadSingleFile('/download', 'open.xlsx', { onProgress: vi.fn() })).rejects.toThrow(
+      'Could not save open.xlsx: EPERM: operation not permitted, rename',
+    );
+  });
+
+  it('sends a large chunk in slices', async () => {
+    const { bridge, chunks } = desktop();
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array(20 * 1024 * 1024));
+        controller.close();
+      },
+    });
+    vi.stubGlobal('window', { muxusDesktop: bridge });
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(body)));
+
+    await downloadSingleFile('/download', 'dump.bin', { onProgress: vi.fn() });
+
+    expect(chunks.map((chunk) => chunk.byteLength)).toEqual([8 * 1024 * 1024, 8 * 1024 * 1024, 4 * 1024 * 1024]);
+  });
+
+  it('writes what an interrupted download kept before the rest', async () => {
+    const { bridge, saved } = desktop();
+    const fetch = vi.fn(async () => new Response('world', { status: 206, headers: { etag: '"v1"' } }));
+    vi.stubGlobal('window', { muxusDesktop: bridge });
+    vi.stubGlobal('fetch', fetch);
+
+    await downloadSingleFile('/download', 'greeting.txt', {
+      onProgress: vi.fn(),
+      resume: { partial: { blob: new Blob(['hello ']), etag: '"v1"' }, onInterrupted: vi.fn() },
+    });
+
+    expect(saved()).toBe('hello world');
+    expect(bridge.finishDownload).toHaveBeenCalledOnce();
+  });
+
+  it('falls back to the page picker with an older desktop app', async () => {
+    const { folder, written } = memoryFolder();
+    const showSaveFilePicker = vi.fn(() => folder.getFileHandle('picked.bin', { create: true }));
+    vi.stubGlobal('window', { muxusDesktop: { platform: 'linux' }, showSaveFilePicker });
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('payload')));
+
+    expect(await downloadSingleFile('/download', 'test.bin', { onProgress: vi.fn() })).toBe(true);
+
+    expect(written.get('picked.bin')).toBe('payload');
   });
 });
 

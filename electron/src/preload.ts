@@ -255,6 +255,20 @@ contextBridge.exposeInMainWorld('muxusDesktop', {
   openLocalCopy(id: string, target: LocalOpenTarget): Promise<LocalOpenResult> {
     return ipcRenderer.invoke('muxus:local-open:finish', id, target);
   },
+  /** Ask where to save a download; resolves to its handle, or undefined when dismissed. */
+  pickDownloadFile(name: string): Promise<string | undefined> {
+    return ipcRenderer.invoke('muxus:download:pick', name);
+  },
+  writeDownload(id: string, chunk: Uint8Array): Promise<LocalOpenResult> {
+    return ipcRenderer.invoke('muxus:download:write', id, chunk);
+  },
+  /** Put the complete download in place under the picked name. */
+  finishDownload(id: string): Promise<LocalOpenResult> {
+    return ipcRenderer.invoke('muxus:download:finish', id);
+  },
+  cancelDownload(id: string): Promise<void> {
+    return ipcRenderer.invoke('muxus:download:cancel', id);
+  },
   /** Open a file of this computer where it is, with the chosen program. */
   openLocalFile(file: string, target: LocalOpenTarget): Promise<LocalOpenResult> {
     return ipcRenderer.invoke('muxus:local-open:file', file, target);

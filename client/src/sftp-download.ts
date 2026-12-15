@@ -9,6 +9,7 @@ import {
   type PartialDownload,
 } from './api/transfers.js';
 import { formatSize } from './components/TransferProgress.js';
+import { desktopSlices } from './local-open.js';
 import { joinRemotePath } from './sftp-upload.js';
 import { confirmAction } from './state/dialogs.js';
 import { TRANSFER_CANCELLED, type TransferProgressState } from './transfer-progress.js';
@@ -19,13 +20,51 @@ import { TRANSFER_CANCELLED, type TransferProgressState } from './transfer-progr
  * browser's downloads, and folders cannot be downloaded.
  */
 
+type DesktopBridge = NonNullable<Window['muxusDesktop']>;
+
+/** The desktop app's own save dialog, and the file it writes for the page. */
+type DownloadBridge = Required<
+  Pick<DesktopBridge, 'pickDownloadFile' | 'writeDownload' | 'finishDownload' | 'cancelDownload'>
+>;
+
+function downloadBridge(desktop = window.muxusDesktop): DownloadBridge | undefined {
+  if (
+    !desktop?.pickDownloadFile ||
+    !desktop.writeDownload ||
+    !desktop.finishDownload ||
+    !desktop.cancelDownload
+  ) {
+    return undefined;
+  }
+  return desktop as DownloadBridge;
+}
+
+/** The picked download `id` of the desktop app as the stream the bytes go to. */
+function desktopDownload(desktop: DownloadBridge, id: string, name: string): WritableStream<Uint8Array> {
+  const check = (result: { ok: true } | { ok: false; message: string }) => {
+    if (!result.ok) throw new Error(`Could not save ${name}: ${result.message}`);
+  };
+  return new WritableStream({
+    async write(chunk) {
+      for (const part of desktopSlices(chunk)) check(await desktop.writeDownload(id, part));
+    },
+    async close() {
+      check(await desktop.finishDownload(id));
+    },
+  });
+}
+
 type SaveFilePicker = (options: {
   id: string;
   suggestedName: string;
   startIn: 'downloads';
 }) => Promise<FileSystemFileHandle>;
 
-/** Call from the click, before fetching. A dismissed picker cancels the download. */
+/**
+ * The browser's save picker. Call from the click, before fetching. A dismissed
+ * picker cancels the download. Chromium creates the picked file, or empties one
+ * that exists, as soon as its dialog closes.
+ */
 async function pickDownloadFile(name: string): Promise<FileSystemFileHandle | null | undefined> {
   const pick = (window as Window & { showSaveFilePicker?: SaveFilePicker }).showSaveFilePicker;
   if (!pick) return undefined;
@@ -214,7 +253,11 @@ export function saveDownload(name: string, blob: Blob): void {
   setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
-/** A picked file is committed only when the stream closes successfully. */
+/**
+ * Stream into `file`, or hand the bytes to the browser's downloads. The bytes
+ * reach `file` only when the stream closes successfully; the file itself
+ * exists, empty, from the moment it was created or picked.
+ */
 async function saveRemoteFile(
   url: string,
   name: string,
@@ -227,11 +270,44 @@ async function saveRemoteFile(
   return blob.size;
 }
 
-/** A single Download asks where to write before the first byte is requested. */
+/** The empty file a save picker left for a download that then failed. */
+async function removeIfEmpty(file: FileSystemFileHandle): Promise<void> {
+  try {
+    if ((await file.getFile()).size > 0) return;
+    await (file as FileSystemFileHandle & { remove?: () => Promise<void> }).remove?.();
+  } catch {
+    // Already gone, or no longer ours to remove.
+  }
+}
+
+/**
+ * A single Download asks where to write before the first byte is requested;
+ * false when the question is dismissed. In the desktop app a file of the
+ * chosen name stays as it is until the download is complete. A browser's save
+ * picker has emptied it by then, so there a failed download only removes the
+ * empty file.
+ */
 export async function downloadSingleFile(url: string, name: string, options: DownloadOptions): Promise<boolean> {
+  const desktop = downloadBridge();
+  if (desktop) {
+    const id = await desktop.pickDownloadFile(name);
+    if (!id) return false;
+    try {
+      await downloadToStreamWithProgress(url, async () => desktopDownload(desktop, id, name), options);
+    } catch (error) {
+      await desktop.cancelDownload(id).catch(() => undefined);
+      throw error;
+    }
+    return true;
+  }
   const file = await pickDownloadFile(name);
   if (file === null) return false;
-  await saveRemoteFile(url, name, file, options);
+  try {
+    await saveRemoteFile(url, name, file, options);
+  } catch (error) {
+    if (file) await removeIfEmpty(file);
+    throw error;
+  }
   return true;
 }
 

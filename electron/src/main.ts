@@ -75,6 +75,7 @@ import {
 import {
   createLocalCopy,
   launchEnvironment,
+  localCopyFileName,
   LocalCopyWatcher,
   markAsDownloaded,
   purgeStaleLocalCopies,
@@ -83,6 +84,7 @@ import {
   type LocalCopy,
 } from './local-open.js';
 import { allowRestrictedFolders } from './file-system-access.js';
+import { PickedDownloads } from './download-file.js';
 import { ignoreClosedConsole } from './console-output.js';
 import { LinuxLinkHandlers, SystemLinkHandlers, withoutAppImagePaths } from './link-handlers.js';
 import { importLoginShellEnvironment } from './login-shell-environment.js';
@@ -128,12 +130,13 @@ importLoginShellEnvironment(undefined, undefined, undefined, (err) =>
 // Keep the native Wayland app_id (and the X11 fallback's WM_CLASS) aligned
 // with the installed desktop file. Electron selects Wayland automatically
 // when the session supports it; no display-backend flag is needed.
-if (process.platform === 'linux') {
-  app.setDesktopName('muxus.desktop');
-  // On X11 the native save dialog can completely cover a small file
-  // browser. Chromium then hides the page and cancels its own picker.
-  if (process.env.XDG_SESSION_TYPE === 'x11') app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
-}
+if (process.platform === 'linux') app.setDesktopName('muxus.desktop');
+
+// Chromium cancels a file or folder picker of the page as soon as the page
+// counts as covered, and the picker's own dialog can cover a small window
+// completely. Windows, X11 and macOS all report covered windows, so no
+// platform backgrounds them.
+app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 
 // The installer's shortcut ID, so windows and the jump list share its taskbar button.
 // Store packages keep the package's identity and get no jump list.
@@ -1560,6 +1563,66 @@ ipcMain.handle(
     }
   },
 );
+
+// A single Download: the path comes from the native save dialog and the bytes
+// arrive in chunks. The page's own save picker would empty the chosen file as
+// soon as its dialog closes, before the host has sent anything.
+const pickedDownloads = new PickedDownloads();
+const downloadOwners = new Set<number>();
+let lastDownloadFolder: string | undefined;
+app.on('will-quit', () => pickedDownloads.removePartialsSync());
+
+function downloadFailure(err: unknown): LocalOpenResult {
+  return { ok: false, message: err instanceof Error ? err.message : String(err) };
+}
+
+/** Ask where a download goes; resolves to its handle, or undefined when the dialog is dismissed. */
+ipcMain.handle('muxus:download:pick', async (event, name: unknown): Promise<string | undefined> => {
+  const win = senderWindow(event);
+  if (!win || typeof name !== 'string' || !name || name.length > MAX_REMOTE_FILE_NAME_LENGTH) return undefined;
+  const result = await dialog.showSaveDialog(win, {
+    defaultPath: path.join(lastDownloadFolder ?? app.getPath('downloads'), localCopyFileName(name)),
+    properties: ['createDirectory', 'showOverwriteConfirmation'],
+  });
+  if (result.canceled || !result.filePath || event.sender.isDestroyed()) return undefined;
+  lastDownloadFolder = path.dirname(result.filePath);
+  const owner = event.sender.id;
+  if (!downloadOwners.has(owner)) {
+    downloadOwners.add(owner);
+    event.sender.once('destroyed', () => {
+      downloadOwners.delete(owner);
+      void pickedDownloads.cancelAll(owner);
+    });
+  }
+  return pickedDownloads.add(result.filePath, owner);
+});
+
+ipcMain.handle('muxus:download:write', async (event, id: unknown, chunk: unknown): Promise<LocalOpenResult> => {
+  if (!(chunk instanceof Uint8Array) || chunk.byteLength > LOCAL_COPY_CHUNK_MAX_BYTES) {
+    return { ok: false, message: 'The download sent data that cannot be saved.' };
+  }
+  try {
+    await pickedDownloads.write(id, event.sender.id, chunk);
+    return { ok: true };
+  } catch (err) {
+    return downloadFailure(err);
+  }
+});
+
+/** Every byte has arrived: the file takes its picked name. */
+ipcMain.handle('muxus:download:finish', async (event, id: unknown): Promise<LocalOpenResult> => {
+  try {
+    await markAsDownloaded(await pickedDownloads.finish(id, event.sender.id));
+    return { ok: true };
+  } catch (err) {
+    mainLog('warn', 'could not save a download', err);
+    return downloadFailure(err);
+  }
+});
+
+ipcMain.handle('muxus:download:cancel', async (event, id: unknown): Promise<void> => {
+  await pickedDownloads.cancel(id, event.sender.id);
+});
 
 /**
  * A file of this computer, opened where it is: a local session's files need

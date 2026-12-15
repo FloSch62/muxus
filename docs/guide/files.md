@@ -250,6 +250,12 @@ Muxus uploads to a temporary file ending in `.upload` in the destination
 directory. Once complete, it renames the file, using atomic `posix-rename` when
 available. An interrupted upload leaves the destination intact.
 
+The desktop app downloads a single file to a temporary file ending in `.part`
+next to the name you chose. Once complete, it renames the file. A download that
+fails or is cancelled leaves a file you chose to replace intact. When running
+from source in a Chromium browser, the browser empties that file as soon as the
+save dialog closes.
+
 | After a connection drops | How to resume |
 | --- | --- |
 | Upload | Upload the same local file to the same folder again. Files of at least 1 MiB can resume. |

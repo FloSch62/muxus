@@ -19,6 +19,16 @@ export type OpenWithChooser =
 // Electron IPC messages have a size ceiling; large files cross in slices.
 const LOCAL_COPY_CHUNK_BYTES = 8 * 1024 * 1024;
 
+/** `chunk` in pieces small enough to send to the desktop app. */
+export function* desktopSlices(chunk: Uint8Array): Generator<Uint8Array> {
+  for (let offset = 0; offset < chunk.byteLength; offset += LOCAL_COPY_CHUNK_BYTES) {
+    // IPC can serialize the entire backing buffer of a subarray.
+    yield chunk.buffer.byteLength > LOCAL_COPY_CHUNK_BYTES
+      ? chunk.slice(offset, offset + LOCAL_COPY_CHUNK_BYTES)
+      : chunk;
+  }
+}
+
 function localCopyBridge(desktop = window.muxusDesktop): LocalCopyBridge | undefined {
   if (
     !desktop?.beginLocalCopy ||
@@ -84,11 +94,7 @@ export async function openDownloadedFile(
   const id = await bridge.beginLocalCopy(name);
   if (!id) throw new Error(`Could not create a local copy of ${name}.`);
   const write = async (chunk: Uint8Array) => {
-    for (let offset = 0; offset < chunk.byteLength; offset += LOCAL_COPY_CHUNK_BYTES) {
-      // IPC can serialize the entire backing buffer of a subarray.
-      const part = chunk.buffer.byteLength > LOCAL_COPY_CHUNK_BYTES
-        ? chunk.slice(offset, offset + LOCAL_COPY_CHUNK_BYTES)
-        : chunk;
+    for (const part of desktopSlices(chunk)) {
       if (!(await bridge.writeLocalCopy(id, part))) {
         throw new Error(`Could not write the local copy of ${name}.`);
       }
