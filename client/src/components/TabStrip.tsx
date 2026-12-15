@@ -110,12 +110,11 @@ import { editableManagedHostForProfile } from '../managed-hosts.js';
 import { useUiStore } from '../state/ui.js';
 import { loadHostEditorDialog } from '../lazy-features.js';
 import { useSessionHostIcon } from './host-icon.js';
-import { SessionTabGroup, GroupActions, TileDropHint, TileMap, tabPlacementItems } from './GroupControls.js';
-import { paneIcon, toolIcons, viewTabIcon } from './pane-icons.js';
-import { groupKey, groupsInStrip, keptSession, tabsInStrip, type TabLabel } from '../state/tab-groups.js';
+import { SessionTabGroup, GroupActions, TabMark, TileDropHint, tabPlacementItems } from './GroupControls.js';
+import { viewTabIcon } from './pane-icons.js';
+import { groupKey, groupsInStrip, tabsInStrip, type TabLabel } from '../state/tab-groups.js';
 import { canReopen, closeButtonLabel, disconnectsOnClose, groupName, memberName } from '../pane-actions.js';
 import { environmentTabIcon } from './host-kind-icon.js';
-import { EnvironmentLogo } from './environments/environment-icons.js';
 import { LocalShellIcon } from './LocalShellIcon.js';
 import { TabPasteProgress } from './PasteProgress.js';
 import { ProgramStatusBadge } from './ProgramStatusBadge.js';
@@ -223,7 +222,7 @@ export function TabStrip({
   const flat = !!groups && !showGroups;
   const stripMode = headers ? 'grouped' : flat ? 'flat' : 'independent';
   const tabWidth = {
-    // Share the row evenly while leaving room for a layout diagram and title.
+    // Share the row evenly while leaving room for an icon and a title.
     flat: { flex: '0 1 176px', minWidth: 'clamp(96px, var(--tab-room, 100cqw), 128px)' },
     // Leave half the visible space for the sticky group header.
     grouped: { flex: '0 0 auto', minWidth: 76, maxWidth: 'clamp(76px, var(--tab-room, 100cqw) / 2, 190px)' },
@@ -767,7 +766,6 @@ export function TabStrip({
         const color = tab.color === groupColor ? undefined : tab.color;
         const title = headers ? memberName(tab) : flat ? tabTitleHint(tab) : tabTitle(tab);
         const mark = labels.get(tab.id)!;
-        const kept = !headers && !tab.tool && keptSession(tab.profile);
         const active = tab.id === activeId;
         const tabNumber = mark.number;
         const partners = mark.tile?.members.filter((id) => id !== tab.id).map((id) => {
@@ -779,16 +777,6 @@ export function TabStrip({
         const related = partners && `Tiled with ${partners.join(', ')}`;
         const hint = [tabTitleHint(tab), related ?? (flat || headers ? 'Standalone tab' : '')].filter(Boolean).join('\n');
         const hasUnreadOutput = unreadOutputIds.has(tab.id);
-        // In a group the label names the host, so a tab shows what its pane holds.
-        const TabIcon =
-          tab.profile === null
-            ? viewTabIcon(tab.view)
-            : headers
-              ? paneIcon(tab.profile, tab.tool)
-              : tab.tool
-                ? toolIcons[tab.tool]
-                : (environmentTabIcon(tab.profile) ??
-                  (tab.profile.kind === 'local' ? TerminalIcon : sessionHostIcon(tab.profile)));
         const closeLabel = closeButtonLabel(tab, closeAction, allTabs);
         const gone = tab.status === 'closed';
         const trouble = troubleDot[tab.status];
@@ -899,16 +887,12 @@ export function TabStrip({
                 sx={{
                   position: 'relative',
                   display: 'flex',
-                  width: mark.tile ? 21 : 18,
+                  width: 18,
                   flexShrink: 0,
                   color: color && !gone ? 'var(--tab-ink)' : 'inherit',
                 }}
               >
-                {mark.tile ? (
-                  <Box component="span" className="muxus-tab-icon">
-                    <TileMap label={mark} id={tab.id} />
-                  </Box>
-                ) : tab.status === 'connecting' ? (
+                {tab.status === 'connecting' ? (
                   <CircularProgress
                     className="muxus-tab-icon"
                     aria-hidden
@@ -917,18 +901,8 @@ export function TabStrip({
                     color="inherit"
                     sx={{ m: '2px', flexShrink: 0 }}
                   />
-                ) : kept ? (
-                  <Box component="span" className="muxus-tab-icon">
-                    <EnvironmentLogo kind={kept.kind} size={16} />
-                  </Box>
                 ) : (
-                  // A WSL tab shows its distribution's own icon, as Windows Terminal does.
-                  <LocalShellIcon
-                    launch={tab.profile?.kind === 'local' ? tab.profile : {}}
-                    size={16}
-                    className="muxus-tab-icon"
-                    fallback={<TabIcon className="muxus-tab-icon" sx={{ fontSize: 16 }} />}
-                  />
+                  <TabMark tab={tab} grouped={!!headers} hostIcon={sessionHostIcon} className="muxus-tab-icon" />
                 )}
                 <Box component="span" className="muxus-tab-number" aria-hidden>
                   {tabNumber}
@@ -951,9 +925,6 @@ export function TabStrip({
                 ) : null}
               </Box>
             </Tooltip>
-            {mark.tile && tab.status === 'connecting' ? (
-              <CircularProgress aria-hidden size={12} thickness={6} color="inherit" sx={{ flexShrink: 0 }} />
-            ) : mark.tile && kept && <EnvironmentLogo kind={kept.kind} size={15} />}
             <Tooltip
               title={draggingId ? '' : <Box sx={{ whiteSpace: 'pre-line' }}>{hint}</Box>}
               disableInteractive
