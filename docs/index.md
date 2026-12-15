@@ -32,36 +32,44 @@ SSH, SFTP, Telnet, serial, RDP and VNC in a tiling terminal interface.
          src="assets/screenshots/tour.mp4" poster="assets/screenshots/tour-dark-poster.png"></video>
 </section>
 
-<div class="muxus-topics" markdown>
+<nav class="muxus-topics" aria-label="Featured guides" markdown>
+<section markdown>
 
-## Connect
+## :lucide-plug: Connect { #connect }
 
-- [Open an SSH session](quickstart.md)
-- [Set up Telnet or serial](guide/telnet-serial.md)
-- [Use RDP or VNC](guide/remote-desktop.md)
-- [Configure NETCONF or gNMI](guide/netconf-gnmi.md)
+- [:lucide-terminal: Open an SSH session](quickstart.md)
+- [:lucide-cable: Set up Telnet or serial](guide/telnet-serial.md)
+- [:lucide-monitor: Use RDP or VNC](guide/remote-desktop.md)
+- [:lucide-network: Configure NETCONF or gNMI](guide/netconf-gnmi.md)
+- [:lucide-globe: Open a site through SSH](guide/web-pages.md)
 
-## Work with a host
+</section>
+<section markdown>
 
-- [Copy files over SFTP](guide/files.md)
-- [Edit a remote file](guide/editor.md)
-- [Forward a port](guide/tunnels.md)
-- [Show images in the terminal](guide/graphics.md)
+## :lucide-server: Work with hosts { #work-with-a-host }
 
-## Manage sessions
+- [:lucide-folder-tree: Copy files over SFTP](guide/files.md)
+- [:lucide-file-pen: Edit a remote file](guide/editor.md)
+- [:lucide-arrow-left-right: Forward a port](guide/tunnels.md)
+- [:lucide-image: Show images in the terminal](guide/graphics.md)
+- [:lucide-zap: Run commands across hosts](guide/commands.md#multi-execution)
 
-- [Split and arrange panes](guide/tabs-and-panes.md)
-- [Save a workspace](guide/workspaces.md)
-- [Run a command on several hosts](guide/commands.md#multi-execution)
-- [Look up a keyboard shortcut](reference/keyboard-shortcuts.md)
+</section>
+<section markdown>
 
-</div>
+## :lucide-panels-top-left: Manage sessions { #manage-sessions }
 
-[All guides :octicons-arrow-right-24:](guide/index.md)
+- [:lucide-columns-3: Split and arrange panes](guide/tabs-and-panes.md)
+- [:lucide-layout-dashboard: Save a workspace](guide/workspaces.md)
+- [:lucide-square-terminal: Keep a shell running with Rex](guide/rex.md)
+- [:lucide-square-split-horizontal: Attach to a tmux session](guide/tmux.md)
+- [:lucide-keyboard: Look up a keyboard shortcut](reference/keyboard-shortcuts.md)
 
----
+</section>
+</nav>
 
-<nav class="muxus-links" aria-label="About and support" markdown="span">
+<nav class="muxus-links" aria-label="Guides, about and support" markdown="span">
+  [All guides :lucide-arrow-right:](guide/index.md){ .muxus-all-guides }
   [:material-web: Built by FloSch](about.md)
   [:fontawesome-brands-github: View on GitHub](https://github.com/FloSch62/muxus)
   [:simple-buymeacoffee: Buy me a coffee](https://www.buymeacoffee.com/FloSch62)
