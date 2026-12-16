@@ -49,10 +49,9 @@ export function withRexAppCli(
   exists: (file: string) => boolean = existsSync,
 ): Record<string, string | undefined> {
   if (platform !== 'darwin') return env;
-  const dir = path.join(home, REX_APP_CLI_DIR);
-  const entries = (env.PATH ?? '').split(':').filter(Boolean);
-  if (entries.includes(dir) || !exists(path.join(dir, 'rex'))) return env;
-  return { ...env, PATH: [...entries, dir].join(':') };
+  const dir = path.posix.join(home, REX_APP_CLI_DIR);
+  if (env.PATH?.split(':').includes(dir) || !exists(path.posix.join(dir, 'rex'))) return env;
+  return { ...env, PATH: env.PATH === undefined ? dir : `${env.PATH}:${dir}` };
 }
 
 export function spawnLocalPty(profile: LocalProfile, cols: number, rows: number): LocalPty {

@@ -42,6 +42,8 @@ describe('local shell profiles', () => {
     const dir = '/Users/alice/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS';
     const installed = (file: string) => file === `${dir}/rex`;
     expect(withRexAppCli({ PATH: '/usr/bin:/bin' }, 'darwin', '/Users/alice', installed).PATH).toBe(`/usr/bin:/bin:${dir}`);
+    expect(withRexAppCli({ PATH: ':/bin::/usr/bin:' }, 'darwin', '/Users/alice', installed).PATH).toBe(`:/bin::/usr/bin::${dir}`);
+    expect(withRexAppCli({}, 'darwin', '/Users/alice', installed).PATH).toBe(dir);
     expect(withRexAppCli({ PATH: `/bin:${dir}` }, 'darwin', '/Users/alice', installed).PATH).toBe(`/bin:${dir}`);
     expect(withRexAppCli({ PATH: '/bin' }, 'darwin', '/Users/alice', () => false).PATH).toBe('/bin');
     expect(withRexAppCli({ PATH: '/bin' }, 'linux', '/Users/alice', installed).PATH).toBe('/bin');

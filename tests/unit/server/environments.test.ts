@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { SshProfile } from '@muxus/shared';
 import { buildApp } from '../../../server/src/app.js';
@@ -89,14 +89,16 @@ describe('probe script', () => {
     ).toBe('authentication unavailable: no polkit agent available');
   });
 
-  it.skipIf(process.platform === 'win32')('finds the rex the macOS app keeps in its support folder', () => {
+  it.skipIf(process.platform === 'win32')('finds a CLI in the macOS Rex app support folder', () => {
     const home = mkdtempSync(join(tmpdir(), 'muxus-rex-home-'));
     try {
       const dir = join(home, REX_APP_CLI_DIR);
       mkdirSync(dir, { recursive: true });
-      writeFileSync(join(dir, 'rex'), '#!/bin/sh\necho "rex $*"\n', { mode: 0o755 });
+      // The probe searches system directories first, where a real rex may be installed.
+      const tool = basename(home);
+      writeFileSync(join(dir, tool), '#!/bin/sh\necho "rex $*"\n', { mode: 0o755 });
       const output = execFileSync('sh', ['-s'], {
-        input: probeScript([{ id: 'r', argv: ['rex', 'server', 'status'] }]),
+        input: probeScript([{ id: 'r', argv: [tool, 'server', 'status'] }]),
         env: { HOME: home, PATH: '/usr/bin:/bin' },
         encoding: 'utf8',
       });
