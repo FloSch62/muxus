@@ -14,7 +14,9 @@ import {
 import { hostSessionTabs } from '../../../client/src/host-sessions.js';
 import { newKeptSession } from '../../../client/src/rex-sessions.js';
 import type { RexHostRecord } from '../../../client/src/state/rex-hosts.js';
-import { openLocalTerminal, requestCloseTabTerminal, requestCloseTabs } from '../../../client/src/session-actions.js';
+import {
+  openLocalTerminal, requestCloseTabTerminal, requestCloseTabs, splitBeside, splitCopiesSession, splitTabPane,
+} from '../../../client/src/session-actions.js';
 import { useDialogStore } from '../../../client/src/state/dialogs.js';
 import { usePrefsStore } from '../../../client/src/state/prefs.js';
 
@@ -705,6 +707,89 @@ describe('one pane per tab', () => {
     expect(visible()).toEqual([b]);
     state().showBeside(a, 'down');
     expect(visible()).toEqual([b, a]);
+  });
+});
+
+describe('splitting a tab with the mouse', () => {
+  const serial = connections[5]![0];
+  const settle = () => new Promise((resolve) => setTimeout(resolve));
+  const tab = (id: string) => state().tabs.find((item) => item.id === id)!;
+
+  beforeEach(() => usePrefsStore.setState({ splitInheritsSession: true }));
+  afterEach(() => usePrefsStore.setState({ splitInheritsSession: true }));
+
+  it('opens the session again on the side asked for, with nothing to answer', async () => {
+    const shell = state().openPane(host('a'));
+    state().update(shell, { color: '#ef5350' });
+    splitBeside(tab(shell), 'right');
+    await settle();
+    const right = state().activeId!;
+    expect(tab(right)).toMatchObject({ profile: ssh('a'), color: '#ef5350' });
+    expect(tab(right).tool).toBeUndefined();
+    expect(visible()).toEqual([shell, right]);
+    expect(state().root).toMatchObject({ type: 'split', direction: 'horizontal' });
+
+    splitBeside(tab(right), 'down');
+    await settle();
+    const below = state().activeId!;
+    expect(visible()).toEqual([shell, right, below]);
+    expect(branch(state().root, 1)).toMatchObject({ type: 'split', direction: 'vertical' });
+    expect(state().tabs.every((item) => !item.tool)).toBe(true);
+  });
+
+  it('splits the tab whose menu asked, not the one that has the keyboard', async () => {
+    const left = state().openPane(host('a'));
+    const right = state().openPane(host('b'), undefined, { source: left, direction: 'right' });
+    expect(state().activeId).toBe(right);
+    expect(splitTabPane(left, 'down')).toBe(true);
+    await settle();
+    const below = state().activeId!;
+    expect(tab(below)).toMatchObject({ profile: ssh('a') });
+    expect(visible()).toEqual([left, below, right]);
+    expect(splitTabPane('gone', 'right')).toBe(false);
+  });
+
+  it('asks what to show where there is no session to open again', async () => {
+    const shell = state().openPane(host('a'));
+    expect(splitCopiesSession(tab(shell), true)).toBe(true);
+    expect(splitCopiesSession(tab(shell), false)).toBe(false);
+    expect(splitCopiesSession(undefined, true)).toBe(false);
+
+    const files = state().openPane(host('a'), 'files', { source: shell, direction: 'right' });
+    expect(splitCopiesSession(tab(files), true)).toBe(false);
+    splitBeside(tab(files), 'down');
+    await settle();
+    const asking = state().activeId!;
+    expect(tab(asking)).toMatchObject({ tool: 'new', newPane: { source: files, direction: 'down' } });
+    state().close(asking);
+
+    const console_ = state().openPane({ profile: serial, title: 'Console' });
+    expect(splitCopiesSession(tab(console_), true)).toBe(false);
+    splitBeside(tab(console_), 'right');
+    await settle();
+    expect(tab(state().activeId!)).toMatchObject({ tool: 'new' });
+  });
+
+  it('asks every time once new splits no longer continue the session', async () => {
+    usePrefsStore.setState({ splitInheritsSession: false });
+    const shell = state().openPane(host('a'));
+    splitTabPane(shell, 'right');
+    await settle();
+    expect(state().tabs).toHaveLength(2);
+    expect(tab(state().activeId!)).toMatchObject({ tool: 'new', newPane: { source: shell, direction: 'right' } });
+  });
+
+  it('splits around the tab in a pane that has a strip of its own', () => {
+    state().setGrouped(false);
+    const first = state().open(ssh('a'), 'a');
+    const second = state().open(ssh('b'), 'b');
+    expect(state().activeId).toBe(second);
+    expect(splitTabPane(first, 'right')).toBe(true);
+    expect(state().root).toMatchObject({ type: 'split', direction: 'horizontal' });
+    const added = state().tabs.at(-1)!;
+    expect(added).toMatchObject({ profile: ssh('a'), paneId: state().activePaneId });
+    expect(added.paneId).not.toBe(tab(first).paneId);
+    state().setGrouped(true);
   });
 });
 

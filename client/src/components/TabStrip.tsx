@@ -488,7 +488,9 @@ export function TabStrip({
     (tab) => tab.paneId === menuTab.paneId && tab.id !== menuTab.id,
   );
   // With one strip, a tab's menu says what its pane can do. Each strip of its own moves tabs between panes instead.
-  const menuPlacementItems = groups && menuTab ? tabPlacementItems(menuTab, () => setMenu(null)) : [];
+  const menuPlacementItems = groups && menuTab
+    ? tabPlacementItems(menuTab, () => setMenu(null), { right: splitRightChord, down: splitDownChord })
+    : [];
   // Offered only where it differs from plain Reconnect: a live session has no
   // other way to replace its connection, and a closed SSH tab would otherwise
   // multiplex back onto the possibly dead shared transport.

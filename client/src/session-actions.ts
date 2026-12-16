@@ -500,6 +500,35 @@ export function duplicateTab(tabId: string): boolean {
   return true;
 }
 
+/** Whether a split of this tab opens its session again, with nothing to ask. */
+export function splitCopiesSession(tab: TerminalTab | undefined, inherits: boolean): boolean {
+  return inherits && !!tab?.profile && !tab.tool && canReopen(tab.profile);
+}
+
+/**
+ * A pane beside a tab of the single strip, on the side asked for: its session
+ * again where that can be copied, else the pane that asks what it should show.
+ */
+export function splitBeside(source: TerminalTab | undefined, direction: PaneDirection): void {
+  if (source && splitCopiesSession(source, usePrefsStore.getState().splitInheritsSession)) {
+    void splitSession(source, direction);
+  } else choosePane({ source: source?.id, direction });
+}
+
+/** Split the pane a tab is shown in, from a menu of the tab or of what it shows. */
+export function splitTabPane(tabId: string, direction: PaneDirection): boolean {
+  const state = useTabsStore.getState();
+  const tab = state.tabs.find((item) => item.id === tabId);
+  if (!tab) return false;
+  if (state.groups) {
+    splitBeside(tab, direction);
+    return true;
+  }
+  // A pane with a strip of its own splits around the tab it shows.
+  state.activate(tab.id);
+  return splitActivePane(direction);
+}
+
 /**
  * Split the focused pane and, unless the user opted out, carry the current
  * session into it — the tmux reflex of "same box, one more pane". Panes with
@@ -510,9 +539,7 @@ export function splitActivePane(direction: PaneDirection): boolean {
   const source = state.tabs.find((tab) => tab.id === state.activeId);
   const paneId = state.activePaneId;
   if (state.groups) {
-    if (source?.profile && !source.tool && canReopen(source.profile) && usePrefsStore.getState().splitInheritsSession) {
-      void splitSession(source, direction);
-    } else choosePane({ source: source?.id, direction });
+    splitBeside(source, direction);
     return true;
   }
   if (!state.split(paneId, direction)) return false;

@@ -10,11 +10,11 @@ Split the window to watch a log while you work in another shell.
 
 | I want to | How |
 | --- | --- |
-| Open a second shell on this host | ++ctrl+shift+right++ (++cmd+shift+right++ on macOS) |
-| Browse files beside a shell | **Add pane to the right → SFTP** |
+| Open a second shell on this host | **Split right** at the end of the tab strip, or ++ctrl+shift+right++ (++cmd+shift+right++ on macOS) |
+| Browse files beside a shell | Right-click the tab → **Add pane to the right → SFTP** |
 | Put two open hosts side by side | Drag one tab onto the side of the other's pane |
 | Go back to one host | Right-click its tab and choose **Show alone** |
-| Connect to a different host beside this one | **Add pane to the right → Hosts**, then choose the host |
+| Connect to a different host beside this one | Right-click the tab → **Add pane to the right → Hosts**, then choose the host |
 | Focus one pane temporarily | ++ctrl+shift+z++ to zoom, again to restore |
 | Keep just this split | **Layout → Save split as workspace…** |
 
@@ -113,7 +113,12 @@ the two views keeps your panes in place.
 
 ## Splitting
 
-Use ++ctrl+shift++ and an arrow key to split in that direction.
+Click **Split right** or **Split down** at the end of the tab strip to split the
+focused pane. Right-click a tab for the same two actions on that tab. They are
+also in the terminal's own menu if right-click is set to
+[show the context menu](settings.md#input-clipboard).
+
+With the keyboard, use ++ctrl+shift++ and an arrow key to split in that direction.
 On Windows and Linux, ++alt+shift+equal++ splits right and ++alt+shift+minus++ splits down.
 
 | Active session | What opens by default |
@@ -124,12 +129,16 @@ On Windows and Linux, ++alt+shift+equal++ splits right and ++alt+shift+minus++ s
 | Rex or tmux | Another terminal in the session |
 
 To choose every time, turn off **New splits continue the current session** in
-[Settings → Tabs & panes](settings.md#tabs-panes).
+[Settings → Tabs & panes](settings.md#tabs-panes). The buttons then read
+**Add pane to the right** and **Add pane below**, as they do for a pane with no
+session to continue, such as a file browser.
 
 ## Arranging panes
 
-**Add pane to the right** and **Add pane below** let you pick a tool on the
-current host, a different host or a running session. Press ++esc++ to cancel.
+Right-click a tab and choose **Add pane to the right** or **Add pane below** to
+pick a tool on the current host, a different host or a running session. With
+several panes on screen, **+** on a pane's heading adds one beside that pane.
+Press ++esc++ to cancel.
 Tools opened from Rex or tmux belong to the host's group.
 
 With two or more panes, open **Layout** to preview arrangements.
