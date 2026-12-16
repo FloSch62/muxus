@@ -46,7 +46,7 @@ describe('app routes', () => {
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual({
       available: true,
-      currentVersion: '0.17.0',
+      currentVersion: '0.17.1',
       latestVersion: '0.18.0',
       releaseName: 'Muxus 0.17',
       releaseUrl: 'https://github.com/FloSch62/muxus/releases/tag/v0.18.0',
@@ -56,7 +56,7 @@ describe('app routes', () => {
       /^https:\/\/muxus\.app\/latest\.json\?t=\d+$/,
     );
     expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({
-      headers: { Accept: 'application/json', 'User-Agent': 'Muxus/0.17.0' },
+      headers: { Accept: 'application/json', 'User-Agent': 'Muxus/0.17.1' },
     });
   });
 
@@ -83,7 +83,7 @@ describe('app routes', () => {
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual({
       available: false,
-      currentVersion: '0.17.0',
+      currentVersion: '0.17.1',
       latestVersion: '0.18.0',
       reason: 'missing-release-url',
     });
