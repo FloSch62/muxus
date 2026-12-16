@@ -1,5 +1,5 @@
 import { createHash, generateKeyPairSync } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { SavedHostProfile } from '@muxus/shared';
 import {
   blankDesktopDraft,
@@ -15,10 +15,28 @@ import {
   rdpLogon,
 } from '../../../client/src/remote-desktop/rdp-client.js';
 import { scancodeForCode } from '../../../client/src/remote-desktop/scancodes.js';
-import { describeVncFailure, vncServerKey } from '../../../client/src/remote-desktop/vnc-client.js';
+import { describeVncFailure, VncConnection, vncServerKey } from '../../../client/src/remote-desktop/vnc-client.js';
 import { savedHostAddress } from '../../../client/src/saved-hosts.js';
 import { managedHostCopyCommand } from '../../../client/src/managed-hosts.js';
 import { decodeAppWindowLaunch, encodeAppWindowLaunch } from '../../../client/src/window-management.js';
+
+/** noVNC needs a browser; this stands in with the events and calls a test drives. */
+const { FakeRfb } = vi.hoisted(() => {
+  class FakeRfb extends EventTarget {
+    static last: FakeRfb | undefined;
+    readonly sent: unknown[] = [];
+    constructor() {
+      super();
+      FakeRfb.last = this;
+    }
+    sendCredentials(credentials: unknown): void {
+      this.sent.push(credentials);
+    }
+    disconnect(): void {}
+  }
+  return { FakeRfb };
+});
+vi.mock('../../../client/node_modules/@novnc/novnc', () => ({ default: FakeRfb }));
 
 const metadata = { profileId: 'x', connectCount: 0 };
 
@@ -168,6 +186,41 @@ describe('VNC failures', () => {
       describeVncFailure('Failed when connecting: Connection closed (code: 1011, reason: The host name could not be resolved.)'),
     ).toBe('The host name could not be resolved.');
     expect(describeVncFailure(undefined)).toBeUndefined();
+  });
+});
+
+describe('VNC credentials', () => {
+  it('are asked for once, however often noVNC repeats the request', async () => {
+    const asked: string[][] = [];
+    const connection = await VncConnection.open({
+      target: {} as HTMLElement,
+      url: 'ws://127.0.0.1/ws/desktop/vnc',
+      protocols: [],
+      viewOnly: false,
+      resizeRemote: false,
+      shareClipboard: true,
+      onConnect: () => undefined,
+      onCredentialsRequired: (types) => asked.push(types),
+      onServerKey: async () => true,
+      onDisconnect: () => undefined,
+      onRemoteClipboard: () => undefined,
+    });
+    const rfb = FakeRfb.last!;
+    const ask = () =>
+      rfb.dispatchEvent(new CustomEvent('credentialsrequired', { detail: { types: ['username', 'password'] } }));
+
+    // Apple's login (macOS Screen Sharing): once when the method is chosen,
+    // and again when the server's key arrives while the prompt is still open.
+    ask();
+    ask();
+    expect(asked).toEqual([['username', 'password']]);
+
+    connection.sendCredentials({ username: 'ci', password: 'secret' });
+    expect(rfb.sent).toEqual([{ username: 'ci', password: 'secret' }]);
+
+    // A request after the answer is a new question.
+    ask();
+    expect(asked).toHaveLength(2);
   });
 });
 
