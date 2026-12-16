@@ -15,7 +15,7 @@ import { RowEndNote, RowEndNotes, rowNoteTextSx } from './session-row-parts.js';
 const AGO_TICK_MS = 30_000;
 
 /** When something was read, kept current while it is on screen. */
-function useReadAgo(at: number): string {
+export function useReadAgo(at: number): string {
   const [, setTick] = useState(0);
   useEffect(() => {
     const timer = setInterval(() => setTick((value) => value + 1), AGO_TICK_MS);

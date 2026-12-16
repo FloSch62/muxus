@@ -1,4 +1,4 @@
-import { memo, type DragEvent } from 'react';
+import { memo, useId, type DragEvent } from 'react';
 import Box from '@mui/material/Box';
 import IconButton from '@mui/material/IconButton';
 import ListItemButton from '@mui/material/ListItemButton';
@@ -30,8 +30,10 @@ import type { HostActivation } from './row-clicks.js';
 import {
   RowAction,
   RowChevron,
+  RowFillingDetail,
   revealRowActionsSx,
   rowDetailSx,
+  rowNoteTextSx,
 } from './session-row-parts.js';
 import {
   TREE_BASE_INSET,
@@ -81,9 +83,8 @@ export interface HostRowProps {
 }
 
 /**
- * One line per host. The address, jump chain, key and forwards are reference
- * material you read rather than act on, so they all live in the hover card and
- * the row spends its width on the name.
+ * One line per host. An expanded SSH host shows its address in the space
+ * left by the name. The hover card holds the full connection details.
  *
  * Memoized, and every callback takes the row or host it acts on, so the tree
  * can pass the same functions to every row and an unrelated update (a tab
@@ -130,7 +131,8 @@ export const HostRow = memo(function HostRow({
   const stopped = host.kind === 'wsl' && !distribution?.running;
   const wslState = distribution && wslStateLabel(distribution);
   const details = wslState ? [wslState] : hostDetailLines(host, savedData?.profiles);
-  const connected = host.kind === 'wsl' ? (stopped ? 0 : 1) : (live?.connected ?? 0);
+  const connected = host.kind === 'wsl' ? 0 : (live?.connected ?? 0);
+  const connectedId = useId();
   const connecting = host.kind === 'wsl' ? 0 : (live?.connecting ?? 0);
   // What a stopped distribution kept is gone: only one that runs says something of its servers.
   const rex = stopped ? undefined : sessions?.rex;
@@ -139,6 +141,8 @@ export const HostRow = memo(function HostRow({
   const openTabs = sessions?.tabIds.length ?? 0;
   // Where the row has nothing else to say there: why its sessions are not read, and how old they are.
   const notedRex = !detail && rexListingStale(rex) ? rex : undefined;
+  const showAddress =
+    row.expanded && !notedRex && title !== address && (host.kind === 'ssh' || (host.kind === 'profile' && host.entry.kind === 'ssh'));
   const folderPath = folderSegments(host.entry.metadata?.group);
   const hoverCard = (
     <Stack spacing={0.25} sx={{ py: 0.25 }}>
@@ -173,6 +177,7 @@ export const HostRow = memo(function HostRow({
         ref={registerRef}
         data-node-key={row.key}
         aria-label={title}
+        aria-describedby={connected > 0 ? connectedId : undefined}
         aria-level={row.level}
         aria-setsize={row.setSize}
         aria-posinset={row.posInSet}
@@ -280,8 +285,10 @@ export const HostRow = memo(function HostRow({
           }}
         >
           <Icon sx={{ fontSize: 16, color: color ?? 'text.secondary' }} />
-          {connected + connecting > 0 && (
+          {connected > 0 ? <span id={connectedId} hidden>Connected</span> : null}
+          {(connected > 0 || distribution?.running) && (
             <Box
+              aria-hidden
               sx={{
                 position: 'absolute',
                 right: -3,
@@ -289,12 +296,8 @@ export const HostRow = memo(function HostRow({
                 width: 7,
                 height: 7,
                 borderRadius: '50%',
-                bgcolor: connected > 0 ? 'success.main' : 'warning.main',
+                bgcolor: 'success.main',
                 boxShadow: (theme) => `0 0 0 2px ${theme.palette.sidebar}`,
-                ...(connected === 0 && {
-                  animation: 'muxus-pulse 1.2s ease-in-out infinite',
-                  '@keyframes muxus-pulse': { '50%': { opacity: 0.3 } },
-                }),
               }}
             />
           )}
@@ -303,25 +306,24 @@ export const HostRow = memo(function HostRow({
           Beside a detail the name keeps its width: the detail gives way first.
           The notes on its Rex server only take the room the name leaves.
         */}
-        <Box sx={{ flex: notedRex ? '0 1 auto' : detail ? '1 1 auto' : 1, minWidth: 0 }}>
+        <Box sx={{ flex: notedRex || showAddress ? '0 1 auto' : detail ? '1 1 auto' : 1, minWidth: 0 }}>
           <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center', minWidth: 0 }}>
             <Box component="span" sx={{ ...treeLabelSx, minWidth: 0 }}>
               {title}
             </Box>
-            {connected > 1 && (
-              <Typography component="span" sx={{ fontSize: 10, flexShrink: 0, color: 'success.main' }}>
-                ×{connected}
+            {!row.expanded && (connected > 0 || connecting > 0) && (
+              <Typography component="span" sx={{ ...rowNoteTextSx, flexShrink: 0 }}>
+                {connected ? `${connected} open` : 'Connecting…'}
               </Typography>
             )}
           </Stack>
         </Box>
         {detail ? (
-          <Box
-            component="span"
-            sx={rowDetailSx}
-          >
+          <Box component="span" sx={rowDetailSx}>
             {detail}
           </Box>
+        ) : showAddress ? (
+          <RowFillingDetail>{address}</RowFillingDetail>
         ) : notedRex ? (
           <RexHostNotes rex={notedRex} />
         ) : null}

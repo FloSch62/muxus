@@ -1,4 +1,5 @@
 import { memo, useRef, type DragEvent } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import Box from '@mui/material/Box';
 import ListItemButton from '@mui/material/ListItemButton';
 import CloseIcon from '@mui/icons-material/Close';
@@ -7,17 +8,19 @@ import { sessionServer, type SessionServer } from '@muxus/shared';
 import { beginSessionDrag, endSessionDrag } from '../../canvas-drop.js';
 import type { VisibleNode } from '../../host-tree.js';
 import { loadTerminalViewImpl } from '../../lazy-features.js';
-import { rexMostUrgent, rexStatusHint, rexStatusLabel, rexWhereabouts, serverName } from '../../rex-sessions.js';
-import type { HostSessionRow, SessionNode } from '../../sidebar-sessions.js';
-import type { SidebarOpenGesture } from '../../state/prefs.js';
+import { rexWhereabouts, serverName } from '../../rex-sessions.js';
+import type { SessionNode } from '../../sidebar-sessions.js';
+import { usePrefsStore, type SidebarOpenGesture } from '../../state/prefs.js';
+import { useProgramStatusStore } from '../../state/program-status.js';
 import { useRexHostsStore } from '../../state/rex-hosts.js';
 import { useSessionDragStore } from '../../state/session-drag.js';
-import { isOnScreen, useTabsStore, type TabStatus } from '../../state/tabs.js';
-import { statusTextColor } from '../../theme.js';
+import { isOnScreen, useTabsStore } from '../../state/tabs.js';
 import { EnvironmentLogo, rowMarkSize } from '../environments/environment-icons.js';
-import { RexStateIcon } from '../environments/RexStateIcon.js';
 import { tabDragHandlers } from '../tab-drag-handlers.js';
 import { clickOpensRow } from './row-clicks.js';
+import { useReadAgo } from './RexHostMark.js';
+import { sessionRowStatus } from './session-row-status.js';
+import { SessionStatusIcon, sessionStatusColor } from './SessionStatusIcon.js';
 import {
   RowAction,
   RowChevron,
@@ -63,24 +66,10 @@ export interface SessionRowProps {
   dropAfter?: boolean;
 }
 
-const TAB_STATUS_COLOR: Record<TabStatus, string> = {
-  connected: 'success.main',
-  connecting: 'warning.main',
-  interrupted: 'warning.main',
-  closed: 'text.disabled',
-};
-
-function tabDetail(row: Extract<HostSessionRow, { kind: 'tab' }>): string {
-  switch (row.status) {
-    case 'connected':
-      return row.cwd ?? '';
-    case 'connecting':
-      return 'Connecting…';
-    case 'interrupted':
-      return row.failure ?? 'Connection interrupted';
-    case 'closed':
-      return 'Disconnected';
-  }
+function LastSeen({ hostKey }: { hostKey: string }) {
+  const at = useRexHostsStore((state) => state.hosts[hostKey]?.seenAt);
+  const ago = useReadAgo(at ?? 0);
+  return <>Last seen{at ? ` ${ago}` : ''}</>;
 }
 
 function plural(count: number, noun: string): string {
@@ -98,13 +87,13 @@ function ariaLabel(node: SessionNode): string {
 /** The mark that says a row is a session Rex or tmux keeps: it goes on running when its tab closes. */
 function RexMark({ server }: { server: SessionServer }) {
   return (
-    // A pixel out, where the badges of the host rows end.
     <Box
       component="span"
       title={`${serverName(server)} session: it keeps running when its tab closes`}
-      sx={{ display: 'flex', flexShrink: 0, mr: '-1px' }}
+      sx={{ display: 'flex', alignItems: 'center', gap: 0.5, flexShrink: 0, fontSize: 11, color: 'text.secondary' }}
     >
       <EnvironmentLogo kind={server} size={rowMarkSize(server)} />
+      {serverName(server)}
     </Box>
   );
 }
@@ -174,52 +163,24 @@ export const SessionRow = memo(function SessionRow({
   // Unfolded, the terminal in front is marked on its own row.
   const current = data.current && !(data.kind === 'rex-session' && expanded);
 
-  let mark;
-  let detail = '';
-  let status: string | undefined;
-  let statusHint: string | undefined;
-  let waiting = false;
-  let open = 0;
+  const showReports = usePrefsStore((state) => state.showProgramStatus);
+  const status = useProgramStatusStore(
+    useShallow((state) => sessionRowStatus(data, expanded, showReports ? state.byTab : {})),
+  );
+  let detail: string;
   let closeLabel: string | undefined;
   if (data.kind === 'rex-session') {
-    const urgent = data.live ? rexMostUrgent(data.terminals) : undefined;
-    open = data.tabIds.length;
-    status = rexStatusLabel(urgent);
-    statusHint = rexStatusHint(urgent);
-    waiting = urgent?.state === 'blocked';
-    mark = <RexStateIcon terminals={data.terminals} stale={stale} detached={open === 0} />;
+    const open = data.tabIds.length;
     detail =
       data.terminals.length > 1
-        ? status
-          ? ''
-          : plural(data.terminals.length, 'terminal')
+        ? plural(data.terminals.length, 'terminal')
         : rexWhereabouts(data.session, data.terminals[0]);
     if (open > 0) closeLabel = `Close ${open === 1 ? 'its tab' : `its ${open} tabs`}. The session keeps running.`;
   } else if (data.kind === 'rex-terminal') {
-    status = data.live ? rexStatusLabel(data.terminal.status) : undefined;
-    statusHint = data.live ? rexStatusHint(data.terminal.status) : undefined;
-    waiting = data.live && data.terminal.status?.state === 'blocked';
-    mark = <RexStateIcon terminals={[data.terminal]} stale={stale} detached={!data.tabId} />;
     detail = data.terminal.cwd ?? '';
     if (data.tabId) closeLabel = 'Close its tab. The terminal keeps running.';
   } else {
-    mark = (
-      <Box
-        aria-hidden
-        sx={{
-          width: 8,
-          height: 8,
-          borderRadius: '50%',
-          flexShrink: 0,
-          bgcolor: TAB_STATUS_COLOR[data.status],
-          ...(data.status === 'connecting' && {
-            animation: 'muxus-pulse 1.2s ease-in-out infinite',
-            '@keyframes muxus-pulse': { '50%': { opacity: 0.3 } },
-          }),
-        }}
-      />
-    );
-    detail = tabDetail(data);
+    detail = data.status === 'connected' ? data.cwd ?? '' : '';
     closeLabel = data.detaches ? 'Close the tab. Its terminal keeps running.' : 'Close the tab';
   }
 
@@ -233,6 +194,7 @@ export const SessionRow = memo(function SessionRow({
       }}
       data-node-key={inTree ? row.key : undefined}
       aria-label={ariaLabel(node)}
+      aria-description={status?.label ?? status?.hint}
       aria-current={data.current ? 'true' : undefined}
       aria-keyshortcuts={movable ? 'Alt+ArrowUp Alt+ArrowDown' : undefined}
       draggable
@@ -332,37 +294,25 @@ export const SessionRow = memo(function SessionRow({
         label={expanded ? 'Hide its terminals' : 'Show its terminals'}
         onToggle={() => onToggle(row)}
       />
-      {mark}
+      {status ? <SessionStatusIcon status={status} /> : null}
       <Box component="span" sx={rowTextSx}>
         <Box component="span" sx={rowLeadSx}>
           <Box
             component="span"
+            title={status?.label && detail ? detail : undefined}
             sx={{
               ...rowNameSx,
               ...(stale && { opacity: 0.72 }),
-              ...(open > 0 && { color: 'text.primary' }),
+              ...(data.kind === 'rex-session' && openTab && { color: 'text.primary' }),
             }}
           >
             {node.label}
           </Box>
-          {open > 1 ? (
-            <Box
-              component="span"
-              aria-label={`${open} tabs open`}
-              sx={{ fontSize: 10, flexShrink: 0, ml: -0.25, color: 'success.main' }}
-            >
-              ×{open}
-            </Box>
-          ) : null}
-          <RowFillingDetail faded={stale}>{detail}</RowFillingDetail>
+          {!status?.label && detail ? <RowFillingDetail>{detail}</RowFillingDetail> : null}
         </Box>
-        {status ? (
-          <Box
-            component="span"
-            title={statusHint}
-            sx={{ ...rowStatusSx, ...(waiting && { color: statusTextColor('warning') }) }}
-          >
-            {status}
+        {status?.label ? (
+          <Box component="span" title={status.hint} sx={{ ...rowStatusSx, color: sessionStatusColor(status) }}>
+            {stale ? <LastSeen hostKey={node.hostKey} /> : status.label}
           </Box>
         ) : null}
       </Box>

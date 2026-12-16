@@ -102,6 +102,8 @@ export type HostSessionRow =
       terminals: RexTerminal[];
       /** The tabs of this window that show it. */
       tabIds: string[];
+      /** Attached tabs whose terminal has no program report from the server. */
+      fallbackTabIds: string[];
       /** Read over a connection that is up; otherwise this is what was last seen. */
       live: boolean;
       /** One of its tabs is the one in front. */
@@ -252,6 +254,12 @@ export function buildHostSessions({ key, rex, tabs, activeId, needle = '', hostM
         session,
         terminals,
         tabIds: attached.map((tab) => tab.id),
+        fallbackTabIds: attached
+          .filter((tab) => {
+            const terminal = terminals.length === 1 ? terminals[0] : terminals.find((t) => t.id === tab.rex?.block);
+            return terminal && !terminal.status;
+          })
+          .map((tab) => tab.id),
         live,
         current: attached.some((tab) => tab.id === activeId),
       },

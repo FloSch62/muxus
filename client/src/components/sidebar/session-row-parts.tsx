@@ -51,7 +51,7 @@ export const rowNoteTextSx = {
  * ellipsis but left out: the text wraps onto a second line, which the box
  * does not show.
  */
-export function RowFillingDetail({ faded = false, children }: { faded?: boolean; children?: ReactNode }) {
+export function RowFillingDetail({ children }: { children?: ReactNode }) {
   return (
     <Box
       component="span"
@@ -74,7 +74,6 @@ export function RowFillingDetail({ faded = false, children }: { faded?: boolean;
           minWidth: DETAIL_MIN_WIDTH,
           overflow: 'hidden',
           textOverflow: 'ellipsis',
-          ...(faded && { opacity: 0.72 }),
         }}
       >
         {children}
@@ -137,8 +136,8 @@ const NAME_FLOOR = 84;
  * Around a row's name and what a program reports. Too narrow for both, the
  * row first cuts its name, down to a width that still tells it from its
  * neighbours; narrower still the report goes, whole, and the name has the
- * row: it wraps onto a second line, which the box does not show. The mark
- * before the name says the same in a colour.
+ * row: it wraps onto a second line, which the box does not show. The icon
+ * before the name still identifies the state.
  */
 export const rowTextSx = {
   flex: '1 1 auto',

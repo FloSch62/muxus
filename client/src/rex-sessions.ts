@@ -222,7 +222,7 @@ export function rexStatusHint(status: RexProgramStatus | undefined): string | un
 }
 
 /** The report that matters most among several terminals: one waiting for the user, then a failure, then work. */
-export function rexMostUrgent(terminals: readonly RexTerminal[]): RexProgramStatus | undefined {
+export function rexMostUrgent(terminals: readonly Pick<RexTerminal, 'status'>[]): RexProgramStatus | undefined {
   const rank = ['blocked', 'error', 'working', 'done'];
   let best: RexProgramStatus | undefined;
   let bestRank = rank.length;

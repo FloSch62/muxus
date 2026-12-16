@@ -6,6 +6,7 @@ import Stack from '@mui/material/Stack';
 import Tooltip from '@mui/material/Tooltip';
 import AccountTreeOutlinedIcon from '@mui/icons-material/AccountTreeOutlined';
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
+import FilterAltOutlinedIcon from '@mui/icons-material/FilterAltOutlined';
 import FormatListBulletedIcon from '@mui/icons-material/FormatListBulleted';
 import GridViewOutlinedIcon from '@mui/icons-material/GridViewOutlined';
 import KeyboardDoubleArrowRightIcon from '@mui/icons-material/KeyboardDoubleArrowRight';
@@ -212,12 +213,7 @@ export const HostViewBar = memo(function HostViewBar({
               '&.Mui-focusVisible': { outline: 2, outlineColor: 'primary.main', outlineOffset: -2 },
             }}
           >
-            <Box
-              component="span"
-              aria-hidden
-              sx={{ width: 6, height: 6, borderRadius: '50%', bgcolor: 'success.main', flexShrink: 0 }}
-            />
-            {/* The tree has the room to say what the number counts. */}
+            {view !== 'tree' ? <FilterAltOutlinedIcon sx={{ fontSize: 13 }} /> : null}
             {view === 'tree' ? `${active.count} active` : active.count}
           </ButtonBase>
         </Tooltip>
