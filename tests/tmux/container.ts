@@ -3,6 +3,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { TestProject } from 'vitest/node';
+import { buildImage } from '../container-image.js';
 
 export interface TmuxServerHost {
   /** The container's name, for `docker exec`. */
@@ -45,9 +46,9 @@ export default async function setup(project: TestProject): Promise<() => void> {
     throw new Error('The tmux tests need a running Docker daemon.');
   }
   const context = path.join(path.dirname(fileURLToPath(import.meta.url)), 'container');
-  const base = process.env.MUXUS_TMUX_BASE || 'ubuntu:24.04';
+  const base = process.env.MUXUS_TMUX_BASE || 'mirror.gcr.io/library/ubuntu:24.04';
   const image = `muxus-tmux-test:${base.replace(/[^A-Za-z0-9_.-]/g, '-')}`;
-  docker('build', '-q', '-t', image, '--build-arg', `BASE=${base}`, context);
+  await buildImage('-t', image, '--build-arg', `BASE=${base}`, context);
 
   const container = `muxus-tmux-test-${process.pid}`;
   const stop = () => {

@@ -3,6 +3,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { TestProject } from 'vitest/node';
+import { buildImage } from '../container-image.js';
 
 const IMAGE = 'muxus-rex-test';
 
@@ -48,7 +49,7 @@ export default async function setup(project: TestProject): Promise<() => void> {
   }
   const context = path.join(path.dirname(fileURLToPath(import.meta.url)), 'container');
   // Building downloads Rex from its vendor: it is not kept in this repository.
-  docker('build', '-q', '-t', IMAGE, '--build-arg', `REX_CHANNEL=${process.env.MUXUS_REX_CHANNEL || 'preview'}`, context);
+  await buildImage('-t', IMAGE, '--build-arg', `REX_CHANNEL=${process.env.MUXUS_REX_CHANNEL || 'preview'}`, context);
 
   const container = `muxus-rex-test-${process.pid}`;
   const stop = () => {

@@ -1,14 +1,15 @@
 # The tmux Muxus is tested against: `pnpm test:tmux`.
 #
 # tmux comes from the distribution the image is built on, which MUXUS_TMUX_BASE
-# names: ubuntu:24.04 has tmux 3.4, ubuntu:22.04 has 3.2a, the oldest Muxus
-# attaches to.
+# names: Ubuntu 24.04 has tmux 3.4, and 22.04 (mirror.gcr.io/library/ubuntu:22.04) has
+# 3.2a, the oldest Muxus attaches to. The images come from Google's mirror of
+# Docker Hub, which asks for no login.
 #
 # Users, each with the password `<name>-pass`:
 #   alice    sessions are started, attached to and ended
 #   bob      has no tmux server until a tab starts one
 #   narrow   may open two channels per connection
-ARG BASE=ubuntu:24.04
+ARG BASE=mirror.gcr.io/library/ubuntu:24.04
 FROM ${BASE}
 RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \

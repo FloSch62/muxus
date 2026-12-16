@@ -7,7 +7,10 @@
 #   nofwd        no TCP forwarding
 #   twosessions  two sessions per connection
 #   fewtries     certificate only, two tries
-FROM ubuntu:24.04
+#
+# The base is Ubuntu's image from Google's mirror of Docker Hub, which asks for
+# no login.
+FROM mirror.gcr.io/library/ubuntu:24.04
 RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
       openssh-server openssh-client openssl python3 curl netcat-openbsd xauth \

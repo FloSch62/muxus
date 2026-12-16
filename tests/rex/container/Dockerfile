@@ -8,7 +8,10 @@
 #   alice   sessions are started, attached to and ended
 #   bob     has no server until a tab starts one
 #   nosock  may not open channels to Unix sockets
-FROM ubuntu:24.04
+#
+# The base is Ubuntu's image from Google's mirror of Docker Hub, which asks for
+# no login.
+FROM mirror.gcr.io/library/ubuntu:24.04
 ARG REX_CHANNEL=preview
 RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
