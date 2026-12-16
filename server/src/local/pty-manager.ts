@@ -1,7 +1,9 @@
 import { existsSync } from 'node:fs';
 import os from 'node:os';
+import path from 'node:path';
 import pty from 'node-pty';
 import { environmentArgv, type LocalProfile } from '@muxus/shared';
+import { REX_APP_CLI_DIR } from '../environments/probe-runner.js';
 import { TERMINAL_DEFAULTS } from '../terminal-environment.js';
 import { shellIntegration } from './shell-integration.js';
 
@@ -35,6 +37,23 @@ export function ptyEnvironment(): Record<string, string | undefined> {
   return env;
 }
 
+/**
+ * The macOS Rex app keeps its `rex` in its own support folder and puts it on
+ * no PATH. Its terminals can still run `rex`, so Muxus's local shells get that
+ * folder too, last, so a `rex` the user installed elsewhere is found first.
+ */
+export function withRexAppCli(
+  env: Record<string, string | undefined>,
+  platform: NodeJS.Platform = process.platform,
+  home: string = os.homedir(),
+  exists: (file: string) => boolean = existsSync,
+): Record<string, string | undefined> {
+  if (platform !== 'darwin') return env;
+  const dir = path.posix.join(home, REX_APP_CLI_DIR);
+  if (env.PATH?.split(':').includes(dir) || !exists(path.posix.join(dir, 'rex'))) return env;
+  return { ...env, PATH: env.PATH === undefined ? dir : `${env.PATH}:${dir}` };
+}
+
 export function spawnLocalPty(profile: LocalProfile, cols: number, rows: number): LocalPty {
   // A container, pod or console session runs its tool directly, with no
   // shell integration: the shell it ends up in belongs to the container.
@@ -42,7 +61,7 @@ export function spawnLocalPty(profile: LocalProfile, cols: number, rows: number)
   const shell = environment?.[0] ?? (profile.shell?.trim() || defaultShell());
   const integration = environment ? { args: [], env: {} } : shellIntegration(shell, process.env);
   const args = environment ? environment.slice(1) : localPtyArgs(profile, integration.args);
-  const env = { ...ptyEnvironment(), ...integration.env };
+  const env = { ...(environment ? ptyEnvironment() : withRexAppCli(ptyEnvironment())), ...integration.env };
   const spawned = pty.spawn(shell, args, {
     name: DEFAULT_TERM,
     cols,

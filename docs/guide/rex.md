@@ -21,7 +21,9 @@ sessions too.
 
 ## What it needs
 
-- Install `rex` on the host's `PATH` or in `~/.local/bin`. Muxus uses API
+- Install `rex` on the host's `PATH` or in `~/.local/bin`. On a Mac, Muxus also
+  finds the `rex` that comes with the Rex app and adds it to the `PATH` of
+  local terminals, so you can run `rex` there as in the Rex app. Muxus uses API
   revision 37, tested with the Rex 1.0.2 preview.
 - For remote hosts, use Muxus's built-in SSH client. [System OpenSSH](../reference/ssh-config.md#system-openssh)
   can't attach a Rex tab.

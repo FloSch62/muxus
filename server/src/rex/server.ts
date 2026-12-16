@@ -49,8 +49,18 @@ export interface RexServerStatus {
   problem?: string;
 }
 
-function unixSocket(endpoint: string | undefined): string | undefined {
-  return endpoint?.startsWith('unix://') ? endpoint.slice('unix://'.length) : undefined;
+/**
+ * The path in a `unix://` endpoint. Rex escapes it as a URL, so a socket
+ * under ~/Library/Application Support reads `Application%20Support`.
+ */
+export function unixSocket(endpoint: string | undefined): string | undefined {
+  if (!endpoint?.startsWith('unix://')) return undefined;
+  const path = endpoint.slice('unix://'.length);
+  try {
+    return decodeURIComponent(path);
+  } catch {
+    return path;
+  }
 }
 
 export function parseRexStatus(result: ProbeResult | undefined): RexServerStatus {

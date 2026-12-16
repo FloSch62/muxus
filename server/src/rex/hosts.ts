@@ -97,7 +97,7 @@ export class RexHosts {
     }
     this.known.set(host.key, status);
     if (!status.installed) {
-      throw new RexError('Rex is not installed on this host: there is no rex on its PATH or in ~/.local/bin.', 'not_found');
+      throw new RexError('Rex is not installed on this host: there is no rex on its PATH, in ~/.local/bin or in the Rex app for macOS.', 'not_found');
     }
     if (status.problem) throw new RexError(`Rex on this host: ${status.problem}.`, 'connection');
     if (!status.running || !status.socket) throw new RexError('No Rex server is running on this host.', 'not_found');

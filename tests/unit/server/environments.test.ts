@@ -1,3 +1,7 @@
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { SshProfile } from '@muxus/shared';
 import { buildApp } from '../../../server/src/app.js';
@@ -24,6 +28,7 @@ import {
   parseProbeOutput,
   probeFailure,
   probeScript,
+  REX_APP_CLI_DIR,
   type ProbeResult,
   type ProbeRunner,
 } from '../../../server/src/environments/probe-runner.js';
@@ -82,6 +87,25 @@ describe('probe script', () => {
         stderr: 'setlocale: No such file or directory\nerror: failed to connect to the hypervisor\nerror: authentication unavailable: no polkit agent available',
       }),
     ).toBe('authentication unavailable: no polkit agent available');
+  });
+
+  it.skipIf(process.platform === 'win32')('finds a CLI in the macOS Rex app support folder', () => {
+    const home = mkdtempSync(join(tmpdir(), 'muxus-rex-home-'));
+    try {
+      const dir = join(home, REX_APP_CLI_DIR);
+      mkdirSync(dir, { recursive: true });
+      // The probe searches system directories first, where a real rex may be installed.
+      const tool = basename(home);
+      writeFileSync(join(dir, tool), '#!/bin/sh\necho "rex $*"\n', { mode: 0o755 });
+      const output = execFileSync('sh', ['-s'], {
+        input: probeScript([{ id: 'r', argv: [tool, 'server', 'status'] }]),
+        env: { HOME: home, PATH: '/usr/bin:/bin' },
+        encoding: 'utf8',
+      });
+      expect(parseProbeOutput(output).get('r')).toMatchObject({ status: 'ran', exitCode: 0, stdout: expect.stringContaining('rex server status') });
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
   });
 
   it('quotes every argument', () => {
