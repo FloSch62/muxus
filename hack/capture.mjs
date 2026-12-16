@@ -328,7 +328,9 @@ add('grouped-panes', async () => {
   await page.getByRole('button', { name: 'Show tab groups', exact: true }).click();
   await run(page, 'status');
   await run(page, 'll conf/');
-  await page.getByRole('button', { name: 'Add pane to the right', exact: true }).click();
+  // The strip's buttons split the terminal as it is; the pane that asks is in the tab's menu.
+  await page.getByRole('tablist', { name: 'Session tabs' }).getByRole('tab', { selected: true }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Add pane to the right', exact: true }).click();
   await page.getByRole('button', { name: 'SFTP', exact: true }).click();
   await page.getByText('docker-compose.yml', { exact: true }).first().waitFor();
   const strip = await page.getByRole('tablist', { name: 'Session tabs' }).boundingBox();

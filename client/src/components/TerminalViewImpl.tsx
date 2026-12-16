@@ -61,6 +61,7 @@ import {
 } from '../clipboard.js';
 import { openCompare, terminalCompareText } from '../compare-sources.js';
 import { loadCompareDialog, loadMonacoTextEditor, loadRemoteEditorWorkspace } from '../lazy-features.js';
+import { useChordLabel } from '../keymap/hints.js';
 import { IS_MAC } from '../platform.js';
 import { requestCloseTabs } from '../session-actions.js';
 import { openRexLink } from '../rex-open.js';
@@ -161,6 +162,8 @@ import {
 import { HostKeyDialog, type HostKeyRequest } from './HostKeyDialog.js';
 import { PasteConfirmDialog } from './PasteConfirmDialog.js';
 import { PasteProgressOverlay } from './PasteProgress.js';
+import { ChordHint } from './ChordHint.js';
+import { SplitMenuItems } from './SplitMenuItems.js';
 import { SpecialKeyMenuItem, TerminalMenu } from './TerminalMenu.js';
 import { useTerminalFileDrop } from './TerminalFileDrop.js';
 import {
@@ -400,6 +403,10 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
     (s) => s.tabs.find((candidate) => candidate.id === tab.id)?.loginSequence,
   );
   const pasting = usePasteProgressStore((s) => tab.id in s.byTab);
+  // The menu names the keys as they are bound now, like every other menu.
+  const copyChord = useChordLabel('terminal.copy');
+  const pasteChord = useChordLabel('terminal.paste');
+  const clearChord = useChordLabel('terminal.clear');
   const monoFontSize = usePrefsStore((s) => s.monoFontSize);
   const fontFamily = usePrefsStore((s) => s.fontFamily);
   const lineHeight = usePrefsStore((s) => s.lineHeight);
@@ -2405,9 +2412,7 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
             <ContentCopyIcon fontSize="small" />
           </ListItemIcon>
           <ListItemText>Copy</ListItemText>
-          <Typography variant="caption" color="textSecondary" sx={{ ml: 3 }}>
-            Ctrl+Shift+C
-          </Typography>
+          <ChordHint chord={copyChord} />
         </MenuItem>
         <MenuItem
           onClick={() => {
@@ -2419,9 +2424,7 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
             <ContentPasteIcon fontSize="small" />
           </ListItemIcon>
           <ListItemText>Paste</ListItemText>
-          <Typography variant="caption" color="textSecondary" sx={{ ml: 3 }}>
-            Ctrl+Shift+V
-          </Typography>
+          <ChordHint chord={pasteChord} />
         </MenuItem>
         <SpecialKeyMenuItem tab={tab} onClose={closeCtxMenu} />
         <Divider />
@@ -2448,6 +2451,8 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
           <ListItemText>Find</ListItemText>
         </MenuItem>
         <Divider />
+        {/* The new pane takes the keyboard, so the menu does not hand it back to this one. */}
+        <SplitMenuItems tab={tab} onClose={() => setCtxMenu(null)} />
         <MenuItem
           onClick={() => {
             saveTerminalOutput(tab.id, 'text');
@@ -2498,9 +2503,7 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
             <DeleteSweepOutlinedIcon fontSize="small" />
           </ListItemIcon>
           <ListItemText>Clear scrollback</ListItemText>
-          <Typography variant="caption" color="textSecondary" sx={{ ml: 3 }}>
-            Ctrl+Shift+K
-          </Typography>
+          <ChordHint chord={clearChord} />
         </MenuItem>
       </TerminalMenu>
       <PasteProgressOverlay tabId={tab.id} />

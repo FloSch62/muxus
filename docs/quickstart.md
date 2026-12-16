@@ -22,7 +22,8 @@ before accepting. Muxus saves the key in `~/.ssh/known_hosts`.
 
 ## 2. Open a second shell
 
-Press ++ctrl+shift+right++ (++cmd+shift+right++ on macOS).
+Click **Split right** at the end of the tab strip, or press ++ctrl+shift+right++
+(++cmd+shift+right++ on macOS).
 The new pane opens a second shell on the same host. Both shells normally share
 one SSH login.
 
@@ -31,7 +32,7 @@ Run `pwd` in one pane and `ls` in the other. Each shell has its own working dire
 <figure markdown="span">
   ![Two panes on web-01 with a second host available in the tab strip](assets/screenshots/grouped-panes.png#only-light){ .shadow }
   ![Two panes on web-01 with a second host available in the tab strip](assets/screenshots/grouped-panes-dark.png#only-dark){ .shadow }
-  <figcaption>To put files beside a shell, choose <strong>Add pane to the right → SFTP</strong>.</figcaption>
+  <figcaption>To put files beside a shell, right-click the tab and choose <strong>Add pane to the right → SFTP</strong>.</figcaption>
 </figure>
 
 ## 3. Open a file

@@ -33,7 +33,7 @@ import { useChordLabel } from '../keymap/hints.js';
 import { choosePane, closeButtonLabel, connectionProtocol, groupName, memberName } from '../pane-actions.js';
 import { askEndGroupSession } from '../rex-actions.js';
 import { canEndTabSession, serverName } from '../rex-sessions.js';
-import { requestCloseTabTerminal, requestCloseTabs } from '../session-actions.js';
+import { requestCloseTabTerminal, requestCloseTabs, splitBeside, splitCopiesSession } from '../session-actions.js';
 import { promptForText } from '../state/dialogs.js';
 import { usePrefsStore } from '../state/prefs.js';
 import { showErrorToast, showToast } from '../state/toast.js';
@@ -67,6 +67,7 @@ import { useSessionHostIcon } from './host-icon.js';
 import { LocalShellIcon } from './LocalShellIcon.js';
 import { offerPaneActionSlot, withdrawPaneActionSlot } from './pane-action-slots.js';
 import { paneIcon, tabIcon } from './pane-icons.js';
+import { splitLabel } from './SplitMenuItems.js';
 import { STICKY_GROUP_WIDTH, TAB_COLOR_VAR, groupSurfaceSx, layoutAccent, tabInkSx } from './tab-style.js';
 import { tabDragHandlers } from './tab-drag-handlers.js';
 
@@ -135,10 +136,12 @@ interface PlacementAction {
   run: () => void;
   /** Listed all the same, so that a menu reads alike wherever it is opened. */
   disabled?: boolean;
+  /** The keys that do the same. */
+  chord?: string;
 }
 
 function placementItems(actions: readonly PlacementAction[], onClose?: () => void) {
-  return actions.map(({ label, Icon, run, disabled }) => (
+  return actions.map(({ label, Icon, run, disabled, chord }) => (
     <MenuItem
       key={label}
       disabled={disabled}
@@ -151,8 +154,15 @@ function placementItems(actions: readonly PlacementAction[], onClose?: () => voi
         <Icon fontSize="small" />
       </ListItemIcon>
       <ListItemText>{label}</ListItemText>
+      <ChordHint chord={chord} />
     </MenuItem>
   ));
+}
+
+/** The keys that split the pane in focus, as the menus and the buttons name them. */
+export interface SplitChords {
+  right?: string;
+  down?: string;
 }
 
 async function saveSplit(tabId: string) {
@@ -223,28 +233,51 @@ function groupActions({ members, front, placement }: StripGroup): PlacementActio
 
 /**
  * What a tab can do about its pane, in its own menu. Out of sight, it comes to
- * a side of the pane in focus. In view, a pane can be added beside it, and it
- * can have the view to itself or leave it while there is more on screen.
+ * a side of the pane in focus. In view, it can be split, a pane of another
+ * kind can be added beside it, and it can have the view to itself or leave it
+ * while there is more on screen.
  */
-export function tabPlacementItems(tab: TerminalTab, onClose?: () => void) {
+export function tabPlacementItems(tab: TerminalTab, onClose?: () => void, chords: SplitChords = {}) {
   const store = useTabsStore.getState;
   const save = layoutOf(store().layouts, tab.id) ? [saveSplitAction(tab.id)] : [];
   if (!isOnScreen(store(), tab.id)) return placementItems([...showActions(tab.id), ...save], onClose);
   const alone = !canHidePane(store(), tab.id);
   // A pane that is still asking is the one to answer first.
   const addable = !!tab.profile && tab.tool !== 'new';
+  const copies = splitCopiesSession(tab, usePrefsStore.getState().splitInheritsSession);
+  // The keys split the pane in focus, so they are named on its tab only.
+  const keys = store().activeId === tab.id ? chords : {};
   return placementItems(
     [
+      // Its session again, at once. Where a split would only ask, "Add pane" below is that split.
+      ...(copies
+        ? [
+            {
+              label: splitLabel(true, 'right'),
+              Icon: VerticalSplitOutlinedIcon,
+              chord: keys.right,
+              run: () => splitBeside(tab, 'right'),
+            },
+            {
+              label: splitLabel(true, 'down'),
+              Icon: HorizontalSplitOutlinedIcon,
+              chord: keys.down,
+              run: () => splitBeside(tab, 'down'),
+            },
+          ]
+        : []),
       ...(addable
         ? [
             {
-              label: 'Add pane to the right',
-              Icon: VerticalSplitOutlinedIcon,
+              label: splitLabel(false, 'right'),
+              Icon: AddIcon,
+              chord: copies ? undefined : keys.right,
               run: () => choosePane({ source: tab.id, direction: 'right' }),
             },
             {
-              label: 'Add pane below',
-              Icon: HorizontalSplitOutlinedIcon,
+              label: splitLabel(false, 'down'),
+              Icon: AddIcon,
+              chord: copies ? undefined : keys.down,
               run: () => choosePane({ source: tab.id, direction: 'down' }),
             },
           ]
@@ -615,11 +648,15 @@ export function GroupActions() {
   const zoomed = useTabsStore((s) => !!s.zoomedPaneId);
   const tab = useTabsStore((s) => s.tabs.find((item) => item.id === s.activeId));
   const newTabChord = useChordLabel('tab.new');
+  const splitRightChord = useChordLabel('pane.split.right');
+  const splitDownChord = useChordLabel('pane.split.down');
   const zoomChord = useChordLabel('pane.zoom');
   const equalizeChord = useChordLabel('pane.equalize');
+  const inherits = usePrefsStore((s) => s.splitInheritsSession);
   const store = useTabsStore.getState;
-  // The tab in focus, when it is a session: what a pane is added beside.
+  // The tab in focus, when it is a session: what is split, as the keys split it.
   const session = groups && tab?.profile && tab.tool !== 'new' ? tab : undefined;
+  const copies = splitCopiesSession(session, inherits);
   const stagePanes = stage ? countPanes(stage) : 0;
   const buttonSx = { alignSelf: 'center' } as const;
   return (
@@ -632,21 +669,21 @@ export function GroupActions() {
       {session && (
         <>
           <Divider orientation="vertical" flexItem sx={{ my: 0.75, mx: 0.25 }} />
-          <Tooltip title="Add pane to the right">
+          <Tooltip title={withChord(splitLabel(copies, 'right'), splitRightChord)}>
             <IconButton
               size="small"
-              aria-label="Add pane to the right"
-              onClick={() => choosePane({ source: session.id, direction: 'right' })}
+              aria-label={splitLabel(copies, 'right')}
+              onClick={() => splitBeside(session, 'right')}
               sx={buttonSx}
             >
               <VerticalSplitOutlinedIcon sx={{ fontSize: 17 }} />
             </IconButton>
           </Tooltip>
-          <Tooltip title="Add pane below">
+          <Tooltip title={withChord(splitLabel(copies, 'down'), splitDownChord)}>
             <IconButton
               size="small"
-              aria-label="Add pane below"
-              onClick={() => choosePane({ source: session.id, direction: 'down' })}
+              aria-label={splitLabel(copies, 'down')}
+              onClick={() => splitBeside(session, 'down')}
               sx={buttonSx}
             >
               <HorizontalSplitOutlinedIcon sx={{ fontSize: 17 }} />
@@ -809,7 +846,8 @@ export function PaneHeading({ tab, label }: { tab: TerminalTab; label: TabLabel 
             aria-label="Add pane beside this one"
             onClick={() => choosePane({ source: tab.id })}
           >
-            <VerticalSplitOutlinedIcon sx={{ fontSize: 15 }} />
+            {/* The sign of a pane still to be filled, as its own tab wears it. */}
+            <AddIcon sx={{ fontSize: 16 }} />
           </IconButton>
         </Tooltip>
       )}
