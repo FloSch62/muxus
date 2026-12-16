@@ -142,7 +142,11 @@ export const HostRow = memo(function HostRow({
   // Where the row has nothing else to say there: why its sessions are not read, and how old they are.
   const notedRex = !detail && rexListingStale(rex) ? rex : undefined;
   const showAddress =
-    row.expanded && !notedRex && title !== address && (host.kind === 'ssh' || (host.kind === 'profile' && host.entry.kind === 'ssh'));
+    row.expanded &&
+    !detail &&
+    !notedRex &&
+    title !== address &&
+    (host.kind === 'ssh' || (host.kind === 'profile' && host.entry.kind === 'ssh'));
   const folderPath = folderSegments(host.entry.metadata?.group);
   const hoverCard = (
     <Stack spacing={0.25} sx={{ py: 0.25 }}>
