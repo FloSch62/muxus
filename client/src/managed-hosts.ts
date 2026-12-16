@@ -1,5 +1,6 @@
 import type {
   ManagedHostRef,
+  OpenSshProfileMetadata,
   SavedHostProfile,
   SessionProfile,
   SshHostEntry,
@@ -14,6 +15,9 @@ import {
   type HostGroup,
 } from './host-organization.js';
 import { matchScore, searchTokens } from './host-search.js';
+import type { EnvironmentHost } from './state/environments.js';
+import type { LocalShellProfileConfig, WslHostPlacement } from './state/prefs.js';
+import { wslHostKey } from './wsl-hosts.js';
 import { gnmicCommand } from './management/copy-as.js';
 import {
   filterSavedHosts,
@@ -23,16 +27,73 @@ import {
   savedHostSearchText,
 } from './saved-hosts.js';
 
+
+
+
+/**
+ * A WSL distribution of this computer, listed as a host: there is no login,
+ * and what stands for it is the shell that enters it.
+ */
+export interface WslHostEntry {
+  /** The distribution's name, as WSL registered it. */
+  name: string;
+  /** The shell that enters it: its automatic entry, or the saved profile that stands for it. */
+  launcher: LocalShellProfileConfig;
+  /** No saved profile stands for it: the launcher is the automatic one. */
+  automatic: boolean;
+  metadata: Partial<OpenSshProfileMetadata>;
+}
+
 export type ManagedHost =
   | { kind: 'ssh'; entry: SshHostEntry }
-  | { kind: 'profile'; entry: SavedHostProfile };
+  | { kind: 'profile'; entry: SavedHostProfile }
+  | { kind: 'wsl'; entry: WslHostEntry };
+
+/** A host Muxus keeps a record of: one of the two kinds that can be edited, deleted and connected to. */
+export type SavedManagedHost = Exclude<ManagedHost, { kind: 'wsl' }>;
+
+export function isSavedManagedHost(host: ManagedHost): host is SavedManagedHost {
+  return host.kind !== 'wsl';
+}
+
+/** The distributions as hosts, each filed where it was last put. */
+export function wslManagedHosts(
+  launchers: readonly LocalShellProfileConfig[],
+  hosts: ReadonlyMap<string, EnvironmentHost>,
+  placement: Readonly<Record<string, WslHostPlacement>>,
+  automatic: readonly LocalShellProfileConfig[] = [],
+): ManagedHost[] {
+  return launchers.flatMap((launcher): ManagedHost[] => {
+    const host = hosts.get(launcher.id);
+    if (!host?.wsl) return [];
+    const placed = placement[host.key];
+    return [
+      {
+        kind: 'wsl',
+        entry: {
+          name: host.wsl,
+          launcher,
+          automatic: automatic.includes(launcher),
+          metadata: {
+            ...(placed?.group ? { group: placed.group } : {}),
+            ...(placed?.sortOrder !== undefined ? { sortOrder: placed.sortOrder } : {}),
+          },
+        },
+      },
+    ];
+  });
+}
+
+function wslHostSearchText({ name, launcher }: WslHostEntry): string {
+  return [name, launcher.name, 'wsl', launcher.shell, ...launcher.args].join(' ').toLowerCase();
+}
 
 /** Resolve the persisted host which produced a live tab, when one still exists. */
 export function editableManagedHostForProfile(
   profile: SessionProfile,
   sshHosts: readonly SshHostEntry[],
   savedProfiles: readonly SavedHostProfile[],
-): ManagedHost | undefined {
+): SavedManagedHost | undefined {
   if (profile.kind === 'local') return undefined;
   if (profile.profileId) {
     const entry = savedProfiles.find((candidate) => candidate.id === profile.profileId);
@@ -48,13 +109,17 @@ export interface ManagedHostGroup
   hosts: ManagedHost[];
 }
 
-/** Build one host hierarchy independent of the underlying connection protocol. */
+/**
+ * Build one host hierarchy independent of the underlying connection protocol.
+ * `wslHosts` are the WSL distributions to file among them, where they are listed as hosts.
+ */
 export function groupManagedHosts(
   sshHosts: readonly SshHostEntry[],
   savedProfiles: readonly SavedHostProfile[],
   files: readonly string[],
   rootFile: string | undefined,
   filter = '',
+  wslHosts: readonly ManagedHost[] = [],
 ): ManagedHostGroup[] {
   const profiles = filterSavedHosts(savedProfiles, filter);
   const hasSavedCustomGroups = profiles.some(
@@ -76,12 +141,21 @@ export function groupManagedHosts(
       .filter((group) => group.kind === 'custom')
       .map((group) => [group.key, group]),
   );
-  const ungrouped: SavedHostProfile[] = [];
+  const ungrouped: ManagedHost[] = [];
+  const tokens = searchTokens(filter.trim().toLowerCase());
+  const distributions = wslHosts.filter(
+    (host) =>
+      host.kind === 'wsl' &&
+      tokens.every((token) => wslHostSearchText(host.entry).includes(token)),
+  );
 
-  for (const profile of profiles) {
-    const label = profile.metadata.group?.trim();
+  for (const host of [
+    ...profiles.map((entry): ManagedHost => ({ kind: 'profile', entry })),
+    ...distributions,
+  ]) {
+    const label = host.entry.metadata?.group?.trim();
     if (!label) {
-      ungrouped.push(profile);
+      ungrouped.push(host);
       continue;
     }
     const key = `custom:${label.toLocaleLowerCase()}`;
@@ -96,7 +170,7 @@ export function groupManagedHosts(
       groups.push(group);
       customByKey.set(key, group);
     }
-    group.hosts.push({ kind: 'profile', entry: profile });
+    group.hosts.push(host);
   }
 
   if (ungrouped.length > 0) {
@@ -115,9 +189,7 @@ export function groupManagedHosts(
     }
     // A mixed group is no longer sourced solely from one ssh_config file.
     group.tooltip = undefined;
-    group.hosts.push(
-      ...ungrouped.map((entry) => ({ kind: 'profile' as const, entry })),
-    );
+    group.hosts.push(...ungrouped);
   }
 
   for (const group of groups) group.hosts.sort(compareManagedHosts);
@@ -146,7 +218,11 @@ export function bestManagedHostMatch(
   let bestScore = 0;
   for (const host of hosts) {
     const searchable =
-      host.kind === 'ssh' ? hostSearchText(host.entry) : savedHostSearchText(host.entry);
+      host.kind === 'ssh'
+        ? hostSearchText(host.entry)
+        : host.kind === 'wsl'
+          ? wslHostSearchText(host.entry)
+          : savedHostSearchText(host.entry);
     const score = matchScore(
       managedHostDisplayName(host).toLowerCase(),
       searchable,
@@ -178,6 +254,7 @@ export function knownHostGroups(
 }
 
 export function managedHostDisplayName(host: ManagedHost): string {
+  if (host.kind === 'wsl') return host.entry.launcher.name.trim() || host.entry.name;
   return host.kind === 'ssh'
     ? hostDisplayName(host.entry)
     : savedHostDisplayName(host.entry);
@@ -191,10 +268,11 @@ export function alphabetizeManagedHosts(hosts: readonly ManagedHost[]): ManagedH
 }
 
 export function managedHostAddress(host: ManagedHost): string {
+  if (host.kind === 'wsl') return `WSL · ${host.entry.name}`;
   return host.kind === 'ssh' ? hostAddress(host.entry) : savedHostAddress(host.entry);
 }
 
-export function managedHostRef(host: ManagedHost): ManagedHostRef {
+export function managedHostRef(host: SavedManagedHost): ManagedHostRef {
   return host.kind === 'ssh'
     ? { kind: 'ssh', alias: host.entry.alias }
     : { kind: 'profile', id: host.entry.id };
@@ -204,9 +282,12 @@ export function managedHostRefKey(ref: ManagedHostRef): string {
   return ref.kind === 'ssh' ? `ssh:${ref.alias}` : `profile:${ref.id}`;
 }
 
-/** Stable identity used for list keys, drag state, and reorder payloads. */
+/**
+ * Stable identity used for list keys, drag state, and reorder payloads. A
+ * distribution's is the key its sessions and workloads are kept under.
+ */
 export function managedHostKey(host: ManagedHost): string {
-  return managedHostRefKey(managedHostRef(host));
+  return host.kind === 'wsl' ? wslHostKey(host.entry.name) : managedHostRefKey(managedHostRef(host));
 }
 
 /**
@@ -219,6 +300,9 @@ export function managedHostCopyCommand(
 ): { label: string; text: string } {
   if (host.kind === 'ssh') {
     return { label: 'Copy ssh command', text: `ssh ${host.entry.alias}` };
+  }
+  if (host.kind === 'wsl') {
+    return { label: 'Copy wsl command', text: `wsl.exe -d ${shellArgument(host.entry.name)}` };
   }
   const profile = host.entry.profile;
   if (profile.kind === 'ssh') {
@@ -306,6 +390,11 @@ function shellArgument(value: string): string {
   return /^[A-Za-z0-9_@%+=:,./~-]+$/.test(value)
     ? value
     : `'${value.replaceAll("'", `'"'"'`)}'`;
+}
+
+/** Hosts in their own order: where each was last put, then by name. */
+export function sortManagedHosts(hosts: readonly ManagedHost[]): ManagedHost[] {
+  return hosts.toSorted(compareManagedHosts);
 }
 
 function compareManagedHosts(a: ManagedHost, b: ManagedHost): number {

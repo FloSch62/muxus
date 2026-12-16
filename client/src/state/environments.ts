@@ -8,8 +8,10 @@ export const LOCAL_ENVIRONMENT_KEY = 'local';
 export interface EnvironmentHost {
   key: string;
   label: string;
-  /** How sessions on this host connect; absent for this computer. */
+  /** How sessions on this host connect; absent for this computer and for a WSL distribution on it. */
   profile?: SshProfile;
+  /** The WSL distribution it is, reached through `wsl.exe` whenever it runs. */
+  wsl?: string;
   color?: string;
   /** The host's own choice to be read on connect; absent follows Settings. */
   discover?: boolean;

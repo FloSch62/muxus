@@ -5,6 +5,8 @@ import {
   isDescendantPath,
   isSamePath,
   MAX_FOLDER_DEPTH,
+  UNFILED_KEY,
+  UNPLACED_KEY,
   type ContainerNode,
   type HostNode,
   type HostTree,
@@ -106,7 +108,8 @@ export function targetPath(target: DropTarget, tree: HostTree): string | undefin
     case 'into-folder':
       return tree.foldersByKey.get(target.folderKey)?.path;
     case 'host-edge':
-      return tree.foldersByKey.get(target.parentKey)?.path;
+      // Beside a host that is in no folder means leaving every folder.
+      return target.parentKey === UNFILED_KEY ? '' : tree.foldersByKey.get(target.parentKey)?.path;
     case 'folder-edge':
       // Beside a top-level folder means joining the top level.
       return target.parentKey ? tree.foldersByKey.get(target.parentKey)?.path : '';
@@ -131,6 +134,9 @@ export function containerFor(target: DropTarget, tree: HostTree): ContainerNode 
  */
 export function canDrop(source: DragSource, target: DropTarget, tree: HostTree): boolean {
   const destination = targetPath(target, tree);
+  // The distributions not placed yet have no order to take a place in: one is
+  // placed by being dropped somewhere else.
+  if (target.kind === 'host-edge' && target.parentKey === UNPLACED_KEY) return false;
 
   if (source.kind === 'host') {
     // Beside a host that is itself being dragged would place it relative to itself.

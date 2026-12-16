@@ -41,7 +41,7 @@ import { tabHostKey } from '../../host-sessions.js';
 import {
   managedHostCopyCommand,
   managedHostKey,
-  type ManagedHost,
+  type SavedManagedHost,
 } from '../../managed-hosts.js';
 import {
   connectManagedHost,
@@ -75,7 +75,7 @@ import { rexHostMenuItems } from './SessionRowMenu.js';
 export interface HostMenuState {
   anchor: HTMLElement;
   position?: { top: number; left: number };
-  host: ManagedHost;
+  host: SavedManagedHost;
 }
 
 export function HostContextMenu({
@@ -97,15 +97,15 @@ export function HostContextMenu({
   canMoveUp: boolean;
   canMoveDown: boolean;
   onMove: (delta: -1 | 1) => void;
-  onDelete: (host: ManagedHost) => void;
-  onMoveToFolder: (host: ManagedHost) => void;
+  onDelete: (host: SavedManagedHost) => void;
+  onMoveToFolder: (host: SavedManagedHost) => void;
   /** Size of the selection the menu's host belongs to; 0 when it is not selected. */
   selectedCount: number;
   onEditSelected: () => void;
   onMoveSelected: () => void;
   onDeleteSelected: () => void;
   /** Open Scripts for this host, or for the selection it is part of. */
-  onRunScript: (host: ManagedHost) => void;
+  onRunScript: (host: SavedManagedHost) => void;
 }) {
   const platform = useAppInfo().data?.platform;
   const setHostEditor = useUiStore((s) => s.setHostEditor);
@@ -116,7 +116,7 @@ export function HostContextMenu({
     : undefined;
 
   /** Every item closes the menu, so each handler is wrapped once here. */
-  const run = (action: (host: ManagedHost) => void) => () => {
+  const run = (action: (host: SavedManagedHost) => void) => () => {
     if (menu) action(menu.host);
     onClose();
   };
@@ -490,11 +490,11 @@ export function HostContextMenu({
   );
 }
 
-function isSshHost(host: ManagedHost): boolean {
+function isSshHost(host: SavedManagedHost): boolean {
   return host.kind === 'ssh' || host.entry.profile.kind === 'ssh';
 }
 
 /** Scripts run over SSH: config hosts and SSH hosts saved in Muxus. */
-function isScriptHost(host: ManagedHost): boolean {
+function isScriptHost(host: SavedManagedHost): boolean {
   return host.kind === 'ssh' || host.entry.profile.kind === 'ssh';
 }

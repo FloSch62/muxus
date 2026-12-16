@@ -2,6 +2,7 @@ import type { SavedHostProfile, SshHostEntry } from '@muxus/shared';
 import {
   knownHostGroups,
   managedHostKey,
+  sortManagedHosts,
   type ManagedHost,
   type ManagedHostGroup,
 } from './managed-hosts.js';
@@ -26,6 +27,20 @@ export const MAX_INDENT_DEPTH = 5;
 
 /** Stands in for "no parent" when keying the top level's manual order. */
 export const TREE_ROOT_KEY = 'root';
+
+/** The hosts that are in no folder, where they are listed as one run without a heading. */
+export const UNFILED_KEY = 'file:unfiled';
+
+/**
+ * The WSL distributions nobody has placed yet: found on this computer, and
+ * listed first, above the folders, until one is moved somewhere.
+ */
+export const UNPLACED_KEY = 'file:unplaced';
+
+/** A distribution that was neither filed in a folder nor given a place among the hosts. */
+function isUnplaced(host: ManagedHost): boolean {
+  return host.kind === 'wsl' && !host.entry.metadata.group && host.entry.metadata.sortOrder === undefined;
+}
 
 export interface FolderNode {
   kind: 'folder';
@@ -64,13 +79,18 @@ export interface FileGroupNode {
   depth: 0;
   children: HostNode[];
   descendantHostCount: number;
+  /**
+   * Listed without a row of its own: its hosts follow what is above them
+   * directly, at the top level. Only a folder somebody made is a heading.
+   */
+  headless?: boolean;
 }
 
 export type TreeNode = FolderNode | HostNode | FileGroupNode;
 export type ContainerNode = FolderNode | FileGroupNode;
 
 export interface HostTree {
-  /** Custom folders first, ssh_config file groups pinned last. */
+  /** The distributions not placed yet, the custom folders, then the hosts that are in none. */
   roots: ContainerNode[];
   foldersByKey: Map<string, FolderNode>;
   /** Every host in the tree, in render order. */
@@ -178,6 +198,14 @@ export function buildHostTree(
     knownFolders?: readonly string[];
     /** Manual sibling order for a parent, innermost-first by folder key. */
     folderOrder?: (parentKey: string) => readonly string[] | undefined;
+    /**
+     * How the hosts that are in no folder are listed. `merged` is what the
+     * lists show: one run in the hosts' own order, with no heading, whichever
+     * ssh_config file a host comes from, and before the folders the WSL
+     * distributions nobody has placed yet. `separate` keeps one group per file,
+     * for whatever has to tell the files apart.
+     */
+    fileGroups?: 'merged' | 'separate';
   } = {},
 ): HostTree {
   const foldersByKey = new Map<string, FolderNode>();
@@ -239,7 +267,33 @@ export function buildHostTree(
     }
   }
 
-  const fileGroups: FileGroupNode[] = groups
+  const merged = options.fileGroups === 'merged';
+  const loose = groups.filter((group) => group.kind === 'file').flatMap((group) => group.hosts);
+  const headless = (key: string, label: string, hosts: readonly ManagedHost[]): FileGroupNode[] =>
+    hosts.length > 0
+      ? [
+          {
+            kind: 'file',
+            key,
+            label,
+            depth: 0,
+            headless: true,
+            descendantHostCount: hosts.length,
+            children: sortManagedHosts(hosts).map((host) => ({
+              kind: 'host',
+              key: managedHostKey(host),
+              host,
+              depth: 0,
+              parentKey: key,
+            })),
+          },
+        ]
+      : [];
+  const unplaced = merged ? headless(UNPLACED_KEY, 'WSL', loose.filter(isUnplaced)) : [];
+  const fileGroups: FileGroupNode[] =
+    merged
+      ? headless(UNFILED_KEY, 'Hosts', loose.filter((host) => !isUnplaced(host)))
+      : groups
     .filter((group) => group.kind === 'file')
     .map((group) => ({
       kind: 'file' as const,
@@ -265,7 +319,7 @@ export function buildHostTree(
   for (const folder of rootFolders) finalizeFolder(folder, rankIn);
   sortFolders(rootFolders, rankIn(TREE_ROOT_KEY));
 
-  const roots: ContainerNode[] = [...rootFolders, ...fileGroups];
+  const roots: ContainerNode[] = [...unplaced, ...rootFolders, ...fileGroups];
   const hosts: ManagedHost[] = [];
   const collect = (nodes: readonly TreeNode[]) => {
     for (const node of nodes) {
@@ -356,6 +410,11 @@ export function flattenVisibleTree(
     inheritedColor: string | undefined,
   ) => {
     nodes.forEach((node, index) => {
+      // No row of its own: its hosts are listed where it stands, as rows of this level.
+      if (node.kind === 'file' && node.headless) {
+        walk(node.children, depth, ancestors, inheritedColor);
+        return;
+      }
       const ownColor = node.kind === 'folder' ? folderColor(node.key) : undefined;
       const railColor = ownColor ?? inheritedColor;
       const below = node.kind === 'host' ? sessions?.of(node.key) : undefined;

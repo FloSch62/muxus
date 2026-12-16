@@ -192,7 +192,7 @@ jobs:
         run: |
           $app = "electron/release/win-arm64-unpacked/resources/app.asar.unpacked/node_modules"
           $binaries = @(
-            "$app/node-pty/prebuilds/win32-arm64/pty.node"
+            "$app/node-pty/prebuilds/win32-arm64/conpty.node"
             "$app/@serialport/bindings-cpp/build/Release/bindings.node"
           )
           foreach ($binary in $binaries) {

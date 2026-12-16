@@ -2,10 +2,13 @@ import { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import pty from 'node-pty';
-import { environmentArgv, type LocalProfile } from '@muxus/shared';
+import { environmentArgv, wslLaunch, type LocalProfile } from '@muxus/shared';
 import { REX_APP_CLI_DIR } from '../environments/probe-runner.js';
 import { TERMINAL_DEFAULTS } from '../terminal-environment.js';
-import { shellIntegration } from './shell-integration.js';
+import { integrationRoot, shellIntegration, type ShellIntegration } from './shell-integration.js';
+import { ptyEndings } from './pty-endings.js';
+import { resolveWindowsExecutable } from './windows-executable.js';
+import { wslTerminalEnvironment, type WslSession } from './wsl.js';
 
 export const DEFAULT_TERM = 'xterm-256color';
 
@@ -54,29 +57,87 @@ export function withRexAppCli(
   return { ...env, PATH: env.PATH === undefined ? dir : `${env.PATH}:${dir}` };
 }
 
-export function spawnLocalPty(profile: LocalProfile, cols: number, rows: number): LocalPty {
+/** The file a PTY starts, found here rather than left to node-pty's own lookup on Windows. */
+function ptyExecutable(program: string): string {
+  if (process.platform !== 'win32') return program;
+  const file = resolveWindowsExecutable(program);
+  if (!file) throw new Error(`“${program}” was not found on this computer.`);
+  return file;
+}
+
+/** Windows' status for a working folder that is no folder. */
+const ERROR_DIRECTORY = 267;
+
+/**
+ * Why a terminal that has exited never ran, or nothing for one that did run.
+ *
+ * On Windows node-pty starts the shell a moment after `spawn` has returned.
+ * A start that fails there is not an error it throws: the terminal exits
+ * without ever having had a process, and its status is Windows' error code.
+ */
+export function ptyStartFailure(
+  terminal: { pid: number; exitCode: number; shell: string; cwd?: string },
+  platform: NodeJS.Platform = process.platform,
+): string | undefined {
+  if (platform !== 'win32' || terminal.pid > 0) return undefined;
+  const cwd = terminal.cwd?.trim();
+  if (terminal.exitCode === ERROR_DIRECTORY && cwd) return `The folder “${cwd}” does not exist.`;
+  const code = terminal.exitCode > 0 ? ` (Windows error ${terminal.exitCode})` : '';
+  return `“${terminal.shell}” could not be started${code}.`;
+}
+
+/** `wsl` is what `WslDistributions.prepare` said of the distribution the profile enters. */
+export function spawnLocalPty(
+  profile: LocalProfile,
+  cols: number,
+  rows: number,
+  wsl?: WslSession,
+): LocalPty {
   // A container, pod or console session runs its tool directly, with no
   // shell integration: the shell it ends up in belongs to the container.
-  const environment = profile.environment ? environmentArgv(profile.environment) : undefined;
+  const environment = profile.environment ? wslEnvironmentArgv(profile, environmentArgv(profile.environment)) : undefined;
   const shell = environment?.[0] ?? (profile.shell?.trim() || defaultShell());
-  const integration = environment ? { args: [], env: {} } : shellIntegration(shell, process.env);
-  const args = environment ? environment.slice(1) : localPtyArgs(profile, integration.args);
-  const env = { ...(environment ? ptyEnvironment() : withRexAppCli(ptyEnvironment())), ...integration.env };
-  const spawned = pty.spawn(shell, args, {
+  const integration: ShellIntegration = environment
+    ? { args: [], env: {} }
+    : shellIntegration(shell, process.env, integrationRoot(), process.platform, profile.args);
+  const args = environment
+    ? environment.slice(1)
+    : localPtyArgs(profile, integration.args, integration.lastArgs);
+  const own = { ...(environment ? ptyEnvironment() : withRexAppCli(ptyEnvironment())), ...integration.env };
+  const env = wslLaunch({ shell, args }) ? wslTerminalEnvironment(own, environment ? undefined : wsl) : own;
+  const spawned = pty.spawn(ptyExecutable(shell), args, {
     name: DEFAULT_TERM,
     cols,
     rows,
     cwd: profile.cwd?.trim() || os.homedir(),
     env,
   });
-  return { pty: spawned, shell };
+  return { pty: ptyEndings.track(spawned), shell };
+}
+
+/**
+ * The command that enters a container, pod or console. One that a WSL
+ * distribution runs is entered from inside it: the profile names the
+ * distribution the way a shell profile does, and the tool is the
+ * distribution's own.
+ */
+export function wslEnvironmentArgv(
+  profile: Pick<LocalProfile, 'shell' | 'args'>,
+  argv: string[],
+  platform: NodeJS.Platform = process.platform,
+): string[] {
+  const launch = platform === 'win32' ? wslLaunch(profile) : undefined;
+  if (!launch) return argv;
+  const home = launch.options.includes('--cd') ? [] : ['--cd', '~'];
+  return [profile.shell!.trim(), ...launch.options, ...home, '--exec', ...argv];
 }
 
 export function localPtyArgs(
   profile: LocalProfile,
   integrationArgs: readonly string[],
+  integrationLastArgs: readonly string[] = [],
 ): string[] {
-  return [...integrationArgs, ...(profile.args ?? [])];
+  return [...integrationArgs, ...(profile.args ?? []), ...integrationLastArgs];
 }
 
 /** Normalize a saved startup action to terminal input. A PTY Enter is CR on

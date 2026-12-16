@@ -231,8 +231,77 @@ original rules. Editing a profile updates all assigned terminals.
 
 In [Settings → Local shells](settings.md#local-shells), save a shell with its
 arguments, starting directory and startup commands. Launch the profile from
-the sidebar or quick launcher. On Windows, installed WSL distributions appear
-automatically. Right-click a distribution to save it as a profile.
+the sidebar or quick launcher.
+
+bash and zsh on macOS and Linux, and Command Prompt and PowerShell on Windows,
+report their folder to Muxus, so the [file browser](files.md#local-sessions),
+file links and [source control](source-control.md) follow the terminal. Your
+own startup files and prompt stay as they are.
+
+??? info "PowerShell"
+
+    PowerShell gets the report as a startup command that runs after your
+    profile, so it starts without its version banner. A profile whose arguments
+    run a command or script of their own, such as `-Command` or `-File`, starts
+    as written and reports no folder. A prompt theme started later in the
+    session keeps the report. Loading your profile again with `. $PROFILE` can
+    end it until you open a new terminal.
+
+## WSL
+
+On Windows, installed WSL distributions are hosts of their own. They appear with your
+other hosts in the sidebar and in the Hosts tab, in a new tab's list and in the quick
+launcher. A green dot marks the ones that are running. Open a stopped distribution
+and Muxus starts it first.
+
+A distribution Muxus finds for the first time is listed at the top, after
+**Local terminal**, until you move it. File it like any host: drag it into a
+[folder](hosts.md#folders) or right-click it → **Move to folder…**, or drag it
+among the other hosts to give it a place there.
+
+Right-click a distribution to control it without a terminal:
+
+- **Start in background** or **Keep running in background** keeps it running after you
+  close its terminals, so containers and services stay up. Without this, WSL stops an
+  idle distribution by itself. It lasts until you stop the distribution or quit Muxus.
+- **Stop** ends everything running in the distribution. Its files are kept.
+- **Save as profile** lets you change how it starts.
+
+### Sessions and workloads in a distribution
+
+A running distribution is read like an SSH host, with nothing to log in to:
+
+- Its [Rex](rex.md) and [tmux](tmux.md) sessions are listed beneath it. Click one to
+  resume it, or right-click the distribution → **New Rex session…** or
+  **New tmux session…**. With [new terminals set to Rex or tmux](rex.md#new-terminals-as-rex-sessions),
+  opening the distribution starts such a session.
+- Its containers, labs and clusters are in [Workloads](environments.md). Pick the
+  distribution there to open a shell in one of its containers.
+
+A distribution with a Rex or tmux session keeps running after you close its tabs
+and after you quit Muxus, until its last session ends. The row then says
+**Kept running for its session**. One with no session, no open terminal and no
+**Keep running in background** stops by itself as WSL intends: Muxus reads it
+at most once a minute so that looking at it does not keep it awake, and never
+starts a stopped distribution just to read it.
+
+Opening Muxus starts a distribution only for what was open in it when you
+quit: a shell or a Rex or tmux session whose tab or pane comes back with the
+window. The sessions the host list remembers start none. Quitting Muxus ends
+its own terminals and stops nothing: a distribution that another program still
+uses, such as Windows Terminal, keeps running.
+
+Rex needs `socat`, `python3` or `perl` in the distribution, or a `rex` that
+can bridge to its own server. The stable Rex release works; no preview is needed.
+
+A saved profile that runs a command in a distribution, or enters it as another
+user, stays under **Local terminal**: it is something in the distribution, not
+the distribution itself.
+
+bash and zsh report their folder to Muxus, as other local shells do. The
+[file browser](files.md#local-sessions), file links and [source control](source-control.md)
+then follow the terminal inside the distribution. Source control runs the
+distribution's own `git`.
 
 ## Sending a special key
 

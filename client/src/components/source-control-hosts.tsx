@@ -10,16 +10,16 @@ import {
   editableManagedHostForProfile,
   managedHostDisplayName,
   managedHostKey,
-  type ManagedHost,
+  type SavedManagedHost,
 } from '../managed-hosts.js';
 import type { SourceControlHost, SourceControlHostRecord } from '../source-control.js';
 import { usePrefsStore } from '../state/prefs.js';
 
-function recordOf(host: ManagedHost): SourceControlHostRecord {
+function recordOf(host: SavedManagedHost): SourceControlHostRecord {
   return host.kind === 'ssh' ? { kind: 'ssh', alias: host.entry.alias } : { kind: 'profile', id: host.entry.id };
 }
 
-function overrideOf(host: ManagedHost): boolean | undefined {
+function overrideOf(host: SavedManagedHost): boolean | undefined {
   return host.entry.metadata?.sourceControl;
 }
 
@@ -74,7 +74,7 @@ export function SourceControlOffHosts({ disabled }: { disabled?: boolean }) {
   const setPrefs = usePrefsStore((state) => state.set);
   const setHostSourceControl = useSetHostSourceControl();
 
-  const managed: ManagedHost[] = [
+  const managed: SavedManagedHost[] = [
     ...(config?.hosts ?? []).map((entry) => ({ kind: 'ssh', entry }) as const),
     ...(saved?.profiles ?? [])
       .filter((entry) => entry.profile.kind === 'ssh')

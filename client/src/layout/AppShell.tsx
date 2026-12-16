@@ -30,7 +30,7 @@ import {
 import { activeTabTransfer, endTabDrag, readTabTransfer } from '../tab-drag.js';
 import { tabLabels, type TabLabel } from '../state/tab-groups.js';
 import { aimCanvasDrop, canvasDrag, dropOnCanvas, endRailDrag, type CanvasAim } from '../canvas-drop.js';
-import { useAllManagedHosts } from '../components/sidebar/useAllManagedHosts.js';
+import { useListedHosts } from '../components/sidebar/useAllManagedHosts.js';
 import { tabTitle } from '../tab-titles.js';
 import {
   dropZoneAt,
@@ -310,7 +310,7 @@ function PaneCanvas({
   // pane, the pane's own place, or a side of the whole window. The place is
   // drawn as the room it would take.
   const [aim, setAim] = useState<CanvasAim | null>(null);
-  const allHosts = useAllManagedHosts();
+  const allHosts = useListedHosts();
   const allHostsRef = useRef(allHosts);
   allHostsRef.current = allHosts;
   const aimAt = (event: ReactDragEvent<HTMLElement>) => {

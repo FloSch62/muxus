@@ -6,7 +6,8 @@ import type {
   SshConfigResponse,
 } from '@muxus/shared';
 import type { FolderMove } from '../components/sidebar/folder-mutations.js';
-import { managedHostKey } from '../managed-hosts.js';
+import { isSavedManagedHost, managedHostKey, type SavedManagedHost } from '../managed-hosts.js';
+import { placeWslHosts } from '../wsl-host-placement.js';
 import { showToast } from '../state/toast.js';
 import { apiFetch } from './http.js';
 
@@ -34,9 +35,20 @@ export function useApplyFolderMoves() {
 
   return useMutation({
     mutationFn: async ({ moves }: { moves: FolderMove[]; label?: string }) => {
+      // A distribution's folder is kept here, with the preferences: nothing to send for it.
+      placeWslHosts(
+        new Map(
+          moves.flatMap((move) =>
+            move.host.kind === 'wsl' ? [[managedHostKey(move.host), { group: move.group }] as const] : [],
+          ),
+        ),
+      );
+      const saved = moves.flatMap((move) =>
+        isSavedManagedHost(move.host) ? [{ host: move.host, group: move.group }] : [],
+      );
       let failed = 0;
-      for (let index = 0; index < moves.length; index += CHUNK_SIZE) {
-        const chunk = moves.slice(index, index + CHUNK_SIZE);
+      for (let index = 0; index < saved.length; index += CHUNK_SIZE) {
+        const chunk = saved.slice(index, index + CHUNK_SIZE);
         const results = await Promise.allSettled(chunk.map(patchGroup));
         failed += results.filter((result) => result.status === 'rejected').length;
       }
@@ -111,7 +123,7 @@ export function useApplyFolderMoves() {
   });
 }
 
-function patchGroup({ host, group }: FolderMove): Promise<unknown> {
+function patchGroup({ host, group }: { host: SavedManagedHost; group: string | null }): Promise<unknown> {
   const patch: OpenSshMetadataPatch = { group };
   const body = JSON.stringify(patch);
   const init = { method: 'PATCH', headers: { 'content-type': 'application/json' }, body } as const;

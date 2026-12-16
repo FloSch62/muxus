@@ -10,7 +10,7 @@ import {
   savedHostHopId,
 } from '@muxus/shared';
 import { hostDisplayName } from '../../host-organization.js';
-import type { ManagedHost } from '../../managed-hosts.js';
+import type { SavedManagedHost } from '../../managed-hosts.js';
 import { savedHostDisplayName } from '../../saved-hosts.js';
 import { parseHostTarget } from './native-draft.js';
 import { savedGatewayFallbacks } from './SshGatewayRouteField.js';
@@ -173,7 +173,7 @@ export interface ManagementHostPrefill {
  * its own earlier hops when it is a saved host or ssh_config alias.
  */
 export function managementHostPrefill(
-  host: ManagedHost,
+  host: SavedManagedHost,
   kind: ManagementKind,
   savedProfiles: readonly SavedHostProfile[],
 ): ManagementHostPrefill {

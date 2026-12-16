@@ -33,14 +33,17 @@ export function useAppInfo() {
   });
 }
 
+export const WSL_DISTRIBUTIONS_KEY = ['wsl-distributions'];
+
 export function useWslDistributions(enabled = true) {
   return useQuery({
-    queryKey: ['wsl-distributions'],
+    queryKey: WSL_DISTRIBUTIONS_KEY,
     queryFn: () => apiFetch<WslDistributionsResponse>('/api/local-shells/wsl'),
     enabled,
     // A distribution installed while Muxus runs appears once the window is
-    // focused again.
-    staleTime: 30_000,
+    // focused again, and one started or stopped elsewhere within the interval.
+    staleTime: 10_000,
+    refetchInterval: 30_000,
     refetchOnWindowFocus: true,
   });
 }

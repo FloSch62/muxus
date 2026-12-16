@@ -1,5 +1,5 @@
 import { hostOrderAfterDrop } from './host-organization.js';
-import type { ContainerNode, HostTree, TreeNode } from './host-tree.js';
+import { UNFILED_KEY, UNPLACED_KEY, type ContainerNode, type HostTree, type TreeNode } from './host-tree.js';
 import { managedHostKey, type ManagedHost } from './managed-hosts.js';
 import type { DragSource } from './components/sidebar/tree-dnd.js';
 
@@ -12,13 +12,18 @@ export interface HostSection {
   /** The key of the folder or ssh_config file group behind the section. */
   key: string;
   kind: 'folder' | 'file';
-  /** The folder path; absent for a file group, which nothing can be moved into. */
+  /**
+   * The folder path; '' for the hosts that are in no folder, and absent for an
+   * ssh_config file group, which nothing can be moved into.
+   */
   path?: string;
   /** `Production / Web`, or the file group's own label. */
   label: string;
   /** Hint for the heading, such as the ssh_config file a group comes from. */
   tooltip?: string;
   depth: number;
+  /** Shown without a heading: the hosts that are in no folder. */
+  headless?: boolean;
   /** The hosts filed directly in the folder, in the sidebar's order. */
   hosts: ManagedHost[];
 }
@@ -33,6 +38,8 @@ export function hostSections(tree: HostTree): HostSection[] {
       sections.push({
         key: node.key,
         kind: 'file',
+        ...(node.headless ? { headless: true } : {}),
+        ...(node.key === UNFILED_KEY ? { path: '' } : {}),
         label: node.label,
         tooltip: node.tooltip,
         depth: 0,
@@ -77,7 +84,10 @@ export function sameSectionTarget(
  */
 export function canDropOnSection(source: DragSource, section: HostSection): boolean {
   if (source.kind !== 'host' || source.hosts.length === 0) return false;
-  if (section.kind === 'folder') return true;
+  // The distributions not placed yet have no order: one is placed by being dropped elsewhere.
+  if (section.key === UNPLACED_KEY) return false;
+  // Among the hosts that are in no folder is where one leaves its folder for.
+  if (section.kind === 'folder' || section.path !== undefined) return true;
   return source.hosts.every((host) => host.parentKey === section.key);
 }
 

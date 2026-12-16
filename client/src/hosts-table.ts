@@ -22,7 +22,7 @@ export {
 } from './hosts-table-sort.js';
 import type { HostsTableSort } from './hosts-table-sort.js';
 
-export type HostKind = 'ssh' | SavedHostProfile['kind'];
+export type HostKind = 'ssh' | SavedHostProfile['kind'] | 'wsl';
 
 export const HOST_KIND_LABELS: Record<HostKind, string> = {
   ssh: 'SSH',
@@ -33,11 +33,12 @@ export const HOST_KIND_LABELS: Record<HostKind, string> = {
   gnmi: 'gNMI',
   netconf: 'NETCONF',
   web: 'Web',
+  wsl: 'WSL',
 };
 
 /** The connection kind a host opens with, whichever source it is saved in. */
 export function managedHostKind(host: ManagedHost): HostKind {
-  return host.kind === 'ssh' ? 'ssh' : host.entry.kind;
+  return host.kind === 'ssh' || host.kind === 'wsl' ? host.kind : host.entry.kind;
 }
 
 /** When the host was last connected, in epoch milliseconds. */
@@ -59,6 +60,7 @@ export function hostJumpRoute(
   savedProfiles?: readonly SavedHostProfile[],
 ): string {
   if (host.kind === 'ssh') return (host.entry.resolved?.proxyJump ?? []).join(' → ');
+  if (host.kind === 'wsl') return '';
   const profile = host.entry.profile;
   if (profile.kind === 'ssh') {
     return (profile.proxyJump ?? []).map((hop) => jumpHopLabel(hop, savedProfiles)).join(' → ');

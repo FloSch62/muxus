@@ -5,7 +5,7 @@ import {
   type SavedHostProfile,
   type SshHostEntry,
 } from '@muxus/shared';
-import type { ManagedHost } from '../../../client/src/managed-hosts.js';
+import type { SavedManagedHost } from '../../../client/src/managed-hosts.js';
 import { parseSharedSessions } from '../../../client/src/shared-sessions.js';
 import { shareFolder, sharedSessionsFilename } from '../../../client/src/shared-sessions-export.js';
 
@@ -16,7 +16,7 @@ function saved(
   id: string,
   profile: Record<string, unknown>,
   metadata: Record<string, unknown> = {},
-): ManagedHost {
+): SavedManagedHost {
   return {
     kind: 'profile',
     entry: {
@@ -36,7 +36,7 @@ function configured(
   resolved: Record<string, unknown>,
   metadata: Record<string, unknown> = {},
   options: Record<string, unknown> = {},
-): ManagedHost {
+): SavedManagedHost {
   return {
     kind: 'ssh',
     entry: {
@@ -61,7 +61,7 @@ function configured(
   };
 }
 
-const hosts: ManagedHost[] = [
+const hosts: SavedManagedHost[] = [
   saved('leaf', { kind: 'ssh', target: 'leaf-01.lab.example.net', useConfig: false, user: 'admin', identityFiles: ['~/.ssh/lab'], proxyJump: [savedHostHop('bastion')] }, { group: 'Lab/Fabric', color: '#a855f7', icon: 'router' }),
   saved('console', { kind: 'telnet', host: 'console.lab.example.net', port: 2001 }, { group: 'Lab' }),
   saved('desk', { kind: 'vnc', host: '10.0.0.9', port: 5900, username: 'me', sshGateway: { target: 'gw' } }, { group: 'lab/Desktops' }),

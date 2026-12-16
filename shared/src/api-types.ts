@@ -647,6 +647,15 @@ export interface WslDistribution {
   name: string;
   /** The distribution plain `wsl.exe` starts. */
   isDefault: boolean;
+  /** Whether it is running now; absent when WSL did not say. */
+  running?: boolean;
+  /** Muxus keeps it running, with or without a terminal open in it. */
+  kept?: boolean;
+  /**
+   * How many Rex and tmux sessions Muxus last found in it. While there are
+   * any it is kept running for them, also after Muxus is closed.
+   */
+  sessions?: number;
   /** The distribution's own icon as a `data:` URL, when it ships one — the
    * icon its Start menu shortcut and Windows Terminal profile show. */
   icon?: string;
@@ -655,6 +664,11 @@ export interface WslDistribution {
 /** Installed WSL distributions, default first; empty off Windows or without WSL. */
 export interface WslDistributionsResponse {
   distributions: WslDistribution[];
+}
+
+/** Start a distribution and keep it running, or stop it with everything in it. */
+export interface WslDistributionRequest {
+  name: string;
 }
 
 export type SavedHostSessionProfile =

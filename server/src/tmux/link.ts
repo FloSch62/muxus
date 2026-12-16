@@ -4,6 +4,7 @@ import { TmuxControl, TmuxError, isTmuxError, tmuxCommand, type TmuxOpen } from 
 import { fitLayout, layoutPanes, parseTmuxLayout, type TmuxLayout } from './layout.js';
 import { tmuxAtLeast, type TmuxVersion } from './listing.js';
 import { captureCommands, drawPane, paneStateCommand, parsePaneState } from './screen.js';
+import { WindowNameFilter } from './window-name.js';
 
 /** What a tmux server says of a session a tab is attached to, as it happens. */
 export type TmuxTerminalNotice =
@@ -68,6 +69,8 @@ export interface TmuxLinkOptions {
  */
 export class TmuxLink {
   private readonly panes = new Map<string, Set<TmuxTerminal>>();
+  /** What takes the window names out of each pane's output, which no tab can read. */
+  private readonly names = new Map<string, WindowNameFilter>();
   /** The size each pane was last asked to have, by the tab resized last. */
   private readonly wanted = new Map<string, { cols: number; rows: number }>();
   private layouts = new Map<string, TmuxLayout>();
@@ -208,7 +211,13 @@ export class TmuxLink {
         // The commands were chosen for the screen the pane showed a moment ago.
         if (!!state.alternate_on !== !!before.alternate_on) return;
         if (state.alternate_on && state.history_size > 0 !== before.history_size > 0) return;
-        terminal.drawn(drawPane(state, blocks.slice(1)), state.pane_width, state.pane_height);
+        // What the pane prints next carries on from what tmux holds of an unfinished sequence.
+        const names = this.nameFilter(pane);
+        terminal.drawn(
+          drawPane(state, blocks.slice(1), (pending) => names.resume(pending)),
+          state.pane_width,
+          state.pane_height,
+        );
         drawn = true;
       });
       if (drawn) return;
@@ -222,6 +231,7 @@ export class TmuxLink {
     if (!attached?.delete(terminal)) return;
     if (attached.size === 0) {
       this.panes.delete(terminal.pane);
+      this.names.delete(terminal.pane);
       this.wanted.delete(terminal.pane);
     }
     this.closeIfUnused();
@@ -236,7 +246,18 @@ export class TmuxLink {
   private output(pane: string, data: Buffer): void {
     const attached = this.panes.get(pane);
     if (!attached) return;
-    for (const terminal of attached) terminal.output(data);
+    const shown = this.nameFilter(pane).push(data);
+    if (shown.length === 0) return;
+    for (const terminal of attached) terminal.output(shown);
+  }
+
+  private nameFilter(pane: string): WindowNameFilter {
+    let filter = this.names.get(pane);
+    if (!filter) {
+      filter = new WindowNameFilter();
+      this.names.set(pane, filter);
+    }
+    return filter;
   }
 
   // --- Input ---------------------------------------------------------------

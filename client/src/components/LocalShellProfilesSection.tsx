@@ -10,8 +10,14 @@ import AddIcon from '@mui/icons-material/Add';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlined';
 import TerminalIcon from '@mui/icons-material/Terminal';
 import { useCallback, useEffect, useState } from 'react';
+import type { WslDistribution } from '@muxus/shared';
 import { useAppInfo, useWslDistributions } from '../api/queries.js';
-import { saveWslShellProfile } from '../local-shell-launchers.js';
+import {
+  saveWslShellProfile,
+  useWslActionPending,
+  useWslActions,
+  wslStateLabel,
+} from '../local-shell-launchers.js';
 import {
   newLocalShellProfileId,
   opensWslDistribution,
@@ -274,6 +280,21 @@ export function LocalShellProfilesSection({ focusItem }: { focusItem?: string })
   );
 }
 
+function WslStateButton({ distribution }: { distribution: WslDistribution }) {
+  const { start, stop } = useWslActions();
+  const pending = useWslActionPending(distribution.name);
+  if (distribution.running === undefined) return null;
+  return distribution.running ? (
+    <Button size="small" color="inherit" loading={pending} onClick={() => stop(distribution.name)}>
+      Stop…
+    </Button>
+  ) : (
+    <Button size="small" loading={pending} onClick={() => start(distribution.name)}>
+      Start
+    </Button>
+  );
+}
+
 /** Installed WSL distributions: listed wherever a local terminal can be
  * launched, and one click away from a saved profile that can be customized
  * or made the default. */
@@ -347,10 +368,16 @@ function WslDistributionsSection({
                   noWrap
                   sx={{ display: 'block' }}
                 >
-                  {distribution.isDefault ? 'Default distribution · ' : ''}
-                  {[launch.shell, ...launch.args].join(' ')}
+                  {[
+                    wslStateLabel(distribution),
+                    distribution.isDefault ? 'Default distribution' : undefined,
+                    [launch.shell, ...launch.args].join(' '),
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
                 </Typography>
               </Box>
+              <WslStateButton distribution={distribution} />
               {saved ? (
                 <Typography variant="caption" color="textSecondary" noWrap>
                   Saved as “{saved.name.trim() || 'Unnamed shell'}”

@@ -442,7 +442,7 @@ describe('tree invariants', () => {
   it('exposes every host exactly once in render order', () => {
     const built = tree([sshHost('b', 'Ops'), sshHost('a', 'Ops'), sshHost('loose')]);
     const keys = built.hosts.map((host) =>
-      host.kind === 'ssh' ? host.entry.alias : host.entry.id,
+      host.kind === 'ssh' ? host.entry.alias : host.kind === 'wsl' ? host.entry.name : host.entry.id,
     );
     expect(keys).toEqual(['a', 'b', 'loose']);
   });

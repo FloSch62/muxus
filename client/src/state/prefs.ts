@@ -189,6 +189,32 @@ export interface CommandButtonGroup {
   name: string;
 }
 
+/**
+ * Where a WSL distribution is filed among the hosts: the folder it was moved
+ * into and its place among its neighbours. A distribution is installed, not
+ * saved, so this is all that is kept of it.
+ */
+export interface WslHostPlacement {
+  /** The folder path, as a saved host's group; absent for none. */
+  group?: string;
+  sortOrder?: number;
+}
+
+export function sanitizeWslHostPlacement(value: unknown): Record<string, WslHostPlacement> | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const placement: Record<string, WslHostPlacement> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    if (!key.startsWith('wsl:') || !entry || typeof entry !== 'object') continue;
+    const { group, sortOrder } = entry as Record<string, unknown>;
+    const kept: WslHostPlacement = {
+      ...(typeof group === 'string' && group.trim() && group.length <= 300 ? { group } : {}),
+      ...(typeof sortOrder === 'number' && Number.isFinite(sortOrder) ? { sortOrder } : {}),
+    };
+    if (Object.keys(kept).length > 0) placement[key] = kept;
+  }
+  return placement;
+}
+
 /** A reusable local terminal launch configuration. Arguments stay structured
  * so paths and values containing spaces are never reparsed as a command line. */
 export interface LocalShellProfileConfig {
@@ -252,6 +278,8 @@ export interface PrefsState extends ThemePreferences {
   defaultLocalShellProfileId: string;
   /** Offer installed WSL distributions next to the saved profiles (Windows). */
   showWslDistributions: boolean;
+  /** Where each listed WSL distribution is filed among the hosts, by its host key. */
+  wslHostPlacement: Record<string, WslHostPlacement>;
   /** Copy the selection to the clipboard as soon as it is made. */
   copyOnSelect: boolean;
   /** Let terminal applications replace the system clipboard via OSC 52. */
@@ -638,6 +666,9 @@ export function migratePrefsState(persisted: unknown, version: number): unknown 
   if (typeof state.dimInactivePanes !== 'boolean') delete state.dimInactivePanes;
   if (typeof state.webglRenderer !== 'boolean') delete state.webglRenderer;
   if (typeof state.showWslDistributions !== 'boolean') delete state.showWslDistributions;
+  const wslHostPlacement = sanitizeWslHostPlacement(state.wslHostPlacement);
+  if (wslHostPlacement) state.wslHostPlacement = wslHostPlacement;
+  else delete state.wslHostPlacement;
   if (typeof state.showHiddenFiles !== 'boolean') delete state.showHiddenFiles;
   if (!isFileBrowserView(state.fileBrowserView)) delete state.fileBrowserView;
   if (!isFileOpenGesture(state.fileBrowserOpenGesture)) delete state.fileBrowserOpenGesture;
@@ -852,6 +883,7 @@ export const usePrefsStore = create<PrefsState>()(
       localShellProfiles: [],
       defaultLocalShellProfileId: '',
       showWslDistributions: true,
+      wslHostPlacement: {},
       copyOnSelect: false,
       allowOsc52ClipboardWrite: true,
       rightClickAction: 'copy-paste',

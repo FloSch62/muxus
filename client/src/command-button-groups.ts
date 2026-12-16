@@ -5,7 +5,7 @@ import { isTerminalHost } from './host-bulk-edit.js';
 import {
   editableManagedHostForProfile,
   managedHostDisplayName,
-  type ManagedHost,
+  type SavedManagedHost,
 } from './managed-hosts.js';
 import { usePrefsStore, type CommandButtonGroup } from './state/prefs.js';
 import { useTabsStore } from './state/tabs.js';
@@ -19,7 +19,7 @@ export interface ActiveCommandButtonGroup {
    * The saved terminal host behind the active session, which can be given a
    * group of its own. Only looked up once there is more than one group.
    */
-  host?: ManagedHost;
+  host?: SavedManagedHost;
   /** That host's display name. */
   hostName?: string;
   /** The group that host opens, when it names one that exists. */

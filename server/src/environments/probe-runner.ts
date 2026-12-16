@@ -156,18 +156,25 @@ export function scriptProbeRunner(runScript: (script: string) => Promise<string>
     probes.length === 0 ? new Map() : parseProbeOutput(await runScript(probeScript(probes)));
 }
 
-/** Probes on the computer running the Muxus backend. */
-export function localProbeRunner(platform: NodeJS.Platform = process.platform): ProbeRunner {
-  if (platform === 'win32') return windowsProbeRunner;
+/**
+ * Probes fed to an `sh` that a program of this computer starts: its own, or
+ * one inside something the program reaches into, as `wsl.exe` does.
+ */
+export function shellProbeRunner(file: string, args: readonly string[]): ProbeRunner {
   return async (probes) => {
     if (probes.length === 0) return new Map();
-    const child = spawn('sh', ['-s'], { stdio: ['pipe', 'pipe', 'ignore'] });
+    const child = spawn(file, [...args], { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
     const output = collect(child.stdout, () => child.kill());
     child.once('error', () => child.stdout.destroy());
     child.stdin.on('error', () => {});
     child.stdin.end(probeScript(probes));
     return parseProbeOutput(await output);
   };
+}
+
+/** Probes on the computer running the Muxus backend. */
+export function localProbeRunner(platform: NodeJS.Platform = process.platform): ProbeRunner {
+  return platform === 'win32' ? windowsProbeRunner : shellProbeRunner('sh', ['-s']);
 }
 
 /** Windows has no sh: each probe runs on its own, side by side. */

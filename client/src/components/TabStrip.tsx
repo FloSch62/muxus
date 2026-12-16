@@ -87,7 +87,7 @@ import { usePrefsStore } from '../state/prefs.js';
 import { canEndTabTerminal, closeRexSessionTabs, rexSessionTabs, serverName, tabServer } from '../rex-sessions.js';
 import { openDraggedHosts } from '../host-drop.js';
 import { useHostDragStore } from '../state/host-drag.js';
-import { useAllManagedHosts } from './sidebar/useAllManagedHosts.js';
+import { useListedHosts } from './sidebar/useAllManagedHosts.js';
 import {
   closableTabIdsToRight,
   isRemoteSessionTab,
@@ -254,7 +254,7 @@ export function TabStrip({
   // Hosts in the air, from the sidebar or the hosts tab, open in the pane they are dropped on.
   const hostDragging = useHostDragStore((state) => state.source?.kind === 'host');
   const [hostDropOver, setHostDropOver] = useState(false);
-  const allHosts = useAllManagedHosts();
+  const allHosts = useListedHosts();
   const allHostsRef = useRef(allHosts);
   allHostsRef.current = allHosts;
   useEffect(() => {

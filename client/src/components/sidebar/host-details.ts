@@ -12,6 +12,7 @@ export function hostDetailLines(
   savedProfiles?: readonly SavedHostProfile[],
 ): string[] {
   const lines: string[] = [];
+  if (host.kind === 'wsl') return lines;
   if (host.kind === 'profile') {
     const profile = host.entry.profile;
     if (profile.kind === 'rdp' || profile.kind === 'vnc') {

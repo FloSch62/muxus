@@ -3,7 +3,13 @@ import type { FileHandle } from 'node:fs/promises';
 import os from 'node:os';
 import nodePath from 'node:path';
 import type { Readable, Writable } from 'node:stream';
-import { LOCAL_FILES_CONNECTION, localBrowserPath, localNativePath } from '@muxus/shared';
+import {
+  LOCAL_FILES_CONNECTION,
+  localBrowserPath,
+  localNativePath,
+  WSL_BROWSER_ROOT,
+  WSL_SHARE,
+} from '@muxus/shared';
 import {
   fileStats,
   SFTP_NO_SUCH_FILE,
@@ -14,6 +20,7 @@ import {
   type SftpStats,
 } from '../ssh/engine.js';
 import type { SftpConnection } from '../ssh/system-openssh.js';
+import { listWslDistributions } from './wsl.js';
 
 const SFTP_PERMISSION_DENIED = 3;
 const SFTP_FAILURE = 4;
@@ -34,21 +41,24 @@ export class LocalFileClient implements FileClient {
   constructor(
     private readonly windows = process.platform === 'win32',
     private readonly home = os.homedir(),
+    private readonly distributions = async (): Promise<string[]> =>
+      (await listWslDistributions()).map(({ name }) => name),
   ) {}
 
   async realpath(path: string): Promise<string> {
     if (this.isDriveList(path)) return '/';
+    if (this.isDistributionList(path)) return WSL_BROWSER_ROOT;
     const resolved = await coded(fs.realpath(this.native(path)));
     return localBrowserPath(resolved, this.windows) ?? fail('No such file', SFTP_NO_SUCH_FILE);
   }
 
   async stat(path: string): Promise<SftpStats> {
-    if (this.isDriveList(path)) return fileStats({ mode: DIRECTORY_MODE });
+    if (this.isDriveList(path) || this.isDistributionList(path)) return fileStats({ mode: DIRECTORY_MODE });
     return attributes(await coded(fs.stat(this.native(path))));
   }
 
   async lstat(path: string): Promise<SftpStats> {
-    if (this.isDriveList(path)) return fileStats({ mode: DIRECTORY_MODE });
+    if (this.isDriveList(path) || this.isDistributionList(path)) return fileStats({ mode: DIRECTORY_MODE });
     return attributes(await coded(fs.lstat(this.native(path))));
   }
 
@@ -85,6 +95,7 @@ export class LocalFileClient implements FileClient {
 
   async readdir(path: string): Promise<SftpDirEntry[]> {
     if (this.isDriveList(path)) return this.drives();
+    if (this.isDistributionList(path)) return (await this.distributions()).map(folderEntry);
     const directory = this.native(path);
     const names = await coded(fs.readdir(directory));
     const entries: SftpDirEntry[] = Array.from({ length: names.length });
@@ -152,6 +163,11 @@ export class LocalFileClient implements FileClient {
     return this.windows && path === '/';
   }
 
+  /** Beside the drives, the WSL distributions; Windows itself cannot list them as a folder. */
+  private isDistributionList(path: string): boolean {
+    return this.windows && path.replace(/\/+$/, '').toLowerCase() === WSL_BROWSER_ROOT;
+  }
+
   private native(path: string): string {
     if (path.includes('\0')) fail('No such file', SFTP_NO_SUCH_FILE);
     // "." is where a browser starts, as the home folder is over SFTP.
@@ -161,6 +177,7 @@ export class LocalFileClient implements FileClient {
 
   private async drives(): Promise<SftpDirEntry[]> {
     const letters = Array.from({ length: 26 }, (_, index) => String.fromCharCode(65 + index));
+    const distributions = this.distributions().catch(() => []);
     const present = await Promise.all(
       letters.map((letter) =>
         fs.stat(`${letter}:\\`).then(
@@ -169,14 +186,15 @@ export class LocalFileClient implements FileClient {
         ),
       ),
     );
-    return letters
-      .filter((_, index) => present[index])
-      .map((letter) => ({
-        filename: `${letter}:`,
-        longname: '',
-        attrs: fileStats({ mode: DIRECTORY_MODE }),
-      }));
+    return [
+      ...letters.filter((_, index) => present[index]).map((letter) => `${letter}:`),
+      ...((await distributions).length > 0 ? [WSL_SHARE] : []),
+    ].map(folderEntry);
   }
+}
+
+function folderEntry(filename: string): SftpDirEntry {
+  return { filename, longname: '', attrs: fileStats({ mode: DIRECTORY_MODE }) };
 }
 
 /** This computer's files as the connection the file routes expect. It never closes. */

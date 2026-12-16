@@ -15,12 +15,16 @@ import type {
 } from '@muxus/shared';
 import { apiFetch } from './http.js';
 
-/** Where a host's tools run: this computer, or the far end of a live SSH connection. */
-export type EnvironmentSource = { kind: 'local' } | { kind: 'ssh'; connId: string };
+/** Where a host's tools run: this computer, one of its WSL distributions, or the far end of a live SSH connection. */
+export type EnvironmentSource =
+  | { kind: 'local' }
+  | { kind: 'wsl'; distribution: string }
+  | { kind: 'ssh'; connId: string };
 
 function base(source: EnvironmentSource): string {
-  return source.kind === 'local'
-    ? '/api/environments/local'
+  if (source.kind === 'local') return '/api/environments/local';
+  return source.kind === 'wsl'
+    ? `/api/environments/wsl/${encodeURIComponent(source.distribution)}`
     : `/api/environments/ssh/${encodeURIComponent(source.connId)}`;
 }
 

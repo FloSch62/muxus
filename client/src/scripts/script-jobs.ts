@@ -79,6 +79,8 @@ export interface ScriptTarget {
  * so hosts set to use system OpenSSH are left out too.
  */
 export function scriptTarget(host: ManagedHost): ScriptTarget | undefined {
+  // A WSL distribution is entered through wsl.exe: there is no SSH to run a script over.
+  if (host.kind === 'wsl') return undefined;
   if (managedHostUsesSystemOpenSsh(host)) return undefined;
   if (host.kind === 'ssh') {
     return { key: `ssh:${host.entry.alias}`, label: hostDisplayName(host.entry), profile: { kind: 'ssh', target: host.entry.alias } };

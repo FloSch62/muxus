@@ -4,7 +4,7 @@ import TextField from '@mui/material/TextField';
 import { useMemo } from 'react';
 import { useSavedHostProfiles, useSshConfig } from '../api/queries.js';
 import { folderLabel, folderParentPath, knownFolderPaths } from '../host-tree.js';
-import { usePrefsStore } from '../state/prefs.js';
+import { usePreferenceFolders } from '../wsl-host-placement.js';
 
 /**
  * The one control for choosing a sidebar folder. Offers every existing path
@@ -31,7 +31,7 @@ export function FolderPathField({
 }) {
   const { data: config } = useSshConfig();
   const { data: savedData } = useSavedHostProfiles();
-  const emptyFolders = usePrefsStore((state) => state.sidebarEmptyFolders);
+  const emptyFolders = usePreferenceFolders();
 
   const options = useMemo(() => {
     const paths = knownFolderPaths(

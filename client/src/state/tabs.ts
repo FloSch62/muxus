@@ -51,8 +51,10 @@ interface TabBase {
   sftpAvailable?: boolean;
   /** The session runs the computer's `ssh` program: no features of the built-in client. */
   systemOpenSsh?: boolean;
-  /** Most recent working directory reported by a live local or remote shell. */
+  /** Most recent working directory reported by a live local or remote shell. In WSL, as Windows names it. */
   terminalCwd?: string;
+  /** The WSL distribution a local shell runs in, and the home folder there. */
+  wsl?: { distribution: string; home: string };
   /** Explicit opt-out from following the terminal in the attached SFTP panel. */
   sftpFollowTerminal?: boolean;
   /** Where the file browser was left in this session's files. */
@@ -170,6 +172,7 @@ type TabUpdate = Partial<{
   sftpAvailable: boolean | undefined;
   systemOpenSsh: boolean | undefined;
   terminalCwd: string | undefined;
+  wsl: { distribution: string; home: string } | undefined;
   sftpFollowTerminal: boolean | undefined;
   sftpPlace: SftpPlace | undefined;
   color: string | undefined;
@@ -1624,6 +1627,7 @@ export const useTabsStore = create<TabsState>()((commit, get) => {
           sftpAvailable: _sftpAvailable,
           systemOpenSsh: _systemOpenSsh,
           terminalCwd: _terminalCwd,
+          wsl: _wsl,
           sftpFollowTerminal: _sftpFollowTerminal,
           sftpPlace: _sftpPlace,
           ...emptyPatch

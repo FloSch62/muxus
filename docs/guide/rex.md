@@ -33,6 +33,10 @@ sessions too.
 Muxus reaches your Rex socket over SSH, or directly for a local session.
 You don't need to open a network port. Muxus can't connect to a published Rex URL.
 
+On Windows, Rex runs inside a [WSL distribution](terminal.md#sessions-and-workloads-in-a-distribution).
+Install it there: each distribution is a host of its own in the sidebar, and its
+sessions are listed beneath it. Muxus also works with the stable Rex 1.0.1 there.
+
 ## Adding a host
 
 Muxus [checks for Rex](environments.md#when-muxus-looks) locally at startup

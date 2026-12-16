@@ -4,6 +4,7 @@ import {
   localShellPromptReady,
   localStartupInput,
   ptyEnvironment,
+  ptyStartFailure,
   withRexAppCli,
 } from '../../../server/src/local/pty-manager.js';
 
@@ -58,6 +59,21 @@ describe('local shell profiles', () => {
     ).toEqual(['--integration', '-d', 'Ubuntu']);
   });
 
+  it('puts the integration arguments a shell must read last after the configured ones', () => {
+    expect(
+      localPtyArgs(
+        { kind: 'local', shell: 'pwsh.exe', args: ['-NoLogo'] },
+        [],
+        ['-NoExit', '-Command', 'report'],
+      ),
+    ).toEqual(['-NoLogo', '-NoExit', '-Command', 'report']);
+    expect(localPtyArgs({ kind: 'local', shell: 'pwsh.exe' }, [], ['-NoExit', '-Command', 'report'])).toEqual([
+      '-NoExit',
+      '-Command',
+      'report',
+    ]);
+  });
+
   it('turns multiline startup commands into PTY Enter presses', () => {
     expect(localStartupInput('  cd project\nnpm run dev  ')).toBe(
       'cd project\rnpm run dev\r',
@@ -73,5 +89,36 @@ describe('local shell profiles', () => {
     expect(localShellPromptReady('\x1b]633;A;Prompt\x1b\\')).toBe(true);
     expect(localShellPromptReady('\x1b[32muser@host\x1b[0m $ ')).toBe(true);
     expect(localShellPromptReady('PS C:\\work> ')).toBe(true);
+  });
+});
+
+describe('a terminal that never started', () => {
+  const cmd = 'C:\\Windows\\System32\\cmd.exe';
+
+  it('says nothing of a terminal that ran, whatever its status', () => {
+    expect(ptyStartFailure({ pid: 4321, exitCode: 0, shell: cmd }, 'win32')).toBeUndefined();
+    expect(ptyStartFailure({ pid: 4321, exitCode: 267, shell: cmd, cwd: 'C:\\gone' }, 'win32')).toBeUndefined();
+  });
+
+  it('names the working folder Windows would not start it in', () => {
+    expect(ptyStartFailure({ pid: 0, exitCode: 267, shell: cmd, cwd: ' C:\\gone ' }, 'win32')).toBe(
+      'The folder “C:\\gone” does not exist.',
+    );
+  });
+
+  it('names the shell and Windows\' error for any other failed start', () => {
+    expect(ptyStartFailure({ pid: 0, exitCode: 5, shell: cmd }, 'win32')).toBe(
+      `“${cmd}” could not be started (Windows error 5).`,
+    );
+    expect(ptyStartFailure({ pid: 0, exitCode: 267, shell: cmd }, 'win32')).toBe(
+      `“${cmd}” could not be started (Windows error 267).`,
+    );
+    // The library gave up waiting, with no error of Windows' to pass on.
+    expect(ptyStartFailure({ pid: 0, exitCode: -1, shell: cmd }, 'win32')).toBe(`“${cmd}” could not be started.`);
+  });
+
+  it('is a Windows matter: elsewhere a start that fails is thrown', () => {
+    expect(ptyStartFailure({ pid: 0, exitCode: 1, shell: '/bin/zsh' }, 'linux')).toBeUndefined();
+    expect(ptyStartFailure({ pid: 0, exitCode: 1, shell: '/bin/zsh' }, 'darwin')).toBeUndefined();
   });
 });

@@ -57,6 +57,19 @@ describe("this computer's files as an SFTP session sees them", () => {
     expect(await client.realpath('.')).toBe(here);
   });
 
+  it('lists the WSL distributions of a Windows computer beside its drives', async () => {
+    const client = new LocalFileClient(true, root, async () => ['Debian', 'Ubuntu']);
+    const names = async (folder: string) => (await client.readdir(folder)).map(({ filename }) => filename);
+
+    expect((await names('/')).at(-1)).toBe('wsl.localhost');
+    expect(await names('/wsl.localhost')).toEqual(['Debian', 'Ubuntu']);
+    expect(await client.realpath('/wsl.localhost/')).toBe('/wsl.localhost');
+    expect((await client.stat('/wsl.localhost')).isDirectory()).toBe(true);
+
+    const without = new LocalFileClient(true, root, async () => []);
+    expect((await without.readdir('/')).map(({ filename }) => filename)).not.toContain('wsl.localhost');
+  });
+
   it('answers with the statuses a server gives', async () => {
     await writeFile(path.join(root, 'taken.txt'), 'a');
     await writeFile(path.join(root, 'moved.txt'), 'b');

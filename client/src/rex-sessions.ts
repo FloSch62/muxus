@@ -1,6 +1,7 @@
 import {
   isKeptTarget,
   sessionServer,
+  wslLaunch,
   type EnvironmentActionResponse,
   type KeptAction,
   type KeptTarget,
@@ -29,6 +30,7 @@ import {
   releaseKeptConnection,
 } from './environments.js';
 import { useEnvironmentsStore, type EnvironmentHost } from './state/environments.js';
+import { refreshWslDistributions, tabWslDistribution, wslProfile, wslRunning } from './wsl-hosts.js';
 import { usePrefsStore } from './state/prefs.js';
 import {
   recordHasServer,
@@ -248,11 +250,26 @@ export function rexProfile(
   server: SessionServer = 'rex',
 ): SessionProfile {
   const environment: KeptTarget = { kind: server, ...target };
+  if (host.wsl) return wslProfile(host.wsl, environment);
   return host.profile ? { ...host.profile, environment } : { kind: 'local', environment };
 }
 
 function hostSuffix(host: EnvironmentHost): string {
-  return host.profile ? ` · ${host.label}` : '';
+  return host.profile || host.wsl ? ` · ${host.label}` : '';
+}
+
+/**
+ * Where the server that keeps a tab's terminal is asked for something: on
+ * this computer, in the tab's WSL distribution, or over its own connection.
+ */
+function tabKeptSource(tab: Pick<TerminalTab, 'profile' | 'connId' | 'wsl'>): EnvironmentSource | undefined {
+  const profile = tab.profile;
+  if (profile?.kind === 'local') {
+    if (!wslLaunch(profile)) return { kind: 'local' };
+    const distribution = tabWslDistribution(tab);
+    return distribution ? { kind: 'wsl', distribution } : undefined;
+  }
+  return tab.connId ? { kind: 'ssh', connId: tab.connId } : undefined;
 }
 
 /** The title Muxus gives the tab of a terminal on a host. */
@@ -261,12 +278,13 @@ function rexTitleOn(host: EnvironmentHost, session: RexSession, terminal: RexTer
 }
 
 /** The kept terminal a tab is attached to on `host`, or undefined for any other tab. */
-function rexTargetOn(tab: Pick<TerminalTab, 'profile'>, host: EnvironmentHost): KeptTarget | undefined {
+function rexTargetOn(tab: Pick<TerminalTab, 'profile' | 'wsl'>, host: EnvironmentHost): KeptTarget | undefined {
   const profile = tab.profile;
   if (!profile || (profile.kind !== 'ssh' && profile.kind !== 'local')) return undefined;
   const target = profile.environment;
   if (!isKeptTarget(target)) return undefined;
-  if (!host.profile) return profile.kind === 'local' ? target : undefined;
+  if (host.wsl) return tabWslDistribution(tab)?.toLowerCase() === host.wsl.toLowerCase() ? target : undefined;
+  if (!host.profile) return profile.kind === 'local' && !wslLaunch(profile) ? target : undefined;
   if (profile.kind !== 'ssh') return undefined;
   const same = host.profile.profileId
     ? profile.profileId === host.profile.profileId
@@ -579,12 +597,13 @@ export function rexTabAttached(tabId: string, terminal: { session: string; block
     !!profile.environment.startNew;
   store.setRexTerminal(tabId, terminal);
   if (!tab || !profile || !started || !terminal.name) return;
-  const title = profile.kind === 'local' ? terminal.name : `${terminal.name} · ${automaticTitle(tab)}`;
+  const title =
+    profile.kind === 'local' && !wslLaunch(profile) ? terminal.name : `${terminal.name} · ${automaticTitle(tab)}`;
   store.update(tabId, automaticTitlePatch(tab, title));
 }
 
 /** The saved Rex host a tab's terminal runs on, when its sessions are listed. */
-function rexHostOfTab(tab: Pick<TerminalTab, 'profile'>): EnvironmentHost | undefined {
+function rexHostOfTab(tab: Pick<TerminalTab, 'profile' | 'wsl'>): EnvironmentHost | undefined {
   for (const record of Object.values(useRexHostsStore.getState().hosts)) {
     const host = rexRecordHost(record);
     if (rexTargetOn(tab, host)) return host;
@@ -666,13 +685,12 @@ export function showsRexTerminal(tab: Pick<TerminalTab, 'profile'>): boolean {
 /** A shell inside a kept terminal may never send an OSC 7 directory report.
  * Ask its server on a relative-path click, when even a recent listing may
  * predate a directory change. */
-export async function keptTerminalCwd(tab: Pick<TerminalTab, 'profile' | 'connId'>): Promise<string | undefined> {
-  const { profile, connId } = tab;
+export async function keptTerminalCwd(tab: Pick<TerminalTab, 'profile' | 'connId' | 'wsl'>): Promise<string | undefined> {
+  const { profile } = tab;
   if (!profile || (profile.kind !== 'ssh' && profile.kind !== 'local')) return undefined;
   const target = profile.environment;
   if (!isKeptTarget(target) || !target.session || !target.block) return undefined;
-  const source: EnvironmentSource | undefined =
-    profile.kind === 'local' ? { kind: 'local' } : connId ? { kind: 'ssh', connId } : undefined;
+  const source = tabKeptSource(tab);
   if (!source) return undefined;
   const reading = await fetchKeptSessions(source, true);
   const session = reading[target.kind].environment?.sessions.find((entry) => entry.id === target.session);
@@ -689,15 +707,14 @@ export async function keptTerminalCwd(tab: Pick<TerminalTab, 'profile' | 'connId
  * when the server refused, which is shown.
  */
 export async function rexSiblingProfile(
-  tab: Pick<TerminalTab, 'profile' | 'connId'>,
+  tab: Pick<TerminalTab, 'profile' | 'connId' | 'wsl'>,
   direction?: 'left' | 'right' | 'up' | 'down',
 ): Promise<SessionProfile | undefined> {
   const profile = tab.profile;
   if (!profile || (profile.kind !== 'ssh' && profile.kind !== 'local')) return undefined;
   const target = profile.environment;
   if (!isKeptTarget(target) || !target.session || !target.block) return undefined;
-  const source: EnvironmentSource | undefined =
-    profile.kind === 'local' ? { kind: 'local' } : tab.connId ? { kind: 'ssh', connId: tab.connId } : undefined;
+  const source = tabKeptSource(tab);
   try {
     if (!source) throw new Error('The session is not connected.');
     const made = await runEnvironmentAction(
@@ -749,6 +766,7 @@ export async function refreshRex(host: EnvironmentHost, options: { fresh?: boole
   try {
     source = await environmentSource(host, false);
     if (!source) {
+      if (host.wsl) rex.stopped(host.key);
       if (rex.links[host.key]?.state === 'live') rex.setLink(host.key, { state: 'offline' });
       return;
     }
@@ -788,6 +806,13 @@ export async function refreshRex(host: EnvironmentHost, options: { fresh?: boole
     if (error instanceof ApiError && error.status === 404) {
       // The connection the reading went over is gone: the next look finds another, or none.
       dropConnection(host, source);
+      return;
+    }
+    if (error instanceof ApiError && error.status === 409 && source.kind === 'wsl') {
+      // The distribution stopped since it was last listed, and what it kept with it.
+      rex.stopped(host.key);
+      rex.setLink(host.key, { state: 'offline' });
+      void refreshWslDistributions().catch(() => undefined);
       return;
     }
     // The connection is there, but the reading did not come back over it:
@@ -1068,6 +1093,12 @@ export async function tendRexHost(host: EnvironmentHost): Promise<void> {
   }
   const rex = useRexHostsStore.getState();
   const link = rex.links[key];
+  if (host.wsl) {
+    // Never started for a list: what a stopped distribution kept is gone, and it says so.
+    rex.stopped(key);
+    if (link?.state !== 'offline') rex.setLink(key, { state: 'offline' });
+    return;
+  }
   if (link?.state === 'connecting') return;
   const asks = !!rex.hosts[key]?.asks;
   if (!background) {
@@ -1159,7 +1190,7 @@ export async function addRexHost(host: EnvironmentHost): Promise<RexHostAdded> {
   const reading = lastReadings.get(host.key);
   if (reading?.problem) return { added: false, problem: reading.problem };
   if (reading) {
-    const where = host.profile ? `on ${host.label}` : 'on this computer';
+    const where = host.profile ? `on ${host.label}` : host.wsl ? `in ${host.label}` : 'on this computer';
     return {
       added: false,
       problem: recordHasServer(rex.hosts[host.key], 'tmux')
@@ -1180,6 +1211,8 @@ export async function addRexHost(host: EnvironmentHost): Promise<RexHostAdded> {
  * nothing when that did not work out, which they have been told.
  */
 async function rexSource(host: EnvironmentHost): Promise<EnvironmentSource | undefined> {
+  // A distribution that is stopped is started by what is asked of it.
+  if (host.wsl) return { kind: 'wsl', distribution: host.wsl };
   const ready = await environmentSource(host, false);
   if (ready) return ready;
   return (await connectRexHost(host)) ? environmentSource(host, false) : undefined;
@@ -1208,6 +1241,8 @@ async function performKeptAction(
     showToast('error', error instanceof Error ? error.message : String(error));
     return undefined;
   } finally {
+    // What was asked may have started the distribution: it is read as running from here on.
+    if (host?.wsl && !wslRunning(host.wsl)) await refreshWslDistributions().catch(() => undefined);
     if (host) void refreshRex(host);
   }
 }
@@ -1250,11 +1285,7 @@ export async function closeKeptAttachment(
   const request: KeptAction = action === 'end-session'
     ? { kind: target.kind, action, session: target.session }
     : { kind: target.kind, action, session: target.session, block: target.block! };
-  const ended = await performKeptAction(
-    rexHostOfTab(tab),
-    request,
-    tab.profile?.kind === 'local' ? { kind: 'local' } : { kind: 'ssh', connId: tab.connId! },
-  );
+  const ended = await performKeptAction(rexHostOfTab(tab), request, Promise.resolve(tabKeptSource(tab)));
   if (!ended) return;
   const store = useTabsStore.getState();
   const remaining = new Map(store.tabs.map((item) => [item.id, item]));

@@ -6,7 +6,8 @@ import type {
   SessionProfile,
   SshHostEntry,
 } from '@muxus/shared';
-import { isTerminalProfile } from '@muxus/shared';
+import { isTerminalProfile, wslDistributionOf } from '@muxus/shared';
+import { wslHostKey, wslProfile } from './wsl-hosts.js';
 import type { ManagedHost } from './managed-hosts.js';
 import { localShellLaunchArguments } from './local-shell-profile.js';
 import {
@@ -104,19 +105,48 @@ function launchLocalTerminal(
   });
 }
 
-/** Open one explicitly selected saved local-shell configuration. */
+/**
+ * Open one explicitly selected saved local-shell configuration. One that
+ * enters a WSL distribution opens a session Rex or tmux keeps there, where
+ * new terminals are set to be such sessions and that server is in it.
+ */
 export function openLocalShellProfile(
   saved: LocalShellProfileConfig,
   replaceTabId?: string,
+  options: OpenOptions = {},
 ): string {
-  const profile: LocalProfile = {
-    kind: 'local',
-    shell: saved.shell.trim() || undefined,
-    args: localShellLaunchArguments(saved.args),
-    cwd: saved.cwd.trim() || undefined,
-    startupCommand: saved.startupCommand.trim() || undefined,
+  const { profile, title } = localShellSession(saved, options);
+  return launchLocalTerminal(profile, title, replaceTabId);
+}
+
+/**
+ * What a saved shell opens: the shell itself, or for one that stands for a WSL
+ * distribution a session of its own on the server new terminals are kept by there.
+ */
+function localShellSession(
+  saved: LocalShellProfileConfig,
+  options: OpenOptions = {},
+): { profile: LocalProfile; title: string } {
+  const distribution = options.plain ? undefined : wslDistributionOf(saved);
+  if (distribution) {
+    const server = newTerminalsServer(wslHostKey(distribution));
+    if (server) {
+      return {
+        profile: wslProfile(distribution, newKeptSession(server)),
+        title: saved.name.trim() || distribution,
+      };
+    }
+  }
+  return {
+    profile: {
+      kind: 'local',
+      shell: saved.shell.trim() || undefined,
+      args: localShellLaunchArguments(saved.args),
+      cwd: saved.cwd.trim() || undefined,
+      startupCommand: saved.startupCommand.trim() || undefined,
+    },
+    title: saved.name.trim() || 'Local',
   };
-  return launchLocalTerminal(profile, saved.name.trim() || 'Local', replaceTabId);
 }
 
 /** How a terminal was asked for. */
@@ -246,6 +276,7 @@ export function openSessionProfile(profile: SessionProfile, title: string, color
 
 /** Connect any sidebar host, regardless of which source it comes from. */
 export function connectManagedHost(host: ManagedHost, replaceTabId?: string, options: OpenOptions = {}): string {
+  if (host.kind === 'wsl') return openLocalShellProfile(host.entry.launcher, replaceTabId, options);
   return host.kind === 'ssh'
     ? connectHost(host.entry, replaceTabId, options)
     : connectSavedHost(host.entry, replaceTabId, options);
@@ -334,6 +365,8 @@ export async function launchManagedHostGroup(
         title: host.entry.metadata?.displayName ?? alias,
         color: host.entry.metadata?.color,
       });
+    } else if (host.kind === 'wsl') {
+      sessions.push(localShellSession(host.entry.launcher));
     } else if (
       host.entry.profile.kind === 'web' &&
       (!webTabsAvailable() || (await webHostOpensInBrowser(host.entry)))
@@ -657,7 +690,9 @@ export function openSavedHostInNewWindow(host: SavedHostProfile): void {
 }
 
 export function openManagedHostInNewWindow(host: ManagedHost): void {
-  if (host.kind === 'ssh') openHostInNewWindow(host.entry);
+  if (host.kind === 'wsl') {
+    openAppWindow({ kind: 'session', ...localShellSession(host.entry.launcher) });
+  } else if (host.kind === 'ssh') openHostInNewWindow(host.entry);
   else openSavedHostInNewWindow(host.entry);
 }
 

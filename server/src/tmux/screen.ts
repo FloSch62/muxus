@@ -139,9 +139,14 @@ function modes(state: PaneState): string {
 /**
  * Everything a window needs to show a pane as it is: a reset, the scrollback
  * and the screen, the modes and the cursor. `captured` are the answers to
- * {@link captureCommands}, in their order.
+ * {@link captureCommands}, in their order. `held` is given what tmux holds
+ * of a sequence that is not complete yet, and returns what of it to show.
  */
-export function drawPane(state: PaneState, captured: readonly (readonly string[])[]): Buffer {
+export function drawPane(
+  state: PaneState,
+  captured: readonly (readonly string[])[],
+  held: (pending: Buffer) => Buffer = (pending) => pending,
+): Buffer {
   const lines = (block: readonly string[] | undefined) => (block ?? []).join('\r\n');
   let screen: string;
   let pending: readonly string[] | undefined;
@@ -155,6 +160,6 @@ export function drawPane(state: PaneState, captured: readonly (readonly string[]
     screen = `${history}${lines(captured[1])}${PLAIN}${saved}${CSI}?1049h${CSI}H${lines(captured[2])}${PLAIN}`;
     pending = captured[3];
   }
-  const tail = pending && pending.some((line) => line !== '') ? unescapeCaptured(pending) : Buffer.alloc(0);
+  const tail = held(pending && pending.some((line) => line !== '') ? unescapeCaptured(pending) : Buffer.alloc(0));
   return Buffer.concat([Buffer.from(`${RESET}${screen}${modes(state)}`, 'utf8'), tail]);
 }

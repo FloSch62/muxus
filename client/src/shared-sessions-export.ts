@@ -5,7 +5,7 @@ import {
 } from '@muxus/shared';
 import { savedProfileFolderDefaults } from './folder-defaults.js';
 import { folderLabel, folderSegments, isDescendantPath, isSamePath } from './host-tree.js';
-import { managedHostDisplayName, type ManagedHost } from './managed-hosts.js';
+import { managedHostDisplayName, type SavedManagedHost } from './managed-hosts.js';
 import {
   SHARED_SESSIONS_FORMAT,
   SHARED_SESSIONS_VERSION,
@@ -53,27 +53,27 @@ const KEY_PATH_FIELDS = [
  */
 export function shareFolder(
   folder: string,
-  hosts: readonly ManagedHost[],
+  hosts: readonly SavedManagedHost[],
   folderSettings: readonly FolderSettingsRecord[],
   options: ShareFolderOptions,
   now = new Date(),
 ): SharedFolder {
-  const byAlias = new Map<string, ManagedHost>();
-  const byProfileId = new Map<string, ManagedHost>();
+  const byAlias = new Map<string, SavedManagedHost>();
+  const byProfileId = new Map<string, SavedManagedHost>();
   for (const host of hosts) {
     if (host.kind === 'profile') byProfileId.set(host.entry.id, host);
     else for (const alias of host.entry.aliases) if (!byAlias.has(alias)) byAlias.set(alias, host);
   }
 
   const listed = new Map<string, SharedSessionsDocumentHost>();
-  const pending: Array<{ host: ManagedHost; jumpHost: boolean }> = hosts
+  const pending: Array<{ host: SavedManagedHost; jumpHost: boolean }> = hosts
     .filter((host) => isInFolder(hostGroup(host), folder))
     .map((host) => ({ host, jumpHost: false }));
   const hostCount = pending.length;
   let jumpHostCount = 0;
 
   /** The list's id for a host another one goes through, queueing it when it is not listed yet. */
-  const through = (host: ManagedHost | undefined): string | undefined => {
+  const through = (host: SavedManagedHost | undefined): string | undefined => {
     if (!host) return undefined;
     const id = hostId(host);
     if (!listed.has(id) && !pending.some((entry) => hostId(entry.host) === id)) {
@@ -156,16 +156,16 @@ function isInFolder(group: string | undefined, folder: string): boolean {
   return !!group && (isSamePath(group, folder) || isDescendantPath(group, folder));
 }
 
-function hostGroup(host: ManagedHost): string | undefined {
+function hostGroup(host: SavedManagedHost): string | undefined {
   return host.entry.metadata?.group;
 }
 
-function hostId(host: ManagedHost): string {
+function hostId(host: SavedManagedHost): string {
   return host.kind === 'profile' ? host.entry.id : `ssh:${host.entry.alias}`;
 }
 
 /** What a gateway dials: the host's address, not a name only this computer knows. */
-function hostAddress(host: ManagedHost): string {
+function hostAddress(host: SavedManagedHost): string {
   if (host.kind === 'ssh') return host.entry.resolved.hostname || host.entry.alias;
   const profile = host.entry.profile;
   return profile.kind === 'ssh' ? profile.target : host.entry.name;
@@ -173,7 +173,7 @@ function hostAddress(host: ManagedHost): string {
 
 /** A host's connection settings as they apply here, folder defaults included. */
 function sharedProfile(
-  host: ManagedHost,
+  host: SavedManagedHost,
   folderSettings: readonly FolderSettingsRecord[],
 ): SharedSessionsDocumentHost['profile'] {
   const inherited = savedProfileFolderDefaults(hostGroup(host), folderSettings).auth;

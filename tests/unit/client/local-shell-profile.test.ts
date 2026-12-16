@@ -75,4 +75,12 @@ describe('installed WSL distributions', () => {
       ).map((profile) => profile.name),
     ).toEqual(['Debian']);
   });
+
+  it('keeps a distribution its own entry beside a profile that only runs something in it', () => {
+    const installed = [{ name: 'Ubuntu', isDefault: true }];
+    const offered = (args: string[]) => wslShellProfiles(installed, [saved('wsl.exe', args)]).map((profile) => profile.name);
+    expect(offered(['-d', 'Ubuntu', '-u', 'root'])).toEqual(['Ubuntu']);
+    expect(offered(['-d', 'Ubuntu', '--exec', 'top'])).toEqual(['Ubuntu']);
+    expect(offered(['-d', 'ubuntu', '--cd', '~'])).toEqual([]);
+  });
 });

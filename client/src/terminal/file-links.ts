@@ -1,6 +1,8 @@
 import type { IDisposable, ILink, Terminal } from '@xterm/xterm';
+import { wslWindowsPath } from '@muxus/shared';
 import type { EditorPosition } from '../editor-tabs.js';
 import type { TerminalFileLinkActivation } from '../state/prefs.js';
+import { wslPath } from './drop-paths.js';
 import { terminalLinkActivationMatches } from './file-link-activation.js';
 
 const MAX_LOGICAL_LINE_LENGTH = 4_096;
@@ -364,6 +366,22 @@ export function resolveTerminalFilePath(
   }
   if (!cwd?.startsWith('/')) return undefined;
   return normalizeAbsolutePath(`${cwd}/${candidate}`);
+}
+
+/**
+ * The Windows path of a file a program in a WSL distribution names. `cwd` is
+ * the Windows path of the folder its shell is in.
+ */
+export function wslTerminalFilePath(
+  candidate: string,
+  cwd: string | undefined,
+  { distribution, home }: { distribution: string; home: string },
+): string | undefined {
+  if (windowsAbsolutePathRoot(candidate)) {
+    return resolveTerminalFilePath(candidate, undefined, undefined, 'local');
+  }
+  const file = resolveTerminalFilePath(candidate, cwd && wslPath(cwd, distribution), home);
+  return file && wslWindowsPath(file, distribution);
 }
 
 function logicalLineAt(term: Terminal, bufferLineNumber: number): { text: string; startLine: number } | undefined {

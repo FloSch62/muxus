@@ -11,6 +11,7 @@ import {
   withoutAppImagePaths,
   type SshProfile,
 } from '@muxus/shared';
+import { ptyEndings } from '../local/pty-endings.js';
 import { DEFAULT_TERM, ptyEnvironment } from '../local/pty-manager.js';
 import type { TerminalTransport } from '../transports/terminal-transport.js';
 import { spawnSftp, type FileClient, type SftpClient } from './engine.js';
@@ -342,10 +343,14 @@ export class SystemOpenSshSession implements TerminalTransport {
       this.controlDir = mkdtempSync('/tmp/muxus-ssh-');
       this.controlPath = path.join(this.controlDir, 'c');
     }
-    this.terminal = pty.spawn(
-      binary,
-      [...this.extraArgs, ...terminalSshArgs(profile, this.controlPath)],
-      { name: DEFAULT_TERM, cols, rows, cwd: os.homedir(), env: this.env },
+    this.terminal = ptyEndings.track(
+      pty.spawn(binary, [...this.extraArgs, ...terminalSshArgs(profile, this.controlPath)], {
+        name: DEFAULT_TERM,
+        cols,
+        rows,
+        cwd: os.homedir(),
+        env: this.env,
+      }),
     );
     this.terminal.onData((data) => {
       const chunk = Buffer.from(data, 'utf8');
@@ -391,7 +396,7 @@ export class SystemOpenSshSession implements TerminalTransport {
 
   /** End the terminal. File transfers still holding a lease finish first. */
   close(): void {
-    if (this.terminalRunning) this.terminal.kill();
+    if (this.terminalRunning) ptyEndings.end(this.terminal);
     this.finishIfUnused();
   }
 
@@ -427,7 +432,7 @@ export class SystemOpenSshSession implements TerminalTransport {
 
   /** End everything before returning, leases or not: the server is shutting down. */
   destroy(): void {
-    if (this.terminalRunning) this.terminal.kill();
+    if (this.terminalRunning) ptyEndings.end(this.terminal);
     this.terminalRunning = false;
     this.finish(true);
   }

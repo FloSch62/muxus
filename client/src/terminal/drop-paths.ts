@@ -4,6 +4,8 @@
  * desktop terminals insert them.
  */
 
+import { wslShareParts } from '@muxus/shared';
+
 /** How a shell reads a quoted word. */
 export type ShellQuoting = 'posix' | 'fish' | 'powershell' | 'cmd';
 
@@ -70,9 +72,9 @@ export function wslPath(path: string, distribution?: string): string {
     const rest = (drive[2] ?? '').replaceAll('\\', '/');
     return `/mnt/${drive[1]!.toLowerCase()}/${rest}`;
   }
-  const share = /^\\\\(?:wsl\$|wsl\.localhost)\\([^\\]+)(\\.*)?$/i.exec(path);
-  if (share && (!distribution || share[1]!.toLowerCase() === distribution.toLowerCase())) {
-    return (share[2] ?? '\\').replaceAll('\\', '/');
+  const share = wslShareParts(path);
+  if (share && (!distribution || share.distribution.toLowerCase() === distribution.toLowerCase())) {
+    return share.path;
   }
   return path;
 }

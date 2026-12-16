@@ -107,10 +107,12 @@ in {
   buildPhase = ''
     runHook preBuild
 
-    # pnpmConfigHook installs with --ignore-scripts. node-pty has no Linux
-    # prebuild, and the serialport prebuild cannot find libstdc++ on Nix. Both
-    # are N-API, so building them against Node also suits Electron.
-    pnpm --filter=@muxus/electron rebuild node-pty
+    # pnpmConfigHook installs with --ignore-scripts. A prebuilt node-pty or
+    # serialport cannot find libstdc++ on Nix. Both are N-API, so building them
+    # against Node also suits Electron. node-pty ships a Linux prebuild from
+    # 1.2 on and would settle for it: asked to build from source, it drops its
+    # prebuilds and compiles.
+    npm_config_build_from_source=true pnpm --filter=@muxus/electron rebuild node-pty
     # A transitive dependency, which pnpm rebuild skips.
     (cd node_modules/.pnpm/@serialport+bindings-cpp@*/node_modules/@serialport/bindings-cpp && node-gyp rebuild)
 
@@ -137,8 +139,9 @@ in {
     # above or meant for other platforms.
     rm $out/share/muxus/resources/{default_app.asar,app-update.yml}
     unpacked=$out/share/muxus/resources/app.asar.unpacked/node_modules
-    rm -r $unpacked/@napi-rs/keyring-linux-arm64-gnu $unpacked/node-pty/prebuilds \
-      $unpacked/@serialport/bindings-cpp/prebuilds
+    rm -r $unpacked/@napi-rs/keyring-linux-arm64-gnu $unpacked/@serialport/bindings-cpp/prebuilds
+    # Already gone where the build from source dropped them.
+    rm -rf $unpacked/node-pty/prebuilds
 
     for size in 16 24 32 48 64 128 256 512 1024; do
       install -Dm644 electron/build/icons/''${size}x''${size}.png \

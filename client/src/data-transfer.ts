@@ -98,6 +98,7 @@ import {
   isTabNumberVisibility,
   isTerminalFileLinkActivation,
   isThemeMode,
+  sanitizeWslHostPlacement,
   usePrefsStore,
   type FolderStyle,
   type PrefsState,
@@ -142,6 +143,7 @@ const PREFERENCE_PLACEMENT = {
   localShellProfiles: 'backup',
   defaultLocalShellProfileId: 'backup',
   showWslDistributions: 'backup',
+  wslHostPlacement: 'backup',
   copyOnSelect: 'backup',
   allowOsc52ClipboardWrite: 'backup',
   rightClickAction: 'backup',
@@ -1389,6 +1391,8 @@ export function sanitizePreferences(
   if (typeof input.showWslDistributions === 'boolean') {
     output.showWslDistributions = input.showWslDistributions;
   }
+  const wslHostPlacement = sanitizeWslHostPlacement(input.wslHostPlacement);
+  if (wslHostPlacement) output.wslHostPlacement = wslHostPlacement;
   if (typeof input.copyOnSelect === 'boolean') output.copyOnSelect = input.copyOnSelect;
   if (typeof input.allowOsc52ClipboardWrite === 'boolean') {
     output.allowOsc52ClipboardWrite = input.allowOsc52ClipboardWrite;

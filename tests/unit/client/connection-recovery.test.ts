@@ -10,6 +10,7 @@ import {
   isDiagnoseKey,
   reattachCommand,
   reconnectPrompt,
+  sessionEndHeading,
   rendererReattachDelayMs,
   RENDERER_REATTACH_DELAYS_MS,
   shouldDelayConnectionLost,
@@ -186,6 +187,15 @@ describe('connection diagnostics key', () => {
     expect(isDiagnoseKey('D')).toBe(true);
     expect(isDiagnoseKey('\x04')).toBe(false);
     expect(isDiagnoseKey('dd')).toBe(false);
+  });
+
+  it('speaks of starting a local shell, not of connecting to it', () => {
+    expect(sessionEndHeading('local', 'failed')).toBe('could not start');
+    expect(sessionEndHeading('local', 'disconnected')).toBe('connection lost');
+    expect(sessionEndHeading('local', 'completed')).toBe('session ended');
+    expect(sessionEndHeading('ssh', 'failed')).toBe('connection lost');
+    expect(reconnectPrompt(false, 'local')).toBe('Press any key to start it again');
+    expect(reconnectPrompt(false, 'serial')).toBe('Press any key to reconnect');
   });
 
   it('names the key in the prompts that offer it', () => {
