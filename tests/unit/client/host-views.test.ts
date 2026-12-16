@@ -53,7 +53,7 @@ function outline(view: HostTree): Record<string, string[]> {
   const out: Record<string, string[]> = {};
   let current = '';
   for (const row of flattenVisibleTree(view, () => true)) {
-    if (row.node.kind === 'host') out[current]!.push(managedHostDisplayName(row.node.host));
+    if (row.node.kind === 'host') (out[current] ??= []).push(managedHostDisplayName(row.node.host));
     else out[(current = row.node.label)] = [];
   }
   return out;
@@ -91,9 +91,11 @@ describe('the flat list', () => {
 
   it('is one alphabetical run when grouped by name', () => {
     const view = buildHostListTree(tree(), { grouping: 'name', liveKeys: new Set(), now: NOW });
+    // One run of every host has no heading above it.
     expect(outline(view)).toEqual({
-      'All hosts': ['bastion', 'build-01', 'db-01', 'loose', 'web-01', 'web-02'],
+      '': ['bastion', 'build-01', 'db-01', 'loose', 'web-01', 'web-02'],
     });
+    expect(view.roots.map((root) => root.kind === 'file' && root.headless)).toEqual([true]);
   });
 
   it('groups by kind, naming only the kinds in use', () => {
@@ -107,7 +109,7 @@ describe('the flat list', () => {
     const view = buildHostListTree(real, { grouping: 'name', liveKeys: new Set(), now: NOW });
     const row = flattenVisibleTree(view, () => true).find((entry) => entry.key === 'ssh:web-01');
     expect(row?.node.kind === 'host' && row.node.parentKey).toBe('folder:production/web');
-    expect(row?.depth).toBe(1);
+    expect(row?.depth).toBe(0);
   });
 
   it('has no sections at all without hosts', () => {

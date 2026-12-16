@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events';
 import type { FastifyInstance } from 'fastify';
 import type { WebSocket } from 'ws';
 import { nanoid } from 'nanoid';
-import { isKeptTarget, type ConfigForward, type TerminalServerMessage } from '@muxus/shared';
+import { isKeptTarget, wslLaunch, type ConfigForward, type TerminalServerMessage } from '@muxus/shared';
 import {
   TERMINAL_SESSION_CLOSE_REASON,
   terminalClientMessageSchema,
@@ -13,9 +13,13 @@ import type { ConnectIo } from '../ssh/connection-manager.js';
 import {
   localShellPromptReady,
   localStartupInput,
+  ptyStartFailure,
   spawnLocalPty,
   DEFAULT_TERM,
 } from '../local/pty-manager.js';
+import { ptyEndings } from '../local/pty-endings.js';
+import type { WslSession } from '../local/wsl.js';
+import { wslRexHost, wslTargetOf, wslTmuxHost, type WslTarget } from '../local/wsl-hosts.js';
 import { SerialTransport } from '../serial/serial-transport.js';
 import { TelnetTransport } from '../telnet/telnet-transport.js';
 import type { TerminalTransport } from '../transports/terminal-transport.js';
@@ -338,6 +342,9 @@ const CONTROL_ANSWER_OPS = new Set<TerminalClientMessage['op']>([
 ]);
 
 /** Control frames split from the binary stream, with a waiter for the auth round-trips. */
+/** How long a WSL distribution may take to answer before the terminal says it is starting. */
+const WSL_BOOT_NOTICE_MS = 300;
+
 class ControlChannel {
   private waiters: Array<{
     resolve: (msg: TerminalClientMessage) => void;
@@ -738,6 +745,27 @@ async function handleSession(
       return;
     }
     socket.once('close', release);
+    // A session a WSL distribution keeps: reached through wsl.exe, in a distribution that runs.
+    // A stopped one is started for the tab, also for one that comes back with the window, as
+    // a host is dialed again for its tab. Only the lists of sessions start nothing.
+    let inWsl: (WslTarget & { session?: WslSession }) | undefined;
+    const asked = profile.kind === 'local' && process.platform === 'win32' ? wslTargetOf(profile) : undefined;
+    if (asked) {
+      const distribution = await ctx.wsl.resolve(asked.distribution);
+      if (!socketOpen) return;
+      const options = ['-d', distribution, ...(asked.user ? ['-u', asked.user] : [])];
+      const booting = setTimeout(() => io.status(`Starting ${distribution} …`, { transient: true }), WSL_BOOT_NOTICE_MS);
+      let session: WslSession | undefined;
+      try {
+        session = await ctx.wsl.prepare({ distribution, options, command: true });
+      } finally {
+        clearTimeout(booting);
+      }
+      if (!socketOpen) return;
+      inWsl = { distribution, ...(asked.user ? { user: asked.user } : {}), ...(session ? { session } : {}) };
+      // While the tab is attached the distribution runs anyway, and its lists are read live.
+      socket.once('close', ctx.wsl.use(distribution));
+    }
     // A tab that asked for a session of its own: one key for every try, so they make one.
     const startKey = target.startNew && !target.session ? nanoid() : undefined;
     const wanted = {
@@ -759,7 +787,9 @@ async function handleSession(
               run: remoteProbeRunner(conn.transport),
               dial: (rexSocket) => sshRexDial(conn.transport, rexSocket),
             }
-          : { key: 'local', run: localProbeRunner(), dial: localRexDial };
+          : inWsl
+            ? wslRexHost(inWsl)
+            : { key: 'local', run: localProbeRunner(), dial: localRexDial };
         io.status('Attaching to the Rex terminal …', { transient: true });
         const attach = async (fresh: boolean) =>
           RexTerminal.attach({
@@ -779,7 +809,9 @@ async function handleSession(
       } else {
         const host: TmuxHost = conn
           ? { key: conn.id, run: remoteProbeRunner(conn.transport), open: sshTmuxOpen(conn.transport) }
-          : { key: 'local', run: localProbeRunner(), open: localTmuxOpen() };
+          : inWsl
+            ? wslTmuxHost(inWsl)
+            : { key: 'local', run: localProbeRunner(), open: localTmuxOpen() };
         io.status('Attaching to the tmux pane …', { transient: true });
         terminal = await ctx.tmux.attach(host, wanted);
       }
@@ -796,6 +828,8 @@ async function handleSession(
       return;
     }
     const kept = terminal;
+    // The session is to outlive this tab, and Muxus: its distribution is kept running for it.
+    if (inWsl) ctx.wsl.sessionStarted(inWsl.distribution);
     if (conn) {
       // Reaching the server took a command on the host, so its other tools may be asked too.
       conn.noteRanCommand();
@@ -848,6 +882,9 @@ async function handleSession(
       undefined,
       {
         ...(conn ? { host: conn.host, user: conn.user, sftpAvailable: conn.sftpAvailable } : {}),
+        ...(inWsl?.session
+          ? { wsl: { distribution: inWsl.session.distribution, home: inWsl.session.home, cwd: inWsl.session.home } }
+          : {}),
         kept: {
           session: kept.sessionId,
           block: kept.blockId,
@@ -883,7 +920,26 @@ async function handleSession(
   }
 
   if (profile.kind === 'local') {
-    const { pty } = spawnLocalPty(profile, cols, rows);
+    // A shell in a distribution, or a container, pod or console entered from inside one.
+    const launch = process.platform === 'win32' ? wslLaunch(profile) : undefined;
+    let wsl: WslSession | undefined;
+    if (launch) {
+      // A running distribution answers at once; a stopped one boots first. So does one whose
+      // tab comes back with the window: the shells that were open are open again.
+      const booting = setTimeout(
+        () => io.status(`Starting ${launch.distribution ?? 'WSL'} …`, { transient: true }),
+        WSL_BOOT_NOTICE_MS,
+      );
+      try {
+        wsl = await ctx.wsl.prepare(profile.environment ? { ...launch, command: true } : launch);
+      } finally {
+        clearTimeout(booting);
+      }
+      if (!socketOpen) return;
+      // While the tab is open the distribution runs anyway, and what it keeps is read live.
+      if (wsl) socket.once('close', ctx.wsl.use(wsl.distribution));
+    }
+    const { pty, shell } = spawnLocalPty(profile, cols, rows, wsl);
     let startupInput = localStartupInput(profile.startupCommand);
     let startupOutput = '';
     writeInput = (data) => pty.write(data.toString('utf8'));
@@ -944,17 +1000,44 @@ async function handleSession(
     });
     pty.onExit(({ exitCode }) => {
       flushOutput();
-      recorder?.end('completed');
-      sendControl(socket, { op: 'exit', code: exitCode, reason: 'completed' });
-      socket.close();
+      const failure = ptyStartFailure({ pid: pty.pid, exitCode, shell, cwd: profile.cwd });
+      recorder?.end(failure ? 'failed' : 'completed');
+      const end = (message?: string) => {
+        sendControl(socket, {
+          op: 'exit',
+          code: exitCode,
+          ...(message ? { message } : {}),
+          reason: failure ? 'failed' : 'completed',
+        });
+        socket.close();
+      };
+      if (failure) {
+        end(failure);
+        return;
+      }
+      // Stopping a distribution ends its shells with a status that does not say so.
+      if (!wsl || exitCode === 0) end();
+      else {
+        const { distribution } = wsl;
+        void ctx.wsl
+          .isRunning(distribution)
+          .then((running) => end(running ? undefined : `“${distribution}” was stopped.`), () => end());
+      }
     });
     socket.on('close', () => {
       clearInterval(resumeTimer);
       // ConPTY waits for its output to drain when it is closed.
       if (paused) pty.resume();
-      pty.kill();
+      ptyEndings.end(pty);
     });
-    sendControl(socket, { op: 'ready', connId: `local-${process.pid}` });
+    sendControl(socket, {
+      op: 'ready',
+      connId: `local-${process.pid}`,
+      // A container's paths are its own, not those of the distribution it is entered from.
+      ...(wsl && !profile.environment
+        ? { wsl: { distribution: wsl.distribution, home: wsl.home, cwd: wsl.cwd } }
+        : {}),
+    });
     return;
   }
 

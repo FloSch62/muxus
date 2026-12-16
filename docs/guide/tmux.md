@@ -25,7 +25,8 @@ same [sidebar](rex.md#in-the-sidebar) and [refresh controls](rex.md#staying-up-t
 - **tmux 3.2 or newer on the host**, on the `PATH` or in `~/.local/bin`. Muxus was tested
   with tmux 3.2a, 3.4 and 3.8. An older tmux is listed with its sessions and says why
   tabs cannot attach to them.
-- **An SSH host that Muxus connects to itself**, or this computer. A host set to
+- **An SSH host that Muxus connects to itself**, this computer, or on Windows a
+  [WSL distribution](terminal.md#sessions-and-workloads-in-a-distribution). A host set to
   [system OpenSSH](../reference/ssh-config.md#system-openssh) lists its sessions, but a
   tab cannot attach to them: Muxus has no connection of its own to hold a pane open
   over, and the host says so in the Workloads panel.

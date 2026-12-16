@@ -10,6 +10,7 @@ import MoreVertIcon from '@mui/icons-material/MoreVert';
 import type { VisibleNode } from '../../host-tree.js';
 import { keptServersLabel } from '../../rex-sessions.js';
 import { loadTerminalViewImpl } from '../../lazy-features.js';
+import { useWslHostState } from '../../local-shell-launchers.js';
 import { managedHostAddress, managedHostDisplayName, type ManagedHost } from '../../managed-hosts.js';
 import { requestCloseTabs } from '../../session-actions.js';
 import type { HostSessions, RexListing } from '../../sidebar-sessions.js';
@@ -329,7 +330,8 @@ export const HostCard = memo(function HostCard({
   running,
 }: HostCardProps) {
   const title = managedHostDisplayName(host);
-  const address = managedHostAddress(host);
+  // A distribution has no address: its card says whether it runs.
+  const address = useWslHostState(host) ?? managedHostAddress(host);
   const color = host.entry.metadata?.color;
   const Icon = managedHostIcon(host);
   const connected = live?.connected ?? 0;

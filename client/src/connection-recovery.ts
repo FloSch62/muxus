@@ -84,8 +84,19 @@ export function isDiagnoseKey(data: string): boolean {
   return data === 'd' || data === 'D';
 }
 
+/** What an ended session's notice calls the way it ended. */
+export function sessionEndHeading(
+  profileKind: SessionProfile['kind'],
+  reason: 'completed' | 'failed' | 'disconnected',
+): string {
+  if (reason === 'completed') return 'session ended';
+  // A local shell connects to nothing.
+  return profileKind === 'local' && reason === 'failed' ? 'could not start' : 'connection lost';
+}
+
 /** The line that tells an ended session's user what a key press does. */
-export function reconnectPrompt(diagnose: boolean): string {
+export function reconnectPrompt(diagnose: boolean, profileKind?: SessionProfile['kind']): string {
+  if (profileKind === 'local') return 'Press any key to start it again';
   return diagnose
     ? 'Press D to diagnose the connection, any other key to reconnect'
     : 'Press any key to reconnect';

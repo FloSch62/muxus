@@ -8,7 +8,9 @@ import Typography from '@mui/material/Typography';
 import CloseIcon from '@mui/icons-material/Close';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import { useSavedHostProfiles } from '../../api/queries.js';
+import { wslStateLabel } from '../../local-shell-launchers.js';
 import { keptServersLabel } from '../../rex-sessions.js';
+import { useWslStore } from '../../wsl-hosts.js';
 import { folderSegments, type VisibleNode } from '../../host-tree.js';
 import {
   managedHostAddress,
@@ -39,6 +41,7 @@ import {
   treeRowSx,
 } from './tree-row-style.js';
 import type { LiveCounts } from './useLiveHostCounts.js';
+import { WslRunAction } from './WslRunAction.js';
 
 /** How far the options button, an edge button, reaches past the row's padding. */
 const MENU_EDGE = 3;
@@ -117,10 +120,20 @@ export const HostRow = memo(function HostRow({
   const Icon = managedHostIcon(host);
   // Saved jump hosts read by name in the hover card.
   const { data: savedData } = useSavedHostProfiles();
-  const details = hostDetailLines(host, savedData?.profiles);
-  const connected = live?.connected ?? 0;
-  const connecting = live?.connecting ?? 0;
-  const rex = sessions?.rex;
+  // A distribution has no login: what its row says is whether it runs.
+  const wslName = host.kind === 'wsl' ? host.entry.name.toLowerCase() : undefined;
+  const distribution = useWslStore((state) =>
+    wslName === undefined
+      ? undefined
+      : state.distributions.find((candidate) => candidate.name.toLowerCase() === wslName),
+  );
+  const stopped = host.kind === 'wsl' && !distribution?.running;
+  const wslState = distribution && wslStateLabel(distribution);
+  const details = wslState ? [wslState] : hostDetailLines(host, savedData?.profiles);
+  const connected = host.kind === 'wsl' ? (stopped ? 0 : 1) : (live?.connected ?? 0);
+  const connecting = host.kind === 'wsl' ? 0 : (live?.connecting ?? 0);
+  // What a stopped distribution kept is gone: only one that runs says something of its servers.
+  const rex = stopped ? undefined : sessions?.rex;
   // Folds only what is listed beneath it: a host nothing runs on has no chevron.
   const foldable = row.expanded !== undefined && !!onToggleSessions;
   const openTabs = sessions?.tabIds.length ?? 0;
@@ -312,7 +325,7 @@ export const HostRow = memo(function HostRow({
         ) : notedRex ? (
           <RexHostNotes rex={notedRex} />
         ) : null}
-        <EnvironmentBadges hostKey={managedHostKey(host)} />
+        {stopped ? null : <EnvironmentBadges hostKey={managedHostKey(host)} />}
         {rex ? <RexHostMark rex={rex} terse={!!notedRex} endInset={MENU_EDGE} /> : null}
         {match ? (
           <Typography
@@ -325,7 +338,7 @@ export const HostRow = memo(function HostRow({
         ) : null}
         {rex || openTabs > 0 ? (
           <NewOnHost
-            plainLabel="New session"
+            plainLabel={host.kind === 'wsl' ? 'New terminal' : 'New session'}
             onNew={() => onActivate(host, undefined, { newSession: true, repeat: false })}
             onPlain={() => onActivate(host, undefined, { newSession: true, repeat: false, plain: true })}
             hostKey={managedHostKey(host)}
@@ -343,6 +356,7 @@ export const HostRow = memo(function HostRow({
             <CloseIcon sx={{ fontSize: 15 }} />
           </RowAction>
         ) : null}
+        {host.kind === 'wsl' && distribution ? <WslRunAction distribution={distribution} /> : null}
         <IconButton
           className="host-row-menu"
           size="small"

@@ -35,8 +35,15 @@ const shell = vi.hoisted(() => {
 
 vi.mock('../../../server/src/local/pty-manager.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../server/src/local/pty-manager.js')>()),
-  spawnLocalPty: () => ({ pty: shell.pty, shell: '/bin/sh' }),
+  // Every terminal is one of its own, as far as ending it goes.
+  spawnLocalPty: () => ({ pty: { ...shell.pty }, shell: '/bin/sh' }),
 }));
+
+// Terminals end at once here, as they do everywhere but on Windows.
+vi.mock('../../../server/src/local/pty-endings.js', async (importOriginal) => {
+  const { PtyEndings } = await importOriginal<typeof import('../../../server/src/local/pty-endings.js')>();
+  return { PtyEndings, ptyEndings: new PtyEndings(false) };
+});
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => {

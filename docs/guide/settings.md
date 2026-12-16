@@ -143,9 +143,12 @@ Save profiles to use different shells from **Local terminal** or the quick launc
 
 ??? info "Windows and WSL"
 
-    Muxus lists installed distributions automatically, excluding the internal
-    Docker Desktop and Rancher Desktop distributions. Focus the window again to
-    pick up new installations. Each opens with `wsl.exe -d <name> --cd ~`.
+    Muxus lists installed distributions automatically as hosts in the sidebar,
+    with your other hosts, excluding the internal Docker Desktop and Rancher
+    Desktop distributions, and shows which are running.
+    Each opens with `wsl.exe -d <name> --cd ~` and starts first if it is stopped.
+    See [WSL terminals](terminal.md#wsl) to start and stop them and to use their
+    Rex and tmux sessions.
 
     Choose **Save as profile** to customise a distribution or make it the default.
     For example, use `wsl.exe` with `-d` and `Ubuntu` on separate argument lines.

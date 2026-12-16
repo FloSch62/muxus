@@ -25,6 +25,7 @@ import { usePrefsStore } from './state/prefs.js';
 import { recordListed, useRexHostsStore } from './state/rex-hosts.js';
 import { useTabsStore, type TerminalTab } from './state/tabs.js';
 import { useUiStore } from './state/ui.js';
+import { wslEnvironmentHost, wslRunning } from './wsl-hosts.js';
 
 export const LOCAL_ENVIRONMENT_HOST: EnvironmentHost = {
   key: LOCAL_ENVIRONMENT_KEY,
@@ -33,6 +34,7 @@ export const LOCAL_ENVIRONMENT_HOST: EnvironmentHost = {
 
 /** The SSH host a sidebar entry stands for; other protocols run no commands. */
 export function environmentHostForManaged(host: ManagedHost): EnvironmentHost | undefined {
+  if (host.kind === 'wsl') return wslEnvironmentHost(host.entry.name);
   if (host.kind === 'ssh') {
     return {
       key: managedHostKey(host),
@@ -134,8 +136,12 @@ export function releaseEnvironmentDials(): void {
   forgetDisconnectedHosts();
 }
 
-/** Whether Muxus can read the host now without connecting: this computer, a connected tab, or a connection of its own. */
+/**
+ * Whether Muxus can read the host now without connecting: this computer, a
+ * WSL distribution that runs, a connected tab, or a connection of its own.
+ */
 export function hostConnected(host: EnvironmentHost): boolean {
+  if (host.wsl) return wslRunning(host.wsl);
   return !host.profile || dials.has(host.key) || kept.has(host.key) || liveConnectionFor(host) !== undefined;
 }
 
@@ -254,6 +260,8 @@ export async function environmentSource(
   host: EnvironmentHost,
   interactive: boolean,
 ): Promise<EnvironmentSource | undefined> {
+  // A stopped distribution is started only for something a person asked for.
+  if (host.wsl) return interactive || wslRunning(host.wsl) ? { kind: 'wsl', distribution: host.wsl } : undefined;
   if (!host.profile) return { kind: 'local' };
   const live = liveConnectionFor(host);
   if (live) return { kind: 'ssh', connId: live };
@@ -317,7 +325,8 @@ async function readHost(host: EnvironmentHost, { automatic, interactive, quiet }
       return;
     }
     try {
-      const response = await fetchEnvironments(source, automatic);
+      // A distribution is not kept running by the readings nobody asked for.
+      const response = await fetchEnvironments(source, automatic || (source.kind === 'wsl' && !!quiet));
       if (response.status === 'unsupported') {
         store.update(host, { status: 'unsupported', message: response.message });
         return;
@@ -347,6 +356,11 @@ async function readHost(host: EnvironmentHost, { automatic, interactive, quiet }
       if (error instanceof ApiError && error.status === 404 && source.kind === 'ssh') {
         dropDial(host, source.connId);
         continue;
+      }
+      // The distribution stopped since it was last listed.
+      if (error instanceof ApiError && error.status === 409 && source.kind === 'wsl') {
+        store.update(host, { status: 'offline', message: error.message });
+        return;
       }
       store.update(host, { status: 'error', message: error instanceof Error ? error.message : String(error) });
       return;

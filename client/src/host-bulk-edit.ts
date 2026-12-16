@@ -29,7 +29,7 @@ import {
   sameLoginSequenceDraft,
   type LoginSequenceDraft,
 } from './login-sequence.js';
-import { managedHostKey, type ManagedHost } from './managed-hosts.js';
+import { managedHostKey, type SavedManagedHost } from './managed-hosts.js';
 import { hostTerminalInputModes } from './terminal/input-modes.js';
 import {
   hostSessionLoggingDraft,
@@ -134,12 +134,12 @@ const CONNECTION_FIELDS = [
 ] as const satisfies readonly BulkHostField[];
 
 /** Whether a host is reached over SSH, from either host source. */
-export function isSshHost(host: ManagedHost): boolean {
+export function isSshHost(host: SavedManagedHost): boolean {
   return host.kind === 'ssh' || host.entry.profile.kind === 'ssh';
 }
 
 /** Whether a host opens a terminal: SSH, Telnet or serial, not a remote desktop. */
-export function isTerminalHost(host: ManagedHost): boolean {
+export function isTerminalHost(host: SavedManagedHost): boolean {
   return (
     isSshHost(host) ||
     (host.kind === 'profile' &&
@@ -147,7 +147,7 @@ export function isTerminalHost(host: ManagedHost): boolean {
   );
 }
 
-export function bulkFieldApplies(host: ManagedHost, field: BulkHostField): boolean {
+export function bulkFieldApplies(host: SavedManagedHost, field: BulkHostField): boolean {
   switch (BULK_FIELD_AUDIENCE[field]) {
     case 'ssh':
       return isSshHost(host);
@@ -159,7 +159,7 @@ export function bulkFieldApplies(host: ManagedHost, field: BulkHostField): boole
 }
 
 /** Where a host's session logging override is stored — the same key the host editors use. */
-export function hostLoggingKey(host: ManagedHost): string {
+export function hostLoggingKey(host: SavedManagedHost): string {
   return managedHostKey(host);
 }
 
@@ -168,7 +168,7 @@ export function hostLoggingKey(host: ManagedHost): string {
  * is only known once its policy has loaded; until then it stays undefined.
  */
 export function bulkValuesForHost(
-  host: ManagedHost,
+  host: SavedManagedHost,
   logging?: SessionLoggingPolicy,
 ): Partial<BulkHostValues> {
   const metadata = host.entry.metadata;
@@ -208,7 +208,7 @@ export function bulkValuesForHost(
 }
 
 /** The connection options a host stores itself: its Host block, or its saved profile. */
-function sshOptions(host: ManagedHost): Pick<
+function sshOptions(host: SavedManagedHost): Pick<
   SshProfile,
   'user' | 'port' | 'strictHostKeyChecking' | 'forwardAgent' | 'forwardX11'
 > | undefined {
@@ -260,7 +260,7 @@ const BULK_FIELDS = Object.keys(BULK_FIELD_AUDIENCE) as BulkHostField[];
  * logging policies loaded so far, by `hostLoggingKey`.
  */
 export function summarizeBulkValues(
-  hosts: readonly ManagedHost[],
+  hosts: readonly SavedManagedHost[],
   policies: ReadonlyMap<string, SessionLoggingPolicy>,
 ): BulkSummary {
   const perHost = hosts.map((host) => ({
@@ -323,10 +323,10 @@ export interface BulkEditPlan {
   openSsh?: { aliases: string[]; options: HostOptionsPatch };
   /** Muxus-owned SSH hosts, saved whole with the same options patched in. */
   profiles: SavedHostProfileInput[];
-  metadata: Array<{ host: ManagedHost; patch: OpenSshMetadataPatch }>;
+  metadata: Array<{ host: SavedManagedHost; patch: OpenSshMetadataPatch }>;
   logging: Array<{ profileKey: string; policy: SessionLoggingPolicyInput | null }>;
   /** Hosts that end up different; a host that already has every value is skipped. */
-  hosts: ManagedHost[];
+  hosts: SavedManagedHost[];
   /** Per changed field, how many hosts it actually changes. */
   fieldCounts: Partial<Record<BulkHostField, number>>;
 }
@@ -337,7 +337,7 @@ export interface BulkEditPlan {
  * the stored values behind those fields change.
  */
 export function bulkEditPlan(
-  hosts: readonly ManagedHost[],
+  hosts: readonly SavedManagedHost[],
   rawChanges: BulkHostChanges,
   policies: ReadonlyMap<string, SessionLoggingPolicy> = new Map(),
 ): BulkEditPlan {
@@ -421,7 +421,7 @@ function applyOptionsPatch(profile: SshProfile, patch: HostOptionsPatch): SshPro
 }
 
 function metadataPatch(
-  host: ManagedHost,
+  host: SavedManagedHost,
   changes: BulkHostChanges,
   differs: ReadonlySet<BulkHostField>,
 ): OpenSshMetadataPatch {

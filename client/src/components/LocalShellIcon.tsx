@@ -1,6 +1,6 @@
 import Box from '@mui/material/Box';
 import type { ReactNode } from 'react';
-import { useWslDistributionIcon } from '../local-shell-launchers.js';
+import { useWslDistribution } from '../local-shell-launchers.js';
 
 /**
  * A local shell's icon: the icon of the WSL distribution it starts, as
@@ -18,7 +18,7 @@ export function LocalShellIcon({
   fallback: ReactNode;
   className?: string;
 }) {
-  const icon = useWslDistributionIcon(launch);
+  const icon = useWslDistribution(launch)?.icon;
   if (!icon) return fallback;
   return (
     <Box

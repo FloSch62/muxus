@@ -1,4 +1,4 @@
-import type { WslDistribution } from '@muxus/shared';
+import { wslDistributionOf, type WslDistribution } from '@muxus/shared';
 import type { TransferConflictStrategy } from './data-transfer.js';
 import type { LocalShellProfileConfig } from './state/prefs.js';
 
@@ -56,14 +56,17 @@ export function opensWslDistribution(
   );
 }
 
-/** Installed distributions no saved profile covers yet, ready to launch. */
+/**
+ * Installed distributions no saved profile stands for yet, ready to launch.
+ * A saved profile that runs a command in one, or enters it as another user,
+ * is beside the distribution's own entry, not in its place.
+ */
 export function wslShellProfiles(
   distributions: readonly WslDistribution[],
   saved: readonly LocalShellProfileConfig[],
 ): LocalShellProfileConfig[] {
-  return distributions
-    .filter(({ name }) => !saved.some((profile) => opensWslDistribution(profile, name)))
-    .map(wslShellProfile);
+  const covered = new Set(saved.flatMap((profile) => wslDistributionOf(profile)?.toLowerCase() ?? []));
+  return distributions.filter(({ name }) => !covered.has(name.toLowerCase())).map(wslShellProfile);
 }
 
 /** Imported SecureCRT local-shell sessions become reusable saved profiles. */

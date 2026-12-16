@@ -46,6 +46,7 @@ import { tabHostKey } from '../host-sessions.js';
 import { hostOrderAfterDrop } from '../host-organization.js';
 import {
   buildHostTree,
+  UNPLACED_KEY,
   flattenSessionRows,
   folderKey,
   folderParentPath,
@@ -69,7 +70,7 @@ import {
   isSectionKey,
 } from '../host-views.js';
 import { hostFolderLabel } from '../hosts-table.js';
-import { useWslShellProfiles } from '../local-shell-launchers.js';
+import { useWslLauncherHosts, useWslShellProfiles } from '../local-shell-launchers.js';
 import { canMoveSessionRow, closeSessionRow, moveSessionRow, openSessionRow } from '../session-row-actions.js';
 import {
   connectManagedHost,
@@ -108,7 +109,7 @@ import {
   type UnsavedRexHost,
 } from './sidebar/SidebarPinnedRows.js';
 import type { LaunchTarget } from './sidebar/LaunchGroupDialog.js';
-import { useAllManagedHosts } from './sidebar/useAllManagedHosts.js';
+import { useListedHosts } from './sidebar/useAllManagedHosts.js';
 import { useFolderPrefs } from './sidebar/useFolderPrefs.js';
 import { useLiveHostCounts } from './sidebar/useLiveHostCounts.js';
 import { useHostActions } from './sidebar/useHostActions.js';
@@ -194,35 +195,43 @@ export const SessionSidebar = memo(function SessionSidebar() {
   const deleteFolderSettings = useDeleteFolderSettings();
   const liveByKey = useLiveHostCounts();
   const folders = useFolderPrefs();
-  const allHosts = useAllManagedHosts();
+  // Every host the list shows, the WSL distributions of this computer among them.
+  const allHosts = useListedHosts();
+  const wslManaged = useMemo(() => allHosts.filter((host) => host.kind === 'wsl'), [allHosts]);
 
   const normalizedFilter = filter.trim().toLowerCase();
   const needle = useDeferredValue(normalizedFilter);
   const hosts = config?.hosts ?? EMPTY_HOSTS;
   const profiles = savedData?.profiles ?? EMPTY_PROFILES;
   // Installed WSL distributions follow the saved profiles, launched the same way.
-  const visibleLocalShellProfiles = useMemo(
+  const allLocalShellProfiles = useMemo(
+    () => [...localShellProfiles, ...wslShellProfiles],
+    [localShellProfiles, wslShellProfiles],
+  );
+  // Those of them that stand for a distribution: it is a host, listed with the hosts.
+  const wslLauncherHosts = useWslLauncherHosts(allLocalShellProfiles);
+  const matchedLocalShellProfiles = useMemo(
     () =>
-      [...localShellProfiles, ...wslShellProfiles].filter((profile) => {
+      allLocalShellProfiles.filter((profile) => {
         if (!needle) return true;
         return [profile.name, profile.shell, ...profile.args, profile.cwd]
           .join(' ')
           .toLocaleLowerCase()
           .includes(needle);
       }),
-    [localShellProfiles, wslShellProfiles, needle],
+    [allLocalShellProfiles, needle],
   );
 
   const allGroups = useMemo(
-    () => groupManagedHosts(hosts, profiles, config?.files ?? [], config?.path),
-    [hosts, profiles, config?.files, config?.path],
+    () => groupManagedHosts(hosts, profiles, config?.files ?? [], config?.path, '', wslManaged),
+    [hosts, profiles, config?.files, config?.path, wslManaged],
   );
   const matchedGroups = useMemo(
     () =>
       needle
-        ? groupManagedHosts(hosts, profiles, config?.files ?? [], config?.path, needle)
+        ? groupManagedHosts(hosts, profiles, config?.files ?? [], config?.path, needle, wslManaged)
         : allGroups,
-    [allGroups, hosts, profiles, config?.files, config?.path, needle],
+    [allGroups, hosts, profiles, config?.files, config?.path, needle, wslManaged],
   );
   // The hosts the search finds by themselves; what runs on them is all listed.
   const hostMatches = useMemo(
@@ -233,6 +242,11 @@ export const SessionSidebar = memo(function SessionSidebar() {
     [needle, matchedGroups],
   );
   const sessions = useSidebarSessions({ managed: allHosts, needle, hostMatches });
+  // The shells listed beneath the local terminal: a distribution is a host, and listed with those.
+  const visibleLocalShellProfiles = useMemo(
+    () => matchedLocalShellProfiles.filter((profile) => !wslLauncherHosts.has(profile.id)),
+    [matchedLocalShellProfiles, wslLauncherHosts],
+  );
   /**
    * A search also finds a host by what runs on it, a session's name or the
    * program in one of its terminals, and the list can be narrowed to the hosts
@@ -258,6 +272,7 @@ export const SessionSidebar = memo(function SessionSidebar() {
       buildHostTree(groups, {
         knownFolders: folders.emptyFolders,
         folderOrder: folders.folderOrder,
+        fileGroups: 'merged',
       }),
     [groups, folders.emptyFolders, folders.folderOrder],
   );
@@ -351,6 +366,8 @@ export const SessionSidebar = memo(function SessionSidebar() {
         const keys = siblingHostKeys(container);
         const from = keys.indexOf(key);
         if (from < 0) continue;
+        // The distributions not placed yet have no order among themselves.
+        if (container.key === UNPLACED_KEY) return;
         const to = from + delta;
         if (to < 0 || to >= keys.length) return;
         [keys[from], keys[to]] = [keys[to]!, keys[from]!];
@@ -468,8 +485,19 @@ export const SessionSidebar = memo(function SessionSidebar() {
   };
 
   const openMenu = useCallback(
-    (host: ManagedHost, anchor: HTMLElement, position?: { top: number; left: number }) =>
-      setMenu({ anchor, position, host }),
+    (host: ManagedHost, anchor: HTMLElement, position?: { top: number; left: number }) => {
+      if (host.kind !== 'wsl') {
+        setMenu({ anchor, position, host });
+        return;
+      }
+      // A distribution is entered by a shell, and its menu is that shell's.
+      const box = anchor.getBoundingClientRect();
+      setShellMenu({
+        position: position ?? { top: box.bottom, left: box.left },
+        profile: host.entry.launcher,
+        wsl: host.entry.automatic,
+      });
+    },
     [],
   );
 
@@ -599,7 +627,11 @@ export const SessionSidebar = memo(function SessionSidebar() {
 
   // This computer, above the tree: the shells it starts and what runs here.
   const localSessions = sessions.byKey.get(LOCAL_ENVIRONMENT_KEY);
-  const localRexHidden = useRexHostsStore((state) => !!state.hosts[LOCAL_ENVIRONMENT_KEY]?.hidden);
+  // The row the shell menu is open for keeps its sessions under this key.
+  const shellMenuKey = shellMenu?.profile
+    ? (wslLauncherHosts.get(shellMenu.profile.id)?.key ?? '')
+    : LOCAL_ENVIRONMENT_KEY;
+  const shellMenuRexHidden = useRexHostsStore((state) => !!state.hosts[shellMenuKey]?.hidden);
   const localExpanded = sessionsExpanded(LOCAL_ENVIRONMENT_KEY);
   const localRows = useMemo(
     () =>
@@ -757,7 +789,7 @@ export const SessionSidebar = memo(function SessionSidebar() {
     : 0;
 
   const toggleActiveOnly = useCallback(() => setActiveOnly((only) => !only), []);
-  const empty = hosts.length === 0 && profiles.length === 0;
+  const empty = hosts.length === 0 && profiles.length === 0 && wslManaged.length === 0;
   // What a search or the narrowing to what runs found above the tree.
   const pinnedFound =
     unsavedHosts.length > 0 || (localShown && (localSessions?.rows.length ?? 0) > 0);
@@ -1114,9 +1146,13 @@ export const SessionSidebar = memo(function SessionSidebar() {
             shell={{
               menu: shellMenu,
               onClose: () => setShellMenu(null),
-              sessions: localSessions,
-              rexHidden: localRexHidden,
-              onShowRex: () => useRexHostsStore.getState().setHidden(LOCAL_ENVIRONMENT_KEY, false),
+              // Of the row the menu is for: this computer's, or a distribution's.
+              sessions: shellMenu?.profile
+                ? sessions.byKey.get(shellMenuKey)
+                : localSessions,
+              rexHidden: shellMenuRexHidden,
+              onShowRex: () => useRexHostsStore.getState().setHidden(shellMenuKey, false),
+              wslHost: shellMenu?.profile ? wslLauncherHosts.get(shellMenu.profile.id) : undefined,
             }}
             session={{
               menu: sessionMenu,

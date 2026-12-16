@@ -73,16 +73,22 @@ function hostNodesOf(nodes: readonly TreeNode[]): HostNode[] {
   return nodes.flatMap((node) => (node.kind === 'host' ? [node] : hostNodesOf(node.children)));
 }
 
-function section(id: string, label: string, hosts: readonly HostNode[]): FileGroupNode {
+function section(
+  id: string,
+  label: string,
+  hosts: readonly HostNode[],
+  headless = false,
+): FileGroupNode {
   return {
     kind: 'file',
     key: `${SECTION_KEY_PREFIX}${id}`,
     label,
     depth: 0,
+    ...(headless ? { headless } : {}),
     descendantHostCount: hosts.length,
     // The hosts keep the key of the container they are really filed in, so a
     // drag out of a section still knows where the host comes from.
-    children: hosts.map((node) => ({ ...node, depth: 1 })),
+    children: hosts.map((node) => ({ ...node, depth: headless ? 0 : 1 })),
   };
 }
 
@@ -107,7 +113,8 @@ export function buildHostListTree(tree: HostTree, options: HostListOptions): Hos
   const nodes = hostNodesOf(tree.roots);
   if (options.grouping === 'name') {
     const sorted = nodes.toSorted((a, b) => byName(a.host, b.host));
-    return viewTree(tree, sorted.length > 0 ? [section('name', 'All hosts', sorted)] : [], sorted);
+    // One run of every host says nothing a heading could add.
+    return viewTree(tree, sorted.length > 0 ? [section('name', 'All hosts', sorted, true)] : [], sorted);
   }
 
   if (options.grouping === 'kind') {
@@ -190,7 +197,8 @@ export function buildHostScopeTree(tree: HostTree, scopePath: string): HostScope
         ? `Everything in ${folder.label}`
         : 'Hosts'
       : 'All hosts';
-    roots.push(section('scope', label, nodes));
+    // The folders above are rows to step into; the hosts follow them without a heading.
+    roots.push(section('scope', label, nodes, true));
   }
   return { tree: viewTree(tree, roots, nodes), path: folder?.path ?? '', folder };
 }

@@ -671,6 +671,8 @@ export type TerminalServerMessage =
       summary?: SshSessionSummary;
       /** The terminal on a Rex or tmux server the session attached to, which a reconnect returns to. */
       kept?: { session: string; block: string; name?: string };
+      /** The WSL distribution a local shell runs in, and its home and starting folder there. */
+      wsl?: { distribution: string; home: string; cwd: string };
     }
   /** Current durable-log state, emitted at start and after every live change. */
   | {

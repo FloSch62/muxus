@@ -6,6 +6,8 @@ import {
   isGitRemoteName,
   isGitStashRef,
   MAX_SOURCE_CONTROL_FILE_BYTES,
+  WSL_SHARE,
+  wslShareParts,
   type GitFileVersion,
   type SourceControlAction,
   type SourceControlActionResponse,
@@ -14,6 +16,7 @@ import {
   type SourceControlStatusResponse,
   type SourceControlTarget,
 } from '@muxus/shared';
+import { wslExecutable, type WslDistributions } from '../local/wsl.js';
 import type { SshTransport } from '../ssh/engine.js';
 import type { ConnectionLease } from '../ssh/connection-manager.js';
 import type { SystemOpenSshLease } from '../ssh/system-openssh.js';
@@ -45,6 +48,12 @@ const FILE_MAX_BYTES = MAX_SOURCE_CONTROL_FILE_BYTES + 64 * 1024;
 
 /** Runs a script with sh and gives back its stdout, cut off at `maxBytes` or after `timeoutMs`. */
 export type ScriptRunner = (script: string, maxBytes: number, timeoutMs?: number) => Promise<Buffer>;
+
+/** Runs a script inside a WSL distribution. */
+export type WslScriptRunner = (
+  distribution: string,
+  ...script: Parameters<ScriptRunner>
+) => ReturnType<ScriptRunner>;
 
 /** The host does not run commands, so it is not asked. */
 class Unsupported extends Error {}
@@ -139,21 +148,78 @@ export const runLocalScript: ScriptRunner = (script, maxBytes, timeoutMs) => {
   if (!shell) return Promise.reject(new Unsupported('git was not found on this computer.'));
   const env = { ...process.env };
   for (const name of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE']) delete env[name];
-  const child = spawn(shell, ['-s'], { stdio: ['pipe', 'pipe', 'ignore'], env, windowsHide: true });
+  return runScriptWith(shell, ['-s'], env, script, maxBytes, timeoutMs);
+};
+
+/** The distribution's own git: Git for Windows refuses repositories on the WSL share as another user's. */
+const runWslScript: WslScriptRunner = (distribution, script, maxBytes, timeoutMs) =>
+  runScriptWith(
+    wslExecutable(),
+    ['-d', distribution, '--exec', '/bin/sh', '-s'],
+    process.env,
+    script,
+    maxBytes,
+    timeoutMs,
+  );
+
+function runScriptWith(
+  program: string,
+  args: string[],
+  env: NodeJS.ProcessEnv,
+  script: string,
+  maxBytes: number,
+  timeoutMs?: number,
+): Promise<Buffer> {
+  const child = spawn(program, args, { stdio: ['pipe', 'pipe', 'ignore'], env, windowsHide: true });
   const output = collect(child.stdout, () => child.kill(), maxBytes, timeoutMs);
   child.once('error', () => child.stdout.destroy());
   child.stdin.on('error', () => {});
   child.stdin.end(script);
   return output;
-};
+}
 
 export interface SourceControlSources {
   acquire(connId: string): ConnectionLease | undefined;
   acquireSystem(connId: string): SystemOpenSshLease | undefined;
+  /** Whether a WSL distribution runs: reading git must not start one that was stopped. */
+  wslRunning?(distribution: string): Promise<boolean>;
 }
 
-function targetKey(target: SourceControlTarget): string {
-  return target.kind === 'local' ? 'local' : `ssh:${target.connId}`;
+/** Where a script runs: on the target, or in a WSL distribution of this computer. */
+type ScriptPlace =
+  | { kind: 'local'; distribution?: string }
+  | Extract<SourceControlTarget, { kind: 'ssh' }>;
+
+function placeKey(place: ScriptPlace): string {
+  if (place.kind === 'ssh') return `ssh:${place.connId}`;
+  return place.distribution ? `wsl:${place.distribution.toLowerCase()}` : 'local';
+}
+
+/** The place a folder of the target is in, and the folder's path there. */
+function placeOf(target: SourceControlTarget, folder: string): { place: ScriptPlace; path: string } {
+  const share = target.kind === 'local' ? wslShareParts(folder) : undefined;
+  if (!share) return { place: target, path: folder };
+  return { place: { kind: 'local', distribution: share.distribution }, path: share.path };
+}
+
+/** A status read in a WSL distribution, with the paths Windows knows its folders by. */
+function wslStatusFromWindows(
+  status: SourceControlStatusResponse,
+  distribution: string,
+  folders: ReadonlyMap<string, string>,
+): SourceControlStatusResponse {
+  if (status.status !== 'ok') return status;
+  const folderOf = (path: string) => folders.get(path) ?? path;
+  return {
+    ...status,
+    repositories: status.repositories.map((repository) => ({
+      ...repository,
+      // With `/`, as git for Windows prints a root.
+      root: `//${WSL_SHARE}/${distribution}${repository.root}`,
+      folders: repository.folders.map(folderOf),
+    })),
+    problems: status.problems.map((problem) => ({ ...problem, folder: folderOf(problem.folder) })),
+  };
 }
 
 /** What an action names besides paths, checked before it reaches a shell. */
@@ -191,6 +257,7 @@ export class SourceControl {
   constructor(
     private readonly sources: SourceControlSources,
     private readonly runLocal: ScriptRunner = runLocalScript,
+    private readonly runWsl: WslScriptRunner = runWslScript,
   ) {}
 
   async status(
@@ -200,10 +267,39 @@ export class SourceControl {
   ): Promise<SourceControlStatusResponse> {
     const wanted = [...new Set(folders.filter((folder) => folder.trim() !== ''))];
     if (wanted.length === 0) return { status: 'ok', repositories: [], problems: [] };
-    if (target.kind === 'local' && !localShell()) return { status: 'no-git' };
+    // A local session can have one folder in a WSL distribution and another on a drive.
+    const places = new Map<string, { place: ScriptPlace; folders: Map<string, string> }>();
+    for (const folder of wanted) {
+      const { place, path } = placeOf(target, folder);
+      const entry = places.get(placeKey(place)) ?? { place, folders: new Map<string, string>() };
+      entry.folders.set(path, folder);
+      places.set(placeKey(place), entry);
+    }
+    const read = await Promise.all(
+      [...places.values()].map(({ place, folders: inPlace }) => this.statusIn(place, inPlace, changesOnly)),
+    );
+    const found = read.filter((status) => status.status === 'ok');
+    if (found.length === 0) return read[0]!;
+    return {
+      ...found[0]!,
+      repositories: found.flatMap((status) => status.repositories),
+      problems: found.flatMap((status) => status.problems),
+    };
+  }
+
+  /** `folders` are the paths in that place, each with the path the target knows it by. */
+  private async statusIn(
+    place: ScriptPlace,
+    folders: ReadonlyMap<string, string>,
+    changesOnly: boolean,
+  ): Promise<SourceControlStatusResponse> {
+    if (placeKey(place) === 'local' && !localShell()) return { status: 'no-git' };
     try {
-      const output = await this.run(target, gitStatusScript(wanted, changesOnly), STATUS_MAX_BYTES);
-      return parseGitStatus(output.toString('utf8'));
+      const output = await this.run(place, gitStatusScript([...folders.keys()], changesOnly), STATUS_MAX_BYTES);
+      const status = parseGitStatus(output.toString('utf8'));
+      return place.kind === 'local' && place.distribution
+        ? wslStatusFromWindows(status, place.distribution, folders)
+        : status;
     } catch (error) {
       if (error instanceof Unsupported) return { status: 'unsupported', message: error.message };
       throw error;
@@ -217,13 +313,15 @@ export class SourceControl {
     version: GitFileVersion,
   ): Promise<SourceControlFileResponse> {
     if (version.kind === 'rev' && !isGitFileRev(version.rev)) throw new HttpProblem(400, 'invalid revision');
-    const output = await this.run(target, gitFileScript(root, filePath, version), FILE_MAX_BYTES);
+    const { place, path: rootPath } = placeOf(target, root);
+    const output = await this.run(place, gitFileScript(rootPath, filePath, version), FILE_MAX_BYTES);
     return parseGitFile(output);
   }
 
   async commit(target: SourceControlTarget, root: string, hash: string): Promise<SourceControlCommitResponse> {
     if (!/^[0-9a-f]{7,64}$/.test(hash)) throw new HttpProblem(400, 'invalid commit');
-    const output = await this.run(target, gitCommitScript(root, hash), STATUS_MAX_BYTES);
+    const { place, path: rootPath } = placeOf(target, root);
+    const output = await this.run(place, gitCommitScript(rootPath, hash), STATUS_MAX_BYTES);
     return parseGitCommit(output.toString('utf8'), hash);
   }
 
@@ -234,19 +332,23 @@ export class SourceControl {
     folders: readonly string[],
   ): Promise<SourceControlActionResponse> {
     checkAction(action);
-    if (target.kind === 'local' && !localShell()) {
+    const { place, path: rootPath } = placeOf(target, root);
+    if (placeKey(place) === 'local' && !localShell()) {
       return { ok: false, output: 'git was not found on this computer.', status: { status: 'no-git' } };
     }
     const wanted = [...new Set(folders.filter((folder) => folder.trim() !== ''))];
     const timeout = SLOW_ACTIONS.has(action.kind) ? SLOW_ACTION_TIMEOUT_MS : ACTION_TIMEOUT_MS;
-    const script = gitActionScript(root, action, wanted);
-    return this.queued(`${targetKey(target)}\n${root}`, async () => {
+    const inWsl = place.kind === 'local' && place.distribution !== undefined;
+    const script = gitActionScript(rootPath, action, inWsl ? [rootPath] : wanted);
+    return this.queued(`${placeKey(place)}\n${rootPath}`, async () => {
       try {
-        const output = await this.runOnce(target, script, STATUS_MAX_BYTES, timeout);
-        return parseGitAction(
+        const output = await this.runOnce(place, script, STATUS_MAX_BYTES, timeout);
+        const result = parseGitAction(
           output.toString('utf8'),
           `git did not finish within ${minutes(timeout)}. It may still be running on the host.`,
         );
+        // The distribution knows the open folders by other paths, and not those on a drive.
+        return inWsl ? { ...result, status: await this.status(target, folders) } : result;
       } catch (error) {
         if (error instanceof Unsupported) return { ok: false, output: error.message };
         throw error;
@@ -266,11 +368,11 @@ export class SourceControl {
     return pending;
   }
 
-  private run(target: SourceControlTarget, script: string, maxBytes: number): Promise<Buffer> {
-    const key = `${targetKey(target)}\n${maxBytes}\n${script}`;
+  private run(place: ScriptPlace, script: string, maxBytes: number): Promise<Buffer> {
+    const key = `${placeKey(place)}\n${maxBytes}\n${script}`;
     const running = this.inFlight.get(key);
     if (running) return running;
-    const pending = this.runOnce(target, script, maxBytes).finally(() => {
+    const pending = this.runOnce(place, script, maxBytes).finally(() => {
       if (this.inFlight.get(key) === pending) this.inFlight.delete(key);
     });
     this.inFlight.set(key, pending);
@@ -278,12 +380,19 @@ export class SourceControl {
   }
 
   private async runOnce(
-    target: SourceControlTarget,
+    target: ScriptPlace,
     script: string,
     maxBytes: number,
     timeoutMs?: number,
   ): Promise<Buffer> {
-    if (target.kind === 'local') return this.runLocal(script, maxBytes, timeoutMs);
+    if (target.kind === 'local') {
+      const { distribution } = target;
+      if (distribution === undefined) return this.runLocal(script, maxBytes, timeoutMs);
+      if ((await this.sources.wslRunning?.(distribution)) === false) {
+        throw new Unsupported(`The WSL distribution “${distribution}” is stopped.`);
+      }
+      return this.runWsl(distribution, script, maxBytes, timeoutMs);
+    }
     const system = this.sources.acquireSystem(target.connId);
     if (system) {
       try {
@@ -314,9 +423,11 @@ export class SourceControl {
 export function sourceControlFor(ctx: {
   connections: { acquire(connId: string, owner: 'source-control'): ConnectionLease | undefined };
   systemOpenSsh: { acquire(connId: string): SystemOpenSshLease | undefined };
+  wsl: Pick<WslDistributions, 'isRunning'>;
 }): SourceControl {
   return new SourceControl({
     acquire: (connId) => ctx.connections.acquire(connId, 'source-control'),
     acquireSystem: (connId) => ctx.systemOpenSsh.acquire(connId),
+    wslRunning: (distribution) => ctx.wsl.isRunning(distribution),
   });
 }

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useSyncExternalStore, type ComponentType } from 'react';
+import Box from '@mui/material/Box';
 import SvgIcon, { type SvgIconProps } from '@mui/material/SvgIcon';
 import { createSvgIcon } from '@mui/material/utils';
 import BackupOutlinedIcon from '@mui/icons-material/BackupOutlined';
@@ -39,6 +40,7 @@ import WifiOutlinedIcon from '@mui/icons-material/WifiOutlined';
 import type { SavedHostProfile, SessionProfile, SshHostEntry } from '@muxus/shared';
 import { useSavedHostProfiles, useSshConfig } from '../api/queries.js';
 import type { ManagedHost } from '../managed-hosts.js';
+import { useWslStore } from '../wsl-hosts.js';
 import { HOST_ICON_GLYPHS } from '../vendor/host-icons/glyphs.js';
 import type { HostIconLogo } from '../vendor/host-icons/logos.js';
 import { hostKindIcon } from './host-kind-icon.js';
@@ -183,8 +185,46 @@ export function hostIcon(icon: string | undefined, kind: HostKind): IconComponen
   return logo;
 }
 
+const wslIcons = new Map<string, IconComponent>();
+
+/**
+ * The picture of a WSL distribution, as Windows shows it in the Start menu,
+ * sized like the icon it stands in for; a terminal for one that ships none.
+ * One component per distribution, so it is safe to render.
+ */
+function wslHostIcon(name: string): IconComponent {
+  const wanted = name.toLowerCase();
+  let icon = wslIcons.get(wanted);
+  if (!icon) {
+    icon = function WslHostIcon(props: SvgIconProps) {
+      const picture = useWslStore(
+        (state) => state.distributions.find((candidate) => candidate.name.toLowerCase() === wanted)?.icon,
+      );
+      if (!picture) return <TerminalOutlinedIcon {...props} />;
+      return (
+        <Box
+          component="img"
+          src={picture}
+          alt=""
+          aria-hidden
+          draggable={false}
+          className={props.className}
+          sx={[
+            { fontSize: 24 },
+            ...(Array.isArray(props.sx) ? props.sx : [props.sx]),
+            { width: '1em', height: '1em', flexShrink: 0, objectFit: 'contain' },
+          ]}
+        />
+      );
+    };
+    wslIcons.set(wanted, icon);
+  }
+  return icon;
+}
+
 /** The icon of a listed host. */
 export function managedHostIcon(host: ManagedHost): IconComponent {
+  if (host.kind === 'wsl') return wslHostIcon(host.entry.name);
   return hostIcon(host.entry.metadata?.icon, host.kind === 'ssh' ? 'ssh' : host.entry.kind);
 }
 

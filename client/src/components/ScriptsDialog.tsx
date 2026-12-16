@@ -39,7 +39,7 @@ import { MAX_SCRIPT_BYTES, MAX_SCRIPT_TIMEOUT_SECONDS, type SavedScript } from '
 import { useSavedHostProfiles, useSshConfig } from '../api/queries.js';
 import { useDeleteScript, useSaveScript, useSavedScripts } from '../api/scripts.js';
 import { copyToClipboard } from '../clipboard.js';
-import type { ManagedHost } from '../managed-hosts.js';
+import type { SavedManagedHost } from '../managed-hosts.js';
 import type { HostRunState, RunMode } from '../scripts/run-plan.js';
 import {
   cancelScriptJob,
@@ -75,7 +75,7 @@ export function ScriptsDialog() {
   const { data: saved } = useSavedHostProfiles();
 
   const targets = useMemo<ScriptTarget[]>(() => {
-    const hosts: ManagedHost[] = [
+    const hosts: SavedManagedHost[] = [
       ...(config?.hosts ?? []).map((entry) => ({ kind: 'ssh' as const, entry })),
       ...(saved?.profiles ?? []).map((entry) => ({ kind: 'profile' as const, entry })),
     ];

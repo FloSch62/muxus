@@ -49,6 +49,10 @@ import {
 } from '../../hosts-table.js';
 import { loadHostEditorDialog, loadTerminalViewImpl } from '../../lazy-features.js';
 import {
+  useWslLauncherHosts,
+  useWslShellProfiles,
+} from '../../local-shell-launchers.js';
+import {
   bestManagedHostMatch,
   groupManagedHosts,
   managedHostKey,
@@ -86,7 +90,7 @@ import {
   type SessionRowMenuState,
 } from '../sidebar/SessionRowMenu.js';
 import { SessionRows, type SessionRowHandlers } from '../sidebar/SidebarPinnedRows.js';
-import { useAllManagedHosts } from '../sidebar/useAllManagedHosts.js';
+import { useListedHosts } from '../sidebar/useAllManagedHosts.js';
 import { useFolderPrefs } from '../sidebar/useFolderPrefs.js';
 import { useHostActions } from '../sidebar/useHostActions.js';
 import { useLiveHostCounts, type LiveCounts } from '../sidebar/useLiveHostCounts.js';
@@ -140,7 +144,9 @@ export function HostsViewImpl({ visible }: { visible: boolean }) {
   const hosts = config?.hosts;
   const profiles = savedData?.profiles;
   const folders = useFolderPrefs();
-  const allHosts = useAllManagedHosts();
+  // Every host the list shows, the WSL distributions of this computer among them.
+  const allHosts = useListedHosts();
+  const wslManaged = useMemo(() => allHosts.filter((host) => host.kind === 'wsl'), [allHosts]);
   const liveByKey = useLiveHostCounts();
   const openGesture = usePrefsStore((state) => state.sidebarOpenGesture);
   const mode = usePrefsStore((state) => state.hostsTabView);
@@ -174,11 +180,15 @@ export function HostsViewImpl({ visible }: { visible: boolean }) {
   // to settle the order of the ones that stay.
   const tree = useMemo(
     () =>
-      buildHostTree(groupManagedHosts(hosts ?? [], profiles ?? [], files ?? [], configPath, ''), {
-        knownFolders: folders.emptyFolders,
-        folderOrder: folders.folderOrder,
-      }),
-    [hosts, profiles, files, configPath, folders.emptyFolders, folders.folderOrder],
+      buildHostTree(
+        groupManagedHosts(hosts ?? [], profiles ?? [], files ?? [], configPath, '', wslManaged),
+        {
+          knownFolders: folders.emptyFolders,
+          folderOrder: folders.folderOrder,
+          fileGroups: 'merged',
+        },
+      ),
+    [hosts, profiles, files, configPath, wslManaged, folders.emptyFolders, folders.folderOrder],
   );
   const sections = useMemo(() => hostSections(tree), [tree]);
   const hostByKey = useMemo(
@@ -189,13 +199,23 @@ export function HostsViewImpl({ visible }: { visible: boolean }) {
   const matching = useMemo(() => {
     if (!needle) return undefined;
     return new Set(
-      groupManagedHosts(hosts ?? [], profiles ?? [], files ?? [], configPath, needle).flatMap(
+      groupManagedHosts(hosts ?? [], profiles ?? [], files ?? [], configPath, needle, wslManaged).flatMap(
         (group) => group.hosts.map(managedHostKey),
       ),
     );
-  }, [hosts, profiles, files, configPath, needle]);
+  }, [hosts, profiles, files, configPath, needle, wslManaged]);
+  // The shells that enter a WSL distribution: the menu of its host is that shell's.
+  const savedShells = usePrefsStore((state) => state.localShellProfiles);
+  const wslShells = useWslShellProfiles();
+  const shells = useMemo(() => [...savedShells, ...wslShells], [savedShells, wslShells]);
+  const wslLauncherHosts = useWslLauncherHosts(shells);
   // What runs on the hosts. Behind another tab the list keeps what it had.
-  const sessions = useSidebarSessions({ managed: allHosts, needle, hostMatches: matching, paused: !visible });
+  const sessions = useSidebarSessions({
+    managed: allHosts,
+    needle,
+    hostMatches: matching,
+    paused: !visible,
+  });
   // A search also finds a host by what runs on it, which is then all it lists.
   const foundBySessions = useMemo(
     () =>
@@ -298,8 +318,19 @@ export function HostsViewImpl({ visible }: { visible: boolean }) {
   gestureRef.current = openGesture;
 
   const openMenu = useCallback(
-    (host: ManagedHost, anchor: HTMLElement, position?: { top: number; left: number }) =>
-      setMenu({ anchor, position, host }),
+    (host: ManagedHost, anchor: HTMLElement, position?: { top: number; left: number }) => {
+      if (host.kind !== 'wsl') {
+        setMenu({ anchor, position, host });
+        return;
+      }
+      // A distribution is entered by a shell, and its menu is that shell's.
+      const box = anchor.getBoundingClientRect();
+      setShellMenu({
+        position: position ?? { top: box.bottom, left: box.left },
+        profile: host.entry.launcher,
+        wsl: host.entry.automatic,
+      });
+    },
     [],
   );
 
@@ -355,7 +386,11 @@ export function HostsViewImpl({ visible }: { visible: boolean }) {
   // This computer and the Rex hosts that are no saved host: no kind of saved
   // host, so they show while every kind does.
   const localEntry = sessions.byKey.get(LOCAL_ENVIRONMENT_KEY);
-  const localRexHidden = useRexHostsStore((state) => !!state.hosts[LOCAL_ENVIRONMENT_KEY]?.hidden);
+  // The row the shell menu is open for keeps its sessions under this key.
+  const shellMenuKey = shellMenu?.profile
+    ? (wslLauncherHosts.get(shellMenu.profile.id)?.key ?? '')
+    : LOCAL_ENVIRONMENT_KEY;
+  const shellMenuRexHidden = useRexHostsStore((state) => !!state.hosts[shellMenuKey]?.hidden);
   const localShown =
     kind === 'all' && (!needle || localRowMatches(needle) || (localEntry?.rows.length ?? 0) > 0);
   const unsavedKeys = kind === 'all' ? sessions.unsaved : NO_UNSAVED;
@@ -524,6 +559,44 @@ export function HostsViewImpl({ visible }: { visible: boolean }) {
   const cards = mode === 'cards';
   const sectionSx = { pt: cards ? 1 : 0, pb: cards ? 0.5 : 0 };
   const gridSx = { display: 'grid', gridTemplateColumns: CARD_GRID, gap: 1 };
+  const renderSection = ({ section, hosts: list }: (typeof renderedSections)[number]) => {
+    const style = sectionStyle(section);
+    const accepting = draggingHere && dnd.target?.sectionKey === section.key;
+    return (
+      <Box key={section.key} data-section-key={section.key} sx={sectionSx}>
+        {section.headless ? null : (
+          <SectionHeading
+            section={section}
+            count={list.length}
+            color={style?.color}
+            iconId={style?.icon}
+            accepting={accepting}
+            table={mode === 'table'}
+          />
+        )}
+        {mode === 'cards' ? (
+          <Box sx={{ ...gridSx, minHeight: list.length === 0 ? 36 : undefined }}>
+            {list.map((host) => {
+              const key = managedHostKey(host);
+              return <HostCard key={key} {...itemProps(host, key)} />;
+            })}
+            {list.length === 0 ? <DropHint accepting={accepting} /> : null}
+          </Box>
+        ) : (
+          <>
+            {list.map((host) => {
+              const key = managedHostKey(host);
+              const row = tableRows?.get(key);
+              return row ? (
+                <HostTableRow key={key} {...itemProps(host, key)} row={row} now={now} onToggleSelected={toggleSelected} />
+              ) : null;
+            })}
+            {list.length === 0 ? <DropHint accepting={accepting} /> : null}
+          </>
+        )}
+      </Box>
+    );
+  };
   const RunItem = cards ? RunCard : RunTableRow;
 
   return (
@@ -642,7 +715,6 @@ export function HostsViewImpl({ visible }: { visible: boolean }) {
 
           {localShown ? (
             <Box sx={sectionSx}>
-              {arranged ? <Heading icon={TerminalIcon} label="This computer" table={!cards} /> : null}
               <Box sx={cards ? gridSx : undefined}>
                 <RunItem
                   environmentKey={LOCAL_ENVIRONMENT_KEY}
@@ -658,6 +730,8 @@ export function HostsViewImpl({ visible }: { visible: boolean }) {
               </Box>
             </Box>
           ) : null}
+          {/* The hosts in no folder follow this computer directly: only a folder is a heading. */}
+          {arranged ? renderedSections.filter(({ section }) => section.headless).map(renderSection) : null}
           {unsavedKeys.length > 0 ? (
             <Box sx={sectionSx}>
               {arranged ? (
@@ -690,46 +764,7 @@ export function HostsViewImpl({ visible }: { visible: boolean }) {
           ) : null}
 
           {arranged
-            ? renderedSections.map(({ section, hosts: list }) => {
-                const style = sectionStyle(section);
-                const accepting = draggingHere && dnd.target?.sectionKey === section.key;
-                return (
-                  <Box
-                    key={section.key}
-                    data-section-key={section.key}
-                    sx={sectionSx}
-                  >
-                    <SectionHeading
-                      section={section}
-                      count={list.length}
-                      color={style?.color}
-                      iconId={style?.icon}
-                      accepting={accepting}
-                      table={mode === 'table'}
-                    />
-                    {mode === 'cards' ? (
-                      <Box sx={{ ...gridSx, minHeight: list.length === 0 ? 36 : undefined }}>
-                        {list.map((host) => {
-                          const key = managedHostKey(host);
-                          return <HostCard key={key} {...itemProps(host, key)} />;
-                        })}
-                        {list.length === 0 ? <DropHint accepting={accepting} /> : null}
-                      </Box>
-                    ) : (
-                      <>
-                        {list.map((host) => {
-                          const key = managedHostKey(host);
-                          const row = tableRows?.get(key);
-                          return row ? (
-                            <HostTableRow key={key} {...itemProps(host, key)} row={row} now={now} onToggleSelected={toggleSelected} />
-                          ) : null;
-                        })}
-                        {list.length === 0 ? <DropHint accepting={accepting} /> : null}
-                      </>
-                    )}
-                  </Box>
-                );
-              })
+            ? renderedSections.filter(({ section }) => !section.headless).map(renderSection)
             : sortedRows.map((row) => (
                 <HostTableRow
                   key={row.key}
@@ -832,9 +867,11 @@ export function HostsViewImpl({ visible }: { visible: boolean }) {
       <LocalShellContextMenu
         menu={shellMenu}
         onClose={() => setShellMenu(null)}
-        sessions={localEntry}
-        rexHidden={localRexHidden}
-        onShowRex={() => useRexHostsStore.getState().setHidden(LOCAL_ENVIRONMENT_KEY, false)}
+        // Of the row the menu is for: this computer's, or a distribution's.
+        sessions={shellMenu?.profile ? sessions.byKey.get(shellMenuKey) : localEntry}
+        rexHidden={shellMenuRexHidden}
+        onShowRex={() => useRexHostsStore.getState().setHidden(shellMenuKey, false)}
+        wslHost={shellMenu?.profile ? wslLauncherHosts.get(shellMenu.profile.id) : undefined}
       />
     </Box>
   );

@@ -53,15 +53,27 @@ export function sshTmuxOpen(transport: SshTransport): TmuxOpen {
   };
 }
 
-/** A control client on this computer. */
-export function localTmuxOpen(): TmuxOpen {
+/**
+ * A control client behind a program of this computer that runs an `sh`: its
+ * own, or one inside something the program reaches into, as `wsl.exe` does.
+ * `args` end with that `sh`.
+ */
+export function processTmuxOpen(file: string, args: readonly string[]): TmuxOpen {
   return (argv) =>
     new Promise((resolve, reject) => {
-      const child = spawn('sh', ['-c', CLIENT, 'muxus', ...argv], { stdio: ['pipe', 'pipe', 'ignore'] });
+      const child = spawn(file, [...args, '-c', CLIENT, 'muxus', ...argv], {
+        stdio: ['pipe', 'pipe', 'ignore'],
+        windowsHide: true,
+      });
       child.once('error', (error) => reject(new TmuxError(`Could not start tmux: ${error.message}`, 'connection')));
       child.stdin.on('error', () => {});
       child.once('spawn', () => resolve(Duplex.from({ writable: child.stdin, readable: child.stdout })));
     });
+}
+
+/** A control client on this computer. */
+export function localTmuxOpen(): TmuxOpen {
+  return processTmuxOpen('sh', []);
 }
 
 export interface TmuxAttachOptions {

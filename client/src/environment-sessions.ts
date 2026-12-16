@@ -16,13 +16,15 @@ import { promptForText } from './state/dialogs.js';
 import type { EnvironmentHost } from './state/environments.js';
 import type { SessionSetEntry } from './state/tabs.js';
 import { showToast } from './state/toast.js';
+import { wslProfile } from './wsl-hosts.js';
 
 function hostSuffix(host: EnvironmentHost): string {
-  return host.profile ? ` · ${host.label}` : '';
+  return host.profile || host.wsl ? ` · ${host.label}` : '';
 }
 
 /** The profile of a session that enters `target` on `host`. */
 export function environmentProfile(host: EnvironmentHost, target: EnvironmentTarget): SessionProfile {
+  if (host.wsl) return wslProfile(host.wsl, target);
   return host.profile ? { ...host.profile, environment: target } : { kind: 'local', environment: target };
 }
 

@@ -48,8 +48,8 @@ export function KubernetesSection({ environment, ...props }: SectionProps & { en
   const open = expansion.isOpen(key, byTool);
   const [kubus, setKubus] = useState(false);
   useEffect(() => {
-    // Kubus reads this computer's kubeconfig: a remote host's contexts are not there.
-    if (host.profile) return;
+    // Kubus reads this computer's kubeconfig: the contexts of a remote host or of a WSL distribution are not there.
+    if (host.profile || host.wsl) return;
     let live = true;
     void kubusAvailable().then((available) => {
       if (live) setKubus(available);
@@ -57,7 +57,7 @@ export function KubernetesSection({ environment, ...props }: SectionProps & { en
     return () => {
       live = false;
     };
-  }, [host.profile]);
+  }, [host.profile, host.wsl]);
 
   // Keep the loaded lists here so a search can hide the entire heading when
   // nothing matches. Mounted contexts retain their namespace while filtering.

@@ -11,6 +11,8 @@ import { DESKTOP_RDP_WS_PATH, TERMINAL_WS_PROTOCOL } from '@muxus/shared/ws-prot
 import type { ServerConfig } from './config.js';
 import { SshConnectionManager } from './ssh/connection-manager.js';
 import { SystemOpenSshSessions } from './ssh/system-openssh.js';
+import { ptyEndings } from './local/pty-endings.js';
+import { WslDistributions } from './local/wsl.js';
 import { LocalX11 } from './x11/local-x11.js';
 import {
   folderAuthResolver,
@@ -82,6 +84,8 @@ export interface AppContext {
   /** Connected external password managers (KeePass, 1Password, Bitwarden, …). */
   passwordManagers: PasswordManagers;
   x11: LocalX11;
+  /** The WSL distributions of a Windows computer. */
+  wsl: WslDistributions;
   /** Live terminal sessions the backend can type into (vault secrets). */
   terminalInputs: TerminalInputs;
   /** The Rex servers of connected hosts: their sessions, and streams to them. */
@@ -182,6 +186,7 @@ export async function buildApp(config: ServerConfig): Promise<{ app: FastifyInst
     systemOpenSshForProfile: (id) => database.systemOpenSshForSavedHost(id),
   });
   const systemOpenSsh = new SystemOpenSshSessions();
+  const wsl = new WslDistributions();
   const forwards = new ForwardManager(connections, app.log, {
     tunnel: (id) => database.tunnel(id),
   });
@@ -204,7 +209,7 @@ export async function buildApp(config: ServerConfig): Promise<{ app: FastifyInst
     connections,
     systemOpenSsh,
     hostStats: hostStatsReaderFor({ connections, systemOpenSsh }),
-    sourceControl: sourceControlFor({ connections, systemOpenSsh }),
+    sourceControl: sourceControlFor({ connections, systemOpenSsh, wsl }),
     forwards,
     scriptRuns: new ScriptRuns({ acquire: (connId) => connections.acquire(connId, 'script') }),
     database,
@@ -212,6 +217,7 @@ export async function buildApp(config: ServerConfig): Promise<{ app: FastifyInst
     vault,
     passwordManagers,
     x11,
+    wsl,
     terminalInputs: new TerminalInputs(),
     rex: new RexHosts({ name: 'Muxus', version: serverVersion() }),
     tmux: new TmuxHosts(),
@@ -320,7 +326,7 @@ export async function buildApp(config: ServerConfig): Promise<{ app: FastifyInst
   registerFolderRoutes(app, ctx);
   registerLogRoutes(app);
   registerLocalFileRoutes(app);
-  registerLocalShellRoutes(app);
+  registerLocalShellRoutes(app, ctx);
   registerHostStatsRoutes(app, ctx);
   registerSourceControlRoutes(app, ctx);
   registerEnvironmentRoutes(app, ctx);
@@ -356,6 +362,9 @@ export async function buildApp(config: ServerConfig): Promise<{ app: FastifyInst
     forwards.stopAll();
     connections.closeAll();
     systemOpenSsh.closeAll();
+    // On Windows the terminals end one after the other, and all of them before the process does.
+    await ptyEndings.endAll();
+    wsl.close();
     x11.close();
     vault.dispose();
     passwordManagers.dispose();

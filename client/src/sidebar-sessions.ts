@@ -4,9 +4,11 @@ import type { ManagedHostGroup } from './managed-hosts.js';
 import { managedHostKey } from './managed-hosts.js';
 import { rexTerminalName, rexTerminals, rexWindowOf } from './rex-sessions.js';
 import { LOCAL_ENVIRONMENT_KEY, type EnvironmentHost } from './state/environments.js';
-import { orderRexSessions, recordListed, type RexHostRecord, type RexLink } from './state/rex-hosts.js';
+import { orderRexSessions, recordListed, rexLinkOf, type RexHostRecord, type RexLink } from './state/rex-hosts.js';
 import type { TabStatus, TerminalTab } from './state/tabs.js';
 import { tabTitle } from './tab-titles.js';
+import { wslPath } from './terminal/drop-paths.js';
+import { isWslHostKey, tabWslDistribution, wslHostKey } from './wsl-hosts.js';
 
 /**
  * What the sidebar lists beneath a host: everything that runs there. The
@@ -21,7 +23,7 @@ import { tabTitle } from './tab-titles.js';
 /** What the sidebar shows of a tab, and no more: output and focus leave it alone. */
 export interface SidebarTab {
   id: string;
-  /** The row it belongs under: a sidebar host's key, or `local`. */
+  /** The row it belongs under: a sidebar host's key, that of a WSL distribution, or `local`. */
   hostKey: string;
   title: string;
   status: TabStatus;
@@ -35,7 +37,10 @@ export interface SidebarTab {
 /** The row a tab is listed under, or undefined for a tab of no host. */
 export function sidebarTabHostKey(tab: TerminalTab): string | undefined {
   if (!tab.profile) return undefined;
-  return tab.profile.kind === 'local' ? LOCAL_ENVIRONMENT_KEY : tabHostKey(tab);
+  if (tab.profile.kind !== 'local') return tabHostKey(tab);
+  // A tab in a WSL distribution belongs to the distribution, whatever it shows there.
+  const distribution = tabWslDistribution(tab);
+  return distribution ? wslHostKey(distribution) : LOCAL_ENVIRONMENT_KEY;
 }
 
 /** The tabs the sidebar lists, in the order they were opened. */
@@ -47,12 +52,15 @@ export function sidebarTabs(tabs: readonly TerminalTab[]): SidebarTab[] {
     const hostKey = sidebarTabHostKey(tab);
     if (!hostKey) continue;
     const target = profile.kind === 'ssh' || profile.kind === 'local' ? profile.environment : undefined;
+    // A shell in WSL is in /home/me, whatever Windows calls it.
+    const cwd =
+      tab.terminalCwd && tab.wsl ? wslPath(tab.terminalCwd, tab.wsl.distribution) : tab.terminalCwd;
     listed.push({
       id: tab.id,
       hostKey,
       title: tabTitle(tab),
       status: tab.status,
-      ...(tab.terminalCwd ? { cwd: tab.terminalCwd } : {}),
+      ...(cwd ? { cwd } : {}),
       ...(tab.failureReason ? { failure: tab.failureReason } : {}),
       ...(isKeptTarget(target)
         ? {
@@ -296,7 +304,7 @@ export function listRexHosts({
   order: readonly string[];
   records: Readonly<Record<string, RexHostRecord>>;
   links: Readonly<Record<string, RexLink>>;
-  /** The sidebar's hosts that run commands, by the key of their row. */
+  /** The sidebar's hosts that run commands and the WSL distributions it lists, by the key of their row. */
   hosts: ReadonlyMap<string, EnvironmentHost>;
   /** This computer. */
   local: EnvironmentHost;
@@ -309,6 +317,8 @@ export function listRexHosts({
     if (!record || !recordListed(record)) return [];
     let host = key === LOCAL_ENVIRONMENT_KEY ? local : hosts.get(key);
     if (!host) {
+      // A distribution that is not listed, or no longer installed, lists nothing.
+      if (isWslHostKey(key)) return [];
       // A sidebar host that has been deleted takes its sessions with it; a
       // host that was only ever typed into the search field has no entry to lose.
       const deleted = key.startsWith('ssh:') ? configReady : key.startsWith('profile:') ? savedReady : false;
@@ -321,7 +331,7 @@ export function listRexHosts({
         ...(record.systemOpenSsh ? { systemOpenSsh: true } : {}),
       };
     }
-    return [{ host, record, link: links[key] ?? { state: host.profile ? 'offline' : 'live' } }];
+    return [{ host, record, link: rexLinkOf(links, host) }];
   });
 }
 
@@ -353,6 +363,7 @@ export function localRowMatches(needle: string): boolean {
 export function buildSidebarSessions({
   listings,
   hostKeys,
+  wslKeys,
   tabs,
   activeId,
   needle = '',
@@ -361,6 +372,11 @@ export function buildSidebarSessions({
   listings: readonly RexListing[];
   /** The keys of the sidebar's hosts. */
   hostKeys: ReadonlySet<string>;
+  /**
+   * The keys of the WSL distributions that have a row of their own beneath
+   * this computer's. What runs in another is listed with this computer.
+   */
+  wslKeys?: ReadonlySet<string>;
   tabs: readonly SidebarTab[];
   activeId?: string | null;
   /** The sidebar's search text, lower case. */
@@ -368,7 +384,11 @@ export function buildSidebarSessions({
   /** The hosts the search found by themselves. */
   hostMatches?: ReadonlySet<string>;
 }): SidebarSessions {
-  const tabsOf = tabsByHostKey(tabs);
+  const tabsOf = tabsByHostKey(
+    tabs.map((tab) =>
+      isWslHostKey(tab.hostKey) && !wslKeys?.has(tab.hostKey) ? { ...tab, hostKey: LOCAL_ENVIRONMENT_KEY } : tab,
+    ),
+  );
   const rexOf = new Map(listings.map((listing) => [listing.host.key, listing]));
   const byKey = new Map<string, HostSessions>();
   const active = new Set<string>();
@@ -388,12 +408,12 @@ export function buildSidebarSessions({
     tabsOf.get(LOCAL_ENVIRONMENT_KEY) ?? [],
     localRowMatches(needle),
   );
-  for (const key of hostKeys) {
+  for (const key of [...hostKeys, ...(wslKeys ?? [])]) {
     add(key, rexOf.get(key), tabsOf.get(key) ?? [], hostMatches?.has(key) ?? false);
   }
   for (const listing of listings) {
     const key = listing.host.key;
-    if (key === LOCAL_ENVIRONMENT_KEY || hostKeys.has(key)) continue;
+    if (key === LOCAL_ENVIRONMENT_KEY || hostKeys.has(key) || isWslHostKey(key)) continue;
     // A tab typed the same way as a sidebar host's alias belongs to that host.
     const tabKey = typedHostTabKey(key);
     const rowTabs = tabKey && !hostKeys.has(tabKey) ? (tabsOf.get(tabKey) ?? []) : [];

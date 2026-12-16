@@ -107,7 +107,10 @@ Drag rows or press ++alt+up++ / ++alt+down++ to reorder them. Folders sort
 alphabetically until you move them. Deleting a folder moves its hosts to the parent
 folder and removes its shared credentials.
 
-Muxus stores folders locally. Unfiled OpenSSH hosts appear under their config file.
+Muxus stores folders locally. Hosts that are in no folder follow the folders
+directly, without a heading: only a folder you made is one. To take a host out of
+its folder, drag it beside a host that is in none, or choose **Move to folder…** and
+clear the folder.
 
 ### Launching a folder
 

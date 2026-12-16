@@ -50,6 +50,7 @@ import {
 import { managedHostKey } from '../../managed-hosts.js';
 import { showToast } from '../../state/toast.js';
 import { usePrefsStore } from '../../state/prefs.js';
+import { usePreferenceFolders } from '../../wsl-host-placement.js';
 import { useUiStore } from '../../state/ui.js';
 import { HostColorPicker } from '../HostColorPicker.js';
 import { FolderPathField } from '../FolderPathField.js';
@@ -63,7 +64,7 @@ import {
   moveHostsPlan,
 } from './folder-mutations.js';
 import { useFolderPrefs } from './useFolderPrefs.js';
-import { useAllManagedHosts } from './useAllManagedHosts.js';
+import { useListedHosts } from './useAllManagedHosts.js';
 
 /**
  * Create, rename, re-parent and style a sidebar folder, and pick the folder
@@ -75,10 +76,10 @@ export function FolderDialog() {
   const setState = useUiStore((s) => s.setFolderDialog);
   const folders = useFolderPrefs();
   const applyMoves = useApplyFolderMoves();
-  const allHosts = useAllManagedHosts();
+  const allHosts = useListedHosts();
   const { data: config } = useSshConfig();
   const { data: savedData } = useSavedHostProfiles();
-  const emptyFolders = usePrefsStore((s) => s.sidebarEmptyFolders);
+  const emptyFolders = usePreferenceFolders();
 
   const [name, setName] = useState('');
   const [parent, setParent] = useState('');

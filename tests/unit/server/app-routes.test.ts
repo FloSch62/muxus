@@ -123,7 +123,26 @@ describe('app routes', () => {
     expect(rejected.statusCode).toBe(400);
   });
 
-  it('lists no WSL distributions off Windows', async () => {
+  it('refuses to start or stop a WSL distribution without its name', async () => {
+    for (const action of ['start', 'stop']) {
+      const response = await app.inject({
+        method: 'POST',
+        url: `/api/local-shells/wsl/${action}`,
+        headers: { authorization: `Bearer ${TOKEN}` },
+        payload: { name: '' },
+      });
+      expect(response.statusCode).toBe(400);
+    }
+  });
+
+  it.skipIf(process.platform === 'win32')('reads nothing in a WSL distribution off Windows', async () => {
+    for (const url of ['/api/environments/wsl/Ubuntu', '/api/environments/wsl/Ubuntu/sessions']) {
+      const response = await app.inject({ method: 'GET', url, headers: { authorization: `Bearer ${TOKEN}` } });
+      expect(response.statusCode).toBe(404);
+    }
+  });
+
+  it.skipIf(process.platform === 'win32')('lists no WSL distributions off Windows', async () => {
     const response = await app.inject({
       method: 'GET',
       url: '/api/local-shells/wsl',

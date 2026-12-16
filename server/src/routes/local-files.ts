@@ -1,13 +1,14 @@
 import { randomBytes } from 'node:crypto';
 import { constants } from 'node:fs';
-import { lstat, open, rename, stat, unlink } from 'node:fs/promises';
+import { lstat, open, rename, stat, truncate, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import type {
-  EditorFileResponse,
-  EditorFileSaveRequest,
-  EditorFileSaveResponse,
+import {
+  wslShareParts,
+  type EditorFileResponse,
+  type EditorFileSaveRequest,
+  type EditorFileSaveResponse,
 } from '@muxus/shared';
 import { HttpProblem, sendError } from '../util/errors.js';
 
@@ -193,6 +194,14 @@ function requireRegularFile(attributes: {
 }
 
 async function atomicLocalTextSave(file: string, bytes: Buffer, mode: number): Promise<void> {
+  if (wslShareParts(file)) {
+    // Through the WSL share a new file gets the distribution's default owner
+    // and permissions, and chmod does nothing: replacing a script would leave
+    // it no longer executable. Written in place it keeps both.
+    await writeFile(file, bytes, { flag: 'r+' });
+    await truncate(file, bytes.length);
+    return;
+  }
   const temporary = `${file}.muxus-${randomBytes(6).toString('hex')}.tmp`;
   let handle: Awaited<ReturnType<typeof open>> | undefined;
   try {

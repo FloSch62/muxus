@@ -12,8 +12,9 @@ import { addressTitle } from './tab-titles.js';
 import { buildHostTree, type ContainerNode } from './host-tree.js';
 import {
   groupManagedHosts,
+  isSavedManagedHost,
   managedHostKey,
-  type ManagedHost,
+  type SavedManagedHost,
 } from './managed-hosts.js';
 
 export type TargetResolution<T> =
@@ -23,7 +24,7 @@ export type TargetResolution<T> =
 
 export interface ResolvedHostFolder {
   label: string;
-  hosts: ManagedHost[];
+  hosts: SavedManagedHost[];
 }
 
 const normalized = (value: string) => value.trim().toLocaleLowerCase();
@@ -34,7 +35,7 @@ function resultFor<T>(matches: readonly T[]): TargetResolution<T> {
   return { status: 'found', value: matches[0]! };
 }
 
-function uniqueHosts(hosts: readonly ManagedHost[]): ManagedHost[] {
+function uniqueHosts(hosts: readonly SavedManagedHost[]): SavedManagedHost[] {
   return [...new Map(hosts.map((host) => [managedHostKey(host), host])).values()];
 }
 
@@ -43,9 +44,9 @@ export function resolveCommandLineHost(
   name: string,
   sshHosts: readonly SshHostEntry[],
   savedProfiles: readonly SavedHostProfile[],
-): TargetResolution<ManagedHost> {
+): TargetResolution<SavedManagedHost> {
   const target = normalized(name);
-  const hosts: ManagedHost[] = [
+  const hosts: SavedManagedHost[] = [
     ...sshHosts.map((entry) => ({ kind: 'ssh' as const, entry })),
     ...savedProfiles.map((entry) => ({ kind: 'profile' as const, entry })),
   ];
@@ -71,11 +72,13 @@ export function resolveCommandLineHost(
   );
 }
 
-function collectHosts(node: ContainerNode): ManagedHost[] {
-  const hosts: ManagedHost[] = [];
+function collectHosts(node: ContainerNode): SavedManagedHost[] {
+  const hosts: SavedManagedHost[] = [];
   const walk = (container: ContainerNode) => {
     for (const child of container.children) {
-      if (child.kind === 'host') hosts.push(child.host);
+      if (child.kind === 'host') {
+        if (isSavedManagedHost(child.host)) hosts.push(child.host);
+      }
       else if (child.kind === 'folder') walk(child);
     }
   };
@@ -153,11 +156,11 @@ export function resolveCommandLineWorkspace(
 
 /** What an ssh:// or telnet:// link opens. */
 export type ConnectionLinkLaunch =
-  | { kind: 'host'; host: ManagedHost; profile: SessionProfile }
+  | { kind: 'host'; host: SavedManagedHost; profile: SessionProfile }
   | { kind: 'ad-hoc'; profile: SessionProfile; title: string };
 
 interface LinkCandidate {
-  host: ManagedHost;
+  host: SavedManagedHost;
   /** Matched by alias or saved-host name rather than by address. */
   identity: boolean;
   user?: string;

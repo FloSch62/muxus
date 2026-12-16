@@ -7,6 +7,8 @@ import { useTabsStore } from '../../state/tabs.js';
 export function managedHostSupportsSftp(
   host: ManagedHost,
 ): boolean {
+  // A distribution's files are this computer's: there is no SSH to browse them over.
+  if (host.kind === 'wsl') return false;
   // Console compatibility shapes the built-in client's session; system OpenSSH ignores it.
   if (host.kind === 'ssh') {
     return (
@@ -29,7 +31,7 @@ export function managedHostSupportsSftp(
  * session when there is nothing suitable to reuse.
  */
 export function openManagedHostSftp(host: ManagedHost): string | undefined {
-  if (!managedHostSupportsSftp(host)) return undefined;
+  if (host.kind === 'wsl' || !managedHostSupportsSftp(host)) return undefined;
 
   const state = useTabsStore.getState();
   const matching = state.tabs.filter(

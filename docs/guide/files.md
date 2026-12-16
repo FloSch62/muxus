@@ -215,8 +215,10 @@ Switching sidebar panels keeps the current folder and upload in progress.
 A local terminal opens the files on this computer. Use **Show in file manager**
 to reveal a file or [two sides](#two-sides) in an SSH session to copy between computers.
 
-On Windows, `/` lists drives and paths look like `/C:/Users/me`.
-Network shares and WSL paths don't appear in the Windows drive listing.
+On Windows, `/` lists drives and paths look like `/C:/Users/me`. The files of WSL
+distributions are in `/wsl.localhost/<name>`. Opening one starts the distribution.
+Windows cannot follow symbolic links inside a distribution. Other network shares
+don't appear in the listing.
 
 ## Managing
 

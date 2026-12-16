@@ -594,6 +594,45 @@ describe.skipIf(!hasGit || process.platform === 'win32')('source control actions
   });
 });
 
+describe('source control in WSL', () => {
+  const folder = '\\\\wsl.localhost\\Ubuntu\\home\\me\\lab';
+  const sources = { acquire: () => undefined, acquireSystem: () => undefined };
+  const refuse = () => Promise.reject(new Error('not on Windows'));
+
+  it('runs the git of the distribution a folder is in', async () => {
+    const scripts: string[] = [];
+    const sc = new SourceControl(sources, refuse, async (distribution, script) => {
+      scripts.push(`${distribution}\n${script}`);
+      return Buffer.from(
+        ['begin', 'folder\n/home/me/lab', 'repo\n/home/me', 'folder-error\nfatal: refused']
+          .map((section) => `\n@@muxus-git:${section}\n`)
+          .join(''),
+      );
+    });
+    // Answered with the paths this computer knows them by.
+    expect(await sc.status({ kind: 'local' }, [folder])).toMatchObject({
+      status: 'ok',
+      repositories: [{ root: '//wsl.localhost/Ubuntu/home/me', folders: [folder] }],
+      problems: [{ folder }],
+    });
+    await sc.file({ kind: 'local' }, '//wsl.localhost/Ubuntu/home/me/lab', 'a.txt', { kind: 'worktree' }).catch(() => {});
+    expect(scripts).toHaveLength(2);
+    for (const script of scripts) {
+      expect(script).toMatch(/^Ubuntu\n/);
+      expect(script).toContain('/home/me/lab');
+      expect(script).not.toContain('wsl.localhost');
+    }
+  });
+
+  it('does not start a stopped distribution to read git', async () => {
+    const sc = new SourceControl({ ...sources, wslRunning: async () => false }, refuse, refuse);
+    expect(await sc.status({ kind: 'local' }, [folder])).toEqual({
+      status: 'unsupported',
+      message: 'The WSL distribution “Ubuntu” is stopped.',
+    });
+  });
+});
+
 describe('source control over SSH', () => {
   it('leaves a host alone whose shell never ran a command', async () => {
     const sc = new SourceControl({

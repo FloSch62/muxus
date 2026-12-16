@@ -7,11 +7,15 @@ import { useDeleteHost } from '../../api/ssh-config.js';
 import { confirmDeleteHost, confirmDeleteHosts } from '../../host-actions.js';
 import { isSamePath } from '../../host-tree.js';
 import {
+  isSavedManagedHost,
   managedHostDisplayName,
   managedHostKey,
   managedHostRef,
   type ManagedHost,
+  type SavedManagedHost,
 } from '../../managed-hosts.js';
+import { placeWslHosts, wslSortOrders } from '../../wsl-host-placement.js';
+import { showToast } from '../../state/toast.js';
 import { useUiStore } from '../../state/ui.js';
 import { moveHostsPlan } from './folder-mutations.js';
 
@@ -36,10 +40,14 @@ export function useHostActions(
   const reorder = useReorderManagedHosts();
   const applyFolderMoves = useApplyFolderMoves();
 
-  /** One host opens its own editor; several open the bulk editor. */
-  const editHosts = (targets: readonly ManagedHost[]) => {
+  /** One host opens its own editor; several open the bulk editor. A distribution has no record to edit. */
+  const editHosts = (listed: readonly ManagedHost[]) => {
+    const targets = listed.filter(isSavedManagedHost);
     const [first] = targets;
-    if (!first) return;
+    if (!first) {
+      if (listed.length > 0) showToast('info', 'A WSL distribution has no settings of a saved host to edit.');
+      return;
+    }
     if (targets.length > 1) {
       setHostBulkEditor(targets.map(managedHostKey));
       return;
@@ -51,7 +59,7 @@ export function useHostActions(
     );
   };
 
-  const requestDelete = (host: ManagedHost) => {
+  const requestDelete = (host: SavedManagedHost) => {
     void confirmDeleteHost({
       name: managedHostDisplayName(host),
       sshFile: host.kind === 'ssh' ? host.entry.file : undefined,
@@ -63,9 +71,16 @@ export function useHostActions(
   };
 
   /** One host takes the usual question; several are asked about, and deleted, together. */
-  const requestDeleteHosts = (targets: readonly ManagedHost[]) => {
+  const requestDeleteHosts = (listed: readonly ManagedHost[]) => {
+    // A distribution is installed, not saved: there is nothing of it to delete here.
+    const targets = listed.filter(isSavedManagedHost);
     const [first] = targets;
-    if (!first) return;
+    if (!first) {
+      if (listed.length > 0) {
+        showToast('info', 'A WSL distribution is installed, not saved: there is nothing of it to delete here.');
+      }
+      return;
+    }
     if (targets.length === 1) {
       requestDelete(first);
       return;
@@ -96,13 +111,20 @@ export function useHostActions(
   };
 
   const commitOrder = useCallback(
-    (keys: readonly string[]) =>
-      reorder.mutate(
-        keys.flatMap((key) => {
-          const host = hostByKey.get(key);
-          return host ? [managedHostRef(host)] : [];
-        }),
-      ),
+    (keys: readonly string[]) => {
+      const hosts = keys.flatMap((key) => hostByKey.get(key) ?? []);
+      placeWslHosts(
+        new Map(
+          [
+            ...wslSortOrders(
+              hosts.map((host) => ({ key: managedHostKey(host), wsl: host.kind === 'wsl' })),
+            ),
+          ].map(([key, sortOrder]) => [key, { sortOrder }]),
+        ),
+      );
+      const saved = hosts.filter(isSavedManagedHost);
+      if (saved.length > 0) reorder.mutate(saved.map(managedHostRef));
+    },
     [reorder, hostByKey],
   );
 

@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -44,6 +45,7 @@ import {
   pastePacingFor,
   terminalPasteData,
   withEnterKey,
+  wslWindowsPath,
 } from '@muxus/shared';
 import {
   apiFetch,
@@ -51,7 +53,7 @@ import {
   wsProtocols,
   wsUrl,
 } from '../api/http.js';
-import { useSavedHostProfiles, useSshConfig } from '../api/queries.js';
+import { useSavedHostProfiles, useSshConfig, WSL_DISTRIBUTIONS_KEY } from '../api/queries.js';
 import { diagnoseConnection } from '../api/diagnostics.js';
 import {
   clipboardHoldsOnlyImageHint,
@@ -118,7 +120,7 @@ import {
   DIAGNOSIS_PROGRESS,
   formatConnectionDiagnostics,
 } from '../terminal/connection-diagnostics.js';
-import { resolveTerminalFilePath } from '../terminal/file-links.js';
+import { resolveTerminalFilePath, wslTerminalFilePath } from '../terminal/file-links.js';
 import {
   altClickMovesCursorForFileLinkActivation,
   terminalFileLinkActivationForPlatform,
@@ -177,6 +179,7 @@ import {
   isDiagnoseKey,
   reattachCommand,
   reconnectPrompt,
+  sessionEndHeading,
   rendererReattachDelayMs,
   shouldDelayConnectionLost,
   shouldWaitForTerminalOutput,
@@ -257,8 +260,12 @@ async function openLinkedTerminalFile(tabId: string, candidate: string, position
     return;
   }
 
+  // A program in WSL prints the distribution's paths; the files are opened by the Windows ones.
+  const wsl = local ? tab.wsl : undefined;
   const source = local ? 'local' : 'posix';
-  let path = resolveTerminalFilePath(candidate, tab.terminalCwd, undefined, source);
+  let path = wsl
+    ? wslTerminalFilePath(candidate, tab.terminalCwd, wsl)
+    : resolveTerminalFilePath(candidate, tab.terminalCwd, undefined, source);
   if (!path) {
     const where = local ? 'local' : 'remote';
     const home = candidate.startsWith('~/');
@@ -269,7 +276,10 @@ async function openLinkedTerminalFile(tabId: string, candidate: string, position
           : (await apiFetch<{ path: string }>(`/api/sftp/${tab.connId}/home`)).path;
         path = resolveTerminalFilePath(candidate, tab.terminalCwd, directory, source);
       } else if (isKeptTarget(profile.environment)) {
-        path = resolveTerminalFilePath(candidate, await keptTerminalCwd(tab), undefined, source);
+        const cwd = await keptTerminalCwd(tab);
+        path = wsl
+          ? wslTerminalFilePath(candidate, cwd && wslWindowsPath(cwd, wsl.distribution), wsl)
+          : resolveTerminalFilePath(candidate, cwd, undefined, source);
       }
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
@@ -395,6 +405,7 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
   );
   const lastReconnectRequestRef = useRef(reconnectRequest);
   const updateTab = useTabsStore((s) => s.update);
+  const queryClient = useQueryClient();
   const notifyOutput = useTabsStore((s) => s.notifyOutput);
   const searchRequest = useTabsStore(
     (s) => s.tabs.find((candidate) => candidate.id === tab.id)?.searchRequest ?? 0,
@@ -782,6 +793,7 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
         sftpAvailable: undefined,
         systemOpenSsh: undefined,
         terminalCwd: undefined,
+        wsl: undefined,
       });
     }
 
@@ -1159,10 +1171,15 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
     });
     const cwdTracker =
       tab.profile.kind === 'ssh' || tab.profile.kind === 'local'
-        ? attachCwdTracker(term, (terminalCwd) => {
+        ? attachCwdTracker(term, (reported) => {
             const current = useTabsStore
               .getState()
               .tabs.find((candidate) => candidate.id === tab.id);
+            // This computer's files are known by their Windows paths, those in WSL too.
+            const terminalCwd =
+              current?.wsl && reported.startsWith('/')
+                ? wslWindowsPath(reported, current.wsl.distribution)
+                : reported;
             if (current?.terminalCwd !== terminalCwd) updateTab(tab.id, { terminalCwd });
           })
         : undefined;
@@ -1529,11 +1546,24 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
               connId: tab.profile.kind === 'ssh' ? ctl.connId : undefined,
               sftpAvailable,
               systemOpenSsh: ctl.systemOpenSsh,
+              ...(ctl.wsl
+                ? { wsl: { distribution: ctl.wsl.distribution, home: ctl.wsl.home } }
+                : {}),
               transferId: undefined,
               // The replacement connection is live; retries from here on may
               // multiplex normally again.
               ...(tokenUnchanged ? { freshTransport: undefined } : {}),
             });
+            if (ctl.wsl) {
+              void queryClient.invalidateQueries({ queryKey: WSL_DISTRIBUTIONS_KEY });
+              const started = useTabsStore.getState().tabs.find((candidate) => candidate.id === tab.id);
+              // Until its shell reports a folder; some never do. A terminal a
+              // server keeps is wherever it was left, which its server tells.
+              const kept = tab.profile.kind === 'local' && isKeptTarget(tab.profile.environment);
+              if (!started?.terminalCwd && !kept) {
+                updateTab(tab.id, { terminalCwd: wslWindowsPath(ctl.wsl.cwd, ctl.wsl.distribution) });
+              }
+            }
             if (pendingTransferId) {
               completeTabTransfer(pendingTransferId);
               pendingTransferId = undefined;
@@ -1649,6 +1679,9 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
           }
           case 'exit':
             exitMessage = ctl;
+            if (currentTab()?.wsl) {
+              void queryClient.invalidateQueries({ queryKey: WSL_DISTRIBUTIONS_KEY });
+            }
             programStatus.sessionEnded();
             break;
           case 'paste-progress':
@@ -1728,12 +1761,12 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
           });
           term.write(
             `\r\n\x1b[${reasonKind === 'completed' ? '33' : '31'}m[${
-              reasonKind === 'completed' ? 'session ended' : 'connection lost'
+              sessionEndHeading(tab.profile.kind, reasonKind)
             }: ${terminalNotice(reason)}]\x1b[0m\r\n`,
           );
           diagnosable = canDiagnoseConnection(tab.profile.kind, reasonKind);
           if (redialDelay === undefined) {
-            term.write(`\x1b[1;36m${reconnectPrompt(diagnosable)}\x1b[0m\r\n`);
+            term.write(`\x1b[1;36m${reconnectPrompt(diagnosable, tab.profile.kind)}\x1b[0m\r\n`);
           } else {
             autoReconnectAttemptsRef.current += 1;
             term.write(

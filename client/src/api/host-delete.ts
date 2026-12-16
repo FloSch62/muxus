@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { HostBulkDeleteRequest, HostBulkDeleteResponse } from '@muxus/shared';
-import type { ManagedHost } from '../managed-hosts.js';
+import type { SavedManagedHost } from '../managed-hosts.js';
 import { showErrorToast, showToast } from '../state/toast.js';
 import { apiFetch } from './http.js';
 
@@ -23,7 +23,7 @@ export function useDeleteManagedHosts(onSuccess?: (result: BulkDeleteResult) => 
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async (hosts: readonly ManagedHost[]): Promise<BulkDeleteResult> => {
+    mutationFn: async (hosts: readonly SavedManagedHost[]): Promise<BulkDeleteResult> => {
       const aliases = hosts.flatMap((host) => (host.kind === 'ssh' ? [host.entry.alias] : []));
       if (aliases.length > 0) {
         await apiFetch<HostBulkDeleteResponse>('/api/ssh/config/hosts', {

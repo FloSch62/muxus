@@ -59,7 +59,8 @@ opening a shell and releases the connection when you close the panel.
 
 ## When Muxus looks
 
-Muxus checks this computer at startup and SSH hosts when you connect.
+Muxus checks this computer at startup, SSH hosts when you connect and, on Windows,
+each [WSL distribution](terminal.md#sessions-and-workloads-in-a-distribution) while it runs.
 It refreshes every 30 seconds while the window has focus. Use :material-refresh:
 to refresh manually. Closing the last session removes that host's workloads.
 

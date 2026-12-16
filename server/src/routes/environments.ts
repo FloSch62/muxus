@@ -43,6 +43,7 @@ import type { RexHost } from '../rex/hosts.js';
 import { isRexError } from '../rex/protocol.js';
 import { localRexDial, sshRexDial } from '../rex/server.js';
 import { localTmuxOpen, sshTmuxOpen, type TmuxHost } from '../tmux/hosts.js';
+import { wslHostKey, wslProbeRunner, wslRexHost, wslTmuxHost } from '../local/wsl-hosts.js';
 
 const contextSchema = z.string().regex(KUBE_CONTEXT_PATTERN).optional();
 const vmidSchema = z.coerce.number().int().min(PROXMOX_MIN_VMID).max(PROXMOX_MAX_VMID);
@@ -155,6 +156,16 @@ const TMUX_READING_AGE_MS = 10_000;
 
 const sessionsQuery = z.object({ fresh: z.literal('1').optional() });
 
+/**
+ * How seldom a WSL distribution is read that nothing of Muxus keeps running.
+ * Every command run in one puts off the moment WSL stops it, and a list that
+ * asked every few seconds would keep it running for good.
+ */
+const WSL_IDLE_READ_MS = 60_000;
+
+/** The actions that leave a session behind that was not there before. */
+const STARTS_SESSION = new Set(['new-session', 'new-window', 'split']);
+
 const portSchema = z.object({
   /** As seen from the SSH host: 127.0.0.1 for a published port, or a guest's address. */
   host: z
@@ -202,9 +213,11 @@ function freeLocalPort(): Promise<number> {
 
 /**
  * Containers, clusters, labs and VMs on the computer running Muxus
- * (`/api/environments/local`) or on the far end of a live SSH connection
- * (`/api/environments/ssh/:connId`). Each request runs the host's own tools
- * over one exec channel of that connection; nothing is installed.
+ * (`/api/environments/local`), on the far end of a live SSH connection
+ * (`/api/environments/ssh/:connId`) or in one of the computer's WSL
+ * distributions (`/api/environments/wsl/:distribution`). Each request runs
+ * the host's own tools over one exec channel of that connection, or through
+ * `wsl.exe`; nothing is installed.
  *
  * Automatic discovery (`?auto=1`) skips a connection whose server never ran
  * a command, the way the status bar does: some network devices drop the
@@ -216,12 +229,71 @@ export function registerEnvironmentRoutes(app: FastifyInstance, ctx: AppContext)
   /** Connections whose end is being watched, to forget their Rex server and their tmux with them. */
   const watched = new Set<string>();
 
+  /** What a distribution nothing keeps running last answered, by the kind of reading and its host. */
+  const idleReadings = new Map<string, { at: number; value: unknown }>();
+
+  /**
+   * Run `work` in a WSL distribution. One that is stopped is left stopped
+   * unless `start` says a person asked for something there. `polled` names a
+   * reading that lists ask for again and again: for a distribution nothing of
+   * Muxus keeps running it is taken seldom, and no connection is left open to
+   * it, so that it stops when WSL would stop it.
+   */
+  const inWsl = async <T>(
+    name: string,
+    work: (run: ProbeRunner, rex: RexHost, tmux: TmuxHost, wsl?: string) => Promise<T>,
+    options: { start?: boolean; polled?: string; fresh?: boolean },
+  ): Promise<T> => {
+    if (process.platform !== 'win32') throw new HttpProblem(404, 'WSL is part of Windows.');
+    const distribution = await ctx.wsl.resolve(name).catch((error: unknown) => {
+      throw new HttpProblem(404, error instanceof Error ? error.message : String(error));
+    });
+    const target = { distribution };
+    const key = wslHostKey(target);
+    const readings = ['environments', 'sessions'].map((kind) => `${kind}\n${key}`);
+    if (!(await ctx.wsl.isRunning(distribution))) {
+      for (const reading of readings) idleReadings.delete(reading);
+      ctx.rex.forget(key);
+      ctx.tmux.forget(key, `“${distribution}” was stopped.`);
+      if (!options.start) throw new HttpProblem(409, `“${distribution}” is not running.`);
+      await ctx.wsl.prepare({ distribution, options: ['-d', distribution], command: true }).catch((error: unknown) => {
+        throw new HttpProblem(502, error instanceof Error ? error.message : String(error));
+      });
+    }
+    const reading = options.polled ? `${options.polled}\n${key}` : undefined;
+    if (reading && !options.fresh && !ctx.wsl.held(distribution)) {
+      const last = idleReadings.get(reading);
+      if (last && Date.now() - last.at < WSL_IDLE_READ_MS) return last.value as T;
+    }
+    try {
+      const value = await work(wslProbeRunner(target), wslRexHost(target), wslTmuxHost(target), distribution);
+      if (reading) idleReadings.set(reading, { at: Date.now(), value });
+      // What was read before something was asked for there is out of date.
+      else if (options.start) for (const stale of readings) idleReadings.delete(stale);
+      return value;
+    } finally {
+      // The connection the sessions are read over would keep the distribution running by itself.
+      if (!ctx.wsl.held(distribution)) ctx.rex.forget(key);
+    }
+  };
+
+  /** Tell the distribution's keeper how many sessions a reading found. A server that could not be read says nothing. */
+  const noteWslSessions = (
+    distribution: string | undefined,
+    kept: ReadonlyArray<{ environment?: { sessions: readonly unknown[] }; problem?: string } | undefined>,
+  ): void => {
+    if (!distribution) return;
+    const count = kept.reduce((sum, reading) => sum + (reading?.environment?.sessions.length ?? 0), 0);
+    if (count > 0 || kept.every((reading) => !reading?.problem)) ctx.wsl.noteSessions(distribution, count);
+  };
+
   const withRunner = async <T>(
     req: FastifyRequest,
-    work: (run: ProbeRunner, rex: RexHost, tmux: TmuxHost) => Promise<T>,
-    options: { auto?: boolean } = {},
+    work: (run: ProbeRunner, rex: RexHost, tmux: TmuxHost, wsl?: string) => Promise<T>,
+    options: { auto?: boolean; start?: boolean; polled?: string; fresh?: boolean } = {},
   ): Promise<T | EnvironmentsResponse> => {
-    const { connId } = (req.params ?? {}) as { connId?: string };
+    const { connId, distribution } = (req.params ?? {}) as { connId?: string; distribution?: string };
+    if (distribution !== undefined) return inWsl(distribution, work, options);
     if (!connId) {
       const run = localProbeRunner();
       return work(run, { key: 'local', run, dial: localRexDial }, { key: 'local', run, open: localTmuxOpen() });
@@ -275,23 +347,40 @@ export function registerEnvironmentRoutes(app: FastifyInstance, ctx: AppContext)
       }
     };
 
-  for (const prefix of ['/api/environments/local', '/api/environments/ssh/:connId']) {
+  for (const prefix of [
+    '/api/environments/local',
+    '/api/environments/ssh/:connId',
+    '/api/environments/wsl/:distribution',
+  ]) {
     app.get(
       prefix,
       handle(async (req) => {
         const { auto } = parse(discoveryQuery, req.query);
-        const { connId } = (req.params ?? {}) as { connId?: string };
-        const key = `${connId ?? 'local'}:${auto ?? ''}`;
+        const { connId, distribution } = (req.params ?? {}) as { connId?: string; distribution?: string };
+        const host = connId ?? (distribution !== undefined ? `wsl:${distribution.toLowerCase()}` : 'local');
+        const key = `${host}:${auto ?? ''}`;
         let pending = inFlight.get(key);
         if (!pending) {
           pending = withRunner(
             req,
-            async (run, rex): Promise<EnvironmentsResponse> => ({
-              status: 'ok',
-              sampledAt: Date.now(),
-              ...(await discoverEnvironments(run, (status) => ctx.rex.read(rex, status))),
-            }),
-            { auto: auto === '1' },
+            async (run, rex, _tmux, wsl): Promise<EnvironmentsResponse> => {
+              let rexReading: Awaited<ReturnType<typeof ctx.rex.read>> | undefined;
+              const found = await discoverEnvironments(run, async (status) => {
+                rexReading = await ctx.rex.read(rex, status);
+                return rexReading;
+              });
+              const tmux = found.environments.find((environment) => environment.kind === 'tmux');
+              noteWslSessions(wsl, [
+                rexReading,
+                {
+                  ...(tmux?.kind === 'tmux' ? { environment: tmux } : {}),
+                  ...(found.problems.some((problem) => problem.provider === 'tmux') ? { problem: 'unread' } : {}),
+                },
+              ]);
+              return { status: 'ok', sampledAt: Date.now(), ...found };
+            },
+            // Read when a person asks; the lists that ask by themselves say so.
+            { auto: auto === '1', polled: 'environments', fresh: auto !== '1' },
           ).finally(() => inFlight.delete(key));
           inFlight.set(key, pending);
         }
@@ -370,13 +459,18 @@ export function registerEnvironmentRoutes(app: FastifyInstance, ctx: AppContext)
       `${prefix}/sessions`,
       handle((req) => {
         const { fresh } = parse(sessionsQuery, req.query);
-        return withRunner(req, async (_run, rex, tmux): Promise<KeptSessionsResponse> => {
-          const [rexReading, tmuxReading] = await Promise.all([
-            ctx.rex.read(rex),
-            ctx.tmux.read(tmux, fresh ? {} : { maxAgeMs: TMUX_READING_AGE_MS }),
-          ]);
-          return { rex: rexReading, tmux: tmuxReading };
-        });
+        return withRunner(
+          req,
+          async (_run, rex, tmux, wsl): Promise<KeptSessionsResponse> => {
+            const [rexReading, tmuxReading] = await Promise.all([
+              ctx.rex.read(rex),
+              ctx.tmux.read(tmux, fresh ? {} : { maxAgeMs: TMUX_READING_AGE_MS }),
+            ]);
+            noteWslSessions(wsl, [rexReading, tmuxReading]);
+            return { rex: rexReading, tmux: tmuxReading };
+          },
+          { polled: 'sessions', fresh: !!fresh },
+        );
       }),
     );
 
@@ -385,18 +479,33 @@ export function registerEnvironmentRoutes(app: FastifyInstance, ctx: AppContext)
       handle(async (req) => {
         if ((req.body as { kind?: unknown } | null)?.kind === 'rex') {
           const action = parse(rexActionSchema, req.body);
-          return withRunner(req, async (_run, rex): Promise<EnvironmentActionResponse> => {
-            try {
-              return await ctx.rex.act(rex, action);
-            } catch (error) {
-              if (!isRexError(error)) throw error;
-              return { ok: false, output: error.message };
-            }
-          });
+          return withRunner(
+            req,
+            async (_run, rex, _tmux, wsl): Promise<EnvironmentActionResponse> => {
+              try {
+                const done = await ctx.rex.act(rex, action);
+                if (wsl && done.ok && STARTS_SESSION.has(action.action)) ctx.wsl.sessionStarted(wsl);
+                return done;
+              } catch (error) {
+                if (!isRexError(error)) throw error;
+                return { ok: false, output: error.message };
+              }
+            },
+            // A person asked: a distribution that is stopped is started for it.
+            { start: true },
+          );
         }
         if ((req.body as { kind?: unknown } | null)?.kind === 'tmux') {
           const action = parse(tmuxActionSchema, req.body);
-          return withRunner(req, (_run, _rex, tmux) => ctx.tmux.act(tmux, action));
+          return withRunner(
+            req,
+            async (_run, _rex, tmux, wsl) => {
+              const done = await ctx.tmux.act(tmux, action);
+              if (wsl && done.ok && STARTS_SESSION.has(action.action)) ctx.wsl.sessionStarted(wsl);
+              return done;
+            },
+            { start: true },
+          );
         }
         const action = parse(actionSchema, req.body);
         return withRunner(req, (run) => runEnvironmentAction(run, action));

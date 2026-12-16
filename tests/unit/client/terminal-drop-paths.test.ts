@@ -5,6 +5,7 @@ import {
   quotePath,
   wslPath,
 } from '../../../client/src/terminal/drop-paths.js';
+import { wslTerminalFilePath } from '../../../client/src/terminal/file-links.js';
 
 describe('quoting dropped paths for POSIX shells', () => {
   it('leaves plain paths alone and single-quotes the rest', () => {
@@ -122,5 +123,19 @@ describe('the text a drop types', () => {
         wsl: { distribution: 'Ubuntu' },
       }),
     ).toBe(`'/mnt/c/Users/me/a b.txt' /home/me/c.txt `);
+  });
+});
+
+describe('files a program in WSL names', () => {
+  const wsl = { distribution: 'Ubuntu', home: '/home/me' };
+  const share = '\\\\wsl.localhost\\Ubuntu';
+
+  it('opens them by their Windows paths', () => {
+    expect(wslTerminalFilePath('/etc/hosts', undefined, wsl)).toBe(`${share}\\etc\\hosts`);
+    expect(wslTerminalFilePath('~/a.yml', undefined, wsl)).toBe(`${share}\\home\\me\\a.yml`);
+    expect(wslTerminalFilePath('../b.yml', `${share}\\home\\me\\lab`, wsl)).toBe(`${share}\\home\\me\\b.yml`);
+    expect(wslTerminalFilePath('a.txt', 'C:\\Users\\me', wsl)).toBe('C:\\Users\\me\\a.txt');
+    expect(wslTerminalFilePath('C:\\a.txt', undefined, wsl)).toBe('C:\\a.txt');
+    expect(wslTerminalFilePath('a.txt', undefined, wsl)).toBeUndefined();
   });
 });

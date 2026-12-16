@@ -27,8 +27,10 @@ const SEEN_GRAIN_MS = 60_000;
 export interface RexHostRecord {
   key: string;
   label: string;
-  /** How sessions on the host connect; absent for this computer. */
+  /** How sessions on the host connect; absent for this computer and for a WSL distribution on it. */
   profile?: SshProfile;
+  /** The WSL distribution the host is. */
+  wsl?: string;
   color?: string;
   systemOpenSsh?: boolean;
   /** The version of the host's Rex. */
@@ -108,6 +110,12 @@ interface RexHostsState {
   setAsks: (key: string, asks: boolean) => void;
   setCollapsed: (key: string, collapsed: boolean) => void;
   setLink: (key: string, link: RexLink) => void;
+  /**
+   * The host itself stopped, as a WSL distribution does: nothing it kept
+   * running is left. What was found on it stays known, so that a session can
+   * be started there again.
+   */
+  stopped: (key: string) => void;
   /** Move one of a host's sessions to sit before or after another of them. */
   placeSession: (key: string, session: string, target: string, edge: 'before' | 'after') => void;
 }
@@ -169,6 +177,7 @@ function recordAfter(
     key: host.key,
     label: host.label,
     ...(host.profile ? { profile: host.profile } : {}),
+    ...(host.wsl ? { wsl: host.wsl } : {}),
     ...(host.color ? { color: host.color } : {}),
     ...(host.systemOpenSsh ? { systemOpenSsh: true } : {}),
     ...(version ? { version } : {}),
@@ -349,6 +358,12 @@ export const useRexHostsStore = create<RexHostsState>()(
           }
           return { links: { ...state.links, [key]: link } };
         }),
+      stopped: (key) =>
+        set((state) => {
+          const record = state.hosts[key];
+          if (!record || (record.sessions.length === 0 && !record.running)) return state;
+          return { hosts: { ...state.hosts, [key]: { ...record, running: false, sessions: [], seenAt: Date.now() } } };
+        }),
       placeSession: (key, session, target, edge) =>
         set((state) => {
           const record = state.hosts[key];
@@ -412,10 +427,14 @@ export function followRexHostsFromOtherWindows(): () => void {
 
 /**
  * How current a host's sessions are. Until something was tried, a host that
- * takes a connection is not connected, and this computer needs none.
+ * takes a connection is not connected, and neither is a WSL distribution
+ * that has not been seen to run; this computer needs no connection.
  */
-export function rexLinkOf(links: Record<string, RexLink>, host: Pick<EnvironmentHost, 'key' | 'profile'>): RexLink {
-  return links[host.key] ?? { state: host.profile ? 'offline' : 'live' };
+export function rexLinkOf(
+  links: Readonly<Record<string, RexLink>>,
+  host: Pick<EnvironmentHost, 'key' | 'profile' | 'wsl'>,
+): RexLink {
+  return links[host.key] ?? { state: host.profile || host.wsl ? 'offline' : 'live' };
 }
 
 /** The environment host a record stands for, to connect to it or read it. */
@@ -424,6 +443,7 @@ export function rexRecordHost(record: RexHostRecord): EnvironmentHost {
     key: record.key,
     label: record.label,
     ...(record.profile ? { profile: record.profile } : {}),
+    ...(record.wsl ? { wsl: record.wsl } : {}),
     ...(record.color ? { color: record.color } : {}),
     ...(record.systemOpenSsh ? { systemOpenSsh: true } : {}),
   };

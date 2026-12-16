@@ -14,7 +14,7 @@ import {
   summarizeBulkValues,
   type BulkHostChanges,
 } from '../../../client/src/host-bulk-edit.js';
-import type { ManagedHost } from '../../../client/src/managed-hosts.js';
+import type { SavedManagedHost } from '../../../client/src/managed-hosts.js';
 import {
   FALLBACK_SESSION_LOGGING_POLICY,
   type HostSessionLoggingDraft,
@@ -24,7 +24,7 @@ function openSsh(
   alias: string,
   options: HostBlockOptions = {},
   metadata: Partial<OpenSshProfileMetadata> = {},
-): ManagedHost {
+): SavedManagedHost {
   const entry: SshHostEntry = {
     alias,
     aliases: [alias],
@@ -50,7 +50,7 @@ function saved(
   id: string,
   profile: SavedHostSessionProfile,
   metadata: Partial<OpenSshProfileMetadata> = {},
-): ManagedHost {
+): SavedManagedHost {
   const entry: SavedHostProfile = {
     id,
     kind: profile.kind,

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { type PaneTool, type SessionProfile, type SessionServer, sessionServer } from '@muxus/shared';
 import Box from '@mui/material/Box';
 import ButtonBase from '@mui/material/ButtonBase';
@@ -18,9 +18,16 @@ import { useSavedHostProfiles, useSshConfig } from '../api/queries.js';
 import { environmentHostForManaged, environmentHostForProfile } from '../environments.js';
 import { HOST_KIND_LABELS, managedHostKind } from '../hosts-table.js';
 import { groupManagedHosts, managedHostDisplayName, managedHostKey, type ManagedHost } from '../managed-hosts.js';
-import { connectManagedHost, connectTarget, isQuickConnectTarget, openLocalTerminal } from '../session-actions.js';
+import { useWslLauncherHosts, useWslShellProfiles } from '../local-shell-launchers.js';
+import {
+  connectManagedHost,
+  connectTarget,
+  isQuickConnectTarget,
+  openLocalShellProfile,
+  openLocalTerminal,
+} from '../session-actions.js';
 import { LOCAL_ENVIRONMENT_KEY, useEnvironmentsStore } from '../state/environments.js';
-import { usePrefsStore } from '../state/prefs.js';
+import { usePrefsStore, type LocalShellProfileConfig } from '../state/prefs.js';
 import {
   newKeptSession,
   openRexSession,
@@ -45,6 +52,7 @@ import {
 import { groupKey, groupMates, keptSession, targetKey } from '../state/tab-groups.js';
 import { hostKindIcon } from './host-kind-icon.js';
 import { managedHostIcon } from './host-icon.js';
+import { LocalShellIcon } from './LocalShellIcon.js';
 import { managedHostSupportsSftp } from './sidebar/host-sftp-action.js';
 import { EnvironmentLogo } from './environments/environment-icons.js';
 import { webTabsAvailable } from '../web-hosts.js';
@@ -307,6 +315,8 @@ interface Destination {
   protocol?: string;
   host?: ManagedHost;
   profile?: SessionProfile;
+  /** The shell that enters a WSL distribution, where the destination is one. */
+  launcher?: LocalShellProfileConfig;
   /** A Rex or tmux session that is still running. */
   resume?: () => void;
   systemOpenSsh?: boolean;
@@ -333,6 +343,10 @@ function NewPane({
   const profiles = useSavedHostProfiles().data;
   const records = useRexHostsStore((s) => s.hosts);
   const environments = useEnvironmentsStore((s) => s.entries);
+  const savedShells = usePrefsStore((s) => s.localShellProfiles);
+  const wslShells = useWslShellProfiles();
+  const launchers = useMemo(() => [...savedShells, ...wslShells], [savedShells, wslShells]);
+  const wslHosts = useWslLauncherHosts(launchers);
   const groups = useTabsStore((s) => s.groups);
   const stage = useTabsStore((s) => s.stage);
   const tabs = useTabsStore((s) => s.tabs);
@@ -385,6 +399,7 @@ function NewPane({
         replaceId,
       );
     } else if (host) connectManagedHost(host, replaceId, { plain: true });
+    else if (target.launcher) openLocalShellProfile(target.launcher, replaceId, { plain: true });
     else if (profile?.kind === 'local') openLocalTerminal(replaceId, { plain: true });
     else if (profile?.kind === 'ssh' && target.key === 'quick') {
       connectTarget(profile.target, label, replaceId, { plain: true });
@@ -518,6 +533,20 @@ function NewPane({
   if (matches('Local terminal', 'this computer')) {
     targets.push({ key: LOCAL_ENVIRONMENT_KEY, label: 'Local terminal', detail: 'this computer', profile: { kind: 'local' } });
   }
+  // The WSL distributions of this computer are hosts of their own.
+  for (const launcher of launchers) {
+    const distribution = wslHosts.get(launcher.id);
+    if (!distribution?.wsl) continue;
+    const label = launcher.name.trim() || distribution.label;
+    if (!matches(label, distribution.label, 'wsl')) continue;
+    targets.push({
+      key: distribution.key,
+      label,
+      protocol: 'WSL',
+      launcher,
+      profile: { kind: 'local', shell: 'wsl.exe', args: ['-d', distribution.wsl] },
+    });
+  }
   for (const folder of groupManagedHosts(
     config?.hosts ?? [],
     profiles?.profiles ?? [],
@@ -567,8 +596,8 @@ function NewPane({
   const otherHosts: RowEntry[] = [];
   for (const target of targets) {
     const { profile, host } = target;
-    // The pane's own host is the cards above.
-    if (profile && targetKey(profile) === ownKey) continue;
+    // The pane's own host is the cards above. A distribution is none of this computer's cards.
+    if (!target.launcher && profile && targetKey(profile) === ownKey) continue;
     const busyPort =
       profile?.kind === 'serial'
         ? tabs.find(
@@ -576,7 +605,10 @@ function NewPane({
           )
         : undefined;
     // Of a host's open tabs, one that is out of sight is the one to bring here.
-    const openTabs = profile && groups ? tabs.filter((tab) => tab.profile && groupKey(tab) === targetKey(profile)) : [];
+    const openTabs =
+      profile && groups && !target.launcher
+        ? tabs.filter((tab) => tab.profile && groupKey(tab) === targetKey(profile))
+        : [];
     const openId = busyPort?.id ?? (openTabs.find((tab) => !isOnScreen({ groups, stage }, tab.id)) ?? openTabs[0])?.id;
     // An open tab and a typed address have different row keys from their host's discovery record.
     const remote =
@@ -606,7 +638,7 @@ function NewPane({
         actions.push({ label: 'New terminal', icon: <TerminalIcon />, run: () => open(target, 'session') });
       }
       for (const tool of ['files', 'ports'] as const) {
-        if (tool === 'files' ? noFiles : profile.kind !== 'ssh') continue;
+        if (target.launcher || (tool === 'files' ? noFiles : profile.kind !== 'ssh')) continue;
         const ToolIcon = toolIcons[tool];
         actions.push({
           label: toolName(tool, profile.kind === 'local'),
@@ -626,7 +658,11 @@ function NewPane({
     (openId ? openHosts : otherHosts).push({
       key: target.key,
       label: target.label,
-      icon: <Icon sx={{ color: host?.entry.metadata?.color }} />,
+      icon: target.launcher ? (
+        <LocalShellIcon launch={target.launcher} size={18} fallback={<TerminalIcon />} />
+      ) : (
+        <Icon sx={{ color: host?.entry.metadata?.color }} />
+      ),
       detail: target.detail,
       hint: openId ? 'open' : target.protocol && target.protocol !== 'SSH' ? target.protocol : undefined,
       actions,

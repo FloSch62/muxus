@@ -53,7 +53,7 @@ function tmuxNameProblem(name: string): string | null {
 
 /** Ask for a name and start a session with one shell, attached in a new tab. */
 export async function askNewRexSession(host: EnvironmentHost, server: SessionServer = 'rex'): Promise<void> {
-  const where = host.profile ? `on ${host.label}` : 'on this computer';
+  const where = host.profile ? `on ${host.label}` : host.wsl ? `in ${host.label}` : 'on this computer';
   const called = serverName(server);
   const name = await promptForText({
     title: `New ${called} session`,

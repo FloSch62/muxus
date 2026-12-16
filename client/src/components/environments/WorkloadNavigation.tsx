@@ -12,12 +12,14 @@ import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import ComputerOutlinedIcon from '@mui/icons-material/ComputerOutlined';
 import DnsOutlinedIcon from '@mui/icons-material/DnsOutlined';
 import LanOutlinedIcon from '@mui/icons-material/LanOutlined';
+import TerminalOutlinedIcon from '@mui/icons-material/TerminalOutlined';
 import UnfoldMoreOutlinedIcon from '@mui/icons-material/UnfoldMoreOutlined';
 import WidgetsOutlinedIcon from '@mui/icons-material/WidgetsOutlined';
 import { LOCAL_ENVIRONMENT_KEY, type HostEnvironmentsEntry } from '../../state/environments.js';
 import type { WorkloadGrouping } from '../../state/prefs.js';
 import type { ToolView, WorkloadTool } from '../../workload-groups.js';
 import { useSessionHostIcon } from '../host-icon.js';
+import { LocalShellIcon } from '../LocalShellIcon.js';
 import { ENVIRONMENT_KINDS, EnvironmentLogo } from './environment-icons.js';
 import type { SectionProps } from './EnvironmentSections.js';
 import { TreeLine, type Expansion } from './EnvironmentTree.js';
@@ -100,6 +102,16 @@ export function HostStatus({ host, now }: { host: HostEnvironmentsEntry; now: nu
 
 export function WorkloadHostIcon({ host }: { host?: HostEnvironmentsEntry }) {
   const sessionHostIcon = useSessionHostIcon();
+  if (host?.wsl) {
+    // The distribution's own icon where it ships one.
+    return (
+      <LocalShellIcon
+        launch={{ shell: 'wsl.exe', args: ['-d', host.wsl] }}
+        size={17}
+        fallback={<TerminalOutlinedIcon sx={{ fontSize: 17, color: 'text.secondary' }} />}
+      />
+    );
+  }
   const Icon = host?.key === LOCAL_ENVIRONMENT_KEY
     ? ComputerOutlinedIcon
     : host?.profile ? sessionHostIcon(host.profile) : DnsOutlinedIcon;

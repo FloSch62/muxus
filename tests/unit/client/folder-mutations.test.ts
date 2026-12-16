@@ -37,7 +37,7 @@ function host(alias: string, group?: string): ManagedHost {
 function summary(plan: ReturnType<typeof folderRewritePlan>) {
   return Object.fromEntries(
     plan.map((move) => [
-      move.host.kind === 'ssh' ? move.host.entry.alias : move.host.entry.id,
+      move.host.kind === 'ssh' ? move.host.entry.alias : move.host.kind === 'wsl' ? move.host.entry.name : move.host.entry.id,
       move.group,
     ]),
   );

@@ -17,6 +17,8 @@ import { usePrefsStore } from '../../state/prefs.js';
 import { useRexHostsStore } from '../../state/rex-hosts.js';
 import { useTabsStore } from '../../state/tabs.js';
 
+const NO_WSL_HOSTS: readonly EnvironmentHost[] = [];
+
 /** How often the sessions on screen are read again while the window is visible. */
 const TEND_MS = 4_000;
 
@@ -91,12 +93,15 @@ function watch(listings: { current: readonly RexListing[] }): () => void {
  */
 export function useSidebarSessions({
   managed,
+  wslHosts = NO_WSL_HOSTS,
   needle,
   hostMatches,
   paused = false,
 }: {
   /** Every host of the sidebar, whatever the search hides. */
   managed: readonly ManagedHost[];
+  /** The WSL distributions that have a row, beneath which what they keep running is listed. */
+  wslHosts?: readonly EnvironmentHost[];
   /** The sidebar's search text, lower case. */
   needle: string;
   /** The hosts the search found by themselves. */
@@ -123,24 +128,34 @@ export function useSidebarSessions({
   const stayConnected = usePrefsStore((state) => state.rexStayConnected);
 
   const hostKeys = useMemo(() => new Set(managed.map(managedHostKey)), [managed]);
+  // A distribution listed among the hosts has a row as well: its tabs go beneath it.
+  const wslKeys = useMemo(
+    () =>
+      new Set([
+        ...wslHosts.map((host) => host.key),
+        ...managed.flatMap((host) => (host.kind === 'wsl' ? [managedHostKey(host)] : [])),
+      ]),
+    [managed, wslHosts],
+  );
   const listings = useMemo<RexListing[]>(() => {
     const hosts = new Map<string, EnvironmentHost>();
     for (const host of managed) {
       const environmentHost = environmentHostForManaged(host);
       if (environmentHost) hosts.set(environmentHost.key, environmentHost);
     }
+    for (const host of wslHosts) hosts.set(host.key, host);
     return listRexHosts({ order, records, links, hosts, local: LOCAL_ENVIRONMENT_HOST, configReady, savedReady });
-  }, [configReady, links, managed, order, records, savedReady]);
+  }, [configReady, links, managed, order, records, savedReady, wslHosts]);
 
   const shared = useRef<SidebarSessions | undefined>(undefined);
   const sessions = useMemo(() => {
     const { tabs, active } = parseSidebarTabs(signature);
     shared.current = shareSidebarSessions(
       shared.current,
-      buildSidebarSessions({ listings, hostKeys, tabs, activeId: active, needle, hostMatches }),
+      buildSidebarSessions({ listings, hostKeys, wslKeys, tabs, activeId: active, needle, hostMatches }),
     );
     return shared.current;
-  }, [hostKeys, hostMatches, listings, needle, signature]);
+  }, [hostKeys, hostMatches, listings, needle, signature, wslKeys]);
 
   const listingsRef = useRef<readonly RexListing[]>(listings);
   listingsRef.current = listings;

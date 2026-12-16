@@ -12,6 +12,7 @@ import MoreVertIcon from '@mui/icons-material/MoreVert';
 import TerminalIcon from '@mui/icons-material/Terminal';
 import type { VisibleNode } from '../../host-tree.js';
 import { loadHostEditorDialog, loadTerminalViewImpl } from '../../lazy-features.js';
+import { useWslDistribution, wslStateLabel } from '../../local-shell-launchers.js';
 import { keptServersLabel } from '../../rex-sessions.js';
 import { openLocalShellProfile, openLocalTerminal, requestCloseTabs } from '../../session-actions.js';
 import type { HostSessions, SessionNode } from '../../sidebar-sessions.js';
@@ -31,6 +32,7 @@ import {
   rowNameSx,
 } from './session-row-parts.js';
 import { TREE_CHEVRON_SLOT, treeLabelSx, treeRowSx } from './tree-row-style.js';
+import { WslRunAction } from './WslRunAction.js';
 
 /** What the rows beneath a host do, the same wherever the host is listed. */
 export interface SessionRowHandlers {
@@ -50,7 +52,7 @@ function closeTabsLabel(count: number, kept?: string): string {
   return kept ? `Close ${tabs}. ${kept} sessions keep running.` : `Close ${tabs}`;
 }
 
-/** The dot on a row's icon while tabs of this window are open to it. */
+/** The dot on a row's icon while tabs of this window are open to it, or while its WSL distribution runs. */
 function LiveDot() {
   return (
     <Box
@@ -95,6 +97,71 @@ export function SessionRows({
         onMove={handlers.onMove}
       />
     ) : null,
+  );
+}
+
+/**
+ * A shell this computer can start. One that opens a WSL distribution another
+ * way than the distribution's own row does, as another user or with a command,
+ * shows whether that distribution runs.
+ */
+function LauncherRow({
+  profile,
+  hoverPlacement,
+  openGesture,
+  onMenu,
+}: {
+  profile: LocalShellProfileConfig;
+  hoverPlacement: 'left' | 'right';
+  openGesture: SidebarOpenGesture;
+  onMenu: (position: { top: number; left: number }) => void;
+}) {
+  const distribution = useWslDistribution(profile);
+  const state = distribution && wslStateLabel(distribution);
+  const commandLine = [profile.shell || 'Automatic shell', ...profile.args].join(' ');
+  const name = profile.name.trim() || 'Unnamed shell';
+  return (
+    <Tooltip
+      // The row keeps its name for assistive technology.
+      describeChild
+      title={state ? `${state} · ${commandLine}` : commandLine}
+      placement={hoverPlacement}
+    >
+      <ListItemButton
+        component="li"
+        sx={[treeRowSx(1, undefined), { gap: 0.75 }, revealRowActionsSx]}
+        onMouseEnter={() => void loadTerminalViewImpl()}
+        onFocus={() => void loadTerminalViewImpl()}
+        onClick={(event) => {
+          if (clickOpensRow(event.detail, openGesture)) openLocalShellProfile(profile);
+        }}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          onMenu({ top: event.clientY, left: event.clientX });
+        }}
+      >
+        <Box
+          sx={{
+            position: 'relative',
+            display: 'flex',
+            flexShrink: 0,
+            ml: `${TREE_CHEVRON_SLOT}px`,
+          }}
+        >
+          <LocalShellIcon
+            launch={profile}
+            size={15}
+            fallback={<TerminalIcon sx={{ fontSize: 15, flexShrink: 0, color: 'text.secondary' }} />}
+          />
+          {distribution?.running ? <LiveDot /> : null}
+        </Box>
+        <Box component="span" sx={{ ...treeLabelSx, minWidth: 0, flex: 1 }}>
+          {name}
+        </Box>
+        {distribution ? <WslRunAction distribution={distribution} /> : null}
+      </ListItemButton>
+    </Tooltip>
   );
 }
 
@@ -200,43 +267,15 @@ export const LocalTerminalRows = memo(function LocalTerminalRows({
       </ListItemButton>
       {expanded
         ? launchers.map((profile) => (
-            <Tooltip
+            <LauncherRow
               key={profile.id}
-              title={[profile.shell || 'Automatic shell', ...profile.args].join(' ')}
-              placement={hoverPlacement}
-            >
-              <ListItemButton
-                component="li"
-                sx={[treeRowSx(1, undefined), { gap: 0.75 }]}
-                onMouseEnter={() => void loadTerminalViewImpl()}
-                onFocus={() => void loadTerminalViewImpl()}
-                onClick={(event) => {
-                  if (clickOpensRow(event.detail, openGesture)) openLocalShellProfile(profile);
-                }}
-                onContextMenu={(event) => {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  onShellMenu({
-                    position: { top: event.clientY, left: event.clientX },
-                    profile,
-                    wsl: wslLaunchers.includes(profile),
-                  });
-                }}
-              >
-                <Box sx={{ display: 'flex', flexShrink: 0, ml: `${TREE_CHEVRON_SLOT}px` }}>
-                  <LocalShellIcon
-                    launch={profile}
-                    size={15}
-                    fallback={
-                      <TerminalIcon sx={{ fontSize: 15, flexShrink: 0, color: 'text.secondary' }} />
-                    }
-                  />
-                </Box>
-                <Box component="span" sx={{ ...treeLabelSx, minWidth: 0 }}>
-                  {profile.name.trim() || 'Unnamed shell'}
-                </Box>
-              </ListItemButton>
-            </Tooltip>
+              profile={profile}
+              hoverPlacement={hoverPlacement}
+              openGesture={openGesture}
+              onMenu={(position) =>
+                onShellMenu({ position, profile, wsl: wslLaunchers.includes(profile) })
+              }
+            />
           ))
         : null}
       {expanded ? <SessionRows rows={rows} openGesture={openGesture} handlers={handlers} /> : null}

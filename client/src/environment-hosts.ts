@@ -112,9 +112,17 @@ export function jumpHostDraft(
   };
 }
 
-/** A local terminal profile that runs `target` on this computer. */
-export function localEnterProfile(name: string, target: CommandEnvironmentTarget): Omit<LocalShellProfileConfig, 'id'> {
-  const [shell = '', ...args] = environmentArgv(target);
+/**
+ * A local terminal profile that runs `target` on this computer, or from
+ * inside the WSL distribution `wsl`, with the distribution's own tool.
+ */
+export function localEnterProfile(
+  name: string,
+  target: CommandEnvironmentTarget,
+  wsl?: string,
+): Omit<LocalShellProfileConfig, 'id'> {
+  const argv = environmentArgv(target);
+  const [shell = '', ...args] = wsl ? ['wsl.exe', '-d', wsl, '--cd', '~', '--exec', ...argv] : argv;
   return { name, shell, args, cwd: '', startupCommand: '' };
 }
 
@@ -134,7 +142,7 @@ export function addEnvironmentToHosts(
     set({
       localShellProfiles: [
         ...localShellProfiles,
-        { ...localEnterProfile(name, target), id: newLocalShellProfileId(localShellProfiles.length) },
+        { ...localEnterProfile(name, target, host.wsl), id: newLocalShellProfileId(localShellProfiles.length) },
       ],
     });
     showToast('success', `${name} was added to the local terminals.`);
