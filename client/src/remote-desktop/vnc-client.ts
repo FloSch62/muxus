@@ -78,6 +78,8 @@ export class VncConnection {
   /** Set when the connection ended over the server key, not a network failure. */
   private keyFailure: string | undefined;
   private closed = false;
+  /** Credentials were asked for and have not been handed over yet. */
+  private credentialsPending = false;
   private lastClipboardText: string | undefined;
 
   /** noVNC loads with the first VNC connection, so RDP-only use never fetches it. */
@@ -99,6 +101,11 @@ export class VncConnection {
     this.captureFailures();
     this.rfb.addEventListener('connect', () => options.onConnect());
     this.rfb.addEventListener('credentialsrequired', (event) => {
+      // noVNC raises this each time the handshake runs without credentials, not
+      // once per question. Apple's login (macOS Screen Sharing) checks before it
+      // reads the server's key, so the key arriving raises it a second time.
+      if (this.credentialsPending) return;
+      this.credentialsPending = true;
       const types = (event as CustomEvent<{ types?: string[] }>).detail.types ?? ['password'];
       options.onCredentialsRequired(
         types.filter((type): type is 'username' | 'password' => type === 'username' || type === 'password'),
@@ -159,6 +166,7 @@ export class VncConnection {
   }
 
   sendCredentials(credentials: { username?: string; password?: string }): void {
+    this.credentialsPending = false;
     this.rfb.sendCredentials(credentials);
   }
 
