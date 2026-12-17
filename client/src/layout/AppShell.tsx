@@ -482,6 +482,8 @@ function PaneCanvas({
         const visible = pane?.activeTabId === tab.id &&
           (!zoomedPaneId || tab.paneId === zoomedPaneId || tab.paneId === keptPaneId);
         const editorShown = !!tab.activeEditorPath && !tab.terminalShown;
+        // A kept side's tabs stand above its sheet, and a lone pane has no heading.
+        const upper = tab.paneId === keptPaneId || headerHeight === 0 ? INNER_RADIUS : 0;
         return (
           <Box
             key={tab.id}
@@ -496,8 +498,9 @@ function PaneCanvas({
               minWidth: 0,
               minHeight: 0,
               overflow: 'hidden',
-              // Inside the sheet's hairline, cut to its lower corners.
-              borderRadius: hideChrome ? 0 : `0 0 ${sheet.radius - 1}px ${sheet.radius - 1}px`,
+              // Inside the sheet's hairline, cut to its lower corners, and to
+              // its upper ones where nothing of the sheet lies above the content.
+              borderRadius: hideChrome ? 0 : `${upper}px ${upper}px ${INNER_RADIUS}px ${INNER_RADIUS}px`,
               display: visible ? 'flex' : 'none',
               opacity: paneFocusOpacity(
                 highlightedPaneIds.has(tab.paneId),
@@ -698,6 +701,8 @@ const NO_INSETS: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
 const FULL_RECT: LayoutRect = { x: 0, y: 0, width: 1, height: 1 };
 /** Each of two panes gives half the gap between their sheets. */
 const HALF_GAP = sheet.gap / 2;
+/** The rounding of what lies inside a sheet's hairline. */
+const INNER_RADIUS = sheet.radius - 1;
 const EDGE_EPSILON = 1e-6;
 /** How near the canvas's border a drop means that side of the whole window, in pixels. */
 const EDGE_BAND = 28;

@@ -233,6 +233,8 @@ export function TabStrip({
   const flat = !!groups && !showGroups;
   // The row of a kept side wears the raised tabs of the strip it stands beside.
   const raised = flat || kept;
+  // The one strip and a kept side's row stand on the canvas, over the panes' sheets.
+  const onCanvas = !!groups || !!kept;
   const stripMode = headers ? 'grouped' : raised ? 'flat' : 'independent';
   const tabWidth = {
     // Share the row evenly while leaving room for an icon and a title.
@@ -673,12 +675,14 @@ export function TabStrip({
         flexShrink: 0,
         alignItems: 'stretch',
         bgcolor: 'sidebar',
-        // The line under the strip is painted into a pixel of padding rather
-        // than drawn as a border: the active tab's line lies on it, and a
-        // border sits outside what the strip clips to.
+        // The line under a strip inside a pane is painted into a pixel of
+        // padding rather than drawn as a border: the active tab's line lies on
+        // it, and a border sits outside what the strip clips to. A strip on the
+        // canvas has none: the sheets under it have an edge of their own.
         pb: '1px',
-        boxShadow: (theme) =>
-          `inset 0 -1px ${focused && !groups && !kept ? alpha(theme.palette.text.primary, 0.18) : theme.palette.divider}`,
+        boxShadow: (theme) => (onCanvas
+          ? 'none'
+          : `inset 0 -1px ${focused ? alpha(theme.palette.text.primary, 0.18) : theme.palette.divider}`),
         position: 'relative',
         containerType: 'inline-size',
         '--group-inset': scrollState.canScrollLeft ? '32px' : '2px',
@@ -1096,7 +1100,8 @@ export function TabStrip({
           flexShrink: 0,
           alignItems: 'center',
           pl: 0.25,
-          borderLeft: 1,
+          // No line before the buttons of a kept side: it would stand alone mid-window.
+          borderLeft: kept ? 0 : 1,
           borderColor: 'divider',
           bgcolor: 'sidebar',
           boxShadow: `-8px 0 16px ${alpha(theme.palette.sidebar, 0.72)}`,
