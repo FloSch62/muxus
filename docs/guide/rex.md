@@ -61,16 +61,20 @@ Expand a host or **Local terminal** to see its sessions.
 
 | Indicator | Meaning |
 | --- | --- |
-| Green dot | Open in this window |
-| Green ring | Running without a tab here |
-| Grey ring | Last known state. Click to reconnect and refresh. |
+| Terminal icon | Open in this window |
+| Broken link icon | Running without a tab here. Hover to see **Detached**. |
+| **Last seen** | Last known state. Click to reconnect and refresh. |
+| Progress ring | Working. The ring fills when the program reports a percentage. |
+| **Needs approval**, **Needs input**, **Sign in** or **Waiting for you** | Open the terminal to respond to the program. |
+| **Done** or **Failed** | The program reported a result. |
 | **Start Rex** | Rex is installed but stopped. Click to start the server. |
-| **Sign in** | Login requires your input |
+| **Sign in** on a host | Login requires your input |
 | **Unreachable · retry** | Hover to see the reason. Click to retry now. |
 
-The Rex icon distinguishes persistent sessions from regular tabs.
-[Program status](tabs-and-panes.md#program-status) shows the most urgent state
-in a session. Hover for details.
+The **Rex** or **tmux** label identifies the server keeping a session.
+[Program status](tabs-and-panes.md#program-status) replaces the terminal icon
+when a program reports activity. Expand the session to see each terminal's
+status, or collapse it to see the most urgent one. Hover over the icon for details.
 
 - Search by session, terminal name, title, program or directory.
   **_n_ active** filters the list to hosts with sessions or open tabs.

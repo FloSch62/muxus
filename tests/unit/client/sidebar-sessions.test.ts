@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { RexSession, RexTerminal, SshHostEntry } from '@muxus/shared';
+import { sessionRowStatus } from '../../../client/src/components/sidebar/session-row-status.js';
 import { groupManagedHosts, managedHostKey } from '../../../client/src/managed-hosts.js';
 import {
   buildHostSessions,
@@ -53,6 +54,78 @@ const tab = (id: string, hostKey: string, extra: Partial<SidebarTab> = {}): Side
   title: id,
   status: 'connected',
   ...extra,
+});
+
+describe('sidebar status icons and labels', () => {
+  const request = {
+    unseen: false,
+    records: [{ id: '', seq: 1, state: 'blocked', kind: 'permission', msg: 'Run tests?' }],
+  } as const;
+
+  it('uses the tab report only while connected, retaining the interruption reason', () => {
+    const row = buildHostSessions({ key: BUILD.key, tabs: [tab('t', BUILD.key)] }).rows[0]!.row;
+    if (row.kind !== 'tab') throw new Error('expected a tab');
+    expect(sessionRowStatus(row, false, {})).toEqual({ icon: 'terminal' });
+    const reports = { t: request };
+    expect(sessionRowStatus(row, false, reports)).toMatchObject({
+      icon: 'permission', label: 'Needs approval', hint: 'Waiting for your permission: Run tests?',
+    });
+    expect(sessionRowStatus({ ...row, status: 'connecting' }, false, reports)?.icon).toBe('connecting');
+    expect(sessionRowStatus({ ...row, status: 'closed' }, false, reports)?.label).toBe('Disconnected');
+    expect(sessionRowStatus({ ...row, status: 'interrupted', failure: 'Network down' }, false, reports))
+      .toMatchObject({ label: 'Interrupted', hint: 'Network down' });
+  });
+
+  it.each([
+    ['question', 'question', 'Needs input'],
+    ['auth', 'auth', 'Sign in'],
+    [undefined, 'waiting', 'Waiting for you'],
+  ])('distinguishes blocked programs waiting for %s', (kind, icon, label) => {
+    const work = session('work', [terminal('t', { status: { state: 'blocked', kind } })]);
+    const row = buildHostSessions({ key: BUILD.key, rex: listing(BUILD, [work]), tabs: [] }).rows[0]!.row;
+    expect(sessionRowStatus(row, false, {})).toMatchObject({ icon, label, color: 'warning' });
+  });
+
+  it('moves the most urgent status to the folded session and ignores stale reports', () => {
+    const work = session('work', [
+      terminal('one', { status: { state: 'working', progress: 64 } }),
+      terminal('two'),
+      terminal('three'),
+    ]);
+    work.server = 'tmux';
+    const node = buildHostSessions({
+      key: BUILD.key,
+      rex: listing(BUILD, [work]),
+      tabs: [
+        tab('one', BUILD.key, { rex: { session: work.id, block: 'block:one' } }),
+        tab('t', BUILD.key, { rex: { session: work.id, block: 'block:two' } }),
+      ],
+    }).rows[0]!;
+    if (node.row.kind !== 'rex-session') throw new Error('expected a session');
+    const reports = { t: request };
+    expect(sessionRowStatus(node.row, true, reports)).toBeUndefined();
+    expect(sessionRowStatus(node.row, false, reports)?.icon).toBe('permission');
+    // A report from the server supersedes an old request from that same pane.
+    expect(sessionRowStatus(node.row, false, { one: request })).toMatchObject({
+      icon: 'working', progress: 64, label: 'Working 64%',
+    });
+    expect(sessionRowStatus({ ...node.row, live: false }, false, reports)?.icon).toBe('clock');
+    expect(sessionRowStatus(node.children![1]!.row, false, reports)?.icon).toBe('permission');
+    expect(sessionRowStatus(node.children![2]!.row, false, reports)).toEqual({ icon: 'unlinked', hint: 'Detached' });
+  });
+
+  it('keeps failures ahead of completion and restores the terminal after a tab result is seen', () => {
+    const work = session('work', [
+      terminal('one', { status: { state: 'done' } }),
+      terminal('two', { status: { state: 'error' } }),
+    ]);
+    const rows = buildHostSessions({ key: BUILD.key, rex: listing(BUILD, [work]), tabs: [tab('t', BUILD.key)] }).rows;
+    expect(sessionRowStatus(rows[0]!.row, false, {})?.label).toBe('Failed');
+    expect(sessionRowStatus(rows[0]!.children![0]!.row, false, {})?.label).toBe('Done');
+    const records = [{ id: '', seq: 2, state: 'done' }] as const;
+    expect(sessionRowStatus(rows[1]!.row, false, { t: { records, unseen: true } })?.icon).toBe('done');
+    expect(sessionRowStatus(rows[1]!.row, false, { t: { records, unseen: false } })?.icon).toBe('terminal');
+  });
 });
 
 describe('the rows beneath a host', () => {

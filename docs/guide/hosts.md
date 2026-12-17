@@ -36,7 +36,8 @@ tmux sessions across hosts. Clear the search to restore the previous folder view
 
 ## Host rows
 
-A green dot means the host has a live session. Hover over the row to see the address,
+A green dot on the host icon means at least one session is connected.
+Collapse the host to see the connection count. Hover over the row to see the address,
 jump hosts, key, password setting and number of automatic forwards.
 
 | Action | How |

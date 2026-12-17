@@ -30,6 +30,7 @@ import {
   RowChevron,
   revealRowActionsSx,
   rowNameSx,
+  rowNoteTextSx,
 } from './session-row-parts.js';
 import { TREE_CHEVRON_SLOT, treeLabelSx, treeRowSx } from './tree-row-style.js';
 import { WslRunAction } from './WslRunAction.js';
@@ -52,7 +53,7 @@ function closeTabsLabel(count: number, kept?: string): string {
   return kept ? `Close ${tabs}. ${kept} sessions keep running.` : `Close ${tabs}`;
 }
 
-/** The dot on a row's icon while tabs of this window are open to it, or while its WSL distribution runs. */
+/** The dot on a WSL launcher's icon while its distribution runs. */
 function LiveDot() {
   return (
     <Box
@@ -240,11 +241,13 @@ export const LocalTerminalRows = memo(function LocalTerminalRows({
           }}
         >
           <TerminalIcon sx={{ fontSize: 16, color: 'text.secondary' }} />
-          {(sessions?.liveTabs ?? 0) > 0 ? <LiveDot /> : null}
         </Box>
         <Box component="span" sx={{ ...treeLabelSx, minWidth: 0, flex: notedRex ? '0 1 auto' : 1 }}>
           Local terminal
         </Box>
+        {!expanded && sessions?.liveTabs ? (
+          <Box component="span" sx={rowNoteTextSx}>{sessions.liveTabs} open</Box>
+        ) : null}
         {notedRex ? <RexHostNotes rex={notedRex} /> : null}
         <EnvironmentBadges hostKey={LOCAL_ENVIRONMENT_KEY} />
         {rex ? <RexHostMark rex={rex} terse={!!notedRex} /> : null}
@@ -397,11 +400,13 @@ export const UnsavedRexHosts = memo(function UnsavedRexHosts({
                         }}
                       >
                         <DnsOutlinedIcon sx={{ fontSize: 16, color: host.color ?? 'text.secondary' }} />
-                        {sessions.liveTabs > 0 ? <LiveDot /> : null}
                       </Box>
                       <Box component="span" sx={rowNameSx}>
                         {host.label}
                       </Box>
+                      {!expanded && sessions.liveTabs ? (
+                        <Box component="span" sx={rowNoteTextSx}>{sessions.liveTabs} open</Box>
+                      ) : null}
                       <RexHostNotes rex={rex} />
                       {/* Beside a mark that is spelled out there is no room for a second one: the menu saves too. */}
                       {rexHostMarkSpeaks(rex) ? null : (

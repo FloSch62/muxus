@@ -8,7 +8,7 @@ export interface LiveCounts {
 }
 
 /**
- * Live session dots keyed like managedHostKey: connected/connecting tab counts.
+ * Connected and connecting tab counts keyed by managedHostKey.
  *
  * The tabs array changes on every step of every session (status, cwd, output
  * flags …), but the sidebar only has to hear about it when a host's counts

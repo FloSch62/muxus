@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { TestProject } from 'vitest/node';
+import { buildImage } from '../container-image.js';
 
 const IMAGE = 'muxus-openssh-test';
 
@@ -49,7 +50,7 @@ export default async function setup(project: TestProject): Promise<() => void> {
     throw new Error('The OpenSSH tests need a running Docker daemon.');
   }
   const context = path.join(path.dirname(fileURLToPath(import.meta.url)), 'container');
-  docker('build', '-q', '-t', IMAGE, context);
+  await buildImage('-t', IMAGE, context);
 
   const container = `muxus-openssh-test-${process.pid}`;
   const scratch = mkdtempSync(path.join(os.tmpdir(), 'muxus-openssh-'));

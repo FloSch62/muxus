@@ -55,7 +55,7 @@ while an icon has focus.
 
 ### Sessions
 
-- Click a host to connect. A green dot means there's a live session.
+- Click a host to connect.
   Expand a host to see [its tabs and sessions](hosts.md#what-runs-on-a-host).
 - Type a name to filter the list or use [quick connect](hosts.md#search-and-quick-connect)
   with `user@host:port`.

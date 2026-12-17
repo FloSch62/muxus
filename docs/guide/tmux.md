@@ -47,8 +47,8 @@ started with `tmux -L` or `tmux -S` are not looked for.
 ## In the sidebar
 
 The **Sessions** panel lists a host's tmux sessions beneath the host, in the rows
-[described for Rex](rex.md#in-the-sidebar): what runs in each terminal, its directory,
-a green dot when it is open in a tab of this window.
+[described for Rex](rex.md#in-the-sidebar). Each terminal shows its directory
+while idle and a status icon when a program reports activity.
 
 - The mark at the end of a row says what keeps the session: a grey tile with a green
   line for tmux, an amber tile with a prompt for Rex. A host that has both lists the
@@ -59,10 +59,9 @@ a green dot when it is open in a tab of this window.
 - While a tab is attached to a session, tmux tells Muxus what changes in it as it
   happens: a new name, a new window, a program that starts or ends. Sessions without a
   tab are read every few seconds while a list shows them.
-- A program's state (**working**, **waiting for you**) is on the row where the host's
-  tmux keeps what programs report with the [Program Status Protocol](terminal.md).
-  tmux 3.8 and older do not, and the row then shows the program and its directory. The
-  tab of an attached terminal shows the state either way.
+- When tmux retains [program status](tabs-and-panes.md#program-status), the sidebar
+  can show it even while detached. With tmux 3.8 and older, Muxus uses reports
+  from attached tabs while program status is enabled.
 
 **Look for Rex and tmux sessions** in a host's context menu reads a host without
 connecting first, and :material-plus: **→ New host… → Rex / tmux** adds one by name. See
