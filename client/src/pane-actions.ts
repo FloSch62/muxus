@@ -1,5 +1,5 @@
 import { isDesktopProfile, isManagementProfile, SESSION_SERVERS, type PaneTool, type SessionProfile } from '@muxus/shared';
-import { isEmptyTab, isOnScreen, useTabsStore, type PaneDirection, type TerminalTab } from './state/tabs.js';
+import { isEmptyTab, isKeptTab, isOnScreen, useTabsStore, type PaneDirection, type TerminalTab } from './state/tabs.js';
 import { groupKey, groupMates, keptSession, targetKey } from './state/tab-groups.js';
 import { canEndTabTerminal, rexSiblingProfile, sessionServersOf } from './rex-sessions.js';
 import { HOST_KIND_LABELS } from './hosts-table.js';
@@ -190,7 +190,9 @@ export function openTool(
     if (replaceId) {
       if (state.groups) state.showInPlace(existing.id, replaceId);
       state.close(replaceId);
-    } else if (split && split.source !== existing.id && state.groups && !isOnScreen(state, existing.id)) {
+    } else if (split && split.source !== existing.id && state.groups
+      // On the side kept in view it is in sight already, or is with the next line.
+      && !isOnScreen(state, existing.id) && !isKeptTab(state, existing.id)) {
       state.showBeside(existing.id, split.direction, split.source);
     }
     state.activate(existing.id);

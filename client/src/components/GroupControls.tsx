@@ -8,6 +8,7 @@ import ListItemText from '@mui/material/ListItemText';
 import Menu from '@mui/material/Menu';
 import MenuItem from '@mui/material/MenuItem';
 import Stack from '@mui/material/Stack';
+import SvgIcon, { type SvgIconProps } from '@mui/material/SvgIcon';
 import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
 import AddIcon from '@mui/icons-material/Add';
@@ -42,6 +43,7 @@ import { nextWorkspaceName, saveSplitAsWorkspace } from '../workspace-persistenc
 import {
   canHidePane,
   isOnScreen,
+  stripFront,
   useTabsStore,
   type PaneDirection,
   type PaneNode,
@@ -55,6 +57,7 @@ import {
   keptSession,
   layoutOf,
   type GroupLayout,
+  type KeptSide,
   type StripGroup,
   type TabLabel,
 } from '../state/tab-groups.js';
@@ -130,9 +133,25 @@ const showBesideFocus = (tabId: string, direction: PaneDirection) => {
   state.placeTabBeside(tabId, state.activePaneId, direction);
 };
 
+/** A window with one side filled in: the side a tab is kept in view on. */
+export function KeepSideIcon({ side, ...props }: SvgIconProps & { side: KeptSide['side'] }) {
+  return (
+    <SvgIcon {...props}>
+      <path
+        fillRule="evenodd"
+        d={`M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zm${side === 'left' ? 7 : 0} 2v10h7V7z`}
+      />
+    </SvgIcon>
+  );
+}
+const KeepLeftIcon = (props: SvgIconProps) => <KeepSideIcon side="left" {...props} />;
+const KeepRightIcon = (props: SvgIconProps) => <KeepSideIcon side="right" {...props} />;
+const KEEP_ICONS = { left: KeepLeftIcon, right: KeepRightIcon };
+const otherSide = (side: KeptSide['side']) => (side === 'left' ? 'right' : 'left');
+
 interface PlacementAction {
   label: string;
-  Icon: typeof VerticalSplitOutlinedIcon;
+  Icon: (props: SvgIconProps) => ReactNode;
   run: () => void;
   /** Listed all the same, so that a menu reads alike wherever it is opened. */
   disabled?: boolean;
@@ -216,6 +235,70 @@ const showActions = (tabId: string): PlacementAction[] => [
 ];
 
 /**
+ * Keeping a tab in view takes it out of the strip to a side of the window,
+ * where it stays whatever the strip shows on the other side. One side is kept
+ * at a time, so with one there a tab can only join it.
+ */
+function keepActions(tabId: string): PlacementAction[] {
+  const store = useTabsStore.getState;
+  const kept = store().kept;
+  const sides: KeptSide['side'][] = kept ? [kept.side] : ['left', 'right'];
+  return sides.map((side) => ({
+    label: `Keep on the ${side}`,
+    Icon: KEEP_ICONS[side],
+    run: () => void store().keepTab(tabId, side),
+  }));
+}
+
+/** What a tab of the kept side can do about its place, in its own menu. */
+export function keptTabItems(tab: TerminalTab, onClose?: () => void) {
+  const store = useTabsStore.getState;
+  const kept = store().kept;
+  if (!kept) return [];
+  const across = otherSide(kept.side);
+  return placementItems(
+    [
+      { label: 'Back to the tabs', Icon: TabOutlinedIcon, run: () => void store().releaseKept([tab.id]) },
+      { label: `Move this side to the ${across}`, Icon: KEEP_ICONS[across], run: () => store().setKeptSide(across) },
+    ],
+    onClose,
+  );
+}
+
+/** What the kept side can do as a whole, at the end of its row of tabs. */
+export function KeptSideActions() {
+  const kept = useTabsStore((s) => s.kept);
+  const store = useTabsStore.getState;
+  if (!kept) return null;
+  const across = otherSide(kept.side);
+  const shown = kept.pane.activeTabId;
+  return (
+    <>
+      <Tooltip title={`Move to the ${across}`}>
+        <IconButton
+          size="small"
+          aria-label={`Move this side to the ${across}`}
+          onClick={() => store().setKeptSide(across)}
+          sx={{ alignSelf: 'center' }}
+        >
+          <SwapHorizRoundedIcon sx={{ fontSize: 17 }} />
+        </IconButton>
+      </Tooltip>
+      <Tooltip title="Back to the tabs">
+        <IconButton
+          size="small"
+          aria-label="Back to the tabs"
+          onClick={() => shown && store().releaseKept([shown])}
+          sx={{ alignSelf: 'center' }}
+        >
+          <TabOutlinedIcon sx={{ fontSize: 16 }} />
+        </IconButton>
+      </Tooltip>
+    </>
+  );
+}
+
+/**
  * What the tabs of a host can do together about their place on screen: one of
  * them comes into view, or those in view leave it or have it to themselves.
  * The first is also the button beside the group's name.
@@ -240,7 +323,8 @@ function groupActions({ members, front, placement }: StripGroup): PlacementActio
 export function tabPlacementItems(tab: TerminalTab, onClose?: () => void, chords: SplitChords = {}) {
   const store = useTabsStore.getState;
   const save = layoutOf(store().layouts, tab.id) ? [saveSplitAction(tab.id)] : [];
-  if (!isOnScreen(store(), tab.id)) return placementItems([...showActions(tab.id), ...save], onClose);
+  const keep = keepActions(tab.id);
+  if (!isOnScreen(store(), tab.id)) return placementItems([...showActions(tab.id), ...keep, ...save], onClose);
   const alone = !canHidePane(store(), tab.id);
   // A pane that is still asking is the one to answer first.
   const addable = !!tab.profile && tab.tool !== 'new';
@@ -284,6 +368,7 @@ export function tabPlacementItems(tab: TerminalTab, onClose?: () => void, chords
         : []),
       { label: 'Show alone', Icon: CropSquareOutlinedIcon, disabled: alone, run: () => store().showAlone([tab.id]) },
       { label: 'Hide pane', Icon: VisibilityOffOutlinedIcon, disabled: alone, run: () => void store().hidePanes([tab.id]) },
+      ...keep,
       ...save,
     ],
     onClose,
@@ -643,10 +728,16 @@ function LayoutChoices({
 export function GroupActions() {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const groups = useTabsStore((s) => s.groups);
-  const paneId = useTabsStore((s) => s.activePaneId);
   const stage = useTabsStore((s) => s.stage);
+  const kept = useTabsStore((s) => s.kept);
   const zoomed = useTabsStore((s) => !!s.zoomedPaneId);
-  const tab = useTabsStore((s) => s.tabs.find((item) => item.id === s.activeId));
+  // The strip acts on its own tab, also while a side kept in view has the focus.
+  const tab = useTabsStore((s) => {
+    const front = stripFront(s);
+    return s.tabs.find((item) => item.id === front);
+  });
+  const activePaneId = useTabsStore((s) => s.activePaneId);
+  const paneId = tab?.paneId ?? activePaneId;
   const newTabChord = useChordLabel('tab.new');
   const splitRightChord = useChordLabel('pane.split.right');
   const splitDownChord = useChordLabel('pane.split.down');
@@ -747,6 +838,23 @@ export function GroupActions() {
             {placementItems([saveSplitAction(tab.id)])}
           </Menu>
         </>
+      )}
+      {groups && (kept || tab) && (
+        <Tooltip title={kept ? 'All tabs back to one strip' : 'Keep this tab on the left'}>
+          <IconButton
+            size="small"
+            aria-label="Keep a side in view"
+            aria-pressed={!!kept}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => {
+              if (kept) store().releaseKept();
+              else if (tab) store().keepTab(tab.id, 'left');
+            }}
+            sx={{ ...buttonSx, borderRadius: '7px', ...(kept && { color: 'primary.main', bgcolor: 'action.selected' }) }}
+          >
+            <KeepSideIcon side={kept?.side ?? 'left'} sx={{ fontSize: 17 }} />
+          </IconButton>
+        </Tooltip>
       )}
     </>
   );

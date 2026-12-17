@@ -38,8 +38,10 @@ export type WorkspaceInitialSelection =
 function currentSnapshot(onlySplitOf?: string): WorkspaceSnapshot {
   const state = useTabsStore.getState();
   const { root, tiling } = state;
-  let { tabs, activePaneId, groups, stage, layouts } = state;
+  let { tabs, activePaneId, groups, stage, layouts, kept: keptSide } = state;
   if (onlySplitOf) {
+    // A split saved on its own leaves the side kept in view out.
+    keptSide = null;
     const split = layoutOf(layouts, onlySplitOf);
     if (!groups || !split) throw new Error('This split is no longer available.');
     const members = new Set(panesInOrder(split).map((pane) => pane.id));
@@ -63,8 +65,17 @@ function currentSnapshot(onlySplitOf?: string): WorkspaceSnapshot {
         ? [{ id: tab.id, paneId: tab.paneId, title: tab.title, autoTitle: tab.autoTitle, view: tab.view, color: tab.color, pinned: tab.pinned }]
         : [],
   );
-  const layout = serializeWorkspace(groups ? workspaceRoot(groups, root, stage, layouts) : root, kept, activePaneId, tiling);
+  const layout = serializeWorkspace(
+    groups ? workspaceRoot(groups, root, stage, layouts, keptSide) : root, kept, activePaneId, tiling,
+  );
   if (groups) layout.groupFocus = workspaceGroupFocus(groups, stage, tabs);
+  if (groups && keptSide) {
+    const saved = new Set(kept.map((tab) => tab.id));
+    const tabIds = keptSide.ids.filter((id) => saved.has(id));
+    if (tabIds.length) {
+      layout.keptSide = { paneId: keptSide.pane.id, tabIds, side: keptSide.side, share: keptSide.share };
+    }
+  }
   const tabIds = new Set(sessionTabs.filter((tab) => !tab.tool).map((tab) => tab.id));
   const multiExecGroups = useMultiExecStore.getState().groups.flatMap((group) => {
     const ids = [...new Set(group.tabIds)].filter((id) => tabIds.has(id));

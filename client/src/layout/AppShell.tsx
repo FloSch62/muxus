@@ -21,6 +21,8 @@ import {
 import { paneFocusOpacity, usePrefsStore } from '../state/prefs.js';
 import { multiExecPaneIds, useMultiExecStore } from '../state/multi-exec.js';
 import {
+  isKeptTab,
+  stripFront,
   useTabsStore,
   tabsInOrder,
   type PaneLeaf,
@@ -29,14 +31,17 @@ import {
 } from '../state/tabs.js';
 import { activeTabTransfer, endTabDrag, readTabTransfer } from '../tab-drag.js';
 import { tabLabels, type TabLabel } from '../state/tab-groups.js';
-import { aimCanvasDrop, canvasDrag, dropOnCanvas, endRailDrag, type CanvasAim } from '../canvas-drop.js';
+import {
+  aimCanvasDrop, canvasDrag, canvasZoneAt, dropOnCanvas, endRailDrag, keptRect, type CanvasAim,
+} from '../canvas-drop.js';
 import { useListedHosts } from '../components/sidebar/useAllManagedHosts.js';
 import { tabTitle } from '../tab-titles.js';
 import {
-  dropZoneAt,
-  findPane,
+  KEPT_SPLIT,
   flattenPaneLayout,
+  panesInView,
   updateSplitRatio,
+  type DropZone,
   type LayoutRect,
   type SplitNode,
 } from '../state/workspace-layout.js';
@@ -51,7 +56,7 @@ import { CommandLineLaunchHandler } from '../components/CommandLineLaunchHandler
 import { ActionBar } from '../components/ActionBar.js';
 import { StatusBar } from '../components/StatusBar.js';
 import { EmptyPane } from '../components/EmptyPane.js';
-import { PaneHeading } from '../components/GroupControls.js';
+import { KeepSideIcon, PaneHeading } from '../components/GroupControls.js';
 import { ToolPane } from '../components/ToolPane.js';
 import { TabStrip } from '../components/TabStrip.js';
 import { tabLinksSx } from '../components/tab-style.js';
@@ -224,6 +229,7 @@ function PaneCanvas({
   onAddHost: () => void;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const stripRef = useRef<HTMLDivElement>(null);
   const paneRefs = useRef(new Map<string, HTMLDivElement>());
   const tabRefs = useRef(new Map<string, HTMLDivElement>());
   const dividerRefs = useRef(new Map<string, HTMLHRElement>());
@@ -243,9 +249,18 @@ function PaneCanvas({
   const headers = useTabsStore((state) => state.groupHeaders);
   const layouts = useTabsStore((state) => state.layouts);
   const stage = useTabsStore((state) => state.stage);
+  const kept = useTabsStore((state) => state.kept);
   const grouped = !!groups;
-  const showHeading = grouped && panes.length > 1 && !zoomedPaneId;
+  // A side kept in view has a row of tabs of its own. The panes of the strip are named among themselves.
+  const keptPaneId = grouped && kept ? kept.pane.id : undefined;
+  const showHeading = grouped && panes.length - (keptPaneId ? 1 : 0) > 1 && !zoomedPaneId;
   const headerHeight = grouped ? (showHeading ? 30 : 0) : layout.tabStripHeight;
+  const showStrip = grouped && tabs.length > 0 && !hideChrome;
+  // Its pane reaches up beside the strip, where its own row of tabs stands.
+  const raisedPaneId = showStrip ? keptPaneId : undefined;
+  // The strip marks the tab its own side shows, also while the kept side has the focus.
+  const stripFrontId = useTabsStore(stripFront);
+  const stripPaneId = tabs.find((tab) => tab.id === stripFrontId)?.paneId ?? activePaneId;
   const paneById = useMemo(
     () => new Map(panes.map((entry) => [entry.pane.id, entry.pane])),
     [panes],
@@ -260,8 +275,8 @@ function PaneCanvas({
     return paneIds;
   }, [activePaneId, multiExecTargetIds, panes]);
   const labels = useMemo(
-    () => tabLabels(tabsInOrder(root, tabs, groups, headers), layouts, stage),
-    [root, tabs, groups, headers, layouts, stage],
+    () => tabLabels(tabsInOrder(root, tabs, groups, headers, kept), layouts, stage),
+    [root, tabs, groups, headers, kept, layouts, stage],
   );
 
   /** Position every box from a pane tree — the live one, or a drag preview. */
@@ -269,42 +284,54 @@ function PaneCanvas({
     (node: PaneNode) => {
       const flat = flattenPaneLayout(node);
       const rects = new Map(flat.panes.map((entry) => [entry.pane.id, entry.rect]));
-      // What a tab's content keeps clear inside its pane: the sheet's hairline
-      // and the tab strip under it. Without chrome a pane is its content, edge
-      // to edge.
-      const frame: Insets = hideChrome
-        ? NO_INSETS
-        : { top: 1 + headerHeight, right: 1, bottom: 1, left: 1 };
+      const keptSide = keptPaneId ? rects.get(keptPaneId) : undefined;
+      // A zoomed pane fills the canvas, or what a side kept in view leaves of it.
+      const zoomRect = restOfCanvas(keptSide);
+      /** Where a pane stands, and the gap it leaves toward what is beside it. */
+      const place = (paneId: string, rect: LayoutRect) => {
+        const within = paneId === zoomedPaneId ? zoomRect : rect;
+        const gutter = hideChrome ? NO_INSETS : gutterInsets(within);
+        return { rect: within, gutter: paneId === raisedPaneId ? { ...gutter, top: -layout.tabStripHeight } : gutter };
+      };
       for (const [paneId, element] of paneRefs.current) {
         const rect = rects.get(paneId);
         if (!rect) continue;
-        const zoomed = paneId === zoomedPaneId;
-        positionBox(element, rect, zoomed, zoomed || hideChrome ? NO_INSETS : gutterInsets(rect));
+        const { rect: within, gutter } = place(paneId, rect);
+        positionBox(element, within, paneId === zoomedPaneId, gutter);
       }
       for (const [, element] of tabRefs.current) {
         const paneId = element.dataset.paneId;
         const rect = paneId ? rects.get(paneId) : undefined;
-        if (!rect) continue;
-        const zoomed = paneId === zoomedPaneId;
-        positionBox(
-          element,
-          rect,
-          zoomed,
-          zoomed || hideChrome ? frame : addInsets(gutterInsets(rect), frame),
-        );
+        if (!paneId || !rect) continue;
+        const { rect: within, gutter } = place(paneId, rect);
+        // What a tab's content keeps clear inside its pane: the sheet's hairline
+        // and the tab strip under it. Without chrome a pane is its content, edge
+        // to edge.
+        const header = paneId === keptPaneId ? layout.tabStripHeight : headerHeight;
+        const frame: Insets = hideChrome ? NO_INSETS : { top: 1 + header, right: 1, bottom: 1, left: 1 };
+        positionBox(element, within, paneId === zoomedPaneId, addInsets(gutter, frame));
       }
       for (const divider of flat.dividers) {
         const element = dividerRefs.current.get(divider.splitId);
         if (element) positionDivider(element, divider.direction, divider.bounds, divider.ratio);
       }
+      // The strip stands over the side it drives, level with the kept side's own tabs.
+      const strip = stripRef.current;
+      if (strip) {
+        const raised = raisedPaneId ? rects.get(raisedPaneId) : undefined;
+        const room = raised ? `calc(${raised.width * 100}% + ${HALF_GAP}px)` : '';
+        const first = !!raised && raised.x <= EDGE_EPSILON;
+        strip.style.marginLeft = first ? room : '';
+        strip.style.marginRight = raised && !first ? room : '';
+      }
     },
-    [hideChrome, zoomedPaneId, headerHeight],
+    [hideChrome, zoomedPaneId, headerHeight, keptPaneId, raisedPaneId],
   );
 
   useLayoutEffect(() => {
     applyLayout(root);
   }, [applyLayout, root, tabs]);
-  const outlineHighlighted = activePaneBorder && panes.length > 1 && !zoomedPaneId;
+  const outlineHighlighted = activePaneBorder && panesInView(root, zoomedPaneId).length > 1;
 
   // Whatever is dragged over the canvas lands by one set of rules: a side of a
   // pane, the pane's own place, or a side of the whole window. The place is
@@ -320,23 +347,47 @@ function PaneCanvas({
     if (!container || !drag || (event.target as HTMLElement).closest('[role="tablist"]')) return undefined;
     const box = container.getBoundingClientRect();
     if (box.width <= 0 || box.height <= 0) return undefined;
-    // A pane that fills the canvas is all there is to drop on.
-    const shown = (zoomedPaneId && findPane(root, zoomedPaneId)) || root;
+    // A side of the window offered to keep a tab on is a place of its own.
+    const offered = (event.target as HTMLElement).closest<HTMLElement>('[data-muxus-keep]')?.dataset.muxusKeep;
     // Keep a narrow band at the very top for a full-width row. The rest of a
     // heading is a large swap target, even on panes along the canvas border.
     const heading = (drag.kind === 'tab' || drag.kind === 'external') && event.clientY - box.top > sheet.gap
       ? (event.target as HTMLElement).closest<HTMLElement>('[data-muxus-pane-heading]')?.dataset.paneId
       : undefined;
-    const zone = dropZoneAt(
-      shown,
-      (event.clientX - box.left) / box.width,
-      (event.clientY - box.top) / box.height,
-      grouped ? { x: EDGE_BAND / box.width, y: EDGE_BAND / box.height } : undefined,
-      heading,
-    );
+    const zone: DropZone | undefined = offered === 'left' || offered === 'right'
+      ? { kind: 'kept', side: offered, rect: keptRect({ side: offered, share: kept?.share ?? 0.5 }) }
+      : canvasZoneAt(
+          { root, kept: grouped ? kept : null, zoomedPaneId },
+          (event.clientX - box.left) / box.width,
+          (event.clientY - box.top) / box.height,
+          grouped ? { x: EDGE_BAND / box.width, y: EDGE_BAND / box.height } : undefined,
+          heading,
+        );
     const found = aimCanvasDrop(drag, zone);
     return found && { drag, aim: found };
   };
+  // While a tab is in the air, the sides of the window it can be kept on are offered.
+  const [draggedTab, setDraggedTab] = useState<string | null>(null);
+  useEffect(() => {
+    const start = () => requestAnimationFrame(() => setDraggedTab(activeTabTransfer()?.tabId ?? null));
+    // After the drop is handled: taking the offered sides away any sooner
+    // would remove the very element the tab is being dropped on.
+    const clear = () => setTimeout(() => setDraggedTab(null));
+    window.addEventListener('dragstart', start, true);
+    window.addEventListener('dragend', clear, true);
+    window.addEventListener('drop', clear, true);
+    return () => {
+      window.removeEventListener('dragstart', start, true);
+      window.removeEventListener('dragend', clear, true);
+      window.removeEventListener('drop', clear, true);
+    };
+  }, []);
+  const keepSides: ('left' | 'right')[] = !grouped || !draggedTab || zoomedPaneId || hideChrome
+    ? []
+    : !kept
+      ? ['left', 'right']
+      // A side is kept already: its own tab can take it across the window.
+      : isKeptTab({ kept, tabs }, draggedTab) ? [kept.side === 'left' ? 'right' : 'left'] : [];
   const aiming = !!aim;
   useEffect(() => {
     if (!aiming) return undefined;
@@ -362,13 +413,16 @@ function PaneCanvas({
         ...tabLinksSx(labels),
       }}
     >
-      {grouped && tabs.length > 0 && !hideChrome && (
-        <TabStrip paneId={activePaneId} labels={labels} focused zoomed={!!zoomedPaneId} />
+      {showStrip && (
+        <Box ref={stripRef} sx={{ flexShrink: 0, minWidth: 0 }}>
+          <TabStrip paneId={stripPaneId} labels={labels} focused zoomed={!!zoomedPaneId} />
+        </Box>
       )}
       <Box
         ref={containerRef}
         data-muxus-canvas=""
-        sx={{ flex: 1, minHeight: 0, position: 'relative', overflow: 'hidden' }}
+        // The pane of a kept side reaches up beside the strip. The window still clips it.
+        sx={{ flex: 1, minHeight: 0, position: 'relative', overflow: raisedPaneId ? 'visible' : 'hidden' }}
         // Ahead of what the panes show: a terminal has drag handlers of its own.
         onDragOverCapture={(event) => {
           const found = aimAt(event);
@@ -405,7 +459,8 @@ function PaneCanvas({
           key={pane.id}
           pane={pane}
           grouped={grouped}
-          heading={showHeading ? tabs.find((tab) => tab.id === pane.activeTabId) : undefined}
+          kept={pane.id === keptPaneId}
+          heading={showHeading && pane.id !== keptPaneId ? tabs.find((tab) => tab.id === pane.activeTabId) : undefined}
           labels={labels}
           empty={!occupiedPaneIds.has(pane.id)}
           focused={pane.id === activePaneId}
@@ -423,7 +478,9 @@ function PaneCanvas({
       ))}
       {tabs.map((tab) => {
         const pane = paneById.get(tab.paneId);
-        const visible = pane?.activeTabId === tab.id && (!zoomedPaneId || tab.paneId === zoomedPaneId);
+        // A side kept in view stays beside a pane that fills the rest of the canvas.
+        const visible = pane?.activeTabId === tab.id &&
+          (!zoomedPaneId || tab.paneId === zoomedPaneId || tab.paneId === keptPaneId);
         const editorShown = !!tab.activeEditorPath && !tab.terminalShown;
         return (
           <Box
@@ -532,9 +589,13 @@ function PaneCanvas({
       {aim && (
         <Box
           aria-hidden
-          data-muxus-drop={aim.zone.kind === 'center' ? 'center' : aim.zone.direction}
+          data-muxus-drop={aim.zone.kind === 'center' ? 'center' : aim.zone.kind === 'kept' ? aim.zone.side : aim.zone.direction}
           data-muxus-drop-kind={aim.zone.kind}
-          style={boxStyle(aim.zone.rect, gutterInsets(aim.zone.rect))}
+          style={boxStyle(aim.zone.rect, {
+            ...gutterInsets(aim.zone.rect),
+            // A kept side is drawn as tall as it stands: up beside the strip.
+            ...(aim.zone.kind === 'kept' && showStrip ? { top: -layout.tabStripHeight } : {}),
+          })}
           sx={(theme) => ({
             position: 'absolute',
             zIndex: 8,
@@ -569,8 +630,37 @@ function PaneCanvas({
           )}
         </Box>
       )}
-      {!zoomedPaneId &&
-        dividers.map((divider) => (
+      {keepSides.map((side) => (
+        <Box
+          key={side}
+          aria-hidden
+          data-muxus-keep={side}
+          sx={(theme) => ({
+            position: 'absolute',
+            zIndex: 9,
+            top: '50%',
+            [side]: 0,
+            width: 34,
+            height: 96,
+            mt: '-48px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            color: 'primary.main',
+            bgcolor: alpha(theme.palette.primary.main, 0.16),
+            border: `1px solid ${alpha(theme.palette.primary.main, 0.5)}`,
+            [side === 'left' ? 'borderLeft' : 'borderRight']: 0,
+            borderRadius: side === 'left' ? `0 ${sheet.radius}px ${sheet.radius}px 0` : `${sheet.radius}px 0 0 ${sheet.radius}px`,
+            backdropFilter: 'blur(6px)',
+          })}
+        >
+          <KeepSideIcon side={side} sx={{ fontSize: 18, pointerEvents: 'none' }} />
+        </Box>
+      ))}
+      {dividers
+        // The split that keeps a side in view stays, also beside a pane that fills the rest.
+        .filter((divider) => !zoomedPaneId || (divider.splitId === KEPT_SPLIT && !!keptPaneId))
+        .map((divider) => (
           <SplitDivider
             key={divider.splitId}
             direction={divider.direction}
@@ -654,14 +744,20 @@ function sameAim(a: CanvasAim, b: CanvasAim): boolean {
   return a.zone.kind === b.zone.kind && a.label === b.label && sameRect(a.zone.rect, b.zone.rect);
 }
 
-/** Place a box on the canvas, inset by pixels; a zoomed pane fills the canvas instead. */
+/** What a side kept in view leaves of the canvas: all of it where there is none. */
+function restOfCanvas(kept: LayoutRect | undefined): LayoutRect {
+  if (!kept) return FULL_RECT;
+  return { x: kept.x > EDGE_EPSILON ? 0 : kept.width, y: 0, width: 1 - kept.width, height: 1 };
+}
+
+/** Place a box on the canvas, inset by pixels; a zoomed pane lies over the others. */
 function positionBox(
   element: HTMLElement,
   rect: LayoutRect,
   zoomed: boolean,
   insets: Insets,
 ): void {
-  Object.assign(element.style, boxStyle(zoomed ? FULL_RECT : rect, insets));
+  Object.assign(element.style, boxStyle(rect, insets));
   element.style.zIndex = zoomed ? '6' : '';
 }
 
@@ -687,6 +783,7 @@ function positionDivider(
 
 function PaneChrome({
   grouped,
+  kept,
   heading,
   pane,
   labels,
@@ -701,6 +798,8 @@ function PaneChrome({
 }: {
   pane: PaneLeaf;
   grouped: boolean;
+  /** The pane of the side kept in view: it has a row of tabs of its own. */
+  kept: boolean;
   heading: TerminalTab | undefined;
   labels: ReadonlyMap<string, TabLabel>;
   empty: boolean;
@@ -755,6 +854,10 @@ function PaneChrome({
         ...(zoomed ? { bgcolor: 'sidebar' } : {}),
       })}
     >
+      {/* The tabs of a kept side stand on the canvas above its sheet, as the strip's do beside them. */}
+      {kept && !hideChrome ? (
+        <TabStrip paneId={pane.id} kept labels={labels} focused={focused} zoomed={zoomed} />
+      ) : null}
       <Box
         data-pane-sheet
         sx={{
@@ -774,7 +877,7 @@ function PaneChrome({
               }),
         }}
       >
-        {hideChrome ? null : grouped ? (heading && <PaneHeading tab={heading} label={labels.get(heading.id)!} />) : (
+        {hideChrome || kept ? null : grouped ? (heading && <PaneHeading tab={heading} label={labels.get(heading.id)!} />) : (
           <TabStrip
             paneId={pane.id}
             labels={labels}

@@ -459,6 +459,33 @@ describe('workspace routes', () => {
     expect(unknown.statusCode).toBe(400);
   });
 
+  it('keeps the side of the window that is kept in view and rejects one out of bounds', async () => {
+    const keptSide = { paneId: 'pane-1', tabIds: ['terminal-1'], side: 'right', share: 0.35 };
+    const save = await app.inject({
+      method: 'PUT',
+      url: '/api/workspaces',
+      headers: auth(),
+      payload: { name: 'Kept', layout: { ...layout, keptSide } },
+    });
+    expect(save.statusCode).toBe(200);
+    const read = await app.inject({
+      method: 'GET',
+      url: `/api/workspaces/${save.json().id}`,
+      headers: auth(),
+    });
+    expect(read.json().layout.keptSide).toEqual(keptSide);
+
+    for (const bad of [{ ...keptSide, share: 0.95 }, { ...keptSide, side: 'top' }, { ...keptSide, paneId: '' }]) {
+      const refused = await app.inject({
+        method: 'PUT',
+        url: '/api/workspaces',
+        headers: auth(),
+        payload: { name: 'Odd', layout: { ...layout, keptSide: bad } },
+      });
+      expect(refused.statusCode).toBe(400);
+    }
+  });
+
   it('rejects invalid split dimensions', async () => {
     const response = await app.inject({
       method: 'PUT',

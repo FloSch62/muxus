@@ -1284,6 +1284,11 @@ export interface WorkspaceLayoutV1 {
   activePaneId?: string;
   /** Tabs kept tiled as they open and close; absent while they join the focused pane. */
   tiling?: 'columns' | 'rows';
+  /**
+   * A side of the window kept in view beside the one tab strip: the pane that
+   * holds its tabs, their order in its own row, and its share of the width.
+   */
+  keptSide?: { paneId: string; tabIds: string[]; side: 'left' | 'right'; share: number };
 }
 
 /** A reusable mirrored-input target set owned by one workspace. */

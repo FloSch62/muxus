@@ -1,6 +1,7 @@
 import {
-  arrangePanes, composeGroups, edgeSplit, gatherTabs, groupCanvas, groupKey, groupOf, independentStrips,
-  editLayouts, keepPanes, layoutOf, previewSplit, reorderStrip, slot, tabsInStrip, toSlots, type GroupLayout, type TabGroup,
+  arrangePanes, besideKept, composeGroups, edgeSplit, gatherTabs, groupCanvas, groupKey, groupOf, independentStrips,
+  editLayouts, keepPanes, keptFrame, keptShare, layoutOf, previewSplit, reorderStrip, slot, tabsInStrip, tabsOfKept, toSlots,
+  KEPT_SPLIT, type GroupLayout, type GroupOptions, type KeptSide, type TabGroup,
 } from './tab-groups.js';
 import { create } from 'zustand';
 import { isKeptTarget, isTerminalProfile, type PaneTool, type SessionProfile, type WorkspaceLayoutV1 } from '@muxus/shared';
@@ -20,6 +21,7 @@ import {
   removePane,
   restoreWorkspace as restoreWorkspaceLayout,
   splitAxis,
+  staysBesideZoom,
   updatePane,
   updateSplitRatio,
   type LayoutRect,
@@ -222,6 +224,26 @@ interface TabsState {
   layouts: SplitNode[];
   /** The panes on screen, as a tree of the slots of their tabs. */
   stage: PaneNode | null;
+  /**
+   * A side of the window kept in view beside the one strip, with tabs of its
+   * own. The strip, its splits and the stage are then about the other side only.
+   */
+  kept: KeptSide | null;
+  /**
+   * Keep a tab in view on a side of the window, out of the strip. A side that
+   * is kept already takes the tab as one more of its own, at `at` in its row.
+   * A tab that opened only to be kept names in `beside` what the strip showed
+   * before, which it shows again.
+   */
+  keepTab: (
+    id: string,
+    side?: KeptSide['side'],
+    at?: { target?: string; edge?: 'before' | 'after'; beside?: string | null },
+  ) => boolean;
+  /** Send tabs of the kept side back to the strip: these, or all of them. `at` is their place in the strip. */
+  releaseKept: (ids?: readonly string[], at?: { target: string; edge: 'before' | 'after' }) => boolean;
+  /** Move the kept side across the window. */
+  setKeptSide: (side: KeptSide['side']) => void;
   /** Bring a tab into view on a side of the tab `source`, the one in focus by default. */
   showBeside: (id: string, direction: PaneDirection, source?: string, stage?: PaneNode | null) => void;
   /**
@@ -449,7 +471,7 @@ function terminalIsVisible(
 ): boolean {
   return (
     (!tab.activeEditorPath || !!tab.terminalShown) &&
-    (!zoomedPaneId || zoomedPaneId === tab.paneId) &&
+    (!zoomedPaneId || zoomedPaneId === tab.paneId || staysBesideZoom(root, tab.paneId, zoomedPaneId)) &&
     findPane(root, tab.paneId)?.activeTabId === tab.id
   );
 }
@@ -493,8 +515,17 @@ export function tabsInOrder(
   tabs: readonly TerminalTab[],
   groups?: readonly TabGroup[] | null,
   groupHeaders = false,
+  kept?: KeptSide | null,
 ): TerminalTab[] {
-  if (groups) return tabsInStrip(groups, tabs, groupHeaders);
+  if (groups) {
+    const strip = tabsInStrip(groups, tabs, groupHeaders);
+    if (strip.length === tabs.length) return strip;
+    // The tabs out of the strip are those of the side kept in view: it reads
+    // first on the left and last on the right.
+    const listed = new Set(strip);
+    const own = kept ? tabsOfKept(kept, tabs) : tabs.filter((tab) => !listed.has(tab));
+    return kept?.side === 'left' ? [...own, ...strip] : [...strip, ...own];
+  }
   const byPane = new Map<string, TerminalTab[]>();
   for (const tab of tabs) {
     const paneTabs = byPane.get(tab.paneId);
@@ -515,6 +546,140 @@ export function isOnScreen(state: { groups: readonly TabGroup[] | null; stage: P
   return !!state.groups && !!state.stage && !!findPane(state.stage, id);
 }
 
+/** Whether a tab is on the side kept in view. */
+export function isKeptTab(state: Pick<TabsState, 'kept' | 'tabs'>, id: string): boolean {
+  const paneId = state.kept?.pane.id;
+  return !!paneId && state.tabs.some((tab) => tab.id === id && tab.paneId === paneId);
+}
+
+/** The tab of the strip in focus, or the one that was before the kept side took the focus. */
+export function stripFront(
+  state: Pick<TabsState, 'kept' | 'stage' | 'activeId' | 'activePaneId'>,
+): string | null {
+  const { kept, stage } = state;
+  if (!kept || state.activePaneId !== kept.pane.id) return state.activeId;
+  if (!stage) return null;
+  return kept.beside && findPane(stage, kept.beside) ? kept.beside : firstPane(stage).id;
+}
+
+/** What the strip shows once a tab leaves it: a neighbour in its split, else its neighbour in the strip. */
+function stripHeir(
+  state: Pick<TabsState, 'groups' | 'tabs' | 'groupHeaders' | 'stage'>,
+  id: string,
+  gone: ReadonlySet<string> = new Set([id]),
+): string | null {
+  const { stage } = state;
+  if (stage?.type === 'split' && findPane(stage, id)) {
+    const heir = collapsePane(stage, id)?.focus.id;
+    if (heir && !gone.has(heir)) return heir;
+  }
+  const strip = tabsInStrip(state.groups ?? [], state.tabs, state.groupHeaders);
+  const index = strip.findIndex((tab) => tab.id === id);
+  if (index < 0) return null;
+  const next = strip.slice(index + 1).find((tab) => !gone.has(tab.id))
+    ?? strip.slice(0, index).reverse().find((tab) => !gone.has(tab.id));
+  return next?.id ?? null;
+}
+
+/**
+ * The canvas of the one strip beside a side kept in view. The strip and its
+ * splits are worked out from the other tabs alone, and the kept side is put
+ * beside what they show. `front` is the strip's own tab while the kept side
+ * has the focus.
+ */
+function stripCanvas(
+  kept: KeptSide | null,
+  tabs: TerminalTab[],
+  activeId: string | null,
+  front: string | null,
+  options: GroupOptions,
+) {
+  const open = new Set(tabs.map((tab) => tab.id));
+  const ids = kept ? kept.ids.filter((id) => open.has(id)) : [];
+  if (!kept || !ids.length) {
+    return { ...groupCanvas(tabs, activeId && open.has(activeId) ? activeId : front, options), kept: null };
+  }
+  const members = new Set(ids);
+  // A tab of the strip never shares the pane of the kept side.
+  const strip = tabs
+    .filter((tab) => !members.has(tab.id))
+    .map((tab) => (tab.paneId === kept.pane.id ? { ...tab, paneId: newId('pane') } : tab));
+  // With nothing left in the strip, the kept side is all there is to focus.
+  const focused = !strip.length || (activeId !== null && members.has(activeId));
+  const canvas = groupCanvas(strip, focused ? front : activeId, options);
+  const shown = activeId !== null && members.has(activeId)
+    ? activeId
+    : kept.pane.activeTabId && members.has(kept.pane.activeTabId) ? kept.pane.activeTabId : ids[0]!;
+  const pane = shown === kept.pane.activeTabId ? kept.pane : { ...kept.pane, activeTabId: shown };
+  const next: KeptSide = { ...kept, pane, ids, beside: focused ? canvas.activeId : null };
+  let slotIndex = 0;
+  return {
+    ...canvas,
+    kept: next,
+    root: keptFrame(next, canvas.root),
+    // Every tab keeps its place in the list, so no view moves within the page.
+    tabs: tabs.map((tab) => {
+      if (!members.has(tab.id)) return canvas.tabs[slotIndex++]!;
+      return tab.paneId === pane.id ? tab : { ...tab, paneId: pane.id };
+    }),
+    ...(focused ? { activeId: shown, activePaneId: pane.id } : {}),
+  };
+}
+
+/**
+ * The canvas after the tab list changed. Tabs that closed leave the kept side,
+ * which goes on with a neighbour, and `joining` are tabs that take a place on it.
+ */
+function canvasOf(
+  state: TabsState,
+  tabs: TerminalTab[],
+  activeId: string | null,
+  options: GroupOptions,
+  joining: readonly string[] = [],
+) {
+  const { kept } = state;
+  if (!kept) return { ...groupCanvas(tabs, activeId, options), kept: null };
+  const open = new Set(tabs.map((tab) => tab.id));
+  const ids = [...kept.ids.filter((id) => open.has(id)), ...joining];
+  const gone = new Set(state.tabs.filter((tab) => !open.has(tab.id)).map((tab) => tab.id));
+  let front = stripFront(state);
+  if (front && gone.has(front)) front = stripHeir(state, front, gone);
+  let pane = kept.pane;
+  const shown = pane.activeTabId;
+  if (shown && !ids.includes(shown)) {
+    const at = kept.ids.indexOf(shown);
+    const heir = kept.ids.slice(at + 1).find((id) => ids.includes(id))
+      ?? kept.ids.slice(0, at).reverse().find((id) => ids.includes(id));
+    if (heir) pane = { ...pane, activeTabId: heir };
+  }
+  // The focus returns to the strip's own tab once the kept side closes under it.
+  const left = !ids.length && state.activePaneId === kept.pane.id && front;
+  return stripCanvas({ ...kept, pane, ids }, tabs, left ? front : activeId, front, options);
+}
+
+/** A split the kept side was part of becomes an ordinary one once that side is given up. */
+function withoutFrame(root: PaneNode): PaneNode {
+  return root.type === 'split' && root.id === KEPT_SPLIT ? { ...root, id: newId('split') } : root;
+}
+
+/**
+ * The canvas always holds the kept side beside what the strip shows. Whatever
+ * a change worked out for the strip alone is framed here, in one place.
+ */
+function framed(state: TabsState, patch: Partial<TabsState>): Partial<TabsState> {
+  const groups = patch.groups === undefined ? state.groups : patch.groups;
+  if (!groups) return patch;
+  const kept = patch.kept === undefined ? state.kept : patch.kept;
+  const root = patch.root ?? state.root;
+  const inFrame = root.type === 'split' && root.id === KEPT_SPLIT;
+  if (!kept) return inFrame ? { ...patch, root: besideKept(root, state.kept) } : patch;
+  const first = kept.side === 'left';
+  if (inFrame && root.children[first ? 0 : 1] === kept.pane && root.ratio === (first ? kept.share : 1 - kept.share)) {
+    return patch;
+  }
+  return { ...patch, root: keptFrame(kept, besideKept(root, kept)) };
+}
+
 /** Whether a tab's pane can leave the screen: it is in view, and something else stays. */
 export function canHidePane(
   state: { groups: readonly TabGroup[] | null; stage: PaneNode | null },
@@ -525,14 +690,16 @@ export function canHidePane(
 
 /** Whether placing a tab beside a pane would change what is on screen. */
 export function canPlaceTabBeside(
-  state: { tabs: readonly TerminalTab[]; groups: readonly TabGroup[] | null },
+  state: { tabs: readonly TerminalTab[]; groups: readonly TabGroup[] | null; kept?: KeptSide | null },
   id: string,
   paneId: string,
 ): boolean {
   const tab = state.tabs.find((candidate) => candidate.id === id);
   if (!tab) return false;
   if (state.groups) {
-    return tab.paneId !== paneId && !!groupOf(state.groups, tab.paneId) && !!groupOf(state.groups, paneId);
+    // A tab of the kept side comes off it to stand beside a pane of the strip.
+    const own = tab.paneId === state.kept?.pane.id || !!groupOf(state.groups, tab.paneId);
+    return tab.paneId !== paneId && own && !!groupOf(state.groups, paneId);
   }
   // A pane's only tab would leave nothing behind to sit beside.
   return tab.paneId !== paneId || state.tabs.some((other) => other.paneId === paneId && other.id !== id);
@@ -584,26 +751,32 @@ export const useTabsStore = create<TabsState>()((commit, get) => {
   const set = (change: Partial<TabsState> | ((state: TabsState) => Partial<TabsState>)) =>
     commit((state) => {
       const patch = typeof change === 'function' ? change(state) : change;
-      if (!state.groups || patch === state || patch.groups !== undefined) return patch;
+      if (patch === state) return patch;
+      if (!state.groups || patch.groups !== undefined) return framed(state, patch);
       if (patch.tabs && (patch.tabs.length !== state.tabs.length ||
           patch.tabs.some((tab, i) => tab.id !== state.tabs[i]?.id ||
             (tab.profile !== state.tabs[i]?.profile && groupKey(tab) !== groupKey(state.tabs[i]!))))) {
         const activeId = patch.activeId === undefined ? state.activeId : patch.activeId;
-        const canvas = groupCanvas(patch.tabs, activeId, {
+        const canvas = canvasOf(state, patch.tabs, activeId, {
           previous: state.groups, layouts: state.layouts, zoomed: !!state.zoomedPaneId,
         });
         return { ...patch, ...canvas, unreadOutputIds: clearVisibleOutput(patch.unreadOutputIds ?? state.unreadOutputIds, canvas.tabs, canvas.root, canvas.zoomedPaneId) };
       }
-      return patch;
+      return framed(state, patch);
     });
   /** Put a stage on screen with one of its tabs in focus. `zoom` keeps one pane filling the canvas. */
   const showStage = (
     groups: TabGroup[], stage: PaneNode, id: string, zoom = false, previous: PaneNode | null = get().stage,
+    hold = false,
   ) => {
     const state = get();
     const tab = state.tabs.find((item) => item.id === id);
     if (!tab || !findPane(stage, id)) return;
-    const root = composeGroups(groups, stage);
+    // The kept side keeps the focus while the other side is only rearranged.
+    const aside = hold && state.kept?.pane.id === state.activePaneId;
+    const kept = state.kept && aside ? { ...state.kept, beside: id } : state.kept;
+    const shown = composeGroups(groups, stage);
+    const root = kept ? keptFrame(kept, shown) : shown;
     const zoomedPaneId = zoom && stage.type === 'split' ? tab.paneId : null;
     const selecting = state.layouts.some((layout) => layout === stage)
       || (stage.type === 'pane' && !previous && !layoutOf(state.layouts, id));
@@ -618,12 +791,42 @@ export const useTabsStore = create<TabsState>()((commit, get) => {
         groups = gatherTabs(groups, layout, layout === stage && previous && !findPane(previous, id) ? id : undefined);
       }
     }
-    set({ groups, layouts, stage, root, activeId: id, activePaneId: tab.paneId, zoomedPaneId,
+    set({ groups, layouts, stage, root, zoomedPaneId,
+      ...(aside ? { kept } : { activeId: id, activePaneId: tab.paneId }),
       unreadOutputIds: clearVisibleOutput(state.unreadOutputIds, state.tabs, root, zoomedPaneId) });
   };
   const changeStage = (change: (node: PaneNode) => PaneNode) => {
-    const { groups, stage, activeId } = get();
-    if (groups && stage && activeId) showStage(groups, change(stage), activeId);
+    const state = get();
+    const front = stripFront(state);
+    if (state.groups && state.stage && front) showStage(state.groups, change(state.stage), front, false, undefined, true);
+  };
+  /** Bring a tab of the kept side to its front, with the focus. */
+  const showKept = (id: string) => {
+    const state = get();
+    const { kept } = state;
+    if (!kept) return;
+    const pane = kept.pane.activeTabId === id ? kept.pane : { ...kept.pane, activeTabId: id };
+    const within = state.activePaneId === kept.pane.id;
+    if (within && pane === kept.pane && state.activeId === id) return;
+    const next = { ...kept, pane, beside: within ? kept.beside : state.activeId };
+    const root = keptFrame(next, besideKept(state.root, kept));
+    set({ kept: next, root, activeId: id, activePaneId: pane.id,
+      unreadOutputIds: clearVisibleOutput(state.unreadOutputIds, state.tabs, root, state.zoomedPaneId) });
+  };
+  /** A tab shown among the panes of the strip leaves the kept side first. */
+  const offKept = (id: string) => !isKeptTab(get(), id) || get().releaseKept([id]);
+  /** Move a tab of the kept side within its own row of tabs. */
+  const moveInKept = (tab: TerminalTab, targetId: string | undefined, edge: 'before' | 'after') => {
+    const { kept, tabs } = get();
+    if (!kept) return false;
+    const target = tabs.find((candidate) => candidate.id === targetId);
+    if (target && !!target.pinned !== !!tab.pinned) return false;
+    const ids = kept.ids.filter((id) => id !== tab.id);
+    const at = target ? ids.indexOf(target.id) + Number(edge === 'after') : ids.length;
+    ids.splice(at, 0, tab.id);
+    if (ids.every((id, index) => id === kept.ids[index])) return false;
+    set({ kept: { ...kept, ids } });
+    return true;
   };
   /** While the window tiles, lay its tabs out again once one opens or closes. */
   const retile = () => {
@@ -685,10 +888,92 @@ export const useTabsStore = create<TabsState>()((commit, get) => {
   toggleGroupHeaders: () => set((state) => ({ groupHeaders: !state.groupHeaders })),
   stage: null,
   layouts: [],
+  kept: null,
+  keepTab: (id, side, at) => {
+    const state = get();
+    const tab = state.tabs.find((candidate) => candidate.id === id);
+    if (!state.groups || !tab) return false;
+    const current = state.kept;
+    if (current && tab.paneId === current.pane.id) {
+      if (side && side !== current.side) state.setKeptSide(side);
+      if (at?.target) moveInKept(tab, at.target, at.edge ?? 'after');
+      get().activate(id);
+      return true;
+    }
+    const pane: PaneLeaf = current
+      ? { ...current.pane, activeTabId: id }
+      : { id: newId('pane'), type: 'pane', activeTabId: id };
+    const ids = [...(current?.ids ?? [])];
+    const target = at?.target ? ids.indexOf(at.target) : -1;
+    ids.splice(target < 0 ? ids.length : target + Number(at?.edge !== 'before'), 0, id);
+    const kept: KeptSide = {
+      pane, ids, side: side ?? current?.side ?? 'left', share: current?.share ?? 0.5, beside: null,
+    };
+    // What the strip showed stays. Where it showed this tab, a neighbour takes
+    // over, or the tab named as shown before this one opened over it.
+    const front = stripFront(state);
+    const before = at?.beside && at.beside !== id
+      && state.tabs.some((candidate) => candidate.id === at.beside && candidate.paneId !== pane.id)
+      ? at.beside : null;
+    const tabs = state.tabs.map((candidate) => (candidate.id === id ? { ...candidate, paneId: pane.id } : candidate));
+    const canvas = stripCanvas(kept, tabs, id, before ?? (front === id ? stripHeir(state, id) : front), {
+      previous: state.groups, layouts: state.layouts,
+    });
+    set({
+      ...canvas,
+      unreadOutputIds: clearVisibleOutput(state.unreadOutputIds, canvas.tabs, canvas.root, canvas.zoomedPaneId),
+    });
+    return true;
+  },
+  releaseKept: (ids, at) => {
+    const state = get();
+    const { kept } = state;
+    if (!state.groups || !kept) return false;
+    const leaving = kept.ids.filter((id) => !ids || ids.includes(id));
+    if (!leaving.length) return false;
+    const staying = kept.ids.filter((id) => !leaving.includes(id));
+    // The kept side goes on with a neighbour of the tab it showed.
+    let pane = kept.pane;
+    if (pane.activeTabId && !staying.includes(pane.activeTabId)) {
+      const index = kept.ids.indexOf(pane.activeTabId);
+      const heir = kept.ids.slice(index + 1).find((id) => staying.includes(id))
+        ?? kept.ids.slice(0, index).reverse().find((id) => staying.includes(id));
+      pane = { ...pane, activeTabId: heir ?? null };
+    }
+    const tabs = state.tabs.map((tab) => (leaving.includes(tab.id) ? { ...tab, paneId: newId('pane') } : tab));
+    // They return behind what the strip shows. A strip with nothing in it shows the first of them.
+    const front = stripFront(state) ?? leaving[0]!;
+    // The focus stays on the kept side while that side has a tab to show.
+    const within = state.activePaneId === kept.pane.id && staying.length > 0;
+    const canvas = stripCanvas(
+      { ...kept, pane, ids: staying }, tabs, within ? pane.activeTabId : front, front,
+      { previous: state.groups, layouts: state.layouts, zoomed: !!state.zoomedPaneId },
+    );
+    let { groups } = canvas;
+    const target = at && canvas.tabs.find((tab) => tab.id === at.target);
+    if (target && groups.some((group) => group.key === target.id)) {
+      // Dropped at a place in the strip: they stand there in the order they had.
+      for (const id of at.edge === 'after' ? [...leaving].reverse() : leaving) {
+        const tab = canvas.tabs.find((candidate) => candidate.id === id)!;
+        groups = reorderStrip(groups, canvas.tabs, state.groupHeaders, tab, target, at.edge);
+      }
+    }
+    set({
+      ...canvas,
+      groups,
+      unreadOutputIds: clearVisibleOutput(state.unreadOutputIds, canvas.tabs, canvas.root, canvas.zoomedPaneId),
+    });
+    return true;
+  },
+  setKeptSide: (side) => {
+    const { kept } = get();
+    if (kept && kept.side !== side) set({ kept: { ...kept, side } });
+  },
   showBeside: (id, direction, source, previousStage) => {
-    const { groups, layouts, activeId } = get();
+    if (!offKept(id)) return;
+    const { groups, layouts } = get();
     if (!groups) return;
-    const origin = groups.find((group) => group.key === (source ?? activeId));
+    const origin = groups.find((group) => group.key === (source ?? stripFront(get())));
     const target = groups.find((group) => group.key === id);
     if (!target || !origin || target === origin) return;
     const base = previousStage ?? layoutOf(layouts, origin.key) ?? slot(origin);
@@ -696,6 +981,7 @@ export const useTabsStore = create<TabsState>()((commit, get) => {
     showStage(groups, previewSplit(others, origin.key, direction, slot(target)), id, false, base);
   },
   showAtEdge: (id, direction, previousStage) => {
+    if (!offKept(id)) return;
     const { groups, stage } = get();
     const base = previousStage ?? stage;
     const target = groups?.find((group) => group.key === id);
@@ -704,6 +990,7 @@ export const useTabsStore = create<TabsState>()((commit, get) => {
     showStage(groups, others ? edgeSplit(others, direction, slot(target)) : slot(target), id, false, base);
   },
   showInPlace: (id, placeOf) => {
+    if (!offKept(id)) return;
     const state = get();
     const { groups, layouts } = state;
     const target = groups?.find((group) => group.key === id);
@@ -727,7 +1014,8 @@ export const useTabsStore = create<TabsState>()((commit, get) => {
     showStage(groups, updatePane(stage, placeOf, () => slot(target)), id, zoomed, stage);
   },
   showAlone: (ids) => {
-    const { groups, stage, activeId } = get();
+    const { groups, stage } = get();
+    const activeId = stripFront(get());
     if (!groups || !stage) return;
     const open = ids.filter((id) => groups.some((group) => group.key === id));
     if (!open.length) return;
@@ -742,7 +1030,8 @@ export const useTabsStore = create<TabsState>()((commit, get) => {
     if (group && layoutOf(state.layouts, id)) set({ layouts: editLayouts(state.layouts, slot(group)) });
   },
   hidePanes: (ids) => {
-    const { groups, stage, activeId } = get();
+    const { groups, stage } = get();
+    const activeId = stripFront(get());
     if (!groups || !stage || !activeId) return false;
     const leaving = new Set(ids.filter((id) => findPane(stage, id)));
     const staying = panesInOrder(stage).map((pane) => pane.id).filter((id) => !leaving.has(id));
@@ -757,14 +1046,16 @@ export const useTabsStore = create<TabsState>()((commit, get) => {
     const state = get();
     if (on === !!state.groups) return;
     if (on) {
-      set(groupCanvas(state.tabs, state.activeId, { initialRoot: state.root }));
+      set({ ...groupCanvas(state.tabs, state.activeId, { initialRoot: state.root }), kept: null });
     } else {
-      set(independentStrips(state));
+      // The side kept in view becomes a pane with a strip of its own.
+      set({ ...independentStrips({ ...state, root: withoutFrame(state.root) }), kept: null });
     }
   },
   layoutPanes: (mode) => {
-    const { groups, stage, activeId } = get();
-    if (groups && stage && activeId) showStage(groups, arrangePanes(stage, activeId, mode), activeId);
+    const { groups, stage } = get();
+    const front = stripFront(get());
+    if (groups && stage && front) showStage(groups, arrangePanes(stage, front, mode), front, false, undefined, true);
   },
   showTogether: (root) => {
     const { groups, activeId } = get();
@@ -786,7 +1077,8 @@ export const useTabsStore = create<TabsState>()((commit, get) => {
     showStage(groups, next, id, false, destination);
   },
   swapPanes: (first, second) => {
-    const { groups, stage, activeId } = get();
+    const { groups, stage } = get();
+    const activeId = stripFront(get());
     if (!groups || !stage || !activeId || first === second) return false;
     const one = groupOf(groups, first);
     const other = groupOf(groups, second);
@@ -815,7 +1107,15 @@ export const useTabsStore = create<TabsState>()((commit, get) => {
     );
     const tabs = state.tabs.filter((candidate) => candidate !== replaced);
     tabs.push(tab);
-    if (state.groups) {
+    if (state.groups && state.kept && replaced && isKeptTab(state, replaced.id)) {
+      // What a tab of the kept side asked for takes its place there.
+      const { kept } = state;
+      tab.paneId = kept.pane.id;
+      set(stripCanvas(
+        { ...kept, ids: kept.ids.map((item) => (item === replaced.id ? id : item)) }, tabs, id, stripFront(state),
+        { previous: state.groups, layouts: state.layouts },
+      ));
+    } else if (state.groups) {
       // The chooser may have been resized or dragged away from its original
       // neighbour. Fill its current slot, even when changing hosts or sessions.
       const inPlace = replaced && (!isEmptyTab(replaced) || !split);
@@ -824,7 +1124,7 @@ export const useTabsStore = create<TabsState>()((commit, get) => {
             group.focused === replaced.id ? { ...group, root: { ...group.root, activeTabId: id }, focused: id } : group,
           )
         : state.groups;
-      set(groupCanvas(tabs, id, {
+      set(canvasOf(state, tabs, id, {
         previous, layouts: state.layouts, split: inPlace ? undefined : split,
         // A pane added to a side is asked to be seen. Anything else leaves a pane that fills the window as it is.
         zoomed: (inPlace || !split) && !!state.zoomedPaneId,
@@ -848,7 +1148,7 @@ export const useTabsStore = create<TabsState>()((commit, get) => {
       newPane: { group: groupKey(from), source, direction },
       searchRequest: 0, editorPaths: [], loggingPaused: false, captureInput: false, reconnectRequest: 0,
     };
-    set(groupCanvas([...state.tabs, tab], id, {
+    set(canvasOf(state, [...state.tabs, tab], id, {
       previous: state.groups, layouts: state.layouts, split: { source, direction },
     }));
     return id;
@@ -960,7 +1260,7 @@ export const useTabsStore = create<TabsState>()((commit, get) => {
     set((state) => {
       const closing = state.tabs.find((tab) => tab.id === id);
       if (!closing) return state;
-      if (state.groups && state.activeId === id && state.stage?.type === 'pane') {
+      if (state.groups && state.activeId === id && state.stage?.type === 'pane' && !isKeptTab(state, id)) {
         // The only pane on screen: the next tab of the strip takes its place, as in a browser.
         const strip = tabsInStrip(state.groups, state.tabs, state.groupHeaders);
         const index = strip.findIndex((tab) => tab.id === id);
@@ -971,7 +1271,9 @@ export const useTabsStore = create<TabsState>()((commit, get) => {
           unreadOutputIds: clearOutput(state.unreadOutputIds, id),
         };
       }
-      const paneTabs = state.tabs.filter((tab) => tab.paneId === closing.paneId);
+      const paneTabs = isKeptTab(state, id)
+        ? tabsOfKept(state.kept, state.tabs)
+        : state.tabs.filter((tab) => tab.paneId === closing.paneId);
       const index = paneTabs.findIndex((tab) => tab.id === id);
       const replacement = paneTabs.filter((tab) => tab.id !== id)[Math.min(index, paneTabs.length - 2)]?.id ?? null;
       const tabs = state.tabs.filter((tab) => tab.id !== id);
@@ -1015,6 +1317,7 @@ export const useTabsStore = create<TabsState>()((commit, get) => {
   activate: (id) => {
     const state = get();
     if (state.groups) {
+      if (isKeptTab(state, id)) return showKept(id);
       const group = state.groups.find((item) => item.key === id);
       if (!group) return;
       const stage = layoutOf(state.layouts, id) ?? slot(group);
@@ -1038,7 +1341,9 @@ export const useTabsStore = create<TabsState>()((commit, get) => {
   focusPane: (paneId) => {
     const state = get();
     if (state.groups) {
-      const tab = state.tabs.find((item) => item.paneId === paneId);
+      // The pane of the kept side holds several tabs: the one it shows takes the focus.
+      const shown = paneId === state.kept?.pane.id ? state.kept.pane.activeTabId : undefined;
+      const tab = state.tabs.find((item) => (shown ? item.id === shown : item.paneId === paneId));
       if (tab && tab.id !== state.activeId) state.activate(tab.id);
       return;
     }
@@ -1057,7 +1362,10 @@ export const useTabsStore = create<TabsState>()((commit, get) => {
   cycle: (backwards) => {
     const state = get();
     if (state.groups) {
-      const ordered = tabsInOrder(state.root, state.tabs, state.groups, state.groupHeaders);
+      // Each side goes through its own tabs.
+      const ordered = state.kept?.pane.id === state.activePaneId
+        ? tabsOfKept(state.kept, state.tabs)
+        : tabsInStrip(state.groups, state.tabs, state.groupHeaders);
       const i = ordered.findIndex((tab) => tab.id === state.activeId);
       const next = ordered[(i + (backwards ? -1 : 1) + ordered.length) % ordered.length];
       if (next) state.activate(next.id);
@@ -1078,7 +1386,7 @@ export const useTabsStore = create<TabsState>()((commit, get) => {
   },
   activateTabIndex: (index) => {
     const state = get();
-    const target = tabsInOrder(state.root, state.tabs, state.groups, state.groupHeaders)[index];
+    const target = tabsInOrder(state.root, state.tabs, state.groups, state.groupHeaders, state.kept)[index];
     if (!target || target.id === state.activeId) return !!target;
     state.activate(target.id);
     return true;
@@ -1088,7 +1396,9 @@ export const useTabsStore = create<TabsState>()((commit, get) => {
     if (state.groups) {
       const active = state.tabs.find((tab) => tab.id === state.activeId);
       if (!active) return false;
-      const ordered = tabsInStrip(state.groups, state.tabs, state.groupHeaders);
+      const ordered = isKeptTab(state, active.id)
+        ? tabsOfKept(state.kept, state.tabs)
+        : tabsInStrip(state.groups, state.tabs, state.groupHeaders);
       const next = ordered[ordered.indexOf(active) + offset];
       return !!next && state.reorderTab(active.id, next.id, offset < 0 ? 'before' : 'after');
     }
@@ -1110,6 +1420,12 @@ export const useTabsStore = create<TabsState>()((commit, get) => {
     const target = state.tabs.find((candidate) => candidate.id === targetId);
     if (!tab || !target || tab.id === target.id) return false;
     if (state.groups) {
+      // Onto a tab of the other side, a tab changes sides and stands at that place.
+      const from = isKeptTab(state, id);
+      const onto = isKeptTab(state, targetId);
+      if (from && onto) return moveInKept(tab, targetId, edge);
+      if (from) return state.releaseKept([id], { target: targetId, edge });
+      if (onto) return state.keepTab(id, undefined, { target: targetId, edge });
       const groups = reorderStrip(state.groups, state.tabs, state.groupHeaders, tab, target, edge);
       if (groups === state.groups) return false;
       set({ groups });
@@ -1122,7 +1438,17 @@ export const useTabsStore = create<TabsState>()((commit, get) => {
     const state = get();
     const tab = state.tabs.find((candidate) => candidate.id === id);
     if (!tab || !findPane(state.root, paneId) || targetId === id) return false;
-    if (state.groups) return state.swapPanes(tab.paneId, paneId);
+    if (state.groups) {
+      const keptPaneId = state.kept?.pane.id;
+      if (paneId === keptPaneId) {
+        return tab.paneId === paneId ? moveInKept(tab, targetId, edge) : state.keepTab(id, undefined, { target: targetId, edge });
+      }
+      if (tab.paneId !== keptPaneId) return state.swapPanes(tab.paneId, paneId);
+      // Off the kept side, a tab takes the place of the pane it is moved to.
+      const there = findPane(state.root, paneId)?.activeTabId;
+      if (there) state.showInPlace(id, there);
+      return !!there;
+    }
     if (targetId && !state.tabs.some((candidate) => candidate.id === targetId && candidate.paneId === paneId)) {
       return false;
     }
@@ -1281,7 +1607,16 @@ export const useTabsStore = create<TabsState>()((commit, get) => {
   toggleZoom: (paneId) => {
     const state = get();
     const target = paneId ?? state.activePaneId;
-    if (state.root.type === 'pane' && !state.zoomedPaneId) return false;
+    // The kept side has its share of the window and stays in it, beside a pane that fills the rest.
+    if (target === state.kept?.pane.id) {
+      if (!state.zoomedPaneId) return false;
+      set({
+        zoomedPaneId: null,
+        unreadOutputIds: clearVisibleOutput(state.unreadOutputIds, state.tabs, state.root, null),
+      });
+      return true;
+    }
+    if (besideKept(state.root, state.kept).type === 'pane' && !state.zoomedPaneId) return false;
     const pane = findPane(state.root, target);
     if (!pane) return false;
     const zoomedPaneId = state.zoomedPaneId === target ? null : target;
@@ -1294,6 +1629,12 @@ export const useTabsStore = create<TabsState>()((commit, get) => {
     return true;
   },
   resizeSplit: (splitId, ratio) => {
+    const { kept } = get();
+    if (kept && splitId === KEPT_SPLIT) {
+      const share = keptShare(kept.side === 'left' ? ratio : 1 - ratio);
+      if (share !== kept.share) set({ kept: { ...kept, share } });
+      return;
+    }
     if (get().groups) return changeStage((node) => updateSplitRatio(node, splitId, ratio));
     set((state) => {
       const root = updateSplitRatio(state.root, splitId, ratio);
@@ -1322,9 +1663,10 @@ export const useTabsStore = create<TabsState>()((commit, get) => {
   arrangeTabs: (layout) => {
     const state = get();
     if (state.groups) {
+      const front = stripFront(state);
       if (layout !== 'tabs') state.layoutPanes(layout);
-      else if (state.stage?.type !== 'split' || !state.activeId) return false;
-      else showStage(state.groups, slot(state.groups.find((group) => group.key === state.activeId)!), state.activeId);
+      else if (state.stage?.type !== 'split' || !front) return false;
+      else showStage(state.groups, slot(state.groups.find((group) => group.key === front)!), front);
       return true;
     }
     const tiling = layout === 'tabs' ? null : layout;
@@ -1421,6 +1763,7 @@ export const useTabsStore = create<TabsState>()((commit, get) => {
         const pane = initialPane();
         return {
           ...(state.groups && { groups: [], stage: null, layouts: [] }),
+          kept: null,
           tabs: [],
           unreadOutputIds: new Set(),
           root: pane,
@@ -1473,11 +1816,30 @@ export const useTabsStore = create<TabsState>()((commit, get) => {
           };
         }),
       };
-      if (!state.groups && !layout.groupFocus) return patch;
-      const canvas = groupCanvas(patch.tabs, patch.activeId, {
-        initialRoot: patch.root, focus: layout.groupFocus,
-      });
-      return { ...patch, ...(state.groups ? canvas : independentStrips(canvas)) };
+      if (!state.groups && !layout.groupFocus) return { ...patch, kept: null };
+      const focus = layout.groupFocus;
+      const saved = layout.keptSide;
+      const pane = saved && findPane(patch.root, saved.paneId);
+      const mine = new Set(pane ? patch.tabs.filter((tab) => tab.paneId === pane.id).map((tab) => tab.id) : []);
+      const kept: KeptSide | null = saved && pane && mine.size ? {
+        pane,
+        // The order it was saved in, then any tab that order does not name.
+        ids: [...saved.tabIds.filter((id) => mine.has(id)), ...[...mine].filter((id) => !saved.tabIds.includes(id))],
+        side: saved.side,
+        share: keptShare(saved.share),
+        beside: null,
+      } : null;
+      // The list comes back in the order it was saved in, for both sides at once.
+      const byId = new Map(patch.tabs.map((tab) => [tab.id, tab]));
+      const listed = (focus ?? []).flatMap(({ tabId }) => byId.get(tabId) ?? []);
+      const tabs = kept && listed.length === patch.tabs.length && new Set(listed).size === listed.length
+        ? listed : patch.tabs;
+      const front = focus?.find((item) => item.visible && !mine.has(item.tabId))?.tabId ?? null;
+      const canvas = stripCanvas(kept, tabs, patch.activeId, front, { initialRoot: patch.root, focus });
+      return {
+        ...patch,
+        ...(state.groups ? canvas : { ...independentStrips({ ...canvas, root: withoutFrame(canvas.root) }), kept: null }),
+      };
     }),
   launchSet: (entries, layout) => {
     if (entries.length === 0) return [];
@@ -1524,6 +1886,7 @@ export const useTabsStore = create<TabsState>()((commit, get) => {
       activeId: activePane.activeTabId,
       zoomedPaneId: null,
       tiling: null,
+      kept: null,
       ...(get().groups ? groupCanvas(tabs, activePane.activeTabId, { initialRoot: root }) : {}),
     });
     return ids;
@@ -1667,8 +2030,16 @@ function buildSessionSetTree(
 }
 
 /** A tab opened without a pane of its own joins the focused pane, or comes last while tiling. */
-function newTabPane(state: Pick<TabsState, 'root' | 'activePaneId' | 'tiling'>): PaneLeaf {
+function newTabPane(state: TabsState): PaneLeaf {
   if (state.tiling) return panesInOrder(state.root).at(-1)!;
+  // The kept side takes a tab only when one is put there. What opens joins the strip.
+  const { kept } = state;
+  if (kept) {
+    const rest = besideKept(state.root, kept);
+    const front = stripFront(state);
+    const paneId = state.tabs.find((tab) => tab.id === front)?.paneId;
+    return (paneId ? findPane(rest, paneId) : undefined) ?? firstPane(rest);
+  }
   return findPane(state.root, state.activePaneId) ?? firstPane(state.root);
 }
 

@@ -1,6 +1,7 @@
 import { isKeptTarget, type SessionProfile, type WorkspaceLayoutV1 } from '@muxus/shared';
 import type { TerminalTab } from './tabs.js';
 import {
+  KEPT_SPLIT,
   edgeShare,
   findPane,
   firstPane,
@@ -29,6 +30,54 @@ export interface TabGroup {
 }
 
 export type GroupLayout = 'columns' | 'rows' | 'grid' | 'left' | 'right';
+
+/**
+ * A side of the window that stays in view while the one strip changes what the
+ * other side shows. Its tabs are out of the strip and out of every split: they
+ * share one pane, which shows them one at a time.
+ */
+export interface KeptSide {
+  /** The pane of this side, and the tab it shows. */
+  pane: PaneLeaf;
+  /** Its tabs, in the order of its own row of tabs. */
+  ids: string[];
+  side: 'left' | 'right';
+  /** Its share of the canvas's width. */
+  share: number;
+  /** The tab of the strip that was in focus before this side took the focus. */
+  beside: string | null;
+}
+
+export { KEPT_SPLIT };
+
+export function keptShare(share: number): number {
+  return Math.max(0.1, Math.min(0.9, share));
+}
+
+/** The whole canvas: the kept side beside what the strip shows. */
+export function keptFrame(kept: KeptSide, rest: PaneNode): SplitNode {
+  const first = kept.side === 'left';
+  return {
+    type: 'split',
+    id: KEPT_SPLIT,
+    direction: 'horizontal',
+    ratio: first ? kept.share : 1 - kept.share,
+    children: first ? [kept.pane, rest] : [rest, kept.pane],
+  };
+}
+
+/** What the strip shows: the canvas without the side kept in view. */
+export function besideKept(root: PaneNode, kept: KeptSide | null | undefined): PaneNode {
+  if (!kept || root.type !== 'split' || root.id !== KEPT_SPLIT) return root;
+  return root.children.find((child) => child.id !== kept.pane.id) ?? root;
+}
+
+/** The tabs of the kept side in the order it shows them, pinned ones first. */
+export function tabsOfKept(kept: KeptSide | null | undefined, tabs: readonly TerminalTab[]): TerminalTab[] {
+  if (!kept) return [];
+  const byId = new Map(tabs.map((tab) => [tab.id, tab]));
+  return kept.ids.flatMap((id) => byId.get(id) ?? []).sort(pinnedFirst);
+}
 
 /** A saved profile is its own destination even if its display name or address changes. */
 export function targetKey(profile: SessionProfile): string {
@@ -314,7 +363,7 @@ export function keepPanes(root: PaneNode, ids: ReadonlySet<string>, used = new S
     : { ...root, id, children: [first, second] };
 }
 
-interface GroupOptions {
+export interface GroupOptions {
   previous?: readonly TabGroup[];
   layouts?: readonly SplitNode[];
   initialRoot?: PaneNode;
@@ -526,9 +575,12 @@ export function workspaceRoot(
   fallback: PaneNode,
   stage?: PaneNode | null,
   layouts: readonly SplitNode[] = stage?.type === 'split' ? [stage] : [],
+  kept?: KeptSide | null,
 ): PaneNode {
   const tiled = new Set(layouts.flatMap((layout) => panesInOrder(layout).map((leaf) => leaf.id)));
   const roots: PaneNode[] = [
+    // The pane of the kept side holds all its tabs. A version that does not know it opens them as tabs.
+    ...(kept ? [kept.pane] : []),
     ...layouts.map((layout) => composeGroups(groups, layout)),
     ...groups.filter((item) => !tiled.has(item.key)).map((item) => item.root),
   ];

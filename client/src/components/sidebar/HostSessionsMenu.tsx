@@ -80,15 +80,16 @@ export function HostSessionsMenu({
   const activeId = useTabsStore((s) => s.activeId);
   const groups = useTabsStore((s) => s.groups);
   const headers = useTabsStore((s) => s.groupHeaders);
+  const kept = useTabsStore((s) => s.kept);
   const hostKey = menu ? managedHostKey(menu.host) : undefined;
   const sessions = useMemo(
-    () => (hostKey ? hostSessionTabs(root, tabs, hostKey, groups, headers) : []),
-    [root, tabs, hostKey, groups, headers],
+    () => (hostKey ? hostSessionTabs(root, tabs, hostKey, groups, headers, kept) : []),
+    [root, tabs, hostKey, groups, headers, kept],
   );
   // The numbers the tab strips show, which Alt+N also answers to.
   const tabNumbers = useMemo(
-    () => new Map(tabsInOrder(root, tabs, groups, headers).map((tab, index) => [tab.id, index + 1])),
-    [root, tabs, groups, headers],
+    () => new Map(tabsInOrder(root, tabs, groups, headers, kept).map((tab, index) => [tab.id, index + 1])),
+    [root, tabs, groups, headers, kept],
   );
 
   const jumpTo = (tab: SessionTab) => {

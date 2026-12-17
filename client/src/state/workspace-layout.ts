@@ -156,7 +156,9 @@ export type DropZone =
   /** On a side of one pane: the two share its room. */
   | { kind: 'side'; paneId: string; direction: PaneDirection; rect: LayoutRect }
   /** On the pane itself: in its place. */
-  | { kind: 'center'; paneId: string; rect: LayoutRect };
+  | { kind: 'center'; paneId: string; rect: LayoutRect }
+  /** On the side of the window that is kept in view, or that would be. */
+  | { kind: 'kept'; side: 'left' | 'right'; rect: LayoutRect };
 
 /** How many panes stand side by side along a side of the canvas: columns for left and right, rows for up and down. */
 function tracks(root: PaneNode, axis: SplitNode['direction']): number {
@@ -247,13 +249,33 @@ export function countPanes(root: PaneNode): number {
 }
 
 /**
+ * The split between a side of the window that is kept in view and the rest of
+ * the canvas. It is no part of a layout: a pane that fills the canvas fills
+ * the rest only, and the kept side stays beside it.
+ */
+export const KEPT_SPLIT = 'kept-side';
+
+/** Whether a pane stays in view beside a zoomed one: only across the split that keeps a side in view. */
+export function staysBesideZoom(root: PaneNode, paneId: string, zoomedPaneId: string): boolean {
+  if (root.type !== 'split' || root.id !== KEPT_SPLIT) return false;
+  const own = root.children.find((child) => findPane(child, paneId));
+  return !!own && !findPane(own, zoomedPaneId);
+}
+
+/** The panes anyone can see: all of them, or a zoomed pane with what stays beside it. */
+export function panesInView(root: PaneNode, zoomedPaneId?: string | null): PaneLeaf[] {
+  const zoomed = zoomedPaneId ? findPane(root, zoomedPaneId) : undefined;
+  if (!zoomed) return panesInOrder(root);
+  return panesInOrder(root).filter((pane) => pane === zoomed || staysBesideZoom(root, pane.id, zoomed.id));
+}
+
+/**
  * The tab on screen in each pane, in reading order. A zoomed pane covers the
- * whole canvas, so while one is zoomed it is the only pane anyone can see —
- * anything that acts on "what is visible" must not reach the panes behind it.
+ * panes it shares the canvas with, so while one is zoomed anything that acts
+ * on "what is visible" must not reach the panes behind it.
  */
 export function visibleTabIds(root: PaneNode, zoomedPaneId?: string | null): string[] {
-  const zoomed = zoomedPaneId ? findPane(root, zoomedPaneId) : undefined;
-  return (zoomed ? [zoomed] : panesInOrder(root))
+  return panesInView(root, zoomedPaneId)
     .map((pane) => pane.activeTabId)
     .filter((tabId): tabId is string => !!tabId);
 }
