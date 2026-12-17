@@ -213,10 +213,13 @@ describe('docker and podman', () => {
     const containers = parsePodmanPs(
       JSON.stringify([
         { Id: 'a'.repeat(16), Names: ['leaf1'], Image: 'srl', State: 'running', Status: 'Up', Labels: { containerlab: 'st', 'clab-node-name': 'leaf1', 'clab-node-kind': 'nokia_srlinux' } },
-        { Id: 'b'.repeat(16), Names: ['leaf1-netns'], Image: 'srl', State: 'running', Status: 'Up', Labels: { containerlab: 'st', 'clab-node-name': 'leaf1-netns', 'clab-internal-node': 'true' } },
+        {
+          Id: 'b'.repeat(16), Names: ['leaf1-netns'], Image: 'srl', State: 'running', Status: 'Up',
+          Labels: { containerlab: 'st', 'clab-node-name': 'leaf1-netns', 'clab-internal-node': 'true', 'clab-root-node-longname': 'leaf1' },
+        },
       ]),
     );
-    expect(containers[1]!.containerlab).toMatchObject({ lab: 'st', internal: true });
+    expect(containers[1]!.containerlab).toMatchObject({ lab: 'st', internal: true, rootContainer: 'leaf1' });
     expect(containerlabLabs('podman', containers)).toMatchObject([{ name: 'st', helpers: 1, nodes: [{ name: 'leaf1' }] }]);
   });
 
@@ -486,7 +489,41 @@ describe('discoverEnvironments', () => {
     expect(calls.at(-1)?.at(-1)).toBe('clab-x-n1');
   });
 
-  it('leaves a lab’s helper containers out of the lab and out of the address lookup', async () => {
+  it('uses the namespace holder’s addresses for its node and keeps the node as the session target', async () => {
+    const calls: string[][] = [];
+    const node = { id: 'a', name: 'clab-vlan-srl1', state: 'running', clab: 'vlan', clabNode: 'srl1', clabKind: 'nokia_srlinux' };
+    const holder = { ...node, id: 'b', name: 'holder', clabNode: 'srl1-netns', clabInternal: 'true', clabRoot: node.name };
+    const client = { id: 'c', name: 'clab-vlan-client1', state: 'running', clab: 'vlan', clabNode: 'client1', clabKind: 'linux' };
+    const { environments } = await discoverEnvironments(
+      fakeRunner(
+        {
+          'docker-ps': ran([holder, node, client].map((row) => JSON.stringify(row)).join('\n')),
+          'docker-inspect': ran(
+            [
+              JSON.stringify({ name: '/holder', nets: { clab: { IPAddress: '172.20.20.4', GlobalIPv6Address: '3fff:172:20:20::4' } } }),
+              JSON.stringify({ name: '/clab-vlan-client1', nets: { clab: { IPAddress: '172.20.20.2' } } }),
+            ].join('\n'),
+          ),
+        },
+        calls,
+      ),
+    );
+    expect(calls.at(-1)?.slice(4)).toEqual([client.name, holder.name]);
+    expect(environments.find((environment) => environment.kind === 'containerlab')).toMatchObject({
+      labs: [
+        {
+          name: 'vlan',
+          helpers: 1,
+          nodes: [
+            { name: 'client1', ipv4: '172.20.20.2' },
+            { name: 'srl1', container: node.name, ipv4: '172.20.20.4', ipv6: '3fff:172:20:20::4' },
+          ],
+        },
+      ],
+    });
+  });
+
+  it('leaves helpers without a root label out of the lab and out of the address lookup', async () => {
     const calls: string[][] = [];
     const { environments } = await discoverEnvironments(
       fakeRunner(

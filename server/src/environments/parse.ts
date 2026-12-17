@@ -60,7 +60,8 @@ export const DOCKER_PS_FORMAT =
   '"project":{{json (.Label "com.docker.compose.project")}},' +
   '"clab":{{json (.Label "containerlab")}},"clabNode":{{json (.Label "clab-node-name")}},' +
   '"clabKind":{{json (.Label "clab-node-kind")}},"clabTopo":{{json (.Label "clab-topo-file")}},' +
-  '"clabOwner":{{json (.Label "clab-owner")}},"clabInternal":{{json (.Label "clab-internal-node")}}}';
+  '"clabOwner":{{json (.Label "clab-owner")}},"clabInternal":{{json (.Label "clab-internal-node")}},' +
+  '"clabRoot":{{json (.Label "clab-root-node-longname")}}}';
 
 /**
  * Docker's port column: "0.0.0.0:8080->80/tcp, :::8080->80/tcp, 443/tcp".
@@ -101,6 +102,7 @@ function clabLabels(fields: {
   topo?: string;
   owner?: string;
   internal?: string;
+  root?: string;
 }): ContainerlabLabels | undefined {
   if (!fields.lab) return undefined;
   // Containerlab's own helpers (a node's namespace holder, sshx, gotty …)
@@ -114,6 +116,7 @@ function clabLabels(fields: {
     ...(fields.topo ? { topologyFile: fields.topo } : {}),
     ...(fields.owner ? { owner: fields.owner } : {}),
     ...(internal ? { internal } : {}),
+    ...(internal && fields.root ? { rootContainer: fields.root } : {}),
   };
 }
 
@@ -151,6 +154,7 @@ export function parseDockerPs(output: string): ContainerInfo[] {
       topo: text(row.clabTopo),
       owner: text(row.clabOwner),
       internal: text(row.clabInternal),
+      root: text(row.clabRoot),
     });
     containers.push({
       id: id.slice(0, 12),
@@ -201,6 +205,7 @@ export function parsePodmanPs(output: string): ContainerInfo[] {
       topo: text(labels['clab-topo-file']),
       owner: text(labels['clab-owner']),
       internal: text(labels['clab-internal-node']),
+      root: text(labels['clab-root-node-longname']),
     });
     const project = text(labels['com.docker.compose.project']) ?? text(labels['io.podman.compose.project']);
     containers.push({
@@ -221,8 +226,11 @@ export function parsePodmanPs(output: string): ContainerInfo[] {
 export const INSPECT_NETWORKS_FORMAT =
   '{"name":{{json .Name}},"mode":{{json .HostConfig.NetworkMode}},"nets":{{json .NetworkSettings.Networks}}}';
 
-/** Management addresses by container name, from the container's own network. */
-export function parseInspectAddresses(output: string): Map<string, { ipv4?: string; ipv6?: string }> {
+/** Management addresses by node container name, even when a helper owns the network. */
+export function parseInspectAddresses(
+  output: string,
+  nodeByContainer?: ReadonlyMap<string, string>,
+): Map<string, { ipv4?: string; ipv6?: string }> {
   const addresses = new Map<string, { ipv4?: string; ipv6?: string }>();
   for (const value of jsonLines(output)) {
     const row = record(value);
@@ -234,7 +242,7 @@ export function parseInspectAddresses(output: string): Map<string, { ipv4?: stri
     if (!network) continue;
     const ipv4 = text(network.IPAddress);
     const ipv6 = text(network.GlobalIPv6Address);
-    addresses.set(name, { ...(ipv4 ? { ipv4 } : {}), ...(ipv6 ? { ipv6 } : {}) });
+    addresses.set(nodeByContainer?.get(name) ?? name, { ...(ipv4 ? { ipv4 } : {}), ...(ipv6 ? { ipv6 } : {}) });
   }
   return addresses;
 }

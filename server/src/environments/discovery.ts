@@ -96,6 +96,24 @@ function problem(
   return message ? { provider, message } : undefined;
 }
 
+/** Inspect one container per node. A namespace holder owns its node's management addresses. */
+function labInspectTargets(containers: readonly ContainerInfo[]): Map<string, string> {
+  const holders = new Map<string, ContainerInfo>();
+  for (const container of containers) {
+    const root = container.containerlab?.rootContainer;
+    if (root) holders.set(root, container);
+  }
+  const targets = new Map<string, string>();
+  for (const { name, containerlab } of containers) {
+    if (!containerlab || containerlab.internal) continue;
+    const holder = holders.get(name);
+    const target = holder?.containerlab?.lab === containerlab.lab ? holder.name : name;
+    targets.set(target, name);
+    if (targets.size === MAX_INSPECTED) break;
+  }
+  return targets;
+}
+
 /** Everything a host runs that Muxus can enter: one batch, plus one for lab addresses. */
 export async function discoverEnvironments(run: ProbeRunner, readRex?: RexReader): Promise<DiscoveryResult> {
   const results = await run(DISCOVERY_PROBES);
@@ -132,38 +150,22 @@ export async function discoverEnvironments(run: ProbeRunner, readRex?: RexReader
   } else add(problem('podman', results.get('podman-ps')));
 
   // Containerlab labels its nodes; their management addresses need one inspect.
-  const isNode = (container: ContainerInfo) => !!container.containerlab && !container.containerlab.internal;
-  const labRuntimes = runtimes.filter(({ containers }) => containers.some(isNode));
+  const labRuntimes = runtimes
+    .map((entry) => ({ ...entry, targets: labInspectTargets(entry.containers) }))
+    .filter(({ targets }) => targets.size > 0);
   if (labRuntimes.length > 0) {
     const inspected = await run(
-      labRuntimes.map(({ runtime, containers }) => ({
+      labRuntimes.map(({ runtime, targets }) => ({
         id: `${runtime}-inspect`,
-        argv: [
-          runtime,
-          'inspect',
-          '--format',
-          INSPECT_NETWORKS_FORMAT,
-          ...containers
-            .filter(isNode)
-            .slice(0, MAX_INSPECTED)
-            .map((c) => c.name),
-        ],
+        argv: [runtime, 'inspect', '--format', INSPECT_NETWORKS_FORMAT, ...targets.keys()],
       })),
     );
-    const labs = labRuntimes.flatMap(({ runtime, containers }) =>
-      containerlabLabs(
-        runtime,
-        containers,
-        parseInspectAddresses(
-          // inspect fails as a whole when one container vanished meanwhile;
-          // whatever it printed for the rest still counts.
-          (() => {
-            const result = inspected.get(`${runtime}-inspect`);
-            return result?.status === 'ran' ? result.stdout : '';
-          })(),
-        ),
-      ),
-    );
+    const labs = labRuntimes.flatMap(({ runtime, containers, targets }) => {
+      // If one container vanished, inspect still prints the others before failing.
+      const result = inspected.get(`${runtime}-inspect`);
+      const addresses = parseInspectAddresses(result?.status === 'ran' ? result.stdout : '', targets);
+      return containerlabLabs(runtime, containers, addresses);
+    });
     if (labs.length > 0) environments.push({ kind: 'containerlab', labs });
   }
 
