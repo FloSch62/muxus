@@ -26,13 +26,13 @@ stdenv.mkDerivation (finalAttrs: let
   hasEngine = lib.versionAtLeast finalAttrs.version "0.16";
 in {
   pname = "muxus";
-  version = "0.17.1";
+  version = "0.17.2";
 
   src = fetchFromGitHub {
     owner = "FloSch62";
     repo = "muxus";
     tag = "v${finalAttrs.version}";
-    hash = "sha256-xGkCtFdgoZZGXoJWrvHQS2yvmIDeN+zc+sqBYSdkg9Y=";
+    hash = "sha256-zUSa3FbE1RgJg/T/Hhkkc9CUBnLVDgZbmAubN/xfEhc=";
   };
 
   # Everything the desktop app needs; leaves out the test workspace.
@@ -70,7 +70,7 @@ in {
       ;
     inherit pnpm;
     fetcherVersion = 5;
-    hash = "sha256-XTv1Gnf7jIDei4XiV3tnDnM3y32Bi+ZUsgY82ByhoiA=";
+    hash = "sha256-da+L9C+S5oXnaGN8nDbB9hnLpQWufCPBkfL03qbqqKo=";
   };
 
   nativeBuildInputs = [
