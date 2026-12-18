@@ -110,6 +110,24 @@ describe('transferable terminal sockets', () => {
     expect(onClose).toHaveBeenCalledOnce();
   });
 
+  it('tells a window that returns the folder its terminal was last said to be in', () => {
+    const source = new TestSocket();
+    const destination = new TestSocket();
+    const terminal = new TransferableTerminalSocket('terminal-1', source as never);
+    terminal.send(JSON.stringify({ op: 'ready', connId: 'connection-1' }));
+    terminal.send(JSON.stringify({ op: 'terminal-cwd', cwd: '/home/alice' }));
+    terminal.send(JSON.stringify({ op: 'terminal-cwd', cwd: '/srv/app' }));
+
+    expect(terminal.attach(destination as never, 80, 24)).toBe(true);
+
+    const sent = destination.send.mock.calls.map(([frame]) => String(frame));
+    // After `ready`, which is when a window starts over, and only the newest.
+    expect(sent).toEqual([
+      JSON.stringify({ op: 'ready', connId: 'connection-1' }),
+      JSON.stringify({ op: 'terminal-cwd', cwd: '/srv/app' }),
+    ]);
+  });
+
   it('ends a detached session after its reattachment grace expires', () => {
     vi.useFakeTimers();
     const source = new TestSocket();

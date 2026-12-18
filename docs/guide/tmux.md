@@ -195,8 +195,10 @@ Muxus is one more client of the session, and the others keep working:
 
 - The shell runs inside tmux, not in a session Muxus started. The host's remote command,
   startup command and login sequence do not apply, and neither does Muxus's shell
-  integration: command marks and the current directory only show when the shell in the
-  pane reports them itself.
+  integration: command marks only show when the shell in the pane reports them itself.
+- The current directory comes from tmux, which knows the folder of the program in each
+  pane. The [file browser](files.md) and [source control](source-control.md) follow it
+  in any shell, up to a second after the shell changed directory.
 - tmux's prefix key, its key bindings and its status line belong to its own clients. In
   a tab every key goes to the program, and scrolling back, selecting and searching are
   Muxus's.

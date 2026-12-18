@@ -199,6 +199,36 @@ describe('a user’s tmux', () => {
     type(terminal, 'cd');
   });
 
+  it('tells a tab the folder its pane is in, with no shell reporting one', async () => {
+    const { tmux, host } = await login('alice');
+    const made = await tmux.act(host, { kind: 'tmux', action: 'new-session', name: 'folders' });
+    const ended = () => tmux.act(host, { kind: 'tmux', action: 'end-session', session: made.made!.session });
+    try {
+      const terminal = await attachTo(tmux, host, { sessionId: made.made!.session, blockId: made.made!.block });
+      const output = watch(terminal);
+      const folder = () => output.notices.filter((notice) => notice.type === 'folder').at(-1);
+      const inFolder = (path: string) =>
+        vi.waitFor(() => expect(folder()).toEqual({ type: 'folder', path }), { timeout: 15_000, interval: 50 });
+      // Where the pane is as the tab attaches.
+      await inFolder('/home/alice');
+      // A name that holds what tmux divides its own words by arrives whole.
+      type(terminal, 'mkdir -p "/tmp/a : b|c" && cd "/tmp/a : b|c"');
+      await inFolder('/tmp/a : b|c');
+      // The folder of the program in front, which is where its files are.
+      type(terminal, '(cd /usr/share && sleep 300)');
+      await inFolder('/usr/share');
+      terminal.write(Buffer.from('\x03'));
+      await inFolder('/tmp/a : b|c');
+      type(terminal, 'cd');
+      await inFolder('/home/alice');
+      // The shell said nothing of it: what the tab was told came from tmux.
+      for (const report of ['\x1b]7;', '\x1b]133;', '\x1b]633;']) expect(output.text()).not.toContain(report);
+    } finally {
+      await ended();
+    }
+    expect((await environment(tmux, host)).sessions.map((session) => session.label)).toEqual(['work']);
+  });
+
   it('shows two windows of a session through one client, each at its own size', async () => {
     const { tmux, host } = await login('alice');
     const session = await sessionNamed(tmux, host, 'work');

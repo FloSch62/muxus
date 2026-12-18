@@ -870,6 +870,57 @@ describe('tabs attached to a host’s tmux', () => {
     expect(terminal.sessionName).toBe('deploys');
   });
 
+  it('tells a tab the folder its pane is in, and follows the pane from one to the next', async () => {
+    const { tmux, attach } = setup();
+    const session = tmux.addSession('work', [[{ cwd: '/home/alice' }, { cwd: '/var/log' }]]);
+    const [first, second] = session.windows[0]!.panes;
+    const terminal = await attach({ sessionId: id(session.id), blockId: id(first!.id) });
+    const tab = watch(terminal);
+    const folders = () => tab.notices.filter((notice) => notice.type === 'folder');
+    // Where the pane is when the tab attaches: no shell has to report it.
+    await vi.waitFor(() => expect(folders()).toEqual([{ type: 'folder', path: '/home/alice' }]));
+    expect(tmux.lines).toContain("refresh-client -B 'muxus-folder:%*:#{pane_current_path}'");
+
+    // tmux tells every pane's folder at its first look: nothing new to this tab.
+    tmux.look();
+    // A name may hold what tmux divides its own words by.
+    first!.cwd = '/srv/app : a|b';
+    second!.cwd = '/etc';
+    tmux.look();
+    await vi.waitFor(() => expect(folders().at(-1)).toEqual({ type: 'folder', path: '/srv/app : a|b' }));
+    expect(folders()).toHaveLength(2);
+
+    // tmux cannot always tell, as with a program of another user: the folder it last named stands.
+    first!.cwd = '';
+    tmux.look();
+    first!.cwd = '/srv/app : a|b';
+    tmux.look();
+    first!.cwd = '/tmp';
+    tmux.look();
+    await vi.waitFor(() => expect(folders().at(-1)).toEqual({ type: 'folder', path: '/tmp' }));
+    expect(folders()).toHaveLength(3);
+  });
+
+  it('keeps the newest folder for a tab that listens later, and each tab of a pane hears its own', async () => {
+    const { tmux, attach } = setup();
+    const session = tmux.addSession('work', [[{ cwd: '/home/alice' }]]);
+    const pane = session.windows[0]!.panes[0]!;
+    const target = { sessionId: id(session.id), blockId: id(pane.id) };
+    const early = await attach(target);
+    await vi.waitFor(() => expect(tmux.lines.some((line) => line.includes('muxus-folder'))).toBe(true));
+    pane.cwd = '/srv/app';
+    tmux.look();
+    pane.cwd = '/srv/app/src';
+    tmux.look();
+    // Read by the link before anything listens to the tab.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const late = await attach(target);
+    const heard = (terminal: TmuxTerminal) => watch(terminal).notices.filter((notice) => notice.type === 'folder');
+    expect(heard(early)).toEqual([{ type: 'folder', path: '/srv/app/src' }]);
+    const second = heard(late);
+    await vi.waitFor(() => expect(second).toEqual([{ type: 'folder', path: '/srv/app/src' }]));
+  });
+
   it('starts the session a tab asks for, once however often the tab asks', async () => {
     const { tmux, attach } = setup();
     const first = await attach({ startKey: 'tab-1', sessionName: 'deploys' });

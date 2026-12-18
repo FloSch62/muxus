@@ -94,6 +94,10 @@ export class FakeTmuxClient {
   private number = 0;
   /** The client detached or its stream was ended. */
   gone = false;
+  /** What the client asked to be told of in every pane, by the name it gave it: the format. */
+  readonly watched = new Map<string, string>();
+  /** What it was last told, by name and pane. */
+  readonly told = new Map<string, string>();
 
   constructor(
     private readonly tmux: FakeTmux,
@@ -327,6 +331,28 @@ export class FakeTmux {
     }
   }
 
+  /**
+   * Tell the clients what changed of what they watch in their session's
+   * panes. tmux looks once a second; here a test says when.
+   */
+  look(): void {
+    for (const client of this.clients) {
+      const session = client.session;
+      if (!session) continue;
+      for (const [name, format] of client.watched) {
+        for (const [index, window] of session.windows.entries()) {
+          for (const pane of window.panes) {
+            const value = this.format(format, this.row(session, window, pane));
+            const key = `${name} ${pane.id}`;
+            if (client.told.get(key) === value) continue;
+            client.told.set(key, value);
+            client.notify(`%subscription-changed ${name} ${session.id} ${window.id} ${index} ${pane.id} : ${value}`);
+          }
+        }
+      }
+    }
+  }
+
   /** A pane's program ended and tmux closed the pane. */
   closePane(own: string): void {
     const found = this.find(own);
@@ -389,6 +415,12 @@ export class FakeTmux {
         return [];
       }
       case 'refresh-client': {
+        // `name:%*:format`: every pane of the session, and a format that may hold a colon.
+        const watch = /^([^:]+):%\*:(.*)$/.exec(this.option(words, '-B') ?? '');
+        if (watch) {
+          client?.watched.set(watch[1]!, watch[2]!);
+          return [];
+        }
         const size = this.option(words, '-C');
         const sized = /^(?:(@\d+):)?(\d+)x(\d+)$/.exec(size ?? '');
         if (!sized || !this.follows) return [];
