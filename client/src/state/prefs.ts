@@ -88,6 +88,7 @@ export function isSourceControlHostList(value: unknown): value is SourceControlH
 export type ThemeMode = 'light' | 'dark' | 'os';
 export type EffectiveThemeMode = Exclude<ThemeMode, 'os'>;
 export type RightClickAction = 'copy-paste' | 'paste' | 'menu';
+export type MiddleClickAction = 'paste' | 'none';
 export type TerminalFileLinkActivation = 'direct' | 'alt' | 'ctrl' | 'meta';
 export type TabNumberVisibility = 'shortcut' | 'always';
 /**
@@ -286,6 +287,8 @@ export interface PrefsState extends ThemePreferences {
   allowOsc52ClipboardWrite: boolean;
   /** Right-click: copy selection / paste (terminal convention), always paste, or context menu. */
   rightClickAction: RightClickAction;
+  /** Middle-click: paste, or leave the click alone. */
+  middleClickAction: MiddleClickAction;
   /** Mouse gesture that opens a detected terminal file path or web URL. */
   terminalFileLinkActivation: TerminalFileLinkActivation;
   /** Preview multiline pastes before they can run several shell commands. */
@@ -887,6 +890,7 @@ export const usePrefsStore = create<PrefsState>()(
       copyOnSelect: false,
       allowOsc52ClipboardWrite: true,
       rightClickAction: 'copy-paste',
+      middleClickAction: 'paste',
       terminalFileLinkActivation: 'alt',
       pasteWarnMultiline: true,
       pasteWarnLookalikes: true,

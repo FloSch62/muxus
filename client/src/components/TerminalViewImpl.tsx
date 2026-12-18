@@ -64,7 +64,7 @@ import {
 import { openCompare, terminalCompareText } from '../compare-sources.js';
 import { loadCompareDialog, loadMonacoTextEditor, loadRemoteEditorWorkspace } from '../lazy-features.js';
 import { useChordLabel } from '../keymap/hints.js';
-import { IS_MAC } from '../platform.js';
+import { IS_LINUX, IS_MAC } from '../platform.js';
 import { requestCloseTabs } from '../session-actions.js';
 import { openRexLink } from '../rex-open.js';
 import type { EditorPosition } from '../editor-tabs.js';
@@ -141,6 +141,7 @@ import { terminalSelectionText } from '../terminal/selection-text.js';
 import { bufferText } from '../terminal/buffer-text.js';
 import { normalizeTerminalKeyboardInput } from '../terminal/keyboard-input.js';
 import { heldOptionIsMeta, watchOptionKeys } from '../terminal/mac-option-key.js';
+import { terminalMiddleClick, type TerminalMiddleClick } from '../terminal/middle-click.js';
 import {
   rightClickOwnedByProgram,
   rightClickTakenFromProgram,
@@ -349,6 +350,8 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
   const rightClickSelectsWordDefaultRef = useRef(false);
   /** The right click being handled was kept from the program to paste a picture. */
   const rightClickTakenRef = useRef(false);
+  /** True from a middle button's release until the paste Linux makes of it has arrived. */
+  const selectionPasteRef = useRef(false);
   const lastSearchRequestRef = useRef(tab.searchRequest);
   /** Per-tab zoom offset added to the preference font size. */
   const zoomRef = useRef(0);
@@ -684,8 +687,9 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
   // Right-click behavior is a preference: the terminal-emulator convention
   // (copy the selection when there is one, otherwise paste), always paste,
   // or a context menu. Paste goes through term.paste() so bracketed-paste
-  // mode reaches the remote shell intact.
-  const programOwnsRightClick = (term: Terminal, e: React.MouseEvent) =>
+  // mode reaches the remote shell intact. A program that reads the mouse owns
+  // the right and the middle button alike.
+  const programOwnsClick = (term: Terminal, e: React.MouseEvent) =>
     rightClickOwnedByProgram({
       mouseTrackingMode: term.modes.mouseTrackingMode,
       shiftKey: e.shiftKey,
@@ -701,7 +705,7 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
       rightClickSelectsWordDefaultRef.current,
       usePrefsStore.getState().rightClickAction,
       term.hasSelection(),
-      programOwnsRightClick(term, e),
+      programOwnsClick(term, e),
     );
   };
 
@@ -712,7 +716,7 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
     const term = termRef.current;
     if (!term) return;
     const taken = rightClickTakenFromProgram({
-      programOwnsClick: programOwnsRightClick(term, e),
+      programOwnsClick: programOwnsClick(term, e),
       intent: terminalRightClickIntent(
         usePrefsStore.getState().rightClickAction,
         terminalSelectionText(term),
@@ -740,7 +744,7 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
     if (!term) return;
     const taken = rightClickTakenRef.current;
     rightClickTakenRef.current = false;
-    if (!taken && programOwnsRightClick(term, e)) return;
+    if (!taken && programOwnsClick(term, e)) return;
     const intent = terminalRightClickIntent(
       usePrefsStore.getState().rightClickAction,
       terminalSelectionText(term),
@@ -756,6 +760,19 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
       return;
     }
     pasteFromClipboard();
+  };
+
+  // A middle click pastes unless the preference turns it off. Linux pastes the
+  // text that was last selected by itself, and that arrives as a paste event
+  // like any other, so only macOS and Windows are pasted for here.
+  const middleClick = (e: React.MouseEvent): TerminalMiddleClick | undefined => {
+    const term = termRef.current;
+    if (e.button !== 1 || !term) return undefined;
+    return terminalMiddleClick({
+      action: usePrefsStore.getState().middleClickAction,
+      programOwnsClick: programOwnsClick(term, e),
+      pastesSelectionItself: IS_LINUX,
+    });
   };
 
   useEffect(() => {
@@ -1134,7 +1151,9 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
       const text = event.clipboardData?.getData('text/plain');
       if (text) {
         pasteFromClipboard(() => Promise.resolve({ kind: 'text', text }));
-      } else {
+      } else if (!selectionPasteRef.current) {
+        // A paste without text may be a copied picture, which is read from the
+        // clipboard. A middle click with nothing selected is no such paste.
         pasteFromClipboard();
       }
     };
@@ -2241,6 +2260,21 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
         onPointerMove={noteClipboardBeforeRightClick}
         onContextMenuCapture={prepareRightClick}
         onContextMenu={onContextMenu}
+        onMouseUpCapture={(event) => {
+          const outcome = middleClick(event);
+          // Linux pastes its selection as the button comes up, unless the release was handled.
+          if (outcome === 'nothing') event.preventDefault();
+          if (outcome !== 'selection') return;
+          // The paste event follows in this same turn of the event loop, so the
+          // mark comes down right after it.
+          selectionPasteRef.current = true;
+          window.setTimeout(() => {
+            selectionPasteRef.current = false;
+          }, 0);
+        }}
+        onAuxClick={(event) => {
+          if (middleClick(event) === 'paste') pasteFromClipboard();
+        }}
         sx={{
           height: '100%',
           bgcolor: terminalTheme.background,

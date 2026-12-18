@@ -36,19 +36,23 @@ You can also find them in the [quick launcher](quick-launcher.md).
 Use **Compare with…** in the context menu to compare a selection or the whole
 buffer with [another terminal, a file or a recording](session-history.md#comparing).
 
+A middle-click pastes. On macOS and Windows it pastes the clipboard. On Linux it
+pastes the text you selected last, in Muxus or in another program.
+
 [Settings → Input & clipboard](settings.md#input-clipboard) controls copy on
-selection, right-click behaviour and paste previews.
+selection, right-click and middle-click behaviour and paste previews.
 
 !!! warning "Review multiline pastes"
 
     A line break can run a command. By default Muxus shows a preview first.
     Check the text and the target before choosing **Paste**.
 
-??? info "Right-click in a full-screen program"
+??? info "Right-click and middle-click in a full-screen program"
 
     Right-click can copy a selection and otherwise paste, always paste, or open a
-    menu. A program that handles mouse input gets the click first. Hold ++shift++
-    to use the Muxus action. On macOS, the program keeps the click.
+    menu. A middle-click pastes. A program that handles mouse input gets either
+    click first. Hold ++shift++ to use the Muxus action. On macOS, the program
+    keeps the click.
 
     The desktop app handles a right-click paste of a copied picture itself.
     It saves the picture where the session runs and pastes the file path.

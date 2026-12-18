@@ -147,6 +147,7 @@ const PREFERENCE_PLACEMENT = {
   copyOnSelect: 'backup',
   allowOsc52ClipboardWrite: 'backup',
   rightClickAction: 'backup',
+  middleClickAction: 'backup',
   terminalFileLinkActivation: 'backup',
   pasteWarnMultiline: 'backup',
   pasteWarnLookalikes: 'backup',
@@ -1399,6 +1400,9 @@ export function sanitizePreferences(
   }
   if (['copy-paste', 'paste', 'menu'].includes(input.rightClickAction)) {
     output.rightClickAction = input.rightClickAction;
+  }
+  if (['paste', 'none'].includes(input.middleClickAction)) {
+    output.middleClickAction = input.middleClickAction;
   }
   if (isTerminalFileLinkActivation(input.terminalFileLinkActivation)) {
     output.terminalFileLinkActivation = input.terminalFileLinkActivation;

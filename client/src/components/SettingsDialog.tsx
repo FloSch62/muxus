@@ -76,7 +76,7 @@ import {
   interfaceZoomLabel,
 } from '../interface-zoom.js';
 import { useChordLabel } from '../keymap/hints.js';
-import { IS_MAC } from '../platform.js';
+import { IS_LINUX, IS_MAC } from '../platform.js';
 import {
   DEFAULT_SSH_KEEPALIVE_INTERVAL_SECONDS,
   MAX_INACTIVE_PANE_DIM_STRENGTH,
@@ -90,6 +90,7 @@ import {
   type CommandBarPosition,
   type MacOptionAsMeta,
   type NewSshHostStorage,
+  type MiddleClickAction,
   type RightClickAction,
   type KeptTabCloseAction,
   type NewTerminalKind,
@@ -1441,6 +1442,27 @@ function TerminalInputSection() {
                 ['copy-paste', 'Copy selection, otherwise paste'],
                 ['paste', 'Always paste'],
                 ['menu', 'Show context menu'],
+              ]}
+            />
+          }
+        />
+        <SettingRow
+          label="Middle-click"
+          description={
+            IS_LINUX
+              ? 'What a middle-click in a terminal does. Linux pastes the text you selected last, not the clipboard.'
+              : 'What a middle-click in a terminal does.'
+          }
+          control={
+            <RowSelect<MiddleClickAction>
+              id="settings-middle-click"
+              label="Middle-click"
+              width={280}
+              value={prefs.middleClickAction}
+              onChange={(middleClickAction) => prefs.set({ middleClickAction })}
+              options={[
+                ['paste', IS_LINUX ? 'Paste the selection' : 'Paste'],
+                ['none', 'Do nothing'],
               ]}
             />
           }
