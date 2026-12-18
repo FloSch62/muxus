@@ -310,6 +310,8 @@ export interface ContainerlabLabels {
    * node's network namespace: part of the lab, not a node of its topology.
    */
   internal?: boolean;
+  /** Full container name of the node whose network namespace this helper holds. */
+  rootContainer?: string;
 }
 
 export interface ContainerInfo {
