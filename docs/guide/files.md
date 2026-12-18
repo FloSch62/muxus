@@ -104,7 +104,8 @@ Dropping onto a [local terminal](terminal.md#dropping-files) always inserts path
 ??? info "Where did the upload go?"
 
     Bash and zsh report the working directory through shell integration. Other
-    shells can report it with OSC 7. Folder uploads include empty subfolders.
+    shells can report it with OSC 7. In a [tmux](tmux.md) tab, tmux tells Muxus the
+    pane's directory, whatever the shell. Folder uploads include empty subfolders.
     Progress appears in the file browser or at the bottom left of the window.
 
     Telnet, serial and remote desktop tabs don't accept files. SSH needs SFTP.

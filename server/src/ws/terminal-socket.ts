@@ -53,6 +53,8 @@ const REPLAYED_CONTROL_OPS = [
   'auth-prompt',
   'host-key',
   'ready',
+  // A window that returns asks for nothing, and tmux tells of a folder only when it changes.
+  'terminal-cwd',
   'logging-state',
   'connection-health',
   'paste-progress',
@@ -846,8 +848,9 @@ async function handleSession(
     }
     // What the server says of the session meanwhile: a new name, a change the
     // lists show, a link a program wants opened where the person sits, the
-    // size a pane really has. Heard before the screen is passed on, so that a
-    // window knows the size of what it is about to draw.
+    // size a pane really has, the folder its program is in. Heard before the
+    // screen is passed on, so that a window knows the size of what it is about
+    // to draw.
     if (kept instanceof RexTerminal) {
       socket.once(
         'close',
@@ -865,6 +868,7 @@ async function handleSession(
         kept.onNotice((notice) => {
           if (notice.type === 'renamed') sendControl(socket, { op: 'kept-session', name: notice.name });
           else if (notice.type === 'changed') sendControl(socket, { op: 'kept-session' });
+          else if (notice.type === 'folder') sendControl(socket, { op: 'terminal-cwd', cwd: notice.path });
           else sendControl(socket, { op: 'terminal-size', cols: notice.cols, rows: notice.rows });
         }),
       );

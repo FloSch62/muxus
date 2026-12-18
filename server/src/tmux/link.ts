@@ -13,7 +13,9 @@ export type TmuxTerminalNotice =
   /** Something a list of the session shows changed: worth reading the host again. */
   | { type: 'changed' }
   /** The size tmux gives the pane, which may not be the one the window asked for. */
-  | { type: 'size'; cols: number; rows: number };
+  | { type: 'size'; cols: number; rows: number }
+  /** The folder the pane's program is in. tmux knows it, whether or not the shell reports one. */
+  | { type: 'folder'; path: string };
 
 /**
  * What a tab was attached to is no longer on the server, and the tab came
@@ -46,6 +48,17 @@ const DRAW_TRIES = 3;
 /** What is watched of every pane, so a list hears of a new title or program without asking. */
 const WATCHED = '#{pane_title}|#{pane_current_command}|#{pane_current_path}';
 const SUBSCRIPTION = 'muxus';
+/**
+ * Watched once more on its own, for the tab that shows the pane: what tmux
+ * then tells is the folder and nothing else, with no title beside it that may
+ * hold the sign the parts are divided by.
+ */
+const FOLDER = '#{pane_current_path}';
+const FOLDER_SUBSCRIPTION = 'muxus-folder';
+/** `name $session @window index %pane : value`: how tmux tells of a pane whose watched value changed. */
+const PANE_VALUE = /^(\S+) \$\d+ @\d+ \d+ (%\d+) : (.*)$/;
+/** A folder's name is no longer than this to the window that follows it. */
+const MAX_FOLDER_CHARS = 4096;
 
 const LIST_FORMAT = ['window_id', 'pane_id', 'pane_dead', 'window_layout'].map((field) => `#{${field}}`).join('\t');
 
@@ -150,6 +163,9 @@ export class TmuxLink {
     this.control
       .command(tmuxCommand('refresh-client', '-B', `${SUBSCRIPTION}:%*:${WATCHED}`))
       .catch(() => undefined);
+    this.control
+      .command(tmuxCommand('refresh-client', '-B', `${FOLDER_SUBSCRIPTION}:%*:${FOLDER}`))
+      .catch(() => undefined);
   }
 
   /**
@@ -182,6 +198,13 @@ export class TmuxLink {
       this.panes.set(pane, attached);
     }
     attached.add(terminal);
+    // Where the pane is now: tmux tells of a folder only when it changes. Read
+    // as the answer arrives, so that a change told right after it comes after it.
+    this.control
+      .commands([tmuxCommand('display-message', '-p', '-t', pane, FOLDER)], (blocks) =>
+        terminal.folder(blocks[0]?.[0] ?? ''),
+      )
+      .catch(() => undefined);
     try {
       this.wanted.set(pane, { cols, rows });
       await this.applySizes();
@@ -472,9 +495,18 @@ export class TmuxLink {
       case 'unlinked-window-close':
         this.scheduleSync();
         return;
+      case 'subscription-changed': {
+        const told = PANE_VALUE.exec(rest);
+        if (told?.[1] === FOLDER_SUBSCRIPTION) {
+          // The lists hear of the folder through what is watched for them.
+          for (const terminal of this.panes.get(told[2]!) ?? []) terminal.folder(told[3]!);
+          return;
+        }
+        this.news();
+        return;
+      }
       case 'window-renamed':
       case 'sessions-changed':
-      case 'subscription-changed':
         this.news();
         return;
       default:
@@ -582,6 +614,7 @@ export class TmuxTerminal implements TerminalTransport {
   private paused = false;
   private end: TerminalEnding | undefined;
   private size: { cols: number; rows: number } | undefined;
+  private path: string | undefined;
 
   constructor(
     private readonly link: TmuxLink,
@@ -611,6 +644,14 @@ export class TmuxTerminal implements TerminalTransport {
     if (!tell && this.size?.cols === cols && this.size.rows === rows) return;
     this.size = { cols, rows };
     this.notice({ type: 'size', cols, rows });
+  }
+
+  /** The folder the pane's program is in. tmux names none where it cannot tell, and the last one stands. */
+  folder(path: string): void {
+    if (this.closed || path === this.path) return;
+    if (!path.startsWith('/') || path.length > MAX_FOLDER_CHARS) return;
+    this.path = path;
+    this.notice({ type: 'folder', path });
   }
 
   renamed(name: string): void {
@@ -739,8 +780,10 @@ export class TmuxTerminal implements TerminalTransport {
   private notice(notice: TmuxTerminalNotice): void {
     if (this.closed) return;
     if (this.noticeListeners.size === 0) {
-      // Only the newest size matters to a listener that arrives later.
-      if (notice.type === 'size') this.notices = this.notices.filter((held) => held.type !== 'size');
+      // Only the newest size and folder matter to a listener that arrives later.
+      if (notice.type === 'size' || notice.type === 'folder') {
+        this.notices = this.notices.filter((held) => held.type !== notice.type);
+      }
       this.notices.push(notice);
       return;
     }

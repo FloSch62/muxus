@@ -704,6 +704,13 @@ export type TerminalServerMessage =
    */
   | { op: 'terminal-size'; cols: number; rows: number }
   /**
+   * The folder the terminal's program is in, told by the server that keeps
+   * the terminal. tmux knows it for every pane, also where the shell in it
+   * reports none itself, up to a second after it changed. The window takes
+   * it as it takes a shell's own report.
+   */
+  | { op: 'terminal-cwd'; cwd: string }
+  /**
    * A program in the Rex terminal asked for a link to be opened on the
    * computer the person sits at: `rex open`, which a Rex terminal also sets
    * as `$BROWSER`. The program waits for `rex-open-result`.

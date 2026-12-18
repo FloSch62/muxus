@@ -68,7 +68,7 @@ import { IS_LINUX, IS_MAC } from '../platform.js';
 import { requestCloseTabs } from '../session-actions.js';
 import { openRexLink } from '../rex-open.js';
 import type { EditorPosition } from '../editor-tabs.js';
-import { keptTerminalCwd, rexTabAttached, rexTabNews } from '../rex-sessions.js';
+import { keptTerminalCwd, rexTabAttached, rexTabNews, tabServer } from '../rex-sessions.js';
 import { showToast } from '../state/toast.js';
 import {
   broadcastTerminalInput,
@@ -264,9 +264,12 @@ async function openLinkedTerminalFile(tabId: string, candidate: string, position
   // A program in WSL prints the distribution's paths; the files are opened by the Windows ones.
   const wsl = local ? tab.wsl : undefined;
   const source = local ? 'local' : 'posix';
+  // tmux tells of a pane's folder up to a second after the shell moved, and a
+  // name printed since then belongs to the new one: its server is asked below.
+  const known = tabServer(tab) === 'tmux' ? undefined : tab.terminalCwd;
   let path = wsl
-    ? wslTerminalFilePath(candidate, tab.terminalCwd, wsl)
-    : resolveTerminalFilePath(candidate, tab.terminalCwd, undefined, source);
+    ? wslTerminalFilePath(candidate, known, wsl)
+    : resolveTerminalFilePath(candidate, known, undefined, source);
   if (!path) {
     const where = local ? 'local' : 'remote';
     const home = candidate.startsWith('~/');
@@ -277,10 +280,11 @@ async function openLinkedTerminalFile(tabId: string, candidate: string, position
           : (await apiFetch<{ path: string }>(`/api/sftp/${tab.connId}/home`)).path;
         path = resolveTerminalFilePath(candidate, tab.terminalCwd, directory, source);
       } else if (isKeptTarget(profile.environment)) {
+        // What the tab was last told serves where the server has no answer.
         const cwd = await keptTerminalCwd(tab);
         path = wsl
-          ? wslTerminalFilePath(candidate, cwd && wslWindowsPath(cwd, wsl.distribution), wsl)
-          : resolveTerminalFilePath(candidate, cwd, undefined, source);
+          ? wslTerminalFilePath(candidate, cwd ? wslWindowsPath(cwd, wsl.distribution) : tab.terminalCwd, wsl)
+          : resolveTerminalFilePath(candidate, cwd ?? tab.terminalCwd, undefined, source);
       }
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
@@ -1188,20 +1192,18 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
       const name = nameFromTitle(kind, title);
       if (name !== undefined) showProgramTitle(name || undefined);
     });
+    // The folder the terminal is in, as its shell reports it or its server tells it.
+    const followCwd = (reported: string) => {
+      const current = useTabsStore.getState().tabs.find((candidate) => candidate.id === tab.id);
+      // This computer's files are known by their Windows paths, those in WSL too.
+      const terminalCwd =
+        current?.wsl && reported.startsWith('/')
+          ? wslWindowsPath(reported, current.wsl.distribution)
+          : reported;
+      if (current?.terminalCwd !== terminalCwd) updateTab(tab.id, { terminalCwd });
+    };
     const cwdTracker =
-      tab.profile.kind === 'ssh' || tab.profile.kind === 'local'
-        ? attachCwdTracker(term, (reported) => {
-            const current = useTabsStore
-              .getState()
-              .tabs.find((candidate) => candidate.id === tab.id);
-            // This computer's files are known by their Windows paths, those in WSL too.
-            const terminalCwd =
-              current?.wsl && reported.startsWith('/')
-                ? wslWindowsPath(reported, current.wsl.distribution)
-                : reported;
-            if (current?.terminalCwd !== terminalCwd) updateTab(tab.id, { terminalCwd });
-          })
-        : undefined;
+      tab.profile.kind === 'ssh' || tab.profile.kind === 'local' ? attachCwdTracker(term, followCwd) : undefined;
     // A Rex server answers what programs ask of the terminal, and so does tmux.
     // Registered after every other handler, so the questions reach neither
     // xterm nor them.
@@ -1667,6 +1669,10 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
           case 'kept-session':
             // The server said so itself: the tab and the lists follow now, not at the next look.
             rexTabNews(tab.id, ctl.name);
+            break;
+          case 'terminal-cwd':
+            // A shell in a tmux pane seldom reports its folder; tmux knows it all the same.
+            if (ctl.cwd.startsWith('/')) followCwd(ctl.cwd);
             break;
           case 'terminal-size': {
             // The size the pane has on the server, which is what its program draws for.
