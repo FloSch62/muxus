@@ -68,7 +68,8 @@ You can drop directly on a tab in a different split.
 | Either end of a tab | Change the tab order. The panes stay in place. |
 | The side, top or bottom of a pane | Take that half of the pane. |
 | The middle or heading of a pane | Swap visible panes. A background tab replaces that pane and leaves the other tab open. Over a standalone terminal, the two open side by side. |
-| The outer edge of the layout | Take a full row or column beside all the other panes. |
+| The top or bottom edge of the layout | Take a full row above or below all the other panes. |
+| The left or right side of the window | Get a [tab view](#tab-views) of its own. |
 | Empty space in the strip or **Separate** | Remove the pane from its split and keep its tab open. |
 
 You can also drag a session from the sidebar onto a tab or pane. A session
@@ -102,6 +103,12 @@ split buttons and its own panes. A log or a dashboard stays in one tab view
 while you click through the tabs of another, and each of them still splits
 into panes.
 
+<figure markdown="span">
+  ![Two tab views: a log on web-01 on the left, web-02 and cache-01 as tabs on the right](../assets/screenshots/tab-views.png#only-light){ .shadow }
+  ![Two tab views: a log on web-01 on the left, web-02 and cache-01 as tabs on the right](../assets/screenshots/tab-views-dark.png#only-dark){ .shadow }
+  <figcaption>The log on web-01 stays in view while the tab view on the right switches between its tabs.</figcaption>
+</figure>
+
 - Click **+** and choose **New tab view**. It opens on the right with a tab
   that asks what to show.
 - **Split tab view** at the end of a row of tabs opens the session in focus
@@ -111,11 +118,20 @@ into panes.
   right**. With several tab views the menu also has **Move to the tab view on
   the left** and **on the right**.
 - Drag a tab to the left or the right side of the window to give it a tab view
-  of its own. Drop it on another row of tabs or on a pane of another tab view
-  to move it there.
+  of its own. A tab that is alone in its tab view takes the tab view along.
+  Drop a tab on another row of tabs or on a pane of another tab view to move
+  it there.
+- A host, a session or a tool dropped at the left or the right side of the
+  window opens in a new tab view.
+- Where two tab views meet, or with four of them open, a drop at the side
+  takes a full column beside the panes of that tab view.
 - What you open next opens in the tab view that has the focus, whether from
   the sidebar, from **+** or with a shortcut. Click a tab view or its row of
   tabs to give it the focus. Its tabs have the brighter titles.
+- ++alt++ with an arrow key moves the focus to the tab view on that side.
+  ++alt+shift++ with an arrow key moves the tab in focus there.
+- **Next tab** and **Previous tab** stay in the tab view that has the focus.
+  Tab numbers count through all tab views, from left to right.
 - Drag the line between two tab views to resize them.
 - A window holds up to four tab views.
 - [Zoom](#moving-around) fills a tab view with one of its panes. The other tab
@@ -189,7 +205,7 @@ With two or more panes, open **Layout** to preview arrangements.
 | --- | --- |
 | ++alt++ + arrow (++cmd+option++ + arrow on macOS) | Focus a neighbouring pane |
 | ++ctrl+shift+o++ | Focus the next pane |
-| ++alt+shift++ + arrow | Swap neighbouring panes or move a tab between independent strips |
+| ++alt+shift++ + arrow | Swap neighbouring panes, or move a tab to the next [tab view](#tab-views) or independent strip |
 | ++ctrl+shift+z++ | Zoom or restore the focused pane |
 | ++ctrl+shift+period++ / ++ctrl+shift+comma++ | Grow or shrink the focused pane |
 | ++ctrl+shift+x++ | Close the pane |
@@ -276,7 +292,8 @@ terminal in the session, including ones you haven't opened. This requires a conn
 ## Independent tab strips
 
 Turn off **Use one tab strip for all panes** in [Settings](settings.md#tabs-panes).
-Now each pane has its own strip. Moving a tab towards an empty side creates a pane,
+Now each pane has its own strip, and its **+** opens a new tab at once.
+Moving a tab towards an empty side creates a pane,
 and so does dropping it on the side of a pane. Drop it on a strip to add it there.
 
 <figure markdown="span">
@@ -311,7 +328,8 @@ and so does dropping it on the side of a pane. Drop it on a strip to add it ther
 Muxus leaves ++ctrl+w++ available to delete a word in the shell. On macOS,
 ++option++ with a character key still types the character for your keyboard layout.
 
-Tab numbers follow strip order, including the tabs inside collapsed groups. With independent
+Tab numbers follow strip order, including the tabs inside collapsed groups. With several
+[tab views](#tab-views), the left one comes first. With independent
 strips, the top or left pane comes first and each strip counts from left to right.
 Use **Settings → Tabs & panes** to keep numbers visible.
 

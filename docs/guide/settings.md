@@ -43,7 +43,7 @@ the sidebar's **Appearance** menu.
 
 | Setting | Default behaviour |
 | --- | --- |
-| **Use one tab strip for all panes** | One row of tabs. Choose [Show tab groups](tabs-and-panes.md#comparing-hosts) to group by host or session. Turn the setting off for independent strips. |
+| **Use one tab strip for all panes** | One row of tabs, which splits into [tab views](tabs-and-panes.md#tab-views). Choose [Show tab groups](tabs-and-panes.md#comparing-hosts) to group by host or session. Turn the setting off for independent strips. |
 | **New splits continue the current session** | Open another session on the same host. Serial consoles always ask. |
 | **Show tab numbers** | Hold ++alt++ (++cmd++ on macOS) to see the tab shortcuts or choose **Always**. |
 | **Show program status on tabs** | Programs can [signal progress or request input](tabs-and-panes.md#program-status). |

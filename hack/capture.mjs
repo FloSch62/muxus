@@ -338,6 +338,31 @@ add('grouped-panes', async () => {
   await page.close_();
 });
 
+add('tab-views', async () => {
+  const page = await open({ sidebarWidth: 240 });
+  await connect(page, 'web-01');
+  await run(page, 'tailaccess');
+  await connect(page, 'web-02');
+  await connect(page, 'cache-01');
+  // The log gets a tab view of its own. The other two hosts stay tabs of the first.
+  await page.getByRole('tab', { name: /web-01/ }).first().click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Move to a new tab view on the left', exact: true }).click();
+  await wait(600);
+  // The edge between the two tab views gives the log the room its lines need.
+  const log = await page.locator('[data-muxus-tab-view]').first().boundingBox();
+  await page.mouse.move(log.x + log.width, log.y + 300);
+  await page.mouse.down();
+  await page.mouse.move(log.x + log.width + 44, log.y + 300, { steps: 8 });
+  await page.mouse.up();
+  await wait(400);
+  // The focus goes back to the tab view on the right, whose tabs then have the brighter titles.
+  await page.locator('[data-muxus-tab-view]').last().getByRole('tab', { name: /cache-01/ }).click();
+  await run(page, 'status');
+  const rows = await page.locator('[data-muxus-tab-views]').boundingBox();
+  await shot(page, 'tab-views', { clip: { ...rows, width: VIEW.width - rows.x, height: 350 } });
+  await page.close_();
+});
+
 add('panes', async () => {
   const page = await open({ groupTabs: false });
   await connect(page, 'web-01');
@@ -599,14 +624,14 @@ add('settings-logging', async () => {
 
 add('tab-menu', async () => {
   const page = await open();
-  await page.setViewportSize({ width: 1040, height: 1000 });
+  await page.setViewportSize({ width: 1040, height: 1160 });
   await connect(page, 'web-01');
   await page.locator('[aria-label="Session tabs"] [role="tab"]').first().click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Send special key' }).hover();
   await page.getByRole('menu', { name: 'Send special key' }).waitFor();
   await wait(400);
   await shot(page, 'tab-menu', {
-    scale: 'css', keepPointer: true, clip: { x: 330, y: 54, width: 710, height: 916 },
+    scale: 'css', keepPointer: true, clip: { x: 330, y: 54, width: 710, height: 1072 },
   });
   await page.close_();
 });

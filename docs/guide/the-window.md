@@ -76,6 +76,7 @@ You can also use **Settings → Appearance → Layout**.
 | --- | --- |
 | Put two hosts side by side | [Drag one tab onto the side of the other's pane](tabs-and-panes.md#comparing-hosts) |
 | Open another shell on the host | Click **Split right** or **Split down** at the end of the tab strip |
+| Keep a tab in view while you switch between the others | Drag it to the left or right side of the window for a [tab view](tabs-and-panes.md#tab-views) of its own |
 | Open another tool | Right-click the tab and choose **Add pane to the right** or **Add pane below** |
 | Resize a split | Drag the divider. Double-click to even out the panes. |
 | Remove a pane and keep its tab | Drag its heading to the sidebar |
