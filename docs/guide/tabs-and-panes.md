@@ -296,6 +296,10 @@ Now each pane has its own strip, and its **+** opens a new tab at once.
 Moving a tab towards an empty side creates a pane,
 and so does dropping it on the side of a pane. Drop it on a strip to add it there.
 
+[Tab views](#tab-views) turn into panes when you turn the setting off. Each
+pane a tab view showed keeps its place, and the other tabs of that tab view go
+to its strip. A workspace saved with tab views opens the same way.
+
 <figure markdown="span">
   ![Three panes with separate tab strips](../assets/screenshots/panes.png#only-light){ .shadow }
   ![Three panes with separate tab strips](../assets/screenshots/panes-dark.png#only-dark){ .shadow }
