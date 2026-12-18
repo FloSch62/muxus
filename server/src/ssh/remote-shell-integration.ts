@@ -9,9 +9,12 @@ import {
   type SshTransport,
 } from './engine.js';
 import { SHELL_CWD_REPORT, ZSHENV, ZSHRC } from '../local/shell-integration.js';
+import { loginMessagesCommand, readLastLogin, type LastLogin } from './login-messages.js';
 import { TERMINAL_DEFAULTS } from '../terminal-environment.js';
 
-const SHELL_PROBE = `command printf '\\n__MUXUS_SHELL__=%s\\n__MUXUS_ZDOTDIR__=%s\\n__MUXUS_HOME__=%s\\n' "\${SHELL-}" "\${ZDOTDIR-}" "\${HOME-}"`;
+// The user id and the processor are what finding the last login takes: bash
+// and zsh both set UID and MACHTYPE.
+const SHELL_PROBE = `command printf '\\n__MUXUS_SHELL__=%s\\n__MUXUS_ZDOTDIR__=%s\\n__MUXUS_HOME__=%s\\n__MUXUS_UID__=%s\\n__MUXUS_MACHINE__=%s\\n' "\${SHELL-}" "\${ZDOTDIR-}" "\${HOME-}" "\${UID-}" "\${MACHTYPE-}"`;
 const PROBE_TIMEOUT_MS = 5_000;
 /**
  * How long a host that is known to answer the probe may stay silent. Such a
@@ -85,6 +88,9 @@ type SupportedShell = {
   kind: 'bash' | 'zsh';
   home: string;
   zdotdir?: string;
+  /** The user's id and the shell's `MACHTYPE`, for the last login. */
+  uid?: number;
+  machine?: string;
 };
 
 /**
@@ -171,8 +177,16 @@ async function tryOpenIntegratedRemoteShell(
     const shell = await probeShell(transport, probe);
     if (!shell) return undefined;
     const sftp = await getSftp();
-    const root = await installIntegration(sftp, shell);
-    return await transport.exec(remoteShellCommand(shell, root, cwd, options.env), options);
+    // The last login has to be read before the terminal session opens, which
+    // is when sshd records this one in its place.
+    const [root, lastLogin] = await Promise.all([
+      installIntegration(sftp, shell),
+      readLastLogin(sftp, shell),
+    ]);
+    return await transport.exec(
+      remoteShellCommand(shell, root, cwd, options.env, lastLogin),
+      options,
+    );
   } catch {
     return undefined;
   }
@@ -186,12 +200,23 @@ export function parseShellProbe(output: string): SupportedShell | undefined {
   const home = /^__MUXUS_HOME__=(\/[^\r\n]*)$/m.exec(output)?.[1]?.trim();
   if (!home || home.includes('\0')) return undefined;
   const zdotdir = /^__MUXUS_ZDOTDIR__=([^\r\n]*)$/m.exec(output)?.[1]?.trim();
-  return { path: shellPath, kind: name, home, ...(zdotdir ? { zdotdir } : {}) };
+  const uid = /^__MUXUS_UID__=(\d{1,10})$/m.exec(output)?.[1];
+  const machine = /^__MUXUS_MACHINE__=([\w.-]+)$/m.exec(output)?.[1];
+  return {
+    path: shellPath,
+    kind: name,
+    home,
+    ...(zdotdir ? { zdotdir } : {}),
+    ...(uid ? { uid: Number(uid) } : {}),
+    ...(machine ? { machine } : {}),
+  };
 }
 
 /**
- * The exec command for an integrated shell. `cwd` is the directory a
- * reconnecting tab was last in; the startup files change into it.
+ * The exec command for an integrated shell. It first prints what sshd says
+ * at a login and keeps to itself when a session has a command: the message
+ * of the day and, if it could be read, the last login. `cwd` is the
+ * directory a reconnecting tab was last in; the startup files change into it.
  * Most servers drop the terminal environment requests. Export only the
  * terminal settings here, never arbitrary SendEnv or SetEnv entries.
  */
@@ -200,12 +225,14 @@ export function remoteShellCommand(
   root: string,
   cwd?: string,
   env?: Readonly<Record<string, string>>,
+  lastLogin?: LastLogin,
 ): string {
   const executable = quoteShellWord(shell.path);
   const restoreCwd =
     cwd?.startsWith('/') && !cwd.includes('\0')
       ? `export MUXUS_RESTORE_CWD=${quoteShellWord(cwd)}; `
       : '';
+  const messages = loginMessagesCommand(lastLogin);
   let exports = restoreCwd;
   for (const [name, fallback] of Object.entries(TERMINAL_DEFAULTS)) {
     const value = env?.[name];
@@ -217,13 +244,13 @@ export function remoteShellCommand(
     exports += `export ${name}=${assignment}; `;
   }
   if (shell.kind === 'bash') {
-    return `${exports}exec ${executable} --noprofile --rcfile ${quoteShellWord(path.posix.join(root, 'bash-init.bash'))} -i`;
+    return `${messages}${exports}exec ${executable} --noprofile --rcfile ${quoteShellWord(path.posix.join(root, 'bash-init.bash'))} -i`;
   }
 
   const userZdotdir = shell.zdotdir
     ? `export MUXUS_USER_ZDOTDIR=${quoteShellWord(shell.zdotdir)}; `
     : 'unset MUXUS_USER_ZDOTDIR; ';
-  return `${exports}${userZdotdir}export ZDOTDIR=${quoteShellWord(path.posix.join(root, 'zsh'))}; exec ${executable} -l`;
+  return `${messages}${exports}${userZdotdir}export ZDOTDIR=${quoteShellWord(path.posix.join(root, 'zsh'))}; exec ${executable} -l`;
 }
 
 async function probeShell(

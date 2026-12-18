@@ -420,3 +420,16 @@ supply their own terminal names.
 - Local shells and integrated SSH shells report commands with OSC 133/633.
   Failed commands get a red scrollbar mark. OSC 7501 reports
   [program status on tabs](tabs-and-panes.md#program-status).
+
+### Login messages
+
+An SSH terminal starts with what the host says at a login: its message of the day
+and, on Linux, the `Last login` line.
+
+- In bash and zsh, Muxus starts the shell itself and prints both, since `sshd`
+  only does so for a shell it starts. The message of the day is read from where
+  `pam_motd` reads it: `/run/motd.dynamic`, then `/etc/motd` or, without it, `/run/motd`
+  or `/usr/lib/motd`, then the files in `/etc/motd.d`, `/run/motd.d` and `/usr/lib/motd.d`.
+- The last login is read from `/var/log/lastlog`. A host that keeps it elsewhere,
+  such as macOS, shows no such line.
+- To turn both off for a host, create `~/.hushlogin` on it.
