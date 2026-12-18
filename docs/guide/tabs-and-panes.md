@@ -14,7 +14,7 @@ Split the window to watch a log while you work in another shell.
 | Browse files beside a shell | Right-click the tab → **Add pane to the right → SFTP** |
 | Put two open hosts side by side | Drag one tab onto the side of the other's pane |
 | Go back to one host | Right-click its tab and choose **Show alone** |
-| Keep one tab in view while I switch between the others | Right-click the tab → **Keep on the left** |
+| Keep one tab in view while I switch between the others | Drag the tab to the left or right side of the window, or right-click it → **Move to a new tab view on the left** |
 | Connect to a different host beside this one | Right-click the tab → **Add pane to the right → Hosts**, then choose the host |
 | Focus one pane temporarily | ++ctrl+shift+z++ to zoom, again to restore |
 | Keep just this split | **Layout → Save split as workspace…** |
@@ -29,7 +29,7 @@ Use ++cmd++ in place of ++ctrl++ on macOS unless a shortcut says otherwise.
 
 ## Starting a session
 
-Click **+** or press ++ctrl+shift+t++. In **New tab**, type a name or an address
+Click **+** and choose **New tab**, or press ++ctrl+shift+t++. In **New tab**, type a name or an address
 such as `user@host:2222`. Use the arrow keys to select a result and press ++enter++.
 Press ++esc++ to clear the search, then again to close the empty tab.
 
@@ -94,26 +94,35 @@ standalone tab. **Hide pane** does the same thing.
 Choose **Layout → Save split as workspace…** to keep just this split.
 To save all the tabs and splits in the window, use [Workspaces → Save as](workspaces.md).
 
-### Keeping one side in view
+### Tab views
 
-Right-click a tab and choose **Keep on the left** or **Keep on the right** to
-give it one side of the window. The tab strip moves over the other side and
-changes only what is shown there. A log or a dashboard stays where it is while
-you click through your other tabs, and the other side still splits into panes.
+Split the row of tabs to give the window two or more **tab views**. Each is a
+part of the window with a row of tabs of its own, with its own **+**, its own
+split buttons and its own panes. A log or a dashboard stays in one tab view
+while you click through the tabs of another, and each of them still splits
+into panes.
 
-- The last button of the strip keeps the tab in focus on the left. Click it
-  again to bring every tab back to the strip.
-- While you drag a tab, each side of the window offers a place to drop it.
-- The kept side takes several tabs and shows them in a row of its own. Choose
-  **Keep on the left** for another tab, or drop the tab on the kept side or
-  among its tabs. New tabs open on the strip's side.
-- Drag the line between the two sides to resize them.
-- The buttons at the end of the kept side's row move it to the other side of
-  the window and send the tab it shows **Back to the tabs**. You can also drag
-  one of its tabs to the strip or onto a pane.
-- [Zoom](#moving-around) fills the strip's side with one pane. The kept side stays.
+- Click **+** and choose **New tab view**. It opens on the right with a tab
+  that asks what to show.
+- **Split tab view** at the end of a row of tabs opens the session in focus
+  again, in a new tab view beside its own. With **New splits continue the
+  current session** turned off it asks what to show.
+- Right-click a tab for **Move to a new tab view on the left** or **on the
+  right**. With several tab views the menu also has **Move to the tab view on
+  the left** and **on the right**.
+- Drag a tab to the left or the right side of the window to give it a tab view
+  of its own. Drop it on another row of tabs or on a pane of another tab view
+  to move it there.
+- What you open next opens in the tab view that has the focus, whether from
+  the sidebar, from **+** or with a shortcut. Click a tab view or its row of
+  tabs to give it the focus. Its tabs have the brighter titles.
+- Drag the line between two tab views to resize them.
+- A window holds up to four tab views.
+- [Zoom](#moving-around) fills a tab view with one of its panes. The other tab
+  views stay.
+- A tab view closes with its last tab.
 
-A kept side is saved with a [workspace](workspaces.md). It needs the shared
+Tab views are saved with a [workspace](workspaces.md). They need the shared
 strip: with [independent tab strips](#independent-tab-strips) every pane keeps
 its own tabs.
 

@@ -691,7 +691,7 @@ describe('one pane per tab', () => {
     const shell = state().openPane(host('a'));
     choosePane({ source: shell });
     const { root, tabs, groups, stage, activePaneId } = state();
-    expect(hostSessionTabs(root, tabs, 'ssh:a').map((tab) => tab.id)).toEqual([shell]);
+    expect(hostSessionTabs(tabsInOrder(root, tabs), 'ssh:a').map((tab) => tab.id)).toEqual([shell]);
     const sessions = tabs.filter((tab): tab is SessionTab => tab.profile !== null);
     const kept = serializeWorkspace(workspaceRoot(groups!, root, stage, state().layouts), sessions, activePaneId);
     expect(JSON.stringify(kept)).not.toContain('"tool":"new"');

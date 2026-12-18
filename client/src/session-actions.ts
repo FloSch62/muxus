@@ -1,5 +1,8 @@
 import { closeKeptTab } from './rex-actions.js';
-import { canReopen, choosePane, connectionProtocol, disconnectsOnClose, memberName, splitSession } from './pane-actions.js';
+import {
+  canReopen, chooseInTabView, choosePane, connectionProtocol, disconnectsOnClose, memberName, splitSession,
+  splitSessionToTabView,
+} from './pane-actions.js';
 import type {
   LocalProfile,
   SavedHostProfile,
@@ -546,6 +549,16 @@ export function splitBeside(source: TerminalTab | undefined, direction: PaneDire
   if (source && splitCopiesSession(source, usePrefsStore.getState().splitInheritsSession)) {
     void splitSession(source, direction);
   } else choosePane({ source: source?.id, direction });
+}
+
+/**
+ * Split the row of tabs beside a tab: its session again in a new tab view,
+ * where that can be copied, else a tab there that asks what to open.
+ */
+export function splitTabView(source: TerminalTab | undefined): void {
+  if (source && splitCopiesSession(source, usePrefsStore.getState().splitInheritsSession)) {
+    void splitSessionToTabView(source);
+  } else chooseInTabView();
 }
 
 /** Split the pane a tab is shown in, from a menu of the tab or of what it shows. */

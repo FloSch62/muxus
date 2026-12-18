@@ -348,7 +348,7 @@ function NewPane({
   const launchers = useMemo(() => [...savedShells, ...wslShells], [savedShells, wslShells]);
   const wslHosts = useWslLauncherHosts(launchers);
   const groups = useTabsStore((s) => s.groups);
-  const stage = useTabsStore((s) => s.stage);
+  const tabViews = useTabsStore((s) => s.tabViews);
   const tabs = useTabsStore((s) => s.tabs);
   const preferred = usePrefsStore((s) => s.newTerminals);
   const [query, setQuery] = useState('');
@@ -609,7 +609,7 @@ function NewPane({
       profile && groups && !target.launcher
         ? tabs.filter((tab) => tab.profile && groupKey(tab) === targetKey(profile))
         : [];
-    const openId = busyPort?.id ?? (openTabs.find((tab) => !isOnScreen({ groups, stage }, tab.id)) ?? openTabs[0])?.id;
+    const openId = busyPort?.id ?? (openTabs.find((tab) => !isOnScreen({ tabViews }, tab.id)) ?? openTabs[0])?.id;
     // An open tab and a typed address have different row keys from their host's discovery record.
     const remote =
       !host && profile?.kind === 'ssh'

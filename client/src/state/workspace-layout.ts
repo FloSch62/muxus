@@ -151,14 +151,17 @@ export function halfRect(rect: LayoutRect, direction: PaneDirection): LayoutRect
 
 /** Where something dragged over the canvas lands. Each place is drawn as the room it would take. */
 export type DropZone =
-  /** Along a whole side of the canvas, beside everything on screen. */
-  | { kind: 'edge'; direction: PaneDirection; rect: LayoutRect }
+  /**
+   * Along a whole side of what a tab view shows, beside everything on screen
+   * there. `view` is the place of that tab view in the window, left to right.
+   */
+  | { kind: 'edge'; direction: PaneDirection; rect: LayoutRect; view?: number }
   /** On a side of one pane: the two share its room. */
   | { kind: 'side'; paneId: string; direction: PaneDirection; rect: LayoutRect }
   /** On the pane itself: in its place. */
   | { kind: 'center'; paneId: string; rect: LayoutRect }
-  /** On the side of the window that is kept in view, or that would be. */
-  | { kind: 'kept'; side: 'left' | 'right'; rect: LayoutRect };
+  /** At a side of the window, where one more tab view would stand. */
+  | { kind: 'view'; side: 'left' | 'right'; rect: LayoutRect };
 
 /** How many panes stand side by side along a side of the canvas: columns for left and right, rows for up and down. */
 function tracks(root: PaneNode, axis: SplitNode['direction']): number {
@@ -249,17 +252,50 @@ export function countPanes(root: PaneNode): number {
 }
 
 /**
- * The split between a side of the window that is kept in view and the rest of
- * the canvas. It is no part of a layout: a pane that fills the canvas fills
- * the rest only, and the kept side stays beside it.
+ * The splits between the tab views carry, in their id, the id of the view on
+ * their left. They are no part of a layout: a pane that fills the canvas fills
+ * the part of its own tab view only, and the other tab views stay beside it.
  */
-export const KEPT_SPLIT = 'kept-side';
+const VIEW_SPLIT = 'tab-view:';
 
-/** Whether a pane stays in view beside a zoomed one: only across the split that keeps a side in view. */
+export function viewSplitId(viewId: string): string {
+  return `${VIEW_SPLIT}${viewId}`;
+}
+
+export function isViewSplit(splitId: string): boolean {
+  return splitId.startsWith(VIEW_SPLIT);
+}
+
+/** One tab view's part of the canvas: what it shows, and the room it has. */
+export interface ViewPart {
+  node: PaneNode;
+  rect: LayoutRect;
+}
+
+/** The parts of the canvas the tab views stand in, left to right. One part where the window has one tab view. */
+export function viewParts(root: PaneNode): ViewPart[] {
+  const parts: ViewPart[] = [];
+  let node = root;
+  let x = 0;
+  while (node.type === 'split' && isViewSplit(node.id)) {
+    const width = (1 - x) * node.ratio;
+    parts.push({ node: node.children[0], rect: { x, y: 0, width, height: 1 } });
+    x += width;
+    node = node.children[1];
+  }
+  parts.push({ node, rect: { x, y: 0, width: 1 - x, height: 1 } });
+  return parts;
+}
+
+/** The part of the canvas a pane shares with the other panes of its tab view. */
+export function viewPartOf(root: PaneNode, paneId: string): ViewPart {
+  const parts = viewParts(root);
+  return parts.find((part) => findPane(part.node, paneId)) ?? parts[0]!;
+}
+
+/** Whether a pane stays in view beside a zoomed one: a pane of another tab view does. */
 export function staysBesideZoom(root: PaneNode, paneId: string, zoomedPaneId: string): boolean {
-  if (root.type !== 'split' || root.id !== KEPT_SPLIT) return false;
-  const own = root.children.find((child) => findPane(child, paneId));
-  return !!own && !findPane(own, zoomedPaneId);
+  return paneId !== zoomedPaneId && !findPane(viewPartOf(root, zoomedPaneId).node, paneId);
 }
 
 /** The panes anyone can see: all of them, or a zoomed pane with what stays beside it. */
@@ -387,6 +423,23 @@ export function removePane(root: PaneNode, paneId: string): PaneNode | undefined
   return first === root.children[0] && second === root.children[1]
     ? root
     : { ...root, children: [first, second] };
+}
+
+/**
+ * Drop an emptied pane and hand focus to the sibling that takes over its
+ * space, so closing the last tab of a split behaves like closing the pane.
+ * Returns undefined when the pane is the whole canvas — that one stays.
+ */
+export function collapsePane(
+  root: PaneNode,
+  paneId: string,
+): { root: PaneNode; focus: PaneLeaf } | undefined {
+  if (root.type === 'pane') return undefined;
+  const parent = parentSplit(root, paneId);
+  const sibling = parent ? parent.split.children[parent.branch === 0 ? 1 : 0] : undefined;
+  const next = removePane(root, paneId);
+  if (!next) return undefined;
+  return { root: next, focus: firstPane(sibling ?? next) };
 }
 
 export function serializeWorkspace(

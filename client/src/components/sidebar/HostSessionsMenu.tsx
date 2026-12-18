@@ -15,7 +15,7 @@ import {
   type ManagedHost,
 } from '../../managed-hosts.js';
 import { connectManagedHost } from '../../session-actions.js';
-import { tabsInOrder, useTabsStore, type SessionTab } from '../../state/tabs.js';
+import { windowTabs, useTabsStore, type SessionTab } from '../../state/tabs.js';
 import { tabTitle } from '../../tab-titles.js';
 import { terminalHandle } from '../../terminal/terminal-registry.js';
 import { useSessionHostIcon } from '../host-icon.js';
@@ -80,17 +80,15 @@ export function HostSessionsMenu({
   const activeId = useTabsStore((s) => s.activeId);
   const groups = useTabsStore((s) => s.groups);
   const headers = useTabsStore((s) => s.groupHeaders);
-  const kept = useTabsStore((s) => s.kept);
+  const tabViews = useTabsStore((s) => s.tabViews);
   const hostKey = menu ? managedHostKey(menu.host) : undefined;
-  const sessions = useMemo(
-    () => (hostKey ? hostSessionTabs(root, tabs, hostKey, groups, headers, kept) : []),
-    [root, tabs, hostKey, groups, headers, kept],
+  const ordered = useMemo(
+    () => windowTabs({ root, tabs, groups, groupHeaders: headers, tabViews }),
+    [root, tabs, groups, headers, tabViews],
   );
+  const sessions = useMemo(() => (hostKey ? hostSessionTabs(ordered, hostKey) : []), [ordered, hostKey]);
   // The numbers the tab strips show, which Alt+N also answers to.
-  const tabNumbers = useMemo(
-    () => new Map(tabsInOrder(root, tabs, groups, headers, kept).map((tab, index) => [tab.id, index + 1])),
-    [root, tabs, groups, headers, kept],
-  );
+  const tabNumbers = useMemo(() => new Map(ordered.map((tab, index) => [tab.id, index + 1])), [ordered]);
 
   const jumpTo = (tab: SessionTab) => {
     onClose();

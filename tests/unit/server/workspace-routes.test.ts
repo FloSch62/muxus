@@ -459,13 +459,14 @@ describe('workspace routes', () => {
     expect(unknown.statusCode).toBe(400);
   });
 
-  it('keeps the side of the window that is kept in view and rejects one out of bounds', async () => {
-    const keptSide = { paneId: 'pane-1', tabIds: ['terminal-1'], side: 'right', share: 0.35 };
+  it('keeps the tab views of a window and rejects ones out of bounds', async () => {
+    const view = { tabIds: ['terminal-1'], share: 0.35, front: 'terminal-1' };
+    const tabViews = [view, { tabIds: ['terminal-2', 'terminal-3'], share: 0.65 }];
     const save = await app.inject({
       method: 'PUT',
       url: '/api/workspaces',
       headers: auth(),
-      payload: { name: 'Kept', layout: { ...layout, keptSide } },
+      payload: { name: 'Tab views', layout: { ...layout, tabViews } },
     });
     expect(save.statusCode).toBe(200);
     const read = await app.inject({
@@ -473,14 +474,22 @@ describe('workspace routes', () => {
       url: `/api/workspaces/${save.json().id}`,
       headers: auth(),
     });
-    expect(read.json().layout.keptSide).toEqual(keptSide);
+    expect(read.json().layout.tabViews).toEqual(tabViews);
 
-    for (const bad of [{ ...keptSide, share: 0.95 }, { ...keptSide, side: 'top' }, { ...keptSide, paneId: '' }]) {
+    const odd = [
+      [{ ...view, share: 0.99 }],
+      [{ ...view, share: 0 }],
+      [{ ...view, tabIds: [''] }],
+      [{ ...view, front: '' }],
+      [view, view, view, view, view],
+      view,
+    ];
+    for (const bad of odd) {
       const refused = await app.inject({
         method: 'PUT',
         url: '/api/workspaces',
         headers: auth(),
-        payload: { name: 'Odd', layout: { ...layout, keptSide: bad } },
+        payload: { name: 'Odd', layout: { ...layout, tabViews: bad } },
       });
       expect(refused.statusCode).toBe(400);
     }

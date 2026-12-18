@@ -2,7 +2,7 @@ import { isTerminalProfile } from '@muxus/shared';
 import { confirmDiscardRemoteEditors } from './editor/remote-editor-registry.js';
 import {
   insertIntoPane,
-  stripFront,
+  tabViewOf,
   useTabsStore,
   type TerminalTab,
   type TransferableTab,
@@ -218,8 +218,8 @@ export function completeTabTransfer(transferId: string): void {
 
 type TransferPlacement =
   | 'before' | 'after' | { kind: 'center' } | { kind: 'side' | 'edge'; direction: PaneDirection }
-  /** On the side of the window that is kept in view, as one more of its tabs. */
-  | { kind: 'kept' };
+  /** In a new tab view at a side of the window. */
+  | { kind: 'view'; side: 'left' | 'right' };
 
 export function adoptTransferredTab(
   tab: TransferableTab,
@@ -248,14 +248,14 @@ export function adoptTransferredTab(
   if (state.groups) {
     // Capture the destination before adoption brings the new tab to the front.
     const target = targetId ?? findPane(state.root, paneId)?.activeTabId;
-    const front = stripFront(state);
-    state.adoptTab([...state.tabs, { ...tab, paneId } as TerminalTab], tab.id);
+    // It arrives in the tab view it was dropped on, or in one of its own at a side of the window.
+    const home = typeof placement !== 'string' && placement.kind === 'view'
+      ? { edge: placement.side } : target ? tabViewOf(state, target)?.id : undefined;
+    state.adoptTab([...state.tabs, { ...tab, paneId } as TerminalTab], tab.id, home);
     const next = useTabsStore.getState();
     if (typeof placement === 'string') {
       if (targetId) next.reorderTab(tab.id, targetId, placement);
-    } else if (placement.kind === 'kept') {
-      next.keepTab(tab.id, undefined, { beside: front });
-    } else if (target) {
+    } else if (placement.kind !== 'view' && target) {
       next.fillPane(tab.id, target, placement.kind === 'center' ? undefined : placement.direction, placement.kind === 'edge');
     }
     return true;

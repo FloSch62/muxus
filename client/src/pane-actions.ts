@@ -1,5 +1,8 @@
 import { isDesktopProfile, isManagementProfile, SESSION_SERVERS, type PaneTool, type SessionProfile } from '@muxus/shared';
-import { isEmptyTab, isKeptTab, isOnScreen, useTabsStore, type PaneDirection, type TerminalTab } from './state/tabs.js';
+import {
+  isEmptyTab, isOnScreen, tabViewOf, useTabsStore, type PaneDirection, type TerminalTab,
+} from './state/tabs.js';
+import { canAddTabView } from './state/tab-views.js';
 import { groupKey, groupMates, keptSession, targetKey } from './state/tab-groups.js';
 import { canEndTabTerminal, rexSiblingProfile, sessionServersOf } from './rex-sessions.js';
 import { HOST_KIND_LABELS } from './hosts-table.js';
@@ -138,9 +141,21 @@ export function choosePane({ source, direction = 'right' }: PaneRequest): void {
     }
     return;
   }
-  const empty = state.tabs.find(isEmptyTab);
+  // Each tab view has a "New tab" of its own: the one of the view in focus answers.
+  const empty = state.tabs.find(
+    (tab) => isEmptyTab(tab) && (!state.groups || tabViewOf(state, tab.id)?.id === state.viewId),
+  );
   if (empty) state.activate(empty.id);
   else state.openEmpty();
+}
+
+/**
+ * Split the row of tabs: a new tab view on the right of the one in focus,
+ * with a tab that asks what to open. The tab view it comes from stays as it is.
+ */
+export function chooseInTabView(): string | undefined {
+  const state = useTabsStore.getState();
+  return canAddTabView(state) ? state.openEmpty({ side: 'right', beside: state.viewId }) : undefined;
 }
 
 /** The tools a host's panes can show. Without file access only the ones that need none. */
@@ -156,6 +171,23 @@ export function toolsOf(profile: SessionProfile, noFiles = false): Exclude<PaneT
 /** A serial console holds its port exclusively. Other profiles can open a second connection. */
 export function canReopen(profile: SessionProfile): boolean {
   return profile.kind !== 'serial';
+}
+
+/**
+ * Split the row of tabs beside a tab: another terminal of its session, in a
+ * new tab view on the right of its own.
+ */
+export async function splitSessionToTabView(tab: TerminalTab) {
+  if (!tab.profile || !canReopen(tab.profile)) return;
+  const profile = keptSession(tab.profile) ? await rexSiblingProfile(tab) : tab.profile;
+  const store = useTabsStore.getState;
+  const view = tabViewOf(store(), tab.id);
+  if (!profile || !view || !canAddTabView(store())) return;
+  // The new tab view opens with a tab that asks what to show, which the terminal takes the place of.
+  const asking = store().openEmpty({ side: 'right', beside: view.id });
+  store().openPane(
+    { profile, color: tab.color, title: tab.tool ? targetName(tab) : automaticTitle(tab) }, undefined, undefined, asking,
+  );
 }
 
 /** Another terminal of the tab's session beside it, or in the pane `replaceId` that was asking. */
@@ -190,9 +222,7 @@ export function openTool(
     if (replaceId) {
       if (state.groups) state.showInPlace(existing.id, replaceId);
       state.close(replaceId);
-    } else if (split && split.source !== existing.id && state.groups
-      // On the side kept in view it is in sight already, or is with the next line.
-      && !isOnScreen(state, existing.id) && !isKeptTab(state, existing.id)) {
+    } else if (split && split.source !== existing.id && state.groups && !isOnScreen(state, existing.id)) {
       state.showBeside(existing.id, split.direction, split.source);
     }
     state.activate(existing.id);

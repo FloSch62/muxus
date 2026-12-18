@@ -1,6 +1,4 @@
-import { tabsInOrder, type SessionTab, type TerminalTab } from './state/tabs.js';
-import type { KeptSide, TabGroup } from './state/tab-groups.js';
-import type { PaneNode } from './state/workspace-layout.js';
+import type { SessionTab, TerminalTab } from './state/tabs.js';
 
 /**
  * The sidebar host a tab was opened from, keyed like managedHostKey. Local
@@ -15,19 +13,10 @@ export function tabHostKey(tab: TerminalTab): string | undefined {
 }
 
 /**
- * Every tab in this window opened from one sidebar host, in the window-wide
+ * Every tab opened from one sidebar host, of the tabs in the window-wide
  * order the tab numbers follow — live, connecting and ended alike, since an
  * ended tab is still somewhere to jump back to.
  */
-export function hostSessionTabs(
-  root: PaneNode,
-  tabs: readonly TerminalTab[],
-  hostKey: string,
-  groups?: readonly TabGroup[] | null,
-  headers = false,
-  kept?: KeptSide | null,
-): SessionTab[] {
-  return tabsInOrder(root, tabs, groups, headers, kept).filter(
-    (tab): tab is SessionTab => tabHostKey(tab) === hostKey,
-  );
+export function hostSessionTabs(ordered: readonly TerminalTab[], hostKey: string): SessionTab[] {
+  return ordered.filter((tab): tab is SessionTab => tabHostKey(tab) === hostKey);
 }

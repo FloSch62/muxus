@@ -47,6 +47,8 @@ resetting them.
 | Command | Chord |
 | --- | --- |
 | New tab | ++ctrl+shift+t++ |
+| New tab view | *(unbound by default)* |
+| Split tab view | *(unbound by default)* |
 | Duplicate tab | ++ctrl+shift+d++ |
 | Close tab | ++ctrl+shift+w++ |
 | Next / previous tab | ++ctrl+page-down++, ++ctrl+page-up++ (also ++ctrl+shift+bracket-right++ / ++ctrl+shift+bracket-left++) |

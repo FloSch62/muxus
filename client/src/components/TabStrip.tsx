@@ -110,12 +110,9 @@ import { editableManagedHostForProfile } from '../managed-hosts.js';
 import { useUiStore } from '../state/ui.js';
 import { loadHostEditorDialog } from '../lazy-features.js';
 import { useSessionHostIcon } from './host-icon.js';
-import {
-  SessionTabGroup, GroupActions, KeptSideActions, TabMark, TileDropHint, keptTabItems, tabPlacementItems,
-  type StripDropAction,
-} from './GroupControls.js';
+import { SessionTabGroup, GroupActions, TabMark, TileDropHint, tabPlacementItems, type StripDropAction } from './GroupControls.js';
 import { viewTabIcon } from './pane-icons.js';
-import { groupKey, groupsInStrip, tabsInStrip, tabsOfKept, type TabLabel } from '../state/tab-groups.js';
+import { groupKey, groupsInStrip, tabsInStrip, type TabLabel } from '../state/tab-groups.js';
 import { canReopen, closeButtonLabel, disconnectsOnClose, groupName, memberName } from '../pane-actions.js';
 import { environmentTabIcon } from './host-kind-icon.js';
 import { LocalShellIcon } from './LocalShellIcon.js';
@@ -202,17 +199,14 @@ function PinIcon(props: SvgIconProps) {
 /** Browser-style terminal tab strip scoped to one split pane. */
 export function TabStrip({
   paneId,
-  kept = false,
+  viewId,
   labels,
   focused,
   zoomed,
 }: {
   paneId: string;
-  /**
-   * The row of tabs of the side kept in view beside the one strip. It lists
-   * the tabs of its pane, as the strip of a pane of its own does.
-   */
-  kept?: boolean;
+  /** With one shared strip: the tab view this is the row of tabs of. */
+  viewId?: string;
   labels: ReadonlyMap<string, TabLabel>;
   focused: boolean;
   zoomed: boolean;
@@ -222,20 +216,24 @@ export function TabStrip({
   const tabsById = new Map(allTabs.map((tab) => [tab.id, tab]));
   const sessionHostIcon = useSessionHostIcon();
   const unreadOutputIds = useTabsStore((s) => s.unreadOutputIds);
-  const sharedGroups = useTabsStore((s) => s.groups);
-  const groups = kept ? null : sharedGroups;
-  const keptSide = useTabsStore((s) => (kept ? s.kept : null));
-  const stage = useTabsStore((s) => s.stage);
+  // Each tab view is a row of tabs of its own, with what it shows and the tab it has in front.
+  const view = useTabsStore((s) => (viewId ? s.tabViews.find((item) => item.id === viewId) : undefined));
+  const groups = useTabsStore((s) => view?.groups ?? s.groups);
+  const stage = useTabsStore((s) => (view ? view.stage : s.stage));
   const [expansion, setExpansion] = useState<ReadonlyMap<string, boolean>>(() => new Map());
   const showGroups = useTabsStore((s) => s.groupHeaders);
-  const focusedId = useTabsStore((s) => s.activeId);
+  const lastRow = useTabsStore((s) => !viewId || s.tabViews.at(-1)?.id === viewId);
+  // Among several rows of tabs, the one whose tab view has the focus has the brighter ink.
+  const lit = !groups || focused;
+  const focusedId = useTabsStore((s) => (view ? view.front : s.activeId));
+  const focusTabView = useTabsStore((s) => s.focusTabView);
+  /** The focus comes to this row of tabs, and so to its tab view. */
+  const focusStrip = () => (viewId ? focusTabView(viewId) : focusPane(paneId));
   const headers = showGroups && groups ? groupsInStrip(groups, stage, allTabs, expansion, focusedId, labels) : null;
   const flat = !!groups && !showGroups;
-  // The row of a kept side wears the raised tabs of the strip it stands beside.
-  const raised = flat || kept;
-  // The one strip and a kept side's row stand on the canvas, over the panes' sheets.
-  const onCanvas = !!groups || !!kept;
-  const stripMode = headers ? 'grouped' : raised ? 'flat' : 'independent';
+  // The one strip stands on the canvas, over the panes' sheets.
+  const onCanvas = !!groups;
+  const stripMode = headers ? 'grouped' : flat ? 'flat' : 'independent';
   const tabWidth = {
     // Share the row evenly while leaving room for an icon and a title.
     flat: { flex: '0 1 176px', minWidth: 'clamp(96px, var(--tab-room, 100cqw), 128px)' },
@@ -243,9 +241,7 @@ export function TabStrip({
     grouped: { flex: '0 0 auto', minWidth: 76, maxWidth: 'clamp(76px, var(--tab-room, 100cqw) / 2, 190px)' },
     independent: { flex: '0 0 clamp(128px, 15vw, 190px)', minWidth: 128, maxWidth: 190 },
   }[stripMode];
-  const tabs = kept
-    ? tabsOfKept(keptSide, allTabs)
-    : groups ? (flat ? tabsInStrip(groups, allTabs) : []) : allTabs.filter((tab) => tab.paneId === paneId);
+  const tabs = groups ? (flat ? tabsInStrip(groups, allTabs) : []) : allTabs.filter((tab) => tab.paneId === paneId);
   const activeId = useTabsStore((s) => findPane(s.root, paneId)?.activeTabId ?? null);
   const canClosePane = useTabsStore((s) => s.root.type === 'split');
   const tiling = useTabsStore((s) => s.tiling);
@@ -299,7 +295,9 @@ export function TabStrip({
       window.removeEventListener('drop', clear, true);
     };
   }, []);
-  const canSeparate = !!groups && !!draggingId && !!labels.get(draggingId)?.tile;
+  // Only the row a tab is in offers to take it out of its split.
+  const canSeparate = !!groups && !!draggingId && !!labels.get(draggingId)?.tile
+    && groups.some((entry) => entry.key === draggingId);
   const tabElements = useRef(new Map<string, HTMLElement>());
   const flipLefts = useRef(new Map<string, number>());
   /** Hovered midpoints are unreliable while tabs are sliding; pause live resorting until then. */
@@ -505,11 +503,9 @@ export function TabStrip({
     (tab) => tab.paneId === menuTab.paneId && tab.id !== menuTab.id,
   );
   // With one strip, a tab's menu says what its pane can do. Each strip of its own moves tabs between panes instead.
-  const menuPlacementItems = kept && menuTab
-    ? keptTabItems(menuTab, () => setMenu(null))
-    : groups && menuTab
-      ? tabPlacementItems(menuTab, () => setMenu(null), { right: splitRightChord, down: splitDownChord })
-      : [];
+  const menuPlacementItems = groups && menuTab
+    ? tabPlacementItems(menuTab, () => setMenu(null), { right: splitRightChord, down: splitDownChord })
+    : [];
   // Offered only where it differs from plain Reconnect: a live session has no
   // other way to replace its connection, and a closed SSH tab would otherwise
   // multiplex back onto the possibly dead shared transport.
@@ -573,6 +569,8 @@ export function TabStrip({
     }
     const group = field && headers?.find((entry) => entry.front.id === field.dataset.muxusGroup);
     const transfer = activeTabTransfer();
+    // A tab of another tab view: dropped here, it changes rows.
+    const foreign = !!groups && !!source && !groups.some((entry) => entry.key === source.id);
     if (groups) {
       const target = item?.dataset.muxusTab ?? (header && group ? group.front.id : undefined);
       const rect = (item ?? header)?.getBoundingClientRect();
@@ -581,7 +579,8 @@ export function TabStrip({
         const same = tile && tile === labels.get(target)?.tile;
         return { targetId: target, group: !item, edge: 'after', action: same ? 'swap' : 'join' };
       }
-      if (source && !transfer?.group && !field && !item && labels.get(source.id)?.tile) {
+      // A tab of this row leaves its split there. One of another row comes to this one.
+      if (source && !foreign && !transfer?.group && !field && !item && labels.get(source.id)?.tile) {
         return { targetId: null, edge: 'after', action: 'separate' };
       }
     }
@@ -597,7 +596,7 @@ export function TabStrip({
       edge = 'before';
     }
     const target = allTabs.find((tab) => tab.id === targetId);
-    if (source && (groups || source.paneId === paneId)) {
+    if (source && !foreign && (groups || source.paneId === paneId)) {
       if (target === source) return undefined;
       const differentGroups = headers && target && groupKey(source) !== groupKey(target);
       if (target && !differentGroups && !!source.pinned !== !!target.pinned) return undefined;
@@ -622,16 +621,13 @@ export function TabStrip({
       else if (groups) {
         const target = targetId ?? (headers ? headers.at(-1)?.members.at(-1)?.id : tabs.at(-1)?.id);
         if (target) state.reorderTab(local.tabId, target, edge);
-        // The strip can be empty while every tab is kept in view beside it.
-        else state.releaseKept([local.tabId]);
       } else state.moveTabToPane(local.tabId, paneId, targetId, edge);
       endTabDrag(transferId);
       void loadTabTransfer().then((module) => module.finishLocalTabTransfer(transferId));
       return;
     }
     void loadTabTransfer().then((module) => module.receiveTabTransfer(
-      transferId, paneId, targetId,
-      place.action === 'join' ? { kind: 'side', direction: 'right' } : kept && !targetId ? { kind: 'kept' } : edge,
+      transferId, paneId, targetId, place.action === 'join' ? { kind: 'side', direction: 'right' } : edge,
     ));
   };
 
@@ -761,8 +757,8 @@ export function TabStrip({
           const target = stripDrop(event, undefined, true)?.targetId ?? undefined;
           if (session) {
             if (!groups) focusPane(paneId);
-            void resumeDroppedSession(session, target, target ? 'right' : undefined, false, kept);
-          } else openDraggedHosts(paneId, allHostsRef.current, target, kept);
+            void resumeDroppedSession(session, target, target ? 'right' : undefined);
+          } else openDraggedHosts(paneId, allHostsRef.current, target);
           return;
         }
         const transferId = readTabTransfer(event.dataTransfer);
@@ -772,13 +768,13 @@ export function TabStrip({
         const place = stripDrop(event, local && allTabs.find((tab) => tab.id === local.tabId));
         if (place) dropTab(transferId, place);
       }}
-      onPointerDown={() => focusPane(paneId)}
+      onPointerDown={focusStrip}
       onContextMenu={(e) => {
         // Tabs handle their own menu first; this one belongs to the pane.
         if (e.defaultPrevented) return;
         e.preventDefault();
-        focusPane(paneId);
-        if (!groups && !kept) setPaneMenu({ top: e.clientY, left: e.clientX });
+        focusStrip();
+        if (!groups) setPaneMenu({ top: e.clientY, left: e.clientX });
       }}
     >
       {scrollState.canScrollLeft ? (
@@ -815,7 +811,7 @@ export function TabStrip({
       {renderTabs((tab, groupColor) => {
         // A group's label wears its host's color, so a tab in it shows only a color of its own.
         const color = tab.color === groupColor ? undefined : tab.color;
-        const title = headers ? memberName(tab) : raised ? tabTitleHint(tab) : tabTitle(tab);
+        const title = headers ? memberName(tab) : flat ? tabTitleHint(tab) : tabTitle(tab);
         const mark = labels.get(tab.id)!;
         const active = tab.id === activeId;
         const tabNumber = mark.number;
@@ -878,7 +874,7 @@ export function TabStrip({
               alignItems: 'center',
               gap: 0.75,
               pl: 1.25,
-              pr: raised ? 0.5 : 0.75,
+              pr: flat ? 0.5 : 0.75,
               ...tabWidth,
               position: 'relative',
               cursor: 'grab',
@@ -888,11 +884,11 @@ export function TabStrip({
                 [`@container (width < ${STICKY_GROUP_WIDTH}px)`]: {
                   maxWidth: 'clamp(76px, var(--tab-room, 100cqw), 160px)',
                 },
-              } : kept ? { my: '4px', mr: 0.5 } : { borderRight: 1, borderColor: 'divider' }),
+              } : { borderRight: 1, borderColor: 'divider' }),
               // The title and an icon without a color of its own take this.
-              color: gone ? 'text.disabled' : active || mark.tile?.visible ? 'text.primary' : 'text.secondary',
+              color: gone ? 'text.disabled' : lit && (active || mark.tile?.visible) ? 'text.primary' : 'text.secondary',
               ...tabSurfaceSx(theme, { active, colored: !!color, mode: stripMode }),
-              ...tileSurfaceSx(theme, mark, active, raised),
+              ...tileSurfaceSx(theme, mark, active, flat),
               // The strip copy stays in place at low opacity while its drag
               // image follows the pointer, the way browser tabs behave.
               opacity: draggingId === tab.id ? 0.4 : 1,
@@ -900,7 +896,7 @@ export function TabStrip({
                 duration: theme.transitions.duration.shortest,
               }),
               ...(dropIndicator?.targetId === tab.id && !dropIndicator.action && !dropIndicator.group && insertionLineSx(theme, dropIndicator.edge)),
-              '&::after': groups || kept ? undefined : {
+              '&::after': groups ? undefined : {
                 content: '""',
                 position: 'absolute',
                 left: 0,
@@ -919,7 +915,7 @@ export function TabStrip({
                 outlineOffset: -1,
               },
               // At a fixed tab width, lend the hidden close button's space to the title.
-              ...(raised && !active && {
+              ...(flat && !active && {
                 '&:not(:hover):not(:focus-within) .muxus-tab-end': { width: hasUnreadOutput ? 12 : 0 },
               }),
               '&:is(:hover, :focus-within) .muxus-tab-close': { visibility: 'visible' },
@@ -1100,8 +1096,7 @@ export function TabStrip({
           flexShrink: 0,
           alignItems: 'center',
           pl: 0.25,
-          // No line before the buttons of a kept side: it would stand alone mid-window.
-          borderLeft: kept ? 0 : 1,
+          borderLeft: 1,
           borderColor: 'divider',
           bgcolor: 'sidebar',
           boxShadow: `-8px 0 16px ${alpha(theme.palette.sidebar, 0.72)}`,
@@ -1132,26 +1127,31 @@ export function TabStrip({
         ) : null}
         {groups ? (
           <>
-            <GroupActions />
+            <GroupActions viewId={viewId} />
             {canSeparate && <TileDropHint action="separate" ready={dropIndicator?.action === 'separate'} />}
-            <Divider orientation="vertical" flexItem sx={{ my: 0.75, mx: 0.25 }} />
-            <Tooltip title={showGroups ? 'Show all tabs ungrouped' : 'Show tab groups'}>
-              <IconButton
-                size="small"
-                aria-label="Show tab groups"
-                aria-pressed={showGroups}
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => useTabsStore.getState().toggleGroupHeaders()}
-                sx={{
-                  borderRadius: '7px',
-                  ...(showGroups && { color: 'primary.main', bgcolor: 'action.selected' }),
-                }}
-              >
-                {showGroups ? <ViewWeekOutlinedIcon sx={{ fontSize: 17 }} /> : <LayersOutlinedIcon sx={{ fontSize: 17 }} />}
-              </IconButton>
-            </Tooltip>
+            {/* Groups are shown or hidden in every row of tabs at once: the one switch stands at the end of the last. */}
+            {lastRow && (
+              <>
+                <Divider orientation="vertical" flexItem sx={{ my: 0.75, mx: 0.25 }} />
+                <Tooltip title={showGroups ? 'Show all tabs ungrouped' : 'Show tab groups'}>
+                  <IconButton
+                    size="small"
+                    aria-label="Show tab groups"
+                    aria-pressed={showGroups}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => useTabsStore.getState().toggleGroupHeaders()}
+                    sx={{
+                      borderRadius: '7px',
+                      ...(showGroups && { color: 'primary.main', bgcolor: 'action.selected' }),
+                    }}
+                  >
+                    {showGroups ? <ViewWeekOutlinedIcon sx={{ fontSize: 17 }} /> : <LayersOutlinedIcon sx={{ fontSize: 17 }} />}
+                  </IconButton>
+                </Tooltip>
+              </>
+            )}
           </>
-        ) : kept ? <KeptSideActions /> : <>
+        ) : <>
         <Tooltip title={withChord('New tab', newTabChord)}>
           <IconButton
             size="small"
@@ -1548,9 +1548,9 @@ export function TabStrip({
             />
           </MenuItem>
         ) : null}
-        {(!groups && !kept) || menuPlacementItems.length > 0 ? <Divider /> : null}
+        {!groups || menuPlacementItems.length > 0 ? <Divider /> : null}
         {/* One strip: every tab has a pane of its own, so it is shown beside the others, not moved. */}
-        {groups || kept
+        {groups
           ? menuPlacementItems
           : [
               <MenuItem
