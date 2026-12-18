@@ -199,11 +199,14 @@ function PinIcon(props: SvgIconProps) {
 /** Browser-style terminal tab strip scoped to one split pane. */
 export function TabStrip({
   paneId,
+  viewId,
   labels,
   focused,
   zoomed,
 }: {
   paneId: string;
+  /** With one shared strip: the tab view this is the row of tabs of. */
+  viewId?: string;
   labels: ReadonlyMap<string, TabLabel>;
   focused: boolean;
   zoomed: boolean;
@@ -213,13 +216,23 @@ export function TabStrip({
   const tabsById = new Map(allTabs.map((tab) => [tab.id, tab]));
   const sessionHostIcon = useSessionHostIcon();
   const unreadOutputIds = useTabsStore((s) => s.unreadOutputIds);
-  const groups = useTabsStore((s) => s.groups);
-  const stage = useTabsStore((s) => s.stage);
+  // Each tab view is a row of tabs of its own, with what it shows and the tab it has in front.
+  const view = useTabsStore((s) => (viewId ? s.tabViews.find((item) => item.id === viewId) : undefined));
+  const groups = useTabsStore((s) => view?.groups ?? s.groups);
+  const stage = useTabsStore((s) => (view ? view.stage : s.stage));
   const [expansion, setExpansion] = useState<ReadonlyMap<string, boolean>>(() => new Map());
   const showGroups = useTabsStore((s) => s.groupHeaders);
-  const focusedId = useTabsStore((s) => s.activeId);
+  const lastRow = useTabsStore((s) => !viewId || s.tabViews.at(-1)?.id === viewId);
+  // Among several rows of tabs, the one whose tab view has the focus has the brighter ink.
+  const lit = !groups || focused;
+  const focusedId = useTabsStore((s) => (view ? view.front : s.activeId));
+  const focusTabView = useTabsStore((s) => s.focusTabView);
+  /** The focus comes to this row of tabs, and so to its tab view. */
+  const focusStrip = () => (viewId ? focusTabView(viewId) : focusPane(paneId));
   const headers = showGroups && groups ? groupsInStrip(groups, stage, allTabs, expansion, focusedId, labels) : null;
   const flat = !!groups && !showGroups;
+  // The one strip stands on the canvas, over the panes' sheets.
+  const onCanvas = !!groups;
   const stripMode = headers ? 'grouped' : flat ? 'flat' : 'independent';
   const tabWidth = {
     // Share the row evenly while leaving room for an icon and a title.
@@ -282,7 +295,9 @@ export function TabStrip({
       window.removeEventListener('drop', clear, true);
     };
   }, []);
-  const canSeparate = !!groups && !!draggingId && !!labels.get(draggingId)?.tile;
+  // Only the row a tab is in offers to take it out of its split.
+  const canSeparate = !!groups && !!draggingId && !!labels.get(draggingId)?.tile
+    && groups.some((entry) => entry.key === draggingId);
   const tabElements = useRef(new Map<string, HTMLElement>());
   const flipLefts = useRef(new Map<string, number>());
   /** Hovered midpoints are unreliable while tabs are sliding; pause live resorting until then. */
@@ -554,6 +569,8 @@ export function TabStrip({
     }
     const group = field && headers?.find((entry) => entry.front.id === field.dataset.muxusGroup);
     const transfer = activeTabTransfer();
+    // A tab of another tab view: dropped here, it changes rows.
+    const foreign = !!groups && !!source && !groups.some((entry) => entry.key === source.id);
     if (groups) {
       const target = item?.dataset.muxusTab ?? (header && group ? group.front.id : undefined);
       const rect = (item ?? header)?.getBoundingClientRect();
@@ -562,7 +579,8 @@ export function TabStrip({
         const same = tile && tile === labels.get(target)?.tile;
         return { targetId: target, group: !item, edge: 'after', action: same ? 'swap' : 'join' };
       }
-      if (source && !transfer?.group && !field && !item && labels.get(source.id)?.tile) {
+      // A tab of this row leaves its split there. One of another row comes to this one.
+      if (source && !foreign && !transfer?.group && !field && !item && labels.get(source.id)?.tile) {
         return { targetId: null, edge: 'after', action: 'separate' };
       }
     }
@@ -578,7 +596,7 @@ export function TabStrip({
       edge = 'before';
     }
     const target = allTabs.find((tab) => tab.id === targetId);
-    if (source && (groups || source.paneId === paneId)) {
+    if (source && !foreign && (groups || source.paneId === paneId)) {
       if (target === source) return undefined;
       const differentGroups = headers && target && groupKey(source) !== groupKey(target);
       if (target && !differentGroups && !!source.pinned !== !!target.pinned) return undefined;
@@ -653,12 +671,14 @@ export function TabStrip({
         flexShrink: 0,
         alignItems: 'stretch',
         bgcolor: 'sidebar',
-        // The line under the strip is painted into a pixel of padding rather
-        // than drawn as a border: the active tab's line lies on it, and a
-        // border sits outside what the strip clips to.
+        // The line under a strip inside a pane is painted into a pixel of
+        // padding rather than drawn as a border: the active tab's line lies on
+        // it, and a border sits outside what the strip clips to. A strip on the
+        // canvas has none: the sheets under it have an edge of their own.
         pb: '1px',
-        boxShadow: (theme) =>
-          `inset 0 -1px ${focused && !groups ? alpha(theme.palette.text.primary, 0.18) : theme.palette.divider}`,
+        boxShadow: (theme) => (onCanvas
+          ? 'none'
+          : `inset 0 -1px ${focused ? alpha(theme.palette.text.primary, 0.18) : theme.palette.divider}`),
         position: 'relative',
         containerType: 'inline-size',
         '--group-inset': scrollState.canScrollLeft ? '32px' : '2px',
@@ -748,12 +768,12 @@ export function TabStrip({
         const place = stripDrop(event, local && allTabs.find((tab) => tab.id === local.tabId));
         if (place) dropTab(transferId, place);
       }}
-      onPointerDown={() => focusPane(paneId)}
+      onPointerDown={focusStrip}
       onContextMenu={(e) => {
         // Tabs handle their own menu first; this one belongs to the pane.
         if (e.defaultPrevented) return;
         e.preventDefault();
-        focusPane(paneId);
+        focusStrip();
         if (!groups) setPaneMenu({ top: e.clientY, left: e.clientX });
       }}
     >
@@ -866,7 +886,7 @@ export function TabStrip({
                 },
               } : { borderRight: 1, borderColor: 'divider' }),
               // The title and an icon without a color of its own take this.
-              color: gone ? 'text.disabled' : active || mark.tile?.visible ? 'text.primary' : 'text.secondary',
+              color: gone ? 'text.disabled' : lit && (active || mark.tile?.visible) ? 'text.primary' : 'text.secondary',
               ...tabSurfaceSx(theme, { active, colored: !!color, mode: stripMode }),
               ...tileSurfaceSx(theme, mark, active, flat),
               // The strip copy stays in place at low opacity while its drag
@@ -1107,24 +1127,29 @@ export function TabStrip({
         ) : null}
         {groups ? (
           <>
-            <GroupActions />
+            <GroupActions viewId={viewId} />
             {canSeparate && <TileDropHint action="separate" ready={dropIndicator?.action === 'separate'} />}
-            <Divider orientation="vertical" flexItem sx={{ my: 0.75, mx: 0.25 }} />
-            <Tooltip title={showGroups ? 'Show all tabs ungrouped' : 'Show tab groups'}>
-              <IconButton
-                size="small"
-                aria-label="Show tab groups"
-                aria-pressed={showGroups}
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => useTabsStore.getState().toggleGroupHeaders()}
-                sx={{
-                  borderRadius: '7px',
-                  ...(showGroups && { color: 'primary.main', bgcolor: 'action.selected' }),
-                }}
-              >
-                {showGroups ? <ViewWeekOutlinedIcon sx={{ fontSize: 17 }} /> : <LayersOutlinedIcon sx={{ fontSize: 17 }} />}
-              </IconButton>
-            </Tooltip>
+            {/* Groups are shown or hidden in every row of tabs at once: the one switch stands at the end of the last. */}
+            {lastRow && (
+              <>
+                <Divider orientation="vertical" flexItem sx={{ my: 0.75, mx: 0.25 }} />
+                <Tooltip title={showGroups ? 'Show all tabs ungrouped' : 'Show tab groups'}>
+                  <IconButton
+                    size="small"
+                    aria-label="Show tab groups"
+                    aria-pressed={showGroups}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => useTabsStore.getState().toggleGroupHeaders()}
+                    sx={{
+                      borderRadius: '7px',
+                      ...(showGroups && { color: 'primary.main', bgcolor: 'action.selected' }),
+                    }}
+                  >
+                    {showGroups ? <ViewWeekOutlinedIcon sx={{ fontSize: 17 }} /> : <LayersOutlinedIcon sx={{ fontSize: 17 }} />}
+                  </IconButton>
+                </Tooltip>
+              </>
+            )}
           </>
         ) : <>
         <Tooltip title={withChord('New tab', newTabChord)}>

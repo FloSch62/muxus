@@ -9,7 +9,8 @@ import { ApiError, apiFetch, authToken } from './api/http.js';
 import { useMultiExecStore } from './state/multi-exec.js';
 import { usePrefsStore } from './state/prefs.js';
 import { useTabsStore, type SessionTab } from './state/tabs.js';
-import { layoutOf, workspaceRoot, workspaceGroupFocus } from './state/tab-groups.js';
+import { layoutOf, workspaceRoot } from './state/tab-groups.js';
+import { viewOfTab, workspaceStrip, workspaceTabViews, type TabView } from './state/tab-views.js';
 import { panesInOrder, serializeWorkspace, type PersistableTab } from './state/workspace-layout.js';
 import { useWorkspacesStore } from './state/workspaces.js';
 import { WorkspaceWindowSync } from './workspace-sync.js';
@@ -38,22 +39,28 @@ export type WorkspaceInitialSelection =
 function currentSnapshot(onlySplitOf?: string): WorkspaceSnapshot {
   const state = useTabsStore.getState();
   const { root, tiling } = state;
-  let { tabs, activePaneId, groups, stage, layouts } = state;
+  let { tabs, activePaneId } = state;
+  // With the one shared strip, the tabs and layouts of every tab view are
+  // saved as one strip, and beside it which tabs each tab view has.
+  let views: readonly TabView[] = state.tabViews;
   if (onlySplitOf) {
-    const split = layoutOf(layouts, onlySplitOf);
-    if (!groups || !split) throw new Error('This split is no longer available.');
+    // A split saved on its own is one row of tabs.
+    const view = viewOfTab(views, onlySplitOf);
+    const split = view && layoutOf(view.layouts, onlySplitOf);
+    if (!view || !split) throw new Error('This split is no longer available.');
     const members = new Set(panesInOrder(split).map((pane) => pane.id));
     tabs = tabs.filter((tab) => members.has(tab.id));
     if (tabs.some((tab) => tab.newPane || (!tab.profile && !tab.view))) {
       throw new Error('Choose a session for each pane before saving this split.');
     }
-    groups = groups.filter((group) => members.has(group.key));
     if (!tabs.some((tab) => tab.paneId === activePaneId)) {
       activePaneId = tabs.find((tab) => tab.id === onlySplitOf)!.paneId;
     }
-    stage = split;
-    layouts = [split];
+    views = [{
+      ...view, groups: view.groups.filter((group) => members.has(group.key)), layouts: [split], stage: split, front: onlySplitOf,
+    }];
   }
+  const strip = state.groups ? workspaceStrip(views, tabs) : undefined;
   const sessionTabs = tabs.filter((tab): tab is SessionTab => tab.profile !== null);
   // The monitor is part of the layout too; a tab still choosing a session is not.
   const kept = tabs.flatMap((tab): PersistableTab[] =>
@@ -63,8 +70,12 @@ function currentSnapshot(onlySplitOf?: string): WorkspaceSnapshot {
         ? [{ id: tab.id, paneId: tab.paneId, title: tab.title, autoTitle: tab.autoTitle, view: tab.view, color: tab.color, pinned: tab.pinned }]
         : [],
   );
-  const layout = serializeWorkspace(groups ? workspaceRoot(groups, root, stage, layouts) : root, kept, activePaneId, tiling);
-  if (groups) layout.groupFocus = workspaceGroupFocus(groups, stage, tabs);
+  const layout = serializeWorkspace(
+    strip ? workspaceRoot(strip.groups, root, null, strip.layouts) : root, kept, activePaneId, tiling,
+  );
+  if (strip) layout.groupFocus = strip.groupFocus;
+  const tabViews = workspaceTabViews(views, new Set(kept.map((tab) => tab.id)));
+  if (tabViews) layout.tabViews = tabViews;
   const tabIds = new Set(sessionTabs.filter((tab) => !tab.tool).map((tab) => tab.id));
   const multiExecGroups = useMultiExecStore.getState().groups.flatMap((group) => {
     const ids = [...new Set(group.tabIds)].filter((id) => tabIds.has(id));

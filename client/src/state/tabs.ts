@@ -1,7 +1,11 @@
 import {
-  arrangePanes, composeGroups, edgeSplit, gatherTabs, groupCanvas, groupKey, groupOf, independentStrips,
+  arrangePanes, edgeSplit, gatherTabs, groupCanvas, groupKey, groupOf, independentStrips,
   editLayouts, keepPanes, layoutOf, previewSplit, reorderStrip, slot, tabsInStrip, toSlots, type GroupLayout, type TabGroup,
 } from './tab-groups.js';
+import {
+  canFill, evenViews, handOver, resizeViews, tabsInViews, viewCanvas, viewOfPane, viewOfTab, viewRoot, viewsAfterTabs,
+  viewsOfCanvas, type NewViewPlace, type TabView, type TabViewPlace,
+} from './tab-views.js';
 import { create } from 'zustand';
 import { isKeptTarget, isTerminalProfile, type PaneTool, type SessionProfile, type WorkspaceLayoutV1 } from '@muxus/shared';
 import type { ReattachMode } from '../connection-recovery.js';
@@ -20,6 +24,9 @@ import {
   removePane,
   restoreWorkspace as restoreWorkspaceLayout,
   splitAxis,
+  collapsePane,
+  isViewSplit,
+  staysBesideZoom,
   updatePane,
   updateSplitRatio,
   type LayoutRect,
@@ -132,14 +139,14 @@ export interface EmptyTab extends TabBase {
 }
 
 /** Tabs that show a view of Muxus itself instead of a session. */
-export type TabView = 'monitor' | 'hosts';
+export type ViewKind = 'monitor' | 'hosts';
 
 /** A tab without a session of its own, such as the host monitor. */
 export interface ViewTab extends TabBase {
   profile: null;
   status: 'idle';
   connectOnMount: false;
-  view: TabView;
+  view: ViewKind;
 }
 
 export type TerminalTab = SessionTab | EmptyTab | ViewTab;
@@ -156,7 +163,7 @@ export function isEmptyTab(tab: TerminalTab): tab is EmptyTab {
 export const HOST_MONITOR_TAB_TITLE = 'Host monitor';
 export const HOSTS_TAB_TITLE = SESSIONS_PANEL_LABEL;
 
-const VIEW_TAB_TITLES: Record<TabView, string> = {
+const VIEW_TAB_TITLES: Record<ViewKind, string> = {
   monitor: HOST_MONITOR_TAB_TITLE,
   hosts: HOSTS_TAB_TITLE,
 };
@@ -222,6 +229,28 @@ interface TabsState {
   layouts: SplitNode[];
   /** The panes on screen, as a tree of the slots of their tabs. */
   stage: PaneNode | null;
+  /**
+   * The tab views of the window, left to right: one for its tabs, or several
+   * side by side once the row of tabs was split. The one shared strip is made
+   * of them. `groups`, `layouts` and `stage` above are those of the tab view
+   * in focus, as are the tab and the pane in focus, and the canvas shows what
+   * every tab view has on screen: all of that follows from the tab views, and
+   * only they are changed. None in a window without tabs, and none with
+   * independent strips.
+   */
+  tabViews: TabView[];
+  /** The tab view in focus. */
+  viewId: string;
+  /** Put the focus in a tab view, on the tab that had it there. */
+  focusTabView: (viewId: string) => void;
+  /**
+   * Give a tab a tab view of its own: at an edge of the window, or on a side
+   * of the tab view `beside`, its own by default. A tab alone in its tab view
+   * takes the view there instead.
+   */
+  moveTabToNewView: (id: string, where: TabViewPlace) => boolean;
+  /** Move a tab to the row of another tab view, to a place in it, and show it there. */
+  moveTabToView: (id: string, viewId: string, at?: { target?: string; edge?: 'before' | 'after' }) => boolean;
   /** Bring a tab into view on a side of the tab `source`, the one in focus by default. */
   showBeside: (id: string, direction: PaneDirection, source?: string, stage?: PaneNode | null) => void;
   /**
@@ -252,7 +281,12 @@ interface TabsState {
   openPane: (entry: SessionSetEntry, tool?: PaneTool, split?: { source: string; direction: PaneDirection }, replaceId?: string) => string;
   /** Add a pane beside `source` that asks what it should show. One shared strip only. */
   openNewPane: (entry: SessionSetEntry, source: string, direction: PaneDirection) => string | undefined;
-  adoptTab: (tabs: TerminalTab[], id: string) => void;
+  /**
+   * Take in a tab that came from another window, and show it. With the one
+   * shared strip it joins the tab view in focus, unless another is named or a
+   * new one is asked for at a place.
+   */
+  adoptTab: (tabs: TerminalTab[], id: string, home?: string | NewViewPlace) => void;
   tabs: TerminalTab[];
   /** Terminal tabs with output that arrived while they were not visible. */
   unreadOutputIds: Set<string>;
@@ -264,7 +298,8 @@ interface TabsState {
   /** Tabs kept tiled as they open and close; null while new tabs join the focused pane. */
   tiling: Exclude<TabArrangement, 'tabs'> | null;
   open: (profile: SessionProfile, title: string) => string;
-  openEmpty: () => string;
+  /** Open a "New tab": in the tab view in focus, or in a new tab view at `where` if the window has room for one. */
+  openEmpty: (where?: NewViewPlace) => string;
   /** Show the host monitor: the window's one monitor tab, opened if there is none. */
   openMonitor: () => string;
   /** Open the hosts as a tab, or bring the one this window has to the front. */
@@ -405,23 +440,6 @@ function editorTabs(tab: TabBase): EditorTabs {
 }
 const initial = initialPane();
 
-/**
- * Drop an emptied pane and hand focus to the sibling that takes over its
- * space, so closing the last tab of a split behaves like closing the pane.
- * Returns undefined when the pane is the whole canvas — that one stays.
- */
-function collapsePane(
-  root: PaneNode,
-  paneId: string,
-): { root: PaneNode; focus: PaneLeaf } | undefined {
-  if (root.type === 'pane') return undefined;
-  const parent = parentSplit(root, paneId);
-  const sibling = parent ? parent.split.children[parent.branch === 0 ? 1 : 0] : undefined;
-  const next = removePane(root, paneId);
-  if (!next) return undefined;
-  return { root: next, focus: firstPane(sibling ?? next) };
-}
-
 /** Split a pane in place, returning the tree plus the pane that was added. */
 function insertSplit(
   root: PaneNode,
@@ -449,7 +467,7 @@ function terminalIsVisible(
 ): boolean {
   return (
     (!tab.activeEditorPath || !!tab.terminalShown) &&
-    (!zoomedPaneId || zoomedPaneId === tab.paneId) &&
+    (!zoomedPaneId || zoomedPaneId === tab.paneId || staysBesideZoom(root, tab.paneId, zoomedPaneId)) &&
     findPane(root, tab.paneId)?.activeTabId === tab.id
   );
 }
@@ -510,29 +528,118 @@ export function tabsInOrder(
   return ordered;
 }
 
-/** Whether a tab's pane is on screen, with one shared strip. */
-export function isOnScreen(state: { groups: readonly TabGroup[] | null; stage: PaneNode | null }, id: string): boolean {
-  return !!state.groups && !!state.stage && !!findPane(state.stage, id);
+/**
+ * Every tab in window-wide order, which Alt+N counts by: each row of tabs in
+ * turn with the one shared strip, else panes first, then each strip.
+ */
+export function windowTabs(
+  state: Pick<TabsState, 'root' | 'tabs' | 'groups' | 'groupHeaders' | 'tabViews'>,
+): TerminalTab[] {
+  return state.groups ? tabsInViews(state.tabViews, state.tabs, state.groupHeaders) : tabsInOrder(state.root, state.tabs);
 }
 
-/** Whether a tab's pane can leave the screen: it is in view, and something else stays. */
-export function canHidePane(
-  state: { groups: readonly TabGroup[] | null; stage: PaneNode | null },
-  id: string,
-): boolean {
-  return state.stage?.type === 'split' && isOnScreen(state, id);
+/** The tab view a tab is in, with one shared strip. */
+export function tabViewOf(state: Pick<TabsState, 'tabViews'>, id: string): TabView | undefined {
+  return viewOfTab(state.tabViews, id);
+}
+
+/** Whether a tab's pane is on screen, with one shared strip: among the panes its tab view shows. */
+export function isOnScreen(state: Pick<TabsState, 'tabViews'>, id: string): boolean {
+  const view = viewOfTab(state.tabViews, id);
+  return !!view && !!findPane(view.stage, id);
+}
+
+/** Whether a tab's pane can leave the screen: it is in view, and something else of its tab view stays. */
+export function canHidePane(state: Pick<TabsState, 'tabViews'>, id: string): boolean {
+  return viewOfTab(state.tabViews, id)?.stage.type === 'split' && isOnScreen(state, id);
+}
+
+/** The layout a tab is tiled in. */
+export function tabLayout(state: Pick<TabsState, 'tabViews'>, id: string): SplitNode | undefined {
+  return layoutOf(viewOfTab(state.tabViews, id)?.layouts ?? [], id);
+}
+
+/** The panes a pane shares its tab view with: the whole canvas, with independent strips. */
+function partOf(state: Pick<TabsState, 'root' | 'tabViews'>, paneId: string): PaneNode {
+  const view = viewOfPane(state.tabViews, paneId);
+  return view ? viewRoot(view) : state.root;
+}
+
+function hasSplit(node: PaneNode, splitId: string): boolean {
+  return node.type === 'split' && (node.id === splitId || node.children.some((child) => hasSplit(child, splitId)));
+}
+
+/** The splits between the tab views become ordinary ones once each pane has a strip of its own. */
+function withoutFrame(root: PaneNode): PaneNode {
+  if (root.type !== 'split' || !isViewSplit(root.id)) return root;
+  return { ...root, id: newId('split'), children: [withoutFrame(root.children[0]), withoutFrame(root.children[1])] };
+}
+
+/** A window whose one strip was worked out anew, as its tab views: those a workspace was saved with, else one. */
+function stripWindow(canvas: ReturnType<typeof groupCanvas>, layout?: WorkspaceLayoutV1): Partial<TabsState> {
+  const tabViews = viewsOfCanvas(canvas, layout);
+  const live = (canvas.activeId ? viewOfTab(tabViews, canvas.activeId) : undefined) ?? tabViews[0];
+  return { tabs: canvas.tabs, tabViews, viewId: live?.id ?? '', zoomedPaneId: null, tiling: null };
+}
+
+/**
+ * The window as its tab views make it: the canvas with what each of them
+ * shows, and the strip, the tab and the pane of the one in focus. Every
+ * change to the one shared strip ends here.
+ */
+function windowOf(state: TabsState, patch: Partial<TabsState>): Partial<TabsState> {
+  const tabViews = patch.tabViews ?? state.tabViews;
+  const tabs = patch.tabs ?? state.tabs;
+  const unread = patch.unreadOutputIds ?? state.unreadOutputIds;
+  const live = tabViews.find((view) => view.id === (patch.viewId ?? state.viewId)) ?? tabViews[0];
+  if (!live) {
+    // A window without tabs has one empty pane, which is where the next tab opens.
+    const given = patch.root ?? state.root;
+    const root = given.type === 'pane' && !given.activeTabId ? given : initialPane();
+    return {
+      ...patch,
+      tabViews,
+      viewId: '',
+      groups: state.groups?.length === 0 ? state.groups : [],
+      layouts: state.layouts.length === 0 ? state.layouts : [],
+      stage: null,
+      root,
+      activeId: null,
+      activePaneId: root.id,
+      zoomedPaneId: null,
+      unreadOutputIds: unread,
+    };
+  }
+  const root = viewCanvas(tabViews, state);
+  const asked = patch.zoomedPaneId === undefined ? state.zoomedPaneId : patch.zoomedPaneId;
+  const zoomedPaneId = asked && canFill(tabViews, asked) ? asked : null;
+  return {
+    ...patch,
+    tabViews,
+    viewId: live.id,
+    groups: live.groups,
+    layouts: live.layouts,
+    stage: live.stage,
+    root,
+    activeId: live.front,
+    activePaneId: tabs.find((tab) => tab.id === live.front)?.paneId ?? firstPane(viewRoot(live)).id,
+    zoomedPaneId,
+    unreadOutputIds: root === state.root && zoomedPaneId === state.zoomedPaneId
+      ? unread : clearVisibleOutput(unread, tabs, root, zoomedPaneId),
+  };
 }
 
 /** Whether placing a tab beside a pane would change what is on screen. */
 export function canPlaceTabBeside(
-  state: { tabs: readonly TerminalTab[]; groups: readonly TabGroup[] | null },
+  state: Pick<TabsState, 'tabs' | 'groups' | 'tabViews'>,
   id: string,
   paneId: string,
 ): boolean {
   const tab = state.tabs.find((candidate) => candidate.id === id);
   if (!tab) return false;
   if (state.groups) {
-    return tab.paneId !== paneId && !!groupOf(state.groups, tab.paneId) && !!groupOf(state.groups, paneId);
+    // A tab of another tab view joins the row of the pane it is put beside.
+    return tab.paneId !== paneId && !!viewOfPane(state.tabViews, tab.paneId) && !!viewOfPane(state.tabViews, paneId);
   }
   // A pane's only tab would leave nothing behind to sit beside.
   return tab.paneId !== paneId || state.tabs.some((other) => other.paneId === paneId && other.id !== id);
@@ -579,51 +686,85 @@ export function insertIntoPane(
 }
 
 export const useTabsStore = create<TabsState>()((commit, get) => {
-  // Existing open/close/attach operations update the tab list. Reconcile group
-  // membership in the same commit, so subscribers never see dangling pane ids.
+  // The one shared strip is made of the tab views. Existing open/close/attach
+  // operations update the tab list: the tab views follow it in the same
+  // commit, and the canvas and what is in focus follow the tab views, so
+  // subscribers never see dangling pane ids.
   const set = (change: Partial<TabsState> | ((state: TabsState) => Partial<TabsState>)) =>
     commit((state) => {
       const patch = typeof change === 'function' ? change(state) : change;
-      if (!state.groups || patch === state || patch.groups !== undefined) return patch;
-      if (patch.tabs && (patch.tabs.length !== state.tabs.length ||
+      if (patch === state) return patch;
+      // Independent strips have no tab views.
+      if (patch.groups === null) return { ...patch, tabViews: [], viewId: '' };
+      if (!state.groups && !patch.tabViews) return patch;
+      if (!patch.tabViews && patch.tabs && (patch.tabs.length !== state.tabs.length ||
           patch.tabs.some((tab, i) => tab.id !== state.tabs[i]?.id ||
             (tab.profile !== state.tabs[i]?.profile && groupKey(tab) !== groupKey(state.tabs[i]!))))) {
         const activeId = patch.activeId === undefined ? state.activeId : patch.activeId;
-        const canvas = groupCanvas(patch.tabs, activeId, {
-          previous: state.groups, layouts: state.layouts, zoomed: !!state.zoomedPaneId,
-        });
-        return { ...patch, ...canvas, unreadOutputIds: clearVisibleOutput(patch.unreadOutputIds ?? state.unreadOutputIds, canvas.tabs, canvas.root, canvas.zoomedPaneId) };
+        return windowOf(state, { ...patch, ...viewsAfterTabs(state, patch.tabs, activeId), tiling: null });
       }
-      return patch;
+      return windowOf(state, patch);
     });
-  /** Put a stage on screen with one of its tabs in focus. `zoom` keeps one pane filling the canvas. */
+  /** The tab view of a tab, or the one in focus where none is named. */
+  const viewFor = (id?: string | null): TabView | undefined => {
+    const { tabViews, viewId } = get();
+    return (id ? viewOfTab(tabViews, id) : undefined) ?? tabViews.find((view) => view.id === viewId);
+  };
+  /** The pane that fills a tab view, if one does. */
+  const zoomIn = (view: TabView): string | null => {
+    const { zoomedPaneId } = get();
+    return zoomedPaneId && groupOf(view.groups, zoomedPaneId) ? zoomedPaneId : null;
+  };
+  /**
+   * Leave a tab view as an action made it, with the focus in it unless that is
+   * to stay where it is. `zoom` is the pane that fills the view from then on:
+   * null for none, and left out where what fills it goes on doing so.
+   */
+  const commitView = (next: TabView, zoom?: string | null, focus = true) =>
+    set((state) => ({
+      tabViews: state.tabViews.map((view) => (view.id === next.id ? next : view)),
+      ...(focus && { viewId: next.id }),
+      // A pane that fills another tab view goes on doing so.
+      ...(zoom !== undefined && { zoomedPaneId: zoom ?? (zoomIn(next) ? null : state.zoomedPaneId) }),
+    }));
+  /**
+   * The tab view an action shows a tab in: that of the tab it is put beside,
+   * else the one in focus. A tab of another tab view joins its row first.
+   */
+  const hostFor = (id: string, beside?: string | null): TabView | undefined => {
+    const host = beside ? viewOfTab(get().tabViews, beside) : viewFor();
+    if (!host || viewOfTab(get().tabViews, id) === host) return host;
+    const joined = handOver(get(), id, { viewId: host.id }, { quiet: true });
+    if (!joined) return undefined;
+    set(joined);
+    return get().tabViews.find((view) => view.id === host.id);
+  };
+  /** Put a stage on screen in a tab view, with one of its tabs in focus. `zoom` keeps one pane filling the view. */
   const showStage = (
-    groups: TabGroup[], stage: PaneNode, id: string, zoom = false, previous: PaneNode | null = get().stage,
+    view: TabView, stage: PaneNode, id: string, zoom = false, previous: PaneNode | null = view.stage, focus = true,
   ) => {
     const state = get();
     const tab = state.tabs.find((item) => item.id === id);
     if (!tab || !findPane(stage, id)) return;
-    const root = composeGroups(groups, stage);
-    const zoomedPaneId = zoom && stage.type === 'split' ? tab.paneId : null;
-    const selecting = state.layouts.some((layout) => layout === stage)
-      || (stage.type === 'pane' && !previous && !layoutOf(state.layouts, id));
-    const layouts = selecting ? state.layouts : editLayouts(state.layouts, stage, previous);
+    let { groups } = view;
+    const selecting = view.layouts.some((layout) => layout === stage)
+      || (stage.type === 'pane' && !previous && !layoutOf(view.layouts, id));
+    const layouts = selecting ? view.layouts : editLayouts(view.layouts, stage, previous);
     if (!selecting && !state.groupHeaders) {
       for (const layout of layouts) {
-        if (state.layouts.includes(layout)) continue;
-        const before = layoutOf(state.layouts, firstPane(layout).id);
+        if (view.layouts.includes(layout)) continue;
+        const before = layoutOf(view.layouts, firstPane(layout).id);
         const members = panesInOrder(layout);
         const old = before && panesInOrder(before);
         if (old?.length === members.length && old.every((leaf, i) => leaf.id === members[i]!.id)) continue;
         groups = gatherTabs(groups, layout, layout === stage && previous && !findPane(previous, id) ? id : undefined);
       }
     }
-    set({ groups, layouts, stage, root, activeId: id, activePaneId: tab.paneId, zoomedPaneId,
-      unreadOutputIds: clearVisibleOutput(state.unreadOutputIds, state.tabs, root, zoomedPaneId) });
+    commitView({ ...view, groups, layouts, stage, front: id }, zoom && stage.type === 'split' ? tab.paneId : null, focus);
   };
-  const changeStage = (change: (node: PaneNode) => PaneNode) => {
-    const { groups, stage, activeId } = get();
-    if (groups && stage && activeId) showStage(groups, change(stage), activeId);
+  /** Change what a tab view has on screen: the one in focus, unless another is named. The focus stays where it is. */
+  const changeStage = (change: (node: PaneNode) => PaneNode, view = viewFor()) => {
+    if (view) showStage(view, change(view.stage), view.front, false, view.stage, false);
   };
   /** While the window tiles, lay its tabs out again once one opens or closes. */
   const retile = () => {
@@ -639,7 +780,7 @@ export const useTabsStore = create<TabsState>()((commit, get) => {
    * Open a view of Muxus itself, or bring the one this window already has to
    * the front: a window shows each view once.
    */
-  const openViewTab = (view: TabView): string => {
+  const openViewTab = (view: ViewKind): string => {
     const existing = get().tabs.find((tab) => tab.view === view);
     if (existing) {
       get().activate(existing.id);
@@ -685,122 +826,158 @@ export const useTabsStore = create<TabsState>()((commit, get) => {
   toggleGroupHeaders: () => set((state) => ({ groupHeaders: !state.groupHeaders })),
   stage: null,
   layouts: [],
+  tabViews: [],
+  viewId: '',
+  focusTabView: (viewId) => {
+    const state = get();
+    if (viewId !== state.viewId && state.tabViews.some((view) => view.id === viewId)) set({ viewId });
+  },
+  moveTabToNewView: (id, where) => {
+    const state = get();
+    const own = viewOfTab(state.tabViews, id);
+    if (!own) return false;
+    const moved = handOver(state, id, 'edge' in where ? where : { side: where.side, beside: where.beside ?? own.id });
+    if (moved) set(moved);
+    return !!moved;
+  },
+  moveTabToView: (id, viewId, at) => {
+    const state = get();
+    const own = viewOfTab(state.tabViews, id);
+    if (!own) return false;
+    if (own.id === viewId) {
+      // In its own row it only changes places.
+      if (at?.target && at.target !== id) state.reorderTab(id, at.target, at.edge ?? 'after');
+      get().activate(id);
+      return true;
+    }
+    const moved = handOver(state, id, { viewId }, { at });
+    if (moved) set(moved);
+    return !!moved;
+  },
   showBeside: (id, direction, source, previousStage) => {
-    const { groups, layouts, activeId } = get();
-    if (!groups) return;
-    const origin = groups.find((group) => group.key === (source ?? activeId));
-    const target = groups.find((group) => group.key === id);
+    const host = hostFor(id, source);
+    if (!host) return;
+    const origin = host.groups.find((group) => group.key === (source ?? host.front));
+    const target = host.groups.find((group) => group.key === id);
     if (!target || !origin || target === origin) return;
-    const base = previousStage ?? layoutOf(layouts, origin.key) ?? slot(origin);
+    const base = previousStage ?? layoutOf(host.layouts, origin.key) ?? slot(origin);
     const others = removePane(base, id) ?? slot(origin);
-    showStage(groups, previewSplit(others, origin.key, direction, slot(target)), id, false, base);
+    showStage(host, previewSplit(others, origin.key, direction, slot(target)), id, false, base);
   },
   showAtEdge: (id, direction, previousStage) => {
-    const { groups, stage } = get();
-    const base = previousStage ?? stage;
-    const target = groups?.find((group) => group.key === id);
-    if (!groups || !base || !target) return;
-    const others = keepPanes(base, new Set(groups.map((group) => group.key).filter((key) => key !== id)));
-    showStage(groups, others ? edgeSplit(others, direction, slot(target)) : slot(target), id, false, base);
+    const host = hostFor(id);
+    const target = host?.groups.find((group) => group.key === id);
+    if (!host || !target) return;
+    const base = previousStage ?? host.stage;
+    const others = keepPanes(base, new Set(host.groups.map((group) => group.key).filter((key) => key !== id)));
+    showStage(host, others ? edgeSplit(others, direction, slot(target)) : slot(target), id, false, base);
   },
   showInPlace: (id, placeOf) => {
-    const state = get();
-    const { groups, layouts } = state;
-    const target = groups?.find((group) => group.key === id);
-    const stage = layoutOf(layouts, placeOf);
+    const host = hostFor(id, placeOf);
+    if (!host) return;
+    const target = host.groups.find((group) => group.key === id);
+    const stage = layoutOf(host.layouts, placeOf);
     if (!stage) {
-      if (groups?.some((group) => group.key === placeOf)) state.activate(id);
+      get().activate(id);
       return;
     }
     const place = findPane(stage, placeOf);
-    if (!groups || !target || !place || id === placeOf) return;
+    if (!target || !place || id === placeOf) return;
     const own = findPane(stage, id);
     if (own) {
       const trade = (node: PaneNode): PaneNode => node.type === 'pane'
         ? node === own ? place : node === place ? own : node
         : { ...node, children: [trade(node.children[0]), trade(node.children[1])] };
-      showStage(groups, trade(stage), id, false, stage);
+      showStage(host, trade(stage), id, false, stage);
       return;
     }
-    // A pane that fills the window keeps doing so when what it shows is replaced.
+    // A pane that fills its tab view keeps doing so when what it shows is replaced.
+    const state = get();
     const zoomed = state.zoomedPaneId === state.tabs.find((tab) => tab.id === placeOf)?.paneId;
-    showStage(groups, updatePane(stage, placeOf, () => slot(target)), id, zoomed, stage);
+    showStage(host, updatePane(stage, placeOf, () => slot(target)), id, zoomed, stage);
   },
   showAlone: (ids) => {
-    const { groups, stage, activeId } = get();
-    if (!groups || !stage) return;
-    const open = ids.filter((id) => groups.some((group) => group.key === id));
+    const view = viewFor(ids[0]);
+    if (!view) return;
+    const open = ids.filter((id) => view.groups.some((group) => group.key === id));
     if (!open.length) return;
     // Those in view keep their arrangement. Out of sight, the first of them takes the view.
-    const next = keepPanes(stage, new Set(open)) ?? slot(groups.find((group) => group.key === open[0])!);
-    showStage(groups, next, activeId && findPane(next, activeId) ? activeId : firstPane(next).id, false, null);
+    const next = keepPanes(view.stage, new Set(open)) ?? slot(view.groups.find((group) => group.key === open[0])!);
+    showStage(view, next, findPane(next, view.front) ? view.front : firstPane(next).id, false, null);
   },
   separateTab: (id) => {
-    const state = get();
-    if (state.hidePanes([id])) return;
-    const group = state.groups?.find((item) => item.key === id);
-    if (group && layoutOf(state.layouts, id)) set({ layouts: editLayouts(state.layouts, slot(group)) });
+    if (get().hidePanes([id])) return;
+    const view = viewOfTab(get().tabViews, id);
+    const group = view?.groups.find((item) => item.key === id);
+    if (view && group && layoutOf(view.layouts, id)) commitView({ ...view, layouts: editLayouts(view.layouts, slot(group)) });
   },
   hidePanes: (ids) => {
-    const { groups, stage, activeId } = get();
-    if (!groups || !stage || !activeId) return false;
+    const view = viewFor(ids[0]);
+    if (!view) return false;
+    const { stage, front } = view;
     const leaving = new Set(ids.filter((id) => findPane(stage, id)));
     const staying = panesInOrder(stage).map((pane) => pane.id).filter((id) => !leaving.has(id));
     const rest = keepPanes(stage, new Set(staying));
     if (!leaving.size || !rest) return false;
     // The focus stays where it is, or goes to the pane that takes the room.
-    const heir = leaving.has(activeId) ? collapsePane(stage, activeId)?.focus.id : activeId;
-    showStage(groups, rest, heir && findPane(rest, heir) ? heir : firstPane(rest).id);
+    const heir = leaving.has(front) ? collapsePane(stage, front)?.focus.id : front;
+    showStage(view, rest, heir && findPane(rest, heir) ? heir : firstPane(rest).id);
     return true;
   },
   setGrouped: (on) => {
     const state = get();
     if (on === !!state.groups) return;
-    if (on) {
-      set(groupCanvas(state.tabs, state.activeId, { initialRoot: state.root }));
-    } else {
-      set(independentStrips(state));
-    }
+    if (on) set(stripWindow(groupCanvas(state.tabs, state.activeId, { initialRoot: state.root })));
+    // Each pane on screen gets a strip of its own, whichever tab view it was in.
+    else set(independentStrips({ ...state, root: withoutFrame(state.root) }));
   },
   layoutPanes: (mode) => {
-    const { groups, stage, activeId } = get();
-    if (groups && stage && activeId) showStage(groups, arrangePanes(stage, activeId, mode), activeId);
+    const view = viewFor();
+    if (view) showStage(view, arrangePanes(view.stage, view.front, mode), view.front);
   },
   showTogether: (root) => {
-    const { groups, activeId } = get();
-    if (!groups || !activeId) return;
     const ids = panesInOrder(root).map((leaf) => leaf.activeTabId);
-    if (ids.some((id) => !id || !groups.some((group) => group.key === id))) return;
-    showStage(groups, toSlots(root), ids.includes(activeId) ? activeId : ids[0]!, false, null);
+    const view = viewFor(ids[0]);
+    if (!view || ids.some((id) => !id || !view.groups.some((group) => group.key === id))) return;
+    showStage(view, toSlots(root), ids.includes(view.front) ? view.front : ids[0]!, false, null);
   },
   fillPane: (id, placeOf, direction, edge) => {
-    const { groups, layouts } = get();
-    const target = groups?.find((group) => group.key === placeOf);
-    const opened = groups?.find((group) => group.key === id);
-    if (!groups || !target || !opened || target === opened) return;
-    const destination = layoutOf(layouts, placeOf) ?? slot(target);
-    const source = layoutOf(layouts, id) ?? slot(opened);
+    const host = hostFor(id, placeOf);
+    const target = host?.groups.find((group) => group.key === placeOf);
+    const opened = host?.groups.find((group) => group.key === id);
+    if (!host || !target || !opened || target === opened) return;
+    const destination = layoutOf(host.layouts, placeOf) ?? slot(target);
+    const source = layoutOf(host.layouts, id) ?? slot(opened);
     if (source === destination) return get().showInPlace(id, placeOf);
     const next = !direction ? updatePane(destination, placeOf, () => source)
       : edge ? edgeSplit(destination, direction, source) : previewSplit(destination, placeOf, direction, source);
-    showStage(groups, next, id, false, destination);
+    showStage(host, next, id, false, destination);
   },
   swapPanes: (first, second) => {
-    const { groups, stage, activeId } = get();
-    if (!groups || !stage || !activeId || first === second) return false;
-    const one = groupOf(groups, first);
-    const other = groupOf(groups, second);
-    const a = one && findPane(stage, one.key);
-    const b = other && findPane(stage, other.key);
+    const { tabViews } = get();
+    const from = viewOfPane(tabViews, first);
+    const to = viewOfPane(tabViews, second);
+    if (!from || !to || first === second) return false;
+    const one = groupOf(from.groups, first)!;
+    const other = groupOf(to.groups, second)!;
+    if (from !== to) {
+      // From another tab view, a pane takes the place of the one it is put on.
+      get().showInPlace(one.key, other.key);
+      return get().activeId === one.key;
+    }
+    const a = findPane(from.stage, one.key);
+    const b = findPane(from.stage, other.key);
     if (!a || !b) return false;
     const swap = (node: PaneNode): PaneNode => node.type === 'pane'
       ? node === a ? b : node === b ? a : node
       : { ...node, children: [swap(node.children[0]), swap(node.children[1])] };
-    showStage(groups, swap(stage), activeId);
+    showStage(from, swap(from.stage), from.front);
     return true;
   },
-  adoptTab: (tabs, id) => {
-    set({ tabs, activeId: id, tiling: null });
+  adoptTab: (tabs, id, home) => {
+    const state = get();
+    if (home && state.groups) set({ ...viewsAfterTabs(state, tabs, id, { home }), tiling: null });
+    else set({ tabs, activeId: id, tiling: null });
     get().activate(id);
   },
   openPane: (entry, tool, split, replaceId) => {
@@ -816,18 +993,20 @@ export const useTabsStore = create<TabsState>()((commit, get) => {
     const tabs = state.tabs.filter((candidate) => candidate !== replaced);
     tabs.push(tab);
     if (state.groups) {
+      // It opens in the tab view of what it stands beside, or of what it replaces.
+      const home = viewFor(replaceId ?? split?.source);
       // The chooser may have been resized or dragged away from its original
       // neighbour. Fill its current slot, even when changing hosts or sessions.
       const inPlace = replaced && (!isEmptyTab(replaced) || !split);
       const previous = inPlace
-        ? state.groups.map((group) =>
+        ? home?.groups.map((group) =>
             group.focused === replaced.id ? { ...group, root: { ...group.root, activeTabId: id }, focused: id } : group,
           )
-        : state.groups;
-      set(groupCanvas(tabs, id, {
-        previous, layouts: state.layouts, split: inPlace ? undefined : split,
-        // A pane added to a side is asked to be seen. Anything else leaves a pane that fills the window as it is.
-        zoomed: (inPlace || !split) && !!state.zoomedPaneId,
+        : undefined;
+      set(viewsAfterTabs(state, tabs, id, {
+        home: home?.id, previous, split: inPlace ? undefined : split,
+        // A pane added to a side is asked to be seen. Anything else leaves a pane that fills its tab view as it is.
+        keepZoom: !!inPlace || !split,
       }));
     } else {
       const paneId = split ? state.split(state.activePaneId, split.direction) : state.activePaneId;
@@ -840,7 +1019,8 @@ export const useTabsStore = create<TabsState>()((commit, get) => {
   openNewPane: (entry, source, direction) => {
     const state = get();
     const from = state.tabs.find((tab) => tab.id === source);
-    if (!state.groups || !from) return undefined;
+    const home = viewOfTab(state.tabViews, source);
+    if (!home || !from) return undefined;
     const id = newId('tab');
     // It connects to nothing: it only keeps a place beside the tab it was added to.
     const tab: SessionTab = {
@@ -848,9 +1028,7 @@ export const useTabsStore = create<TabsState>()((commit, get) => {
       newPane: { group: groupKey(from), source, direction },
       searchRequest: 0, editorPaths: [], loggingPaused: false, captureInput: false, reconnectRequest: 0,
     };
-    set(groupCanvas([...state.tabs, tab], id, {
-      previous: state.groups, layouts: state.layouts, split: { source, direction },
-    }));
+    set(viewsAfterTabs(state, [...state.tabs, tab], id, { home: home.id, split: { source, direction }, keepZoom: false }));
     return id;
   },
   tabs: [],
@@ -889,27 +1067,29 @@ export const useTabsStore = create<TabsState>()((commit, get) => {
     retile();
     return id;
   },
-  openEmpty: () => {
+  openEmpty: (where) => {
     const id = newId('tab');
     set((state) => {
       const pane = newTabPane(state);
+      const tabs: TerminalTab[] = [
+        ...state.tabs,
+        {
+          id,
+          paneId: pane.id,
+          title: 'New tab',
+          profile: null,
+          status: 'idle',
+          connectOnMount: false,
+          searchRequest: 0,
+          editorPaths: [],
+          loggingPaused: false,
+          captureInput: false,
+          reconnectRequest: 0,
+        },
+      ];
+      if (where && state.groups) return viewsAfterTabs(state, tabs, id, { home: where });
       return {
-        tabs: [
-          ...state.tabs,
-          {
-            id,
-            paneId: pane.id,
-            title: 'New tab',
-            profile: null,
-            status: 'idle',
-            connectOnMount: false,
-            searchRequest: 0,
-            editorPaths: [],
-            loggingPaused: false,
-            captureInput: false,
-            reconnectRequest: 0,
-          },
-        ],
+        tabs,
         root: updatePane(state.root, pane.id, (leaf) => ({ ...leaf, activeTabId: id })),
         activePaneId: pane.id,
         activeId: id,
@@ -977,7 +1157,7 @@ export const useTabsStore = create<TabsState>()((commit, get) => {
       const tabs = state.tabs.filter((tab) => tab.id !== id);
       // The last tab of a split pane takes the pane with it, the way closing
       // the last program in a tmux pane does.
-      const collapsed = replacement === null ? collapsePane(state.root, closing.paneId) : undefined;
+      const collapsed = replacement === null ? collapsePane(partOf(state, closing.paneId), closing.paneId) : undefined;
       if (collapsed) {
         const focused = state.activePaneId === closing.paneId;
         const zoomedPaneId = state.zoomedPaneId === closing.paneId ? null : state.zoomedPaneId;
@@ -1015,10 +1195,11 @@ export const useTabsStore = create<TabsState>()((commit, get) => {
   activate: (id) => {
     const state = get();
     if (state.groups) {
-      const group = state.groups.find((item) => item.key === id);
-      if (!group) return;
-      const stage = layoutOf(state.layouts, id) ?? slot(group);
-      showStage(state.groups, stage, id, stage === state.stage && !!state.zoomedPaneId, null);
+      const view = viewOfTab(state.tabViews, id);
+      const group = view?.groups.find((item) => item.key === id);
+      if (!view || !group) return;
+      const stage = layoutOf(view.layouts, id) ?? slot(group);
+      showStage(view, stage, id, stage === view.stage && !!zoomIn(view), null);
       return;
     }
     set((state) => {
@@ -1078,7 +1259,7 @@ export const useTabsStore = create<TabsState>()((commit, get) => {
   },
   activateTabIndex: (index) => {
     const state = get();
-    const target = tabsInOrder(state.root, state.tabs, state.groups, state.groupHeaders)[index];
+    const target = windowTabs(state)[index];
     if (!target || target.id === state.activeId) return !!target;
     state.activate(target.id);
     return true;
@@ -1110,9 +1291,14 @@ export const useTabsStore = create<TabsState>()((commit, get) => {
     const target = state.tabs.find((candidate) => candidate.id === targetId);
     if (!tab || !target || tab.id === target.id) return false;
     if (state.groups) {
-      const groups = reorderStrip(state.groups, state.tabs, state.groupHeaders, tab, target, edge);
-      if (groups === state.groups) return false;
-      set({ groups });
+      const own = viewOfTab(state.tabViews, id);
+      const onto = viewOfTab(state.tabViews, targetId);
+      if (!own || !onto) return false;
+      // Onto a tab of another row, a tab changes rows and stands at that place.
+      if (onto !== own) return state.moveTabToView(id, onto.id, { target: targetId, edge });
+      const groups = reorderStrip(own.groups, state.tabs, state.groupHeaders, tab, target, edge);
+      if (groups === own.groups) return false;
+      commitView({ ...own, groups }, undefined, false);
       return true;
     }
     if (tab.paneId !== target.paneId || !!tab.pinned !== !!target.pinned) return false;
@@ -1203,7 +1389,7 @@ export const useTabsStore = create<TabsState>()((commit, get) => {
   },
   closePane: (paneId) => {
     set((state) => {
-      const collapsed = collapsePane(state.root, paneId);
+      const collapsed = collapsePane(partOf(state, paneId), paneId);
       if (!collapsed) return state;
       const focused = state.activePaneId === paneId;
       const zoomedPaneId = state.zoomedPaneId === paneId ? null : state.zoomedPaneId;
@@ -1248,6 +1434,9 @@ export const useTabsStore = create<TabsState>()((commit, get) => {
     const sourceId = tab.paneId;
     const sourceTabs = state.tabs.filter((candidate) => candidate.paneId === sourceId);
     const neighbor = neighborPaneId(state.root, sourceId, direction);
+    // Past the edge of its own tab view, a tab joins the row of the next one.
+    const next = neighbor ? viewOfPane(state.tabViews, neighbor) : undefined;
+    if (next && next.id !== state.viewId) return state.moveTabToView(tab.id, next.id);
     // Splitting off the only tab of a pane would just move the pane around.
     if (!neighbor && sourceTabs.length < 2) return false;
     const targetId = neighbor ?? state.split(sourceId, direction);
@@ -1268,19 +1457,26 @@ export const useTabsStore = create<TabsState>()((commit, get) => {
     const state = get();
     const tab = state.tabs.find((candidate) => candidate.id === id);
     if (!tab || !canPlaceTabBeside(state, id, paneId)) return false;
-    const { groups, stage } = state;
-    if (!groups) {
+    if (!state.groups) {
       const created = state.split(paneId, direction);
       return created ? get().moveTabToPane(id, created) : false;
     }
     const beside = state.tabs.find((candidate) => candidate.paneId === paneId);
-    if (!beside || !stage || !findPane(stage, beside.id)) return false;
+    if (!beside || !isOnScreen(state, beside.id)) return false;
     state.showBeside(id, direction, beside.id);
     return get().activeId === id;
   },
   toggleZoom: (paneId) => {
     const state = get();
     const target = paneId ?? state.activePaneId;
+    if (state.groups) {
+      // A pane fills its own tab view: the others stay beside it.
+      const view = viewOfPane(state.tabViews, target);
+      const group = view && groupOf(view.groups, target);
+      if (!view || !group || view.stage.type === 'pane' || !findPane(view.stage, group.key)) return false;
+      commitView({ ...view, front: group.key }, state.zoomedPaneId === target ? null : target);
+      return true;
+    }
     if (state.root.type === 'pane' && !state.zoomedPaneId) return false;
     const pane = findPane(state.root, target);
     if (!pane) return false;
@@ -1294,7 +1490,19 @@ export const useTabsStore = create<TabsState>()((commit, get) => {
     return true;
   },
   resizeSplit: (splitId, ratio) => {
-    if (get().groups) return changeStage((node) => updateSplitRatio(node, splitId, ratio));
+    if (get().groups) {
+      const { tabViews } = get();
+      if (isViewSplit(splitId)) {
+        // The tab views on either side of the split share what it gives them, as the panes of a split do.
+        const resized = resizeViews(tabViews, splitId, ratio);
+        if (resized !== tabViews) set({ tabViews: [...resized] });
+        return;
+      }
+      // A split is resized in the tab view it belongs to, which leaves the focus where it is.
+      const owner = tabViews.find((view) => hasSplit(view.stage, splitId));
+      if (owner) changeStage((node) => updateSplitRatio(node, splitId, ratio), owner);
+      return;
+    }
     set((state) => {
       const root = updateSplitRatio(state.root, splitId, ratio);
       return root === state.root ? state : { root, tiling: null };
@@ -1315,16 +1523,21 @@ export const useTabsStore = create<TabsState>()((commit, get) => {
   equalizePanes: () => {
     const state = get();
     if (state.root.type === 'pane') return false;
-    if (state.groups) changeStage(equalizeSplits);
-    else set({ root: equalizeSplits(state.root), tiling: null });
+    if (state.groups) {
+      changeStage(equalizeSplits);
+      // The tab views share the window evenly too.
+      const even = evenViews(get().tabViews);
+      if (even !== get().tabViews) set({ tabViews: [...even] });
+    } else set({ root: equalizeSplits(state.root), tiling: null });
     return true;
   },
   arrangeTabs: (layout) => {
     const state = get();
     if (state.groups) {
+      const view = viewFor();
       if (layout !== 'tabs') state.layoutPanes(layout);
-      else if (state.stage?.type !== 'split' || !state.activeId) return false;
-      else showStage(state.groups, slot(state.groups.find((group) => group.key === state.activeId)!), state.activeId);
+      else if (view?.stage.type !== 'split') return false;
+      else showStage(view, slot(view.groups.find((group) => group.key === view.front)!), view.front);
       return true;
     }
     const tiling = layout === 'tabs' ? null : layout;
@@ -1420,7 +1633,7 @@ export const useTabsStore = create<TabsState>()((commit, get) => {
       if (!layout.root) {
         const pane = initialPane();
         return {
-          ...(state.groups && { groups: [], stage: null, layouts: [] }),
+          ...(state.groups && { tabViews: [] }),
           tabs: [],
           unreadOutputIds: new Set(),
           root: pane,
@@ -1477,7 +1690,7 @@ export const useTabsStore = create<TabsState>()((commit, get) => {
       const canvas = groupCanvas(patch.tabs, patch.activeId, {
         initialRoot: patch.root, focus: layout.groupFocus,
       });
-      return { ...patch, ...(state.groups ? canvas : independentStrips(canvas)) };
+      return { ...patch, ...(state.groups ? stripWindow(canvas, layout) : independentStrips(canvas)) };
     }),
   launchSet: (entries, layout) => {
     if (entries.length === 0) return [];
@@ -1524,7 +1737,7 @@ export const useTabsStore = create<TabsState>()((commit, get) => {
       activeId: activePane.activeTabId,
       zoomedPaneId: null,
       tiling: null,
-      ...(get().groups ? groupCanvas(tabs, activePane.activeTabId, { initialRoot: root }) : {}),
+      ...(get().groups ? stripWindow(groupCanvas(tabs, activePane.activeTabId, { initialRoot: root })) : {}),
     });
     return ids;
   },

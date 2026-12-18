@@ -1284,6 +1284,12 @@ export interface WorkspaceLayoutV1 {
   activePaneId?: string;
   /** Tabs kept tiled as they open and close; absent while they join the focused pane. */
   tiling?: 'columns' | 'rows';
+  /**
+   * The tab views the one tab strip was split into, left to right: the tabs
+   * of each in the order of its row, its share of the width, and the tab it
+   * had in focus. Absent while the window has one row of tabs.
+   */
+  tabViews?: { tabIds: string[]; share: number; front?: string }[];
 }
 
 /** A reusable mirrored-input target set owned by one workspace. */

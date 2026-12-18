@@ -29,14 +29,20 @@ import {
 } from '../state/tabs.js';
 import { activeTabTransfer, endTabDrag, readTabTransfer } from '../tab-drag.js';
 import { tabLabels, type TabLabel } from '../state/tab-groups.js';
-import { aimCanvasDrop, canvasDrag, dropOnCanvas, endRailDrag, type CanvasAim } from '../canvas-drop.js';
+import { resizedCanvas, viewLabels } from '../state/tab-views.js';
+import {
+  aimCanvasDrop, canvasDrag, canvasZoneAt, dropOnCanvas, endRailDrag, offersTabView, type CanvasAim,
+} from '../canvas-drop.js';
 import { useListedHosts } from '../components/sidebar/useAllManagedHosts.js';
 import { tabTitle } from '../tab-titles.js';
 import {
-  dropZoneAt,
   findPane,
   flattenPaneLayout,
+  isViewSplit,
+  panesInOrder,
+  panesInView,
   updateSplitRatio,
+  viewParts,
   type LayoutRect,
   type SplitNode,
 } from '../state/workspace-layout.js';
@@ -224,6 +230,7 @@ function PaneCanvas({
   onAddHost: () => void;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const stripRefs = useRef(new Map<string, HTMLDivElement>());
   const paneRefs = useRef(new Map<string, HTMLDivElement>());
   const tabRefs = useRef(new Map<string, HTMLDivElement>());
   const dividerRefs = useRef(new Map<string, HTMLHRElement>());
@@ -243,9 +250,44 @@ function PaneCanvas({
   const headers = useTabsStore((state) => state.groupHeaders);
   const layouts = useTabsStore((state) => state.layouts);
   const stage = useTabsStore((state) => state.stage);
+  const tabViews = useTabsStore((state) => state.tabViews);
+  const viewId = useTabsStore((state) => state.viewId);
   const grouped = !!groups;
-  const showHeading = grouped && panes.length > 1 && !zoomedPaneId;
-  const headerHeight = grouped ? (showHeading ? 30 : 0) : layout.tabStripHeight;
+  // Each tab view lays its panes out in a part of the canvas of its own, under
+  // its own row of tabs. A pane has a heading where its tab view shows several,
+  // and a pane that fills its tab view covers the others of that view only.
+  const headed = useMemo(() => {
+    const paneIds = new Set<string>();
+    for (const part of grouped ? viewParts(root) : []) {
+      const own = panesInOrder(part.node);
+      if (own.length < 2 || own.some((pane) => pane.id === zoomedPaneId)) continue;
+      for (const pane of own) paneIds.add(pane.id);
+    }
+    return paneIds;
+  }, [grouped, root, zoomedPaneId]);
+  const headerHeightOf = useCallback(
+    (paneId: string) => (grouped ? (headed.has(paneId) ? 30 : 0) : layout.tabStripHeight),
+    [grouped, headed],
+  );
+  const inView = useMemo(
+    () => new Set(panesInView(root, zoomedPaneId).map((pane) => pane.id)),
+    [root, zoomedPaneId],
+  );
+  // The splits a pane that fills its tab view lies over.
+  const coveredSplits = useMemo(() => {
+    const splitIds = new Set<string>();
+    const part = zoomedPaneId
+      ? (grouped ? viewParts(root) : [{ node: root }]).find((item) => findPane(item.node, zoomedPaneId))
+      : undefined;
+    const collect = (node: PaneNode) => {
+      if (node.type !== 'split') return;
+      splitIds.add(node.id);
+      node.children.forEach(collect);
+    };
+    if (part) collect(part.node);
+    return splitIds;
+  }, [grouped, root, zoomedPaneId]);
+  const showStrips = grouped && tabs.length > 0 && !hideChrome;
   const paneById = useMemo(
     () => new Map(panes.map((entry) => [entry.pane.id, entry.pane])),
     [panes],
@@ -260,8 +302,10 @@ function PaneCanvas({
     return paneIds;
   }, [activePaneId, multiExecTargetIds, panes]);
   const labels = useMemo(
-    () => tabLabels(tabsInOrder(root, tabs, groups, headers), layouts, stage),
-    [root, tabs, groups, headers, layouts, stage],
+    () => (groups
+      ? viewLabels(tabViews, tabs, headers)
+      : tabLabels(tabsInOrder(root, tabs, groups, headers), layouts, stage)),
+    [root, tabs, groups, headers, layouts, stage, tabViews],
   );
 
   /** Position every box from a pane tree — the live one, or a drag preview. */
@@ -269,42 +313,48 @@ function PaneCanvas({
     (node: PaneNode) => {
       const flat = flattenPaneLayout(node);
       const rects = new Map(flat.panes.map((entry) => [entry.pane.id, entry.rect]));
-      // What a tab's content keeps clear inside its pane: the sheet's hairline
-      // and the tab strip under it. Without chrome a pane is its content, edge
-      // to edge.
-      const frame: Insets = hideChrome
-        ? NO_INSETS
-        : { top: 1 + headerHeight, right: 1, bottom: 1, left: 1 };
+      const parts = grouped ? viewParts(node) : [{ node, rect: FULL_RECT }];
+      // A zoomed pane fills the part of the canvas its tab view has: all of it with one row of tabs.
+      const zoomRect = (zoomedPaneId && parts.find((part) => findPane(part.node, zoomedPaneId))?.rect) || FULL_RECT;
+      /** Where a pane stands, and the gap it leaves toward what is beside it. */
+      const place = (paneId: string, rect: LayoutRect) => {
+        const within = paneId === zoomedPaneId ? zoomRect : rect;
+        return { within, gutter: hideChrome ? NO_INSETS : gutterInsets(within) };
+      };
       for (const [paneId, element] of paneRefs.current) {
         const rect = rects.get(paneId);
         if (!rect) continue;
-        const zoomed = paneId === zoomedPaneId;
-        positionBox(element, rect, zoomed, zoomed || hideChrome ? NO_INSETS : gutterInsets(rect));
+        const { within, gutter } = place(paneId, rect);
+        positionBox(element, within, paneId === zoomedPaneId, gutter);
       }
       for (const [, element] of tabRefs.current) {
         const paneId = element.dataset.paneId;
         const rect = paneId ? rects.get(paneId) : undefined;
-        if (!rect) continue;
-        const zoomed = paneId === zoomedPaneId;
-        positionBox(
-          element,
-          rect,
-          zoomed,
-          zoomed || hideChrome ? frame : addInsets(gutterInsets(rect), frame),
-        );
+        if (!paneId || !rect) continue;
+        const { within, gutter } = place(paneId, rect);
+        // What a tab's content keeps clear inside its pane: the sheet's hairline
+        // and the heading or tab strip under it. Without chrome a pane is its
+        // content, edge to edge.
+        const frame: Insets = hideChrome ? NO_INSETS : { top: 1 + headerHeightOf(paneId), right: 1, bottom: 1, left: 1 };
+        positionBox(element, within, paneId === zoomedPaneId, addInsets(gutter, frame));
       }
       for (const divider of flat.dividers) {
         const element = dividerRefs.current.get(divider.splitId);
         if (element) positionDivider(element, divider.direction, divider.bounds, divider.ratio);
       }
+      // Each row of tabs stands over the part of the canvas its tab view has.
+      parts.forEach((part, index) => {
+        const strip = stripRefs.current.get(tabViews[index]?.id ?? '');
+        if (strip) strip.style.flexBasis = `${part.rect.width * 100}%`;
+      });
     },
-    [hideChrome, zoomedPaneId, headerHeight],
+    [grouped, hideChrome, zoomedPaneId, headerHeightOf, tabViews],
   );
 
   useLayoutEffect(() => {
     applyLayout(root);
   }, [applyLayout, root, tabs]);
-  const outlineHighlighted = activePaneBorder && panes.length > 1 && !zoomedPaneId;
+  const outlineHighlighted = activePaneBorder && inView.size > 1;
 
   // Whatever is dragged over the canvas lands by one set of rules: a side of a
   // pane, the pane's own place, or a side of the whole window. The place is
@@ -320,19 +370,20 @@ function PaneCanvas({
     if (!container || !drag || (event.target as HTMLElement).closest('[role="tablist"]')) return undefined;
     const box = container.getBoundingClientRect();
     if (box.width <= 0 || box.height <= 0) return undefined;
-    // A pane that fills the canvas is all there is to drop on.
-    const shown = (zoomedPaneId && findPane(root, zoomedPaneId)) || root;
     // Keep a narrow band at the very top for a full-width row. The rest of a
     // heading is a large swap target, even on panes along the canvas border.
     const heading = (drag.kind === 'tab' || drag.kind === 'external') && event.clientY - box.top > sheet.gap
       ? (event.target as HTMLElement).closest<HTMLElement>('[data-muxus-pane-heading]')?.dataset.paneId
       : undefined;
-    const zone = dropZoneAt(
-      shown,
+    const zone = canvasZoneAt(
+      useTabsStore.getState(),
       (event.clientX - box.left) / box.width,
       (event.clientY - box.top) / box.height,
       grouped ? { x: EDGE_BAND / box.width, y: EDGE_BAND / box.height } : undefined,
       heading,
+      // The left and the right side of the window are where one more tab view opens.
+      (side) => offersTabView(drag, side),
+      drag.kind === 'tab' ? drag.tabId : undefined,
     );
     const found = aimCanvasDrop(drag, zone);
     return found && { drag, aim: found };
@@ -362,8 +413,36 @@ function PaneCanvas({
         ...tabLinksSx(labels),
       }}
     >
-      {grouped && tabs.length > 0 && !hideChrome && (
-        <TabStrip paneId={activePaneId} labels={labels} focused zoomed={!!zoomedPaneId} />
+      {showStrips && (
+        <Box data-muxus-tab-views="" sx={{ display: 'flex', flexShrink: 0, minWidth: 0 }}>
+          {tabViews.map((view, index) => (
+            // One row of tabs for each tab view, over the part of the canvas it has.
+            <Box
+              key={view.id}
+              ref={(element: HTMLDivElement | null) => registerBox(stripRefs.current, view.id, element)}
+              data-muxus-tab-view={view.id}
+              data-muxus-tab-view-focused={view.id === viewId ? 'true' : 'false'}
+              style={{ flexBasis: `${view.share * 100}%` }}
+              sx={{
+                flexGrow: 0,
+                flexShrink: 0,
+                minWidth: 0,
+                boxSizing: 'border-box',
+                // As wide as the sheets under it, which leave a gap toward the next tab view.
+                pl: index > 0 ? `${HALF_GAP}px` : 0,
+                pr: index < tabViews.length - 1 ? `${HALF_GAP}px` : 0,
+              }}
+            >
+              <TabStrip
+                paneId={tabs.find((tab) => tab.id === view.front)?.paneId ?? activePaneId}
+                viewId={view.id}
+                labels={labels}
+                focused={view.id === viewId}
+                zoomed={!!zoomedPaneId}
+              />
+            </Box>
+          ))}
+        </Box>
       )}
       <Box
         ref={containerRef}
@@ -405,7 +484,7 @@ function PaneCanvas({
           key={pane.id}
           pane={pane}
           grouped={grouped}
-          heading={showHeading ? tabs.find((tab) => tab.id === pane.activeTabId) : undefined}
+          heading={headed.has(pane.id) ? tabs.find((tab) => tab.id === pane.activeTabId) : undefined}
           labels={labels}
           empty={!occupiedPaneIds.has(pane.id)}
           focused={pane.id === activePaneId}
@@ -423,8 +502,11 @@ function PaneCanvas({
       ))}
       {tabs.map((tab) => {
         const pane = paneById.get(tab.paneId);
-        const visible = pane?.activeTabId === tab.id && (!zoomedPaneId || tab.paneId === zoomedPaneId);
+        // A pane that fills its tab view covers the others of that view. The other tab views stay beside it.
+        const visible = pane?.activeTabId === tab.id && inView.has(tab.paneId);
         const editorShown = !!tab.activeEditorPath && !tab.terminalShown;
+        // A lone pane has no heading: nothing of its sheet lies above what it shows.
+        const upper = headerHeightOf(tab.paneId) === 0 ? INNER_RADIUS : 0;
         return (
           <Box
             key={tab.id}
@@ -439,8 +521,9 @@ function PaneCanvas({
               minWidth: 0,
               minHeight: 0,
               overflow: 'hidden',
-              // Inside the sheet's hairline, cut to its lower corners.
-              borderRadius: hideChrome ? 0 : `0 0 ${sheet.radius - 1}px ${sheet.radius - 1}px`,
+              // Inside the sheet's hairline, cut to its lower corners, and to
+              // its upper ones where nothing of the sheet lies above the content.
+              borderRadius: hideChrome ? 0 : `${upper}px ${upper}px ${INNER_RADIUS}px ${INNER_RADIUS}px`,
               display: visible ? 'flex' : 'none',
               opacity: paneFocusOpacity(
                 highlightedPaneIds.has(tab.paneId),
@@ -532,7 +615,7 @@ function PaneCanvas({
       {aim && (
         <Box
           aria-hidden
-          data-muxus-drop={aim.zone.kind === 'center' ? 'center' : aim.zone.direction}
+          data-muxus-drop={aim.zone.kind === 'center' ? 'center' : aim.zone.kind === 'view' ? aim.zone.side : aim.zone.direction}
           data-muxus-drop-kind={aim.zone.kind}
           style={boxStyle(aim.zone.rect, gutterInsets(aim.zone.rect))}
           sx={(theme) => ({
@@ -569,8 +652,10 @@ function PaneCanvas({
           )}
         </Box>
       )}
-      {!zoomedPaneId &&
-        dividers.map((divider) => (
+      {dividers
+        // A pane that fills its tab view lies over the splits of that view. The ones between tab views stay.
+        .filter((divider) => !coveredSplits.has(divider.splitId))
+        .map((divider) => (
           <SplitDivider
             key={divider.splitId}
             direction={divider.direction}
@@ -579,7 +664,12 @@ function PaneCanvas({
             flush={hideChrome}
             containerRef={containerRef}
             register={(element) => registerBox(dividerRefs.current, divider.splitId, element)}
-            onPreview={(ratio) => applyLayout(updateSplitRatio(root, divider.splitId, ratio))}
+            onPreview={(ratio) => applyLayout(
+              // Two tab views share what the split between them gives, as they will once it is let go.
+              isViewSplit(divider.splitId)
+                ? resizedCanvas(tabViews, divider.splitId, ratio)
+                : updateSplitRatio(root, divider.splitId, ratio),
+            )}
             onCommit={(ratio) => resizeSplit(divider.splitId, ratio)}
           />
         ))}
@@ -608,6 +698,8 @@ const NO_INSETS: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
 const FULL_RECT: LayoutRect = { x: 0, y: 0, width: 1, height: 1 };
 /** Each of two panes gives half the gap between their sheets. */
 const HALF_GAP = sheet.gap / 2;
+/** The rounding of what lies inside a sheet's hairline. */
+const INNER_RADIUS = sheet.radius - 1;
 const EDGE_EPSILON = 1e-6;
 /** How near the canvas's border a drop means that side of the whole window, in pixels. */
 const EDGE_BAND = 28;
@@ -654,14 +746,14 @@ function sameAim(a: CanvasAim, b: CanvasAim): boolean {
   return a.zone.kind === b.zone.kind && a.label === b.label && sameRect(a.zone.rect, b.zone.rect);
 }
 
-/** Place a box on the canvas, inset by pixels; a zoomed pane fills the canvas instead. */
+/** Place a box on the canvas, inset by pixels; a zoomed pane lies over the others. */
 function positionBox(
   element: HTMLElement,
   rect: LayoutRect,
   zoomed: boolean,
   insets: Insets,
 ): void {
-  Object.assign(element.style, boxStyle(zoomed ? FULL_RECT : rect, insets));
+  Object.assign(element.style, boxStyle(rect, insets));
   element.style.zIndex = zoomed ? '6' : '';
 }
 

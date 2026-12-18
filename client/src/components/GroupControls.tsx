@@ -1,4 +1,4 @@
-import { useCallback, useState, type CSSProperties, type ReactNode, type Ref } from 'react';
+import { useCallback, useState, type ComponentType, type CSSProperties, type ReactNode, type Ref } from 'react';
 import Box from '@mui/material/Box';
 import ButtonBase from '@mui/material/ButtonBase';
 import Divider from '@mui/material/Divider';
@@ -8,6 +8,7 @@ import ListItemText from '@mui/material/ListItemText';
 import Menu from '@mui/material/Menu';
 import MenuItem from '@mui/material/MenuItem';
 import Stack from '@mui/material/Stack';
+import SvgIcon, { type SvgIconProps } from '@mui/material/SvgIcon';
 import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
 import AddIcon from '@mui/icons-material/Add';
@@ -30,10 +31,14 @@ import VisibilityOffOutlinedIcon from '@mui/icons-material/VisibilityOffOutlined
 import SwapHorizRoundedIcon from '@mui/icons-material/SwapHorizRounded';
 import TabOutlinedIcon from '@mui/icons-material/TabOutlined';
 import { useChordLabel } from '../keymap/hints.js';
-import { choosePane, closeButtonLabel, connectionProtocol, groupName, memberName } from '../pane-actions.js';
+import {
+  chooseInTabView, choosePane, closeButtonLabel, connectionProtocol, groupName, memberName,
+} from '../pane-actions.js';
 import { askEndGroupSession } from '../rex-actions.js';
 import { canEndTabSession, serverName } from '../rex-sessions.js';
-import { requestCloseTabTerminal, requestCloseTabs, splitBeside, splitCopiesSession } from '../session-actions.js';
+import {
+  requestCloseTabTerminal, requestCloseTabs, splitBeside, splitCopiesSession, splitTabView,
+} from '../session-actions.js';
 import { promptForText } from '../state/dialogs.js';
 import { usePrefsStore } from '../state/prefs.js';
 import { showErrorToast, showToast } from '../state/toast.js';
@@ -42,18 +47,20 @@ import { nextWorkspaceName, saveSplitAsWorkspace } from '../workspace-persistenc
 import {
   canHidePane,
   isOnScreen,
+  tabLayout,
+  tabViewOf,
   useTabsStore,
   type PaneDirection,
   type PaneNode,
   type SessionTab,
   type TerminalTab,
 } from '../state/tabs.js';
+import { canAddTabView, canMoveToNewView } from '../state/tab-views.js';
 import { tabTitleHint } from '../tab-titles.js';
 import {
   arrangePanes,
   composeGroups,
   keptSession,
-  layoutOf,
   type GroupLayout,
   type StripGroup,
   type TabLabel,
@@ -124,15 +131,37 @@ export function LayoutDiagram({ root, active, width = 48 }: { root: PaneNode; ac
   );
 }
 
-/** Bring a tab into view beside the pane that has the keyboard. */
+/**
+ * Two rows of tabs side by side, each over panes of its own: the window split
+ * into tab views. `side` marks the one that is meant.
+ */
+export function TabViewIcon({ side, ...props }: SvgIconProps & { side?: 'left' | 'right' }) {
+  return (
+    <SvgIcon {...props}>
+      {side && (
+        <rect x={side === 'left' ? 3.8 : 12} y="5.8" width="8.2" height="12.4" rx="1.2" fill="currentColor" opacity="0.3" />
+      )}
+      <g fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+        <rect x="3" y="5" width="18" height="14" rx="2" />
+        <path d="M12 5v14M5.8 8.7h2.6M14.8 8.7h2.6" />
+      </g>
+    </SvgIcon>
+  );
+}
+const TabViewLeftIcon = (props: SvgIconProps) => <TabViewIcon side="left" {...props} />;
+const TabViewRightIcon = (props: SvgIconProps) => <TabViewIcon side="right" {...props} />;
+
+/** Bring a tab into view beside the pane its own tab view has in focus. */
 const showBesideFocus = (tabId: string, direction: PaneDirection) => {
   const state = useTabsStore.getState();
-  state.placeTabBeside(tabId, state.activePaneId, direction);
+  const front = tabViewOf(state, tabId)?.front;
+  const paneId = state.tabs.find((tab) => tab.id === front)?.paneId ?? state.activePaneId;
+  state.placeTabBeside(tabId, paneId, direction);
 };
 
 interface PlacementAction {
   label: string;
-  Icon: typeof VerticalSplitOutlinedIcon;
+  Icon: ComponentType<SvgIconProps>;
   run: () => void;
   /** Listed all the same, so that a menu reads alike wherever it is opened. */
   disabled?: boolean;
@@ -166,8 +195,8 @@ export interface SplitChords {
 }
 
 async function saveSplit(tabId: string) {
-  const { layouts, tabs } = useTabsStore.getState();
-  const split = layoutOf(layouts, tabId);
+  const { tabs } = useTabsStore.getState();
+  const split = tabLayout(useTabsStore.getState(), tabId);
   if (!split) return;
   const { workspaces } = useWorkspacesStore.getState();
   const byId = new Map(tabs.map((tab) => [tab.id, tab]));
@@ -237,10 +266,39 @@ function groupActions({ members, front, placement }: StripGroup): PlacementActio
  * kind can be added beside it, and it can have the view to itself or leave it
  * while there is more on screen.
  */
+/**
+ * What a tab can do about the tab view it is in: take one of its own on a
+ * side of it, or join the row of the tab view beside it.
+ */
+function tabViewActions(tab: TerminalTab): PlacementAction[] {
+  const store = useTabsStore.getState;
+  const state = store();
+  const views = state.tabViews;
+  const at = views.findIndex((view) => view.groups.some((group) => group.key === tab.id));
+  if (at < 0) return [];
+  const sides = ['left', 'right'] as const;
+  const icon = { left: TabViewLeftIcon, right: TabViewRightIcon };
+  return [
+    ...sides.flatMap((side): PlacementAction[] => {
+      const beside = views[at + (side === 'left' ? -1 : 1)];
+      return beside
+        ? [{ label: `Move to the tab view on the ${side}`, Icon: icon[side], run: () => void store().moveTabToView(tab.id, beside.id) }]
+        : [];
+    }),
+    ...sides.map((side): PlacementAction => ({
+      label: `Move to a new tab view on the ${side}`,
+      Icon: icon[side],
+      disabled: !canMoveToNewView(state, tab.id, { side }),
+      run: () => void store().moveTabToNewView(tab.id, { side }),
+    })),
+  ];
+}
+
 export function tabPlacementItems(tab: TerminalTab, onClose?: () => void, chords: SplitChords = {}) {
   const store = useTabsStore.getState;
-  const save = layoutOf(store().layouts, tab.id) ? [saveSplitAction(tab.id)] : [];
-  if (!isOnScreen(store(), tab.id)) return placementItems([...showActions(tab.id), ...save], onClose);
+  const save = tabLayout(store(), tab.id) ? [saveSplitAction(tab.id)] : [];
+  const views = [<Divider key="tab-views" />, ...placementItems(tabViewActions(tab), onClose)];
+  if (!isOnScreen(store(), tab.id)) return [...placementItems([...showActions(tab.id), ...save], onClose), ...views];
   const alone = !canHidePane(store(), tab.id);
   // A pane that is still asking is the one to answer first.
   const addable = !!tab.profile && tab.tool !== 'new';
@@ -287,7 +345,7 @@ export function tabPlacementItems(tab: TerminalTab, onClose?: () => void, chords
       ...save,
     ],
     onClose,
-  );
+  ).concat(views);
 }
 
 /**
@@ -639,21 +697,40 @@ function LayoutChoices({
   );
 }
 
-/** The strip's own actions, at its far end: what to open, and how the panes are laid out. */
-export function GroupActions() {
+/**
+ * The actions of a row of tabs, at its far end: what to open, how to split
+ * what it shows, and how its panes are laid out. Each tab view has them for
+ * itself.
+ */
+/** The buttons at the end of a row of tabs. */
+export function GroupActions({ viewId }: { viewId?: string }) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
-  const groups = useTabsStore((s) => s.groups);
-  const paneId = useTabsStore((s) => s.activePaneId);
-  const stage = useTabsStore((s) => s.stage);
-  const zoomed = useTabsStore((s) => !!s.zoomedPaneId);
-  const tab = useTabsStore((s) => s.tabs.find((item) => item.id === s.activeId));
+  const [adding, setAdding] = useState<HTMLElement | null>(null);
+  const view = useTabsStore((s) => (viewId ? s.tabViews.find((item) => item.id === viewId) : undefined));
+  const groups = useTabsStore((s) => view?.groups ?? s.groups);
+  const stage = useTabsStore((s) => (view ? view.stage : s.stage));
+  const tab = useTabsStore((s) => s.tabs.find((item) => item.id === (view ? view.front : s.activeId)));
+  const activePaneId = useTabsStore((s) => s.activePaneId);
+  const paneId = tab?.paneId ?? activePaneId;
+  // A pane fills its own tab view, so the way back is offered in that view's row.
+  const zoomedPaneId = useTabsStore((s) => {
+    const zoomed = s.zoomedPaneId;
+    return zoomed && groups?.some((group) => group.root.id === zoomed) ? zoomed : null;
+  });
+  const roomForView = useTabsStore(canAddTabView);
   const newTabChord = useChordLabel('tab.new');
+  const newViewChord = useChordLabel('tab-view.new');
   const splitRightChord = useChordLabel('pane.split.right');
   const splitDownChord = useChordLabel('pane.split.down');
+  const splitViewChord = useChordLabel('tab-view.split');
   const zoomChord = useChordLabel('pane.zoom');
   const equalizeChord = useChordLabel('pane.equalize');
   const inherits = usePrefsStore((s) => s.splitInheritsSession);
   const store = useTabsStore.getState;
+  /** What a button of this row does, it does in this tab view. */
+  const here = () => {
+    if (viewId) store().focusTabView(viewId);
+  };
   // The tab in focus, when it is a session: what is split, as the keys split it.
   const session = groups && tab?.profile && tab.tool !== 'new' ? tab : undefined;
   const copies = splitCopiesSession(session, inherits);
@@ -661,11 +738,55 @@ export function GroupActions() {
   const buttonSx = { alignSelf: 'center' } as const;
   return (
     <>
-      <Tooltip title={withChord('New tab', newTabChord)}>
-        <IconButton size="small" aria-label="New tab" onClick={() => choosePane({})} sx={buttonSx}>
+      <Tooltip title="New">
+        <IconButton
+          size="small"
+          aria-label="New"
+          aria-haspopup="menu"
+          aria-expanded={adding ? 'true' : undefined}
+          data-muxus-new=""
+          onClick={(event) => setAdding(event.currentTarget)}
+          sx={buttonSx}
+        >
           <AddIcon fontSize="small" />
         </IconButton>
       </Tooltip>
+      {/* The menu opens over the button, with "New tab" under the pointer: a second click there is a new tab. */}
+      <Menu
+        open={!!adding}
+        anchorEl={adding}
+        onClose={() => setAdding(null)}
+        onClick={() => setAdding(null)}
+        anchorOrigin={{ vertical: 'top', horizontal: 'left' }}
+        transformOrigin={{ vertical: 'top', horizontal: 'left' }}
+        slotProps={{ paper: { sx: { mt: -1, ml: -1.5 } } }}
+      >
+        <MenuItem
+          onClick={() => {
+            here();
+            choosePane({});
+          }}
+        >
+          <ListItemIcon>
+            <TabOutlinedIcon fontSize="small" />
+          </ListItemIcon>
+          <ListItemText>New tab</ListItemText>
+          <ChordHint chord={newTabChord} />
+        </MenuItem>
+        <MenuItem
+          disabled={!roomForView}
+          onClick={() => {
+            here();
+            chooseInTabView();
+          }}
+        >
+          <ListItemIcon>
+            <TabViewRightIcon fontSize="small" />
+          </ListItemIcon>
+          <ListItemText>New tab view</ListItemText>
+          <ChordHint chord={newViewChord} />
+        </MenuItem>
+      </Menu>
       {session && (
         <>
           <Divider orientation="vertical" flexItem sx={{ my: 0.75, mx: 0.25 }} />
@@ -689,6 +810,22 @@ export function GroupActions() {
               <HorizontalSplitOutlinedIcon sx={{ fontSize: 17 }} />
             </IconButton>
           </Tooltip>
+          <Tooltip title={withChord('Split tab view', splitViewChord)}>
+            {/* A disabled button shows no tooltip of its own: the span keeps it. */}
+            <Box component="span" sx={{ display: 'inline-flex', alignSelf: 'center' }}>
+              <IconButton
+                size="small"
+                aria-label="Split tab view"
+                disabled={!roomForView}
+                onClick={() => {
+                  here();
+                  splitTabView(session);
+                }}
+              >
+                <TabViewIcon sx={{ fontSize: 17 }} />
+              </IconButton>
+            </Box>
+          </Tooltip>
         </>
       )}
       {tab && groups && stage && stagePanes > 1 && (
@@ -707,12 +844,12 @@ export function GroupActions() {
               <ViewQuiltOutlinedIcon sx={{ fontSize: 17 }} />
             </IconButton>
           </Tooltip>
-          {zoomed && (
+          {zoomedPaneId && (
             <Tooltip title={withChord('Restore layout', zoomChord)}>
               <IconButton
                 size="small"
                 aria-label="Restore layout"
-                onClick={() => store().toggleZoom()}
+                onClick={() => store().toggleZoom(zoomedPaneId)}
                 // Blue marks a pane that fills the window for now, with the others still behind it.
                 sx={{ ...buttonSx, color: 'primary.main' }}
               >
@@ -728,16 +865,27 @@ export function GroupActions() {
                 root: composeGroups(groups, arrangePanes(stage, tab.id, mode)),
                 active: paneId,
               })}
-              onPick={(mode) => store().layoutPanes(mode)}
+              onPick={(mode) => {
+                here();
+                store().layoutPanes(mode);
+              }}
               alone={{
                 label: 'Separate tabs',
                 root: { type: 'pane', id: paneId, activeTabId: null },
                 active: paneId,
-                onPick: () => store().arrangeTabs('tabs'),
+                onPick: () => {
+                  here();
+                  store().arrangeTabs('tabs');
+                },
               }}
             />
             <Divider />
-            <MenuItem onClick={() => store().equalizePanes()}>
+            <MenuItem
+              onClick={() => {
+                here();
+                store().equalizePanes();
+              }}
+            >
               <ListItemIcon>
                 <GridViewOutlinedIcon fontSize="small" />
               </ListItemIcon>

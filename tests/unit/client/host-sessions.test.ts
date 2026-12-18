@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { SavedHostProfile, SshHostEntry } from '@muxus/shared';
 import { hostSessionTabs, tabHostKey } from '../../../client/src/host-sessions.js';
 import { managedHostKey } from '../../../client/src/managed-hosts.js';
-import { useTabsStore, type TerminalTab } from '../../../client/src/state/tabs.js';
+import { tabsInOrder, useTabsStore, type TerminalTab } from '../../../client/src/state/tabs.js';
 
 beforeEach(() => {
   useTabsStore.setState({
@@ -51,10 +51,10 @@ describe('hostSessionTabs', () => {
     useTabsStore.getState().update(first, { status: 'closed' });
 
     const { root, tabs } = useTabsStore.getState();
-    expect(hostSessionTabs(root, tabs, 'ssh:web').map((entry) => entry.id)).toEqual([
+    expect(hostSessionTabs(tabsInOrder(root, tabs), 'ssh:web').map((entry) => entry.id)).toEqual([
       first,
       second,
     ]);
-    expect(hostSessionTabs(root, tabs, 'ssh:nowhere')).toEqual([]);
+    expect(hostSessionTabs(tabsInOrder(root, tabs), 'ssh:nowhere')).toEqual([]);
   });
 });

@@ -90,6 +90,11 @@ const workspaceLayoutSchema = z.object({
   groupFocus: z.array(z.object({ tabId: z.string().min(1), tabsOnly: z.boolean(), visible: z.boolean().optional(), order: z.number().int().nonnegative().optional() })).optional(),
   activePaneId: z.string().optional(),
   tiling: z.enum(['columns', 'rows']).optional(),
+  tabViews: z.array(z.object({
+    tabIds: z.array(z.string().min(1)),
+    share: z.number().min(0.05).max(0.95),
+    front: z.string().min(1).optional(),
+  })).max(4).optional(),
 }).superRefine((layout, ctx) => {
   if (!layout.root) return;
   const nodeIds = new Set<string>();

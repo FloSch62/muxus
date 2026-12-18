@@ -314,7 +314,7 @@ export function keepPanes(root: PaneNode, ids: ReadonlySet<string>, used = new S
     : { ...root, id, children: [first, second] };
 }
 
-interface GroupOptions {
+export interface GroupOptions {
   previous?: readonly TabGroup[];
   layouts?: readonly SplitNode[];
   initialRoot?: PaneNode;

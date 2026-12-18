@@ -40,8 +40,9 @@ You can rename and delete workspaces in the same dialog.
 
 ## What restore does
 
-Muxus restores pane sizes, splits (including background splits), standalone
-tabs, tool types, focus, titles and colours.
+Muxus restores pane sizes, splits (including background splits),
+[tab views](tabs-and-panes.md#tab-views), standalone tabs, tool types, focus,
+titles and colours.
 
 | Tab | What returns |
 | --- | --- |

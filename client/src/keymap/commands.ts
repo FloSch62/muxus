@@ -1,5 +1,5 @@
 import { copyToClipboard } from '../clipboard.js';
-import { choosePane } from '../pane-actions.js';
+import { chooseInTabView, choosePane } from '../pane-actions.js';
 import { IS_MAC } from '../platform.js';
 import { requestCloseRemoteEditor } from '../editor/remote-editor-registry.js';
 import {
@@ -10,10 +10,12 @@ import {
   requestCloseTabs,
   requestForceReconnectAll,
   splitActivePane,
+  splitTabView,
   toggleMultiExec,
 } from '../session-actions.js';
 import { broadcastTerminalInput } from '../state/multi-exec.js';
 import { usePrefsStore } from '../state/prefs.js';
+import { canAddTabView } from '../state/tab-views.js';
 import { PANE_RESIZE_STEP, isRemoteSessionTab, useTabsStore } from '../state/tabs.js';
 import { useUiStore } from '../state/ui.js';
 import { saveTerminalOutput } from '../terminal/save-output.js';
@@ -246,6 +248,27 @@ export const KEY_COMMANDS: readonly KeyCommand[] = [
     run: () => {
       if (tabs().groups) choosePane({});
       else openEmptyTab();
+      return true;
+    },
+  },
+  {
+    id: 'tab-view.new',
+    title: 'New tab view',
+    category: 'tabs',
+    defaultChords: [],
+    keywords: ['split tabs', 'row of tabs', 'side by side', 'column', 'second strip'],
+    run: () => !!chooseInTabView(),
+  },
+  {
+    id: 'tab-view.split',
+    title: 'Split tab view',
+    category: 'tabs',
+    defaultChords: [],
+    keywords: ['split tabs', 'row of tabs', 'side by side', 'column', 'same host'],
+    run: () => {
+      const state = tabs();
+      if (!canAddTabView(state)) return false;
+      splitTabView(state.tabs.find((tab) => tab.id === state.activeId));
       return true;
     },
   },

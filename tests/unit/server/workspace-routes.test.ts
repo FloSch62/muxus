@@ -459,6 +459,42 @@ describe('workspace routes', () => {
     expect(unknown.statusCode).toBe(400);
   });
 
+  it('keeps the tab views of a window and rejects ones out of bounds', async () => {
+    const view = { tabIds: ['terminal-1'], share: 0.35, front: 'terminal-1' };
+    const tabViews = [view, { tabIds: ['terminal-2', 'terminal-3'], share: 0.65 }];
+    const save = await app.inject({
+      method: 'PUT',
+      url: '/api/workspaces',
+      headers: auth(),
+      payload: { name: 'Tab views', layout: { ...layout, tabViews } },
+    });
+    expect(save.statusCode).toBe(200);
+    const read = await app.inject({
+      method: 'GET',
+      url: `/api/workspaces/${save.json().id}`,
+      headers: auth(),
+    });
+    expect(read.json().layout.tabViews).toEqual(tabViews);
+
+    const odd = [
+      [{ ...view, share: 0.99 }],
+      [{ ...view, share: 0 }],
+      [{ ...view, tabIds: [''] }],
+      [{ ...view, front: '' }],
+      [view, view, view, view, view],
+      view,
+    ];
+    for (const bad of odd) {
+      const refused = await app.inject({
+        method: 'PUT',
+        url: '/api/workspaces',
+        headers: auth(),
+        payload: { name: 'Odd', layout: { ...layout, tabViews: bad } },
+      });
+      expect(refused.statusCode).toBe(400);
+    }
+  });
+
   it('rejects invalid split dimensions', async () => {
     const response = await app.inject({
       method: 'PUT',

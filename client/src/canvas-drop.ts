@@ -6,10 +6,14 @@ import { connectManagedHost } from './session-actions.js';
 import type { HostSessionRow } from './sidebar-sessions.js';
 import { useHostDragStore } from './state/host-drag.js';
 import { useSessionDragStore } from './state/session-drag.js';
-import { canPlaceTabBeside, isOnScreen, useTabsStore, type SessionTab, type TerminalTab } from './state/tabs.js';
+import { canAddTabView, canMoveToNewView, newViewShare, viewOfPane } from './state/tab-views.js';
+import {
+  canPlaceTabBeside, tabViewOf, useTabsStore, type SessionTab, type TerminalTab,
+} from './state/tabs.js';
 import { showErrorToast } from './state/toast.js';
 import {
-  edgeRect, findPane, flattenPaneLayout, halfRect, removePane, type DropZone, type PaneDirection,
+  dropZoneAt, edgeRect, findPane, flattenPaneLayout, halfRect, removePane, viewPartOf, viewParts,
+  type DropZone, type LayoutRect, type PaneDirection, type ViewPart,
 } from './state/workspace-layout.js';
 import { activeTabTransfer, hasTabTransfer, readTabTransfer } from './tab-drag.js';
 
@@ -17,8 +21,9 @@ import { activeTabTransfer, hasTabTransfer, readTabTransfer } from './tab-drag.j
  * Everything that can be dragged onto the canvas lands by the same rules: a
  * tab from the strip, a pane by its heading, hosts from the sidebar or the
  * hosts tab, and what the rail opens. A side of a pane splits that pane, the
- * middle of a pane is the pane's own place, and a side of the window is
- * beside everything on screen.
+ * middle of a pane is the pane's own place, and a side of what a tab view
+ * shows is beside everything on screen there. The left and the right side of
+ * the window are where one more tab view opens.
  */
 
 /** A rail icon can open a tool of the host at the drop or a view of Muxus itself. */
@@ -61,16 +66,20 @@ export function endSessionDrag() {
   useSessionDragStore.getState().end();
 }
 
-export async function resumeDroppedSession(row: ListedSession, target?: string, direction?: PaneDirection, edge?: boolean) {
+export async function resumeDroppedSession(
+  row: ListedSession, target?: string, direction?: PaneDirection, edge?: boolean, holder?: NewViewHolder,
+) {
   endSessionDrag();
   try {
     await openListedRexSession(row.host, row.session, row.kind === 'rex-terminal' ? row.terminal : undefined);
+    if (holder) return void settleNewView(holder);
     const state = useTabsStore.getState();
     if (!target || !state.groups || !state.activeId) return;
     // Login may have been cancelled or the session may have ended while connecting.
     const opened = rexTabs(state.tabs, row.host, row.session).find((tab) => tab.id === state.activeId);
     if (opened) state.fillPane(opened.id, target, direction, edge);
   } catch (error) {
+    if (holder) settleNewView(holder);
     showErrorToast(error);
   }
 }
@@ -105,6 +114,140 @@ export interface CanvasAim {
 
 type TabsState = ReturnType<typeof useTabsStore.getState>;
 
+const WHOLE: LayoutRect = { x: 0, y: 0, width: 1, height: 1 };
+
+/** The parts of the canvas there is to drop on: one for each tab view, or the whole of it. */
+function partsOf(state: Pick<TabsState, 'root' | 'groups'>): ViewPart[] {
+  return state.groups ? viewParts(state.root) : [{ node: state.root, rect: WHOLE }];
+}
+
+/** The part of the canvas a pane is in. */
+function partOf(state: Pick<TabsState, 'root' | 'groups'>, paneId: string): ViewPart {
+  return state.groups ? viewPartOf(state.root, paneId) : { node: state.root, rect: WHOLE };
+}
+
+/** A place within a part of the canvas, in the proportions of the whole canvas. */
+function withinArea(rect: LayoutRect, area: LayoutRect): LayoutRect {
+  return {
+    x: area.x + rect.x * area.width,
+    y: area.y + rect.y * area.height,
+    width: rect.width * area.width,
+    height: rect.height * area.height,
+  };
+}
+
+/**
+ * The room a new tab view would have at a side of the window: an even share,
+ * or the room of the tab view a tab takes along because it is alone in it.
+ */
+export function newViewRect(
+  state: Pick<TabsState, 'tabViews'>,
+  side: 'left' | 'right',
+  tabId?: string,
+): LayoutRect {
+  const own = tabId ? tabViewOf(state, tabId) : undefined;
+  const share = own?.groups.length === 1 ? own.share : newViewShare(state.tabViews);
+  return { x: side === 'left' ? 0 : 1 - share, y: 0, width: share, height: 1 };
+}
+
+/** Whether what is dragged can have a tab view of its own at a side of the window. */
+export function offersTabView(drag: CanvasDrag, side: 'left' | 'right'): boolean {
+  const state = useTabsStore.getState();
+  if (!state.groups) return false;
+  if (drag.kind === 'tab') return canMoveToNewView(state, drag.tabId, { edge: side });
+  // A pane that asks what to show is added beside a session, which a new tab view has none of.
+  return canAddTabView(state) && !(drag.kind === 'rail' && drag.item === 'pane');
+}
+
+/**
+ * The place a point of the canvas stands for. Each tab view has the places of
+ * its own panes, as `dropZoneAt` finds them. A band along the left and the
+ * right border of the window is where one more tab view opens, where
+ * `offered` says one can. `margin` is the width of that band, and of the one
+ * along the border of what a tab view shows, in the canvas's own proportions.
+ */
+export function canvasZoneAt(
+  state: Pick<TabsState, 'root' | 'groups' | 'tabViews' | 'zoomedPaneId'>,
+  x: number,
+  y: number,
+  margin?: { x: number; y: number },
+  heading?: string,
+  offered?: (side: 'left' | 'right') => boolean,
+  tabId?: string,
+): DropZone | undefined {
+  if (state.groups && margin && offered) {
+    const side = x < margin.x ? 'left' : x > 1 - margin.x ? 'right' : undefined;
+    if (side && offered(side)) return { kind: 'view', side, rect: newViewRect(state, side, tabId) };
+  }
+  const parts = partsOf(state);
+  const index = Math.max(0, parts.findIndex(({ rect }) => x >= rect.x && x <= rect.x + rect.width));
+  const part = parts[index]!;
+  // A pane that fills its tab view is all there is to drop on there.
+  const shown = (state.zoomedPaneId && findPane(part.node, state.zoomedPaneId)) || part.node;
+  const zone = dropZoneAt(
+    shown,
+    (x - part.rect.x) / part.rect.width,
+    (y - part.rect.y) / part.rect.height,
+    margin && { x: margin.x / part.rect.width, y: margin.y / part.rect.height },
+    heading,
+  );
+  if (!zone) return undefined;
+  const rect = withinArea(zone.rect, part.rect);
+  return zone.kind === 'edge' ? { ...zone, rect, view: index } : { ...zone, rect };
+}
+
+/** The tab a place holds: the one its pane shows. A side of a tab view or of the window holds none. */
+function tabAt(state: TabsState, zone: DropZone): TerminalTab | undefined {
+  return zone.kind === 'edge' || zone.kind === 'view' ? undefined : paneTab(state, zone.paneId);
+}
+
+/** The part of the canvas a place is in. */
+function partAt(state: TabsState, zone: DropZone): ViewPart | undefined {
+  if (zone.kind === 'view') return undefined;
+  if (zone.kind === 'edge') return partsOf(state)[zone.view ?? 0];
+  return partOf(state, zone.paneId);
+}
+
+/** The tab in front in the tab view a place is in: what a drop at a side of that view stands beside. */
+function frontAt(state: TabsState, zone: DropZone): string | undefined {
+  if (zone.kind !== 'edge') return state.activeId ?? undefined;
+  return (state.tabViews[zone.view ?? -1]?.front ?? state.activeId) ?? undefined;
+}
+
+/** What opens joins the tab view it was dropped on: that view takes the focus first. */
+function enterView(zone: DropZone): void {
+  const state = useTabsStore.getState();
+  if (!state.groups || zone.kind === 'view') return;
+  const view = zone.kind === 'edge' ? state.tabViews[zone.view ?? -1] : viewOfPane(state.tabViews, zone.paneId);
+  if (view) state.focusTabView(view.id);
+}
+
+/** A new tab view that waits for what was dropped at a side of the window to open in it. */
+export interface NewViewHolder {
+  /** The tab that holds the view open until then. */
+  tabId: string;
+  viewId: string;
+}
+
+/** Open a tab view at a side of the window for what is about to open. */
+function holdNewView(side: 'left' | 'right'): NewViewHolder | undefined {
+  const store = useTabsStore.getState;
+  if (!canAddTabView(store())) return undefined;
+  const tabId = store().openEmpty({ edge: side });
+  return { tabId, viewId: store().viewId };
+}
+
+/** What opened has the new tab view to itself. Something that was open already moves there. */
+function settleNewView(holder: NewViewHolder): string | undefined {
+  const store = useTabsStore.getState;
+  if (!store().tabs.some((tab) => tab.id === holder.tabId)) return store().activeId ?? undefined;
+  const id = store().activeId;
+  if (!id || id === holder.tabId) return undefined;
+  if (tabViewOf(store(), id)?.id !== holder.viewId) store().moveTabToView(id, holder.viewId);
+  store().close(holder.tabId);
+  return id;
+}
+
 /** The tab a pane shows. */
 function paneTab(state: TabsState, paneId: string): TerminalTab | undefined {
   const shown = findPane(state.root, paneId)?.activeTabId;
@@ -122,7 +265,8 @@ export function railTabAction(item: RailDrag, paneId: string, targetId?: string)
   const state = useTabsStore.getState();
   const tab = targetId ? state.tabs.find((candidate) => candidate.id === targetId) : paneTab(state, paneId);
   const focusStrip = () => {
-    if (!state.groups) state.focusPane(paneId);
+    // The strip of a tab view is that of the pane it has in front: what opens joins that view.
+    state.focusPane(paneId);
     state.stopTiling();
   };
   if (item === 'monitor' || item === 'pane') {
@@ -150,7 +294,23 @@ function tileRight(zone: Extract<DropZone, { kind: 'center' }>, effect: CanvasAi
 export function aimCanvasDrop(drag: CanvasDrag, zone: DropZone | undefined): CanvasAim | undefined {
   if (!zone) return undefined;
   const state = useTabsStore.getState();
-  const there = zone.kind === 'edge' ? undefined : paneTab(state, zone.paneId);
+  const there = tabAt(state, zone);
+  if (zone.kind === 'view') {
+    if (!offersTabView(drag, zone.side)) return undefined;
+    const fresh = { zone, label: `New tab view on the ${zone.side}` };
+    if (drag.kind === 'tab') {
+      // Alone in its tab view, a tab takes that view along.
+      const alone = tabViewOf(state, drag.tabId)?.groups.length === 1;
+      return alone ? { zone, label: `Move tab view to the ${zone.side}`, effect: 'move' } : { ...fresh, effect: 'move' };
+    }
+    if (drag.kind !== 'rail') return { ...fresh, effect: drag.kind === 'hosts' ? 'copy' : 'move' };
+    if (drag.item === 'pane') return undefined;
+    // A tool is one of the host in focus.
+    const host = state.tabs.find((tab) => tab.id === state.activeId);
+    return drag.item === 'monitor' || offersTool(host, drag.item) ? { ...fresh, effect: 'copy' } : undefined;
+  }
+  const part = partAt(state, zone);
+  if (!part) return undefined;
   if (drag.kind === 'tab') {
     const tab = state.tabs.find((item) => item.id === drag.tabId);
     if (!tab) return undefined;
@@ -158,34 +318,37 @@ export function aimCanvasDrop(drag: CanvasDrag, zone: DropZone | undefined): Can
       if (tab.paneId === zone.paneId) return undefined;
       if (!state.groups) return { zone, label: 'Move here', effect: 'move' };
       if (!there) return undefined;
-      if (state.root.type === 'pane') return tileRight(zone, 'move');
-      return { zone, label: isOnScreen(state, tab.id) ? 'Swap panes' : 'Replace pane', effect: 'move' };
+      if (part.node.type === 'pane') return tileRight(zone, 'move');
+      // In view beside it, the two trade places. From anywhere else, it takes the place.
+      const stage = tabViewOf(state, there.id)?.stage;
+      return { zone, label: stage && findPane(stage, tab.id) ? 'Swap panes' : 'Replace pane', effect: 'move' };
     }
     // Removing a visible pane first can give its neighbour more space. Preview
     // the final bounds, including when a split will restore a zoomed layout.
     const leavesPane = state.groups || !state.tabs.some((item) => item.paneId === tab.paneId && item.id !== tab.id);
-    const rest = leavesPane ? removePane(state.root, tab.paneId) : state.root;
+    const rest = leavesPane && findPane(part.node, tab.paneId) ? removePane(part.node, tab.paneId) : part.node;
     if (!rest) return undefined;
     if (zone.kind === 'edge') {
       if (!state.groups) return undefined;
       const side = { up: 'top', down: 'bottom', left: 'left', right: 'right' }[zone.direction];
-      return { zone: { ...zone, rect: edgeRect(rest, zone.direction) }, label: `Move to ${side} edge`, effect: 'move' };
+      const rect = withinArea(edgeRect(rest, zone.direction), part.rect);
+      return { zone: { ...zone, rect }, label: `Move to ${side} edge`, effect: 'move' };
     }
     if (!canPlaceTabBeside(state, tab.id, zone.paneId)) return undefined;
     const target = flattenPaneLayout(rest).panes.find(({ pane }) => pane.id === zone.paneId);
     if (!target) return undefined;
     const label = { up: 'Place above', down: 'Place below', left: 'Place left', right: 'Place right' }[zone.direction];
-    return { zone: { ...zone, rect: halfRect(target.rect, zone.direction) }, label, effect: 'move' };
+    return { zone: { ...zone, rect: withinArea(halfRect(target.rect, zone.direction), part.rect) }, label, effect: 'move' };
   }
   if (drag.kind === 'session' || drag.kind === 'external' || drag.kind === 'hosts') {
     if (!state.groups && (zone.kind === 'edge' || (drag.kind === 'session' && zone.kind === 'side'))) return undefined;
     const effect = drag.kind === 'hosts' ? 'copy' : 'move';
-    if (state.groups && there && state.root.type === 'pane' && zone.kind === 'center') return tileRight(zone, effect);
+    if (state.groups && there && part.node.type === 'pane' && zone.kind === 'center') return tileRight(zone, effect);
     const label = zone.kind === 'center' ? 'Open here' : drag.kind === 'session' ? 'Resume session' : undefined;
     return { zone, label, effect };
   }
   if (!state.groups) return undefined;
-  const beside = there ?? state.tabs.find((tab) => tab.id === state.activeId);
+  const beside = there ?? state.tabs.find((tab) => tab.id === frontAt(state, zone));
   if (drag.item === 'monitor') {
     return there?.view === 'monitor' ? undefined : { zone, label: zone.kind === 'center' ? 'Open here' : undefined, effect: 'copy' };
   }
@@ -204,6 +367,14 @@ export function aimCanvasDrop(drag: CanvasDrag, zone: DropZone | undefined): Can
  */
 function openAt(zone: DropZone, open: () => void): string | undefined {
   const store = useTabsStore.getState;
+  if (zone.kind === 'view') {
+    // A tab view opens at that side of the window, and what opens has it to itself.
+    const holder = holdNewView(zone.side);
+    if (!holder) return undefined;
+    open();
+    return settleNewView(holder);
+  }
+  enterView(zone);
   const before = store().stage;
   const beside = zone.kind === 'edge' ? undefined : paneTab(store(), zone.paneId);
   if (!store().groups) {
@@ -228,22 +399,34 @@ function openAt(zone: DropZone, open: () => void): string | undefined {
 /** Do what was aimed. `hosts` are the hosts a drag out of the lists can name. */
 export function dropOnCanvas(drag: CanvasDrag, zone: DropZone, hosts: readonly ManagedHost[]): void {
   const store = useTabsStore.getState;
-  const there = zone.kind === 'edge' ? undefined : paneTab(store(), zone.paneId);
+  const there = tabAt(store(), zone);
   if (drag.kind === 'tab') {
-    if (zone.kind === 'side') store().placeTabBeside(drag.tabId, zone.paneId, zone.direction);
-    else if (zone.kind === 'edge') store().showAtEdge(drag.tabId, zone.direction);
-    else if (!store().groups) store().moveTabToPane(drag.tabId, zone.paneId);
+    if (zone.kind === 'view') store().moveTabToNewView(drag.tabId, { edge: zone.side });
+    else if (zone.kind === 'side') store().placeTabBeside(drag.tabId, zone.paneId, zone.direction);
+    else if (zone.kind === 'edge') {
+      enterView(zone);
+      store().showAtEdge(drag.tabId, zone.direction);
+    } else if (!store().groups) store().moveTabToPane(drag.tabId, zone.paneId);
     else if (there) store().showInPlace(drag.tabId, there.id);
     return;
   }
   if (drag.kind === 'external') {
-    const paneId = zone.kind === 'edge' ? store().activePaneId : zone.paneId;
+    // At a side of a tab view it arrives beside what that view has in front.
+    const front = store().tabs.find((tab) => tab.id === frontAt(store(), zone));
+    const paneId = zone.kind === 'edge' || zone.kind === 'view' ? front?.paneId ?? store().activePaneId : zone.paneId;
     const { transferId } = drag;
     if (transferId) void import('./tab-transfer.js').then((module) =>
       module.receiveTabTransfer(transferId, paneId, undefined, zone));
     return;
   }
   if (drag.kind === 'session') {
+    if (zone.kind === 'view') {
+      const holder = holdNewView(zone.side);
+      if (holder) void resumeDroppedSession(drag.row, undefined, undefined, false, holder);
+      return;
+    }
+    // It opens in the tab view it was dropped on, with every pane it has.
+    enterView(zone);
     if (!store().groups && zone.kind !== 'edge') store().focusPane(zone.paneId);
     const target = zone.kind === 'edge' ? store().activeId ?? undefined : there?.id;
     void resumeDroppedSession(drag.row, target, zone.kind === 'center' ? undefined : zone.direction, zone.kind === 'edge');
@@ -257,7 +440,7 @@ export function dropOnCanvas(drag: CanvasDrag, zone: DropZone, hosts: readonly M
     store().stopTiling();
     // The first lands where it was dropped, and each of the others beside the one before it.
     let place = zone;
-    const onward: PaneDirection = zone.kind === 'center' ? 'right' : zone.direction;
+    const onward: PaneDirection = zone.kind === 'center' || zone.kind === 'view' ? 'right' : zone.direction;
     for (const dragged of source.hosts) {
       const host = byKey.get(dragged.hostKey);
       if (!host) continue;
@@ -272,10 +455,10 @@ export function dropOnCanvas(drag: CanvasDrag, zone: DropZone, hosts: readonly M
     openAt(zone, () => void store().openMonitor());
     return;
   }
-  const beside = there ?? store().tabs.find((tab) => tab.id === store().activeId);
+  const beside = there ?? store().tabs.find((tab) => tab.id === frontAt(store(), zone));
   if (!beside?.profile) return;
   if (item === 'pane') {
-    if (zone.kind === 'center') return;
+    if (zone.kind === 'center' || zone.kind === 'view') return;
     choosePane({ source: beside.id, direction: zone.direction });
     const id = store().activeId;
     if (zone.kind === 'edge' && id) store().showAtEdge(id, zone.direction);
