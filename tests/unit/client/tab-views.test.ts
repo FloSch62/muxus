@@ -23,6 +23,9 @@ const shares = () => state().tabViews.map((view) => view.share);
 /** The place in the window of the tab view in focus. */
 const focus = () => state().tabViews.findIndex((view) => view.id === state().viewId);
 const viewOf = (id: string) => state().tabViews.find((view) => view.groups.some((group) => group.key === id))!;
+/** With a strip on every pane: the tabs of each pane on screen, from left to right. */
+const strips = () => panesInOrder(state().root)
+  .map((pane) => state().tabs.filter((tab) => tab.paneId === pane.id).map((tab) => tab.id).sort());
 const frames = (node: PaneNode): number =>
   node.type === 'pane' ? 0 : Number(isViewSplit(node.id)) + frames(node.children[0]) + frames(node.children[1]);
 /** What is saved of the window, read back as a workspace is. */
@@ -481,6 +484,51 @@ describe('tab views and independent strips', () => {
     expect(state().tabs.map((tab) => tab.id).sort()).toEqual([a, b, c].sort());
     state().setGrouped(true);
   });
+
+  it('make the strip of a pane from each row of tabs', () => {
+    const a = open('a');
+    const b = open('b');
+    const c = open('c');
+    const d = open('d');
+    state().moveTabToNewView(c, { side: 'right' });
+    state().moveTabToView(d, viewOf(c).id);
+    state().activate(c);
+    // The focus is on the right, yet the tab out of sight on the left stays on the left.
+    state().setGrouped(false);
+    expect(panesInOrder(state().root).map((pane) => pane.activeTabId)).toEqual([b, c]);
+    expect(strips()).toEqual([[a, b].sort(), [c, d].sort()]);
+    state().setGrouped(true);
+  });
+
+  it('give the tabs out of sight to the pane their tab view had in front, beside a split', () => {
+    const a = open('a');
+    const b = open('b');
+    const c = open('c');
+    const d = open('d');
+    state().showBeside(b, 'right', c);
+    state().moveTabToNewView(a, { side: 'right' });
+    state().moveTabToView(d, viewOf(a).id);
+    state().activate(a);
+    state().setGrouped(false);
+    // The split of the left tab view stays as two panes, and d joins a on the right.
+    expect(panesInOrder(state().root).map((pane) => pane.activeTabId)).toEqual([c, b, a]);
+    expect(strips()).toEqual([[c], [b], [a, d].sort()]);
+    state().setGrouped(true);
+  });
+
+  it('keep a pane that filled its tab view, with the tab views beside it', () => {
+    const a = open('a');
+    const b = open('b');
+    const c = open('c');
+    state().showBeside(b, 'right', c);
+    state().moveTabToNewView(a, { side: 'right' });
+    state().toggleZoom(paneOf(b));
+    state().setGrouped(false);
+    expect(state().zoomedPaneId).toBeNull();
+    expect(panesInOrder(state().root).map((pane) => pane.activeTabId)).toEqual([b, a]);
+    expect(strips()).toEqual([[b, c].sort(), [a]]);
+    state().setGrouped(true);
+  });
 });
 
 describe('a new tab view from the row of tabs', () => {
@@ -599,6 +647,25 @@ describe('tab views in a saved workspace', () => {
     expect(state().tabViews).toEqual([]);
     expect(state().tabs.map((tab) => tab.id).sort()).toEqual([a, b].sort());
     expect(frames(state().root)).toBe(0);
+    state().setGrouped(true);
+  });
+
+  it('opens each tab view as a pane with its tabs where every pane has a strip of its own', () => {
+    const a = open('a');
+    const b = open('b');
+    const c = open('c');
+    const d = open('d');
+    state().moveTabToNewView(c, { side: 'right' });
+    state().moveTabToView(d, viewOf(c).id);
+    state().activate(c);
+    const layout = saved();
+    state().restore({ version: 1, root: null });
+    state().setGrouped(false);
+    state().restore(layout);
+    // Both tab views are on screen again, each as one pane with the tabs it had.
+    expect(panesInOrder(state().root).map((pane) => pane.activeTabId)).toEqual([b, c]);
+    expect(strips()).toEqual([[a, b].sort(), [c, d].sort()]);
+    expect(state().activeId).toBe(c);
     state().setGrouped(true);
   });
 });

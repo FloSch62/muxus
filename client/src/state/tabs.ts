@@ -575,6 +575,44 @@ function withoutFrame(root: PaneNode): PaneNode {
   return { ...root, id: newId('split'), children: [withoutFrame(root.children[0]), withoutFrame(root.children[1])] };
 }
 
+/**
+ * The window with a strip on every pane. Each pane the tab views showed keeps
+ * its place, and the tabs a tab view had out of sight join a pane of that tab
+ * view: the one of their own host if it shows one, else the one it had in
+ * front. So a row of tabs becomes the strip of a pane.
+ */
+function panesOfViews(state: Pick<TabsState, 'root' | 'tabs' | 'tabViews' | 'activePaneId' | 'zoomedPaneId'>) {
+  if (state.tabViews.length < 2) return independentStrips({ ...state, root: withoutFrame(state.root) });
+  // A pane that filled its tab view is all that tab view showed.
+  const views = state.tabViews.map((view) => {
+    const filled = view.groups.find((group) => group.root.id === state.zoomedPaneId);
+    return filled ? { ...view, stage: slot(filled), front: filled.key } : view;
+  });
+  const tabOf = new Map(state.tabs.map((tab) => [tab.id, tab]));
+  const home = new Map<string, string>();
+  for (const view of views) {
+    const shown = new Set(panesInOrder(view.stage).map((leaf) => leaf.id));
+    const front = view.groups.find((group) => group.key === view.front)?.root.id;
+    const hosts = new Map<string, string>();
+    for (const group of view.groups) {
+      const tab = tabOf.get(group.key);
+      if (tab && shown.has(group.key) && !hosts.has(groupKey(tab))) hosts.set(groupKey(tab), group.root.id);
+    }
+    for (const group of view.groups) {
+      const tab = tabOf.get(group.key);
+      const pane = (tab && hosts.get(groupKey(tab))) ?? front;
+      if (tab && pane && !shown.has(group.key)) home.set(tab.id, pane);
+    }
+  }
+  const root = withoutFrame(viewCanvas(views));
+  return independentStrips({
+    root,
+    tabs: state.tabs.map((tab) => (home.has(tab.id) ? { ...tab, paneId: home.get(tab.id)! } : tab)),
+    activePaneId: findPane(root, state.activePaneId) ? state.activePaneId : firstPane(root).id,
+    zoomedPaneId: null,
+  });
+}
+
 /** A window whose one strip was worked out anew, as its tab views: those a workspace was saved with, else one. */
 function stripWindow(canvas: ReturnType<typeof groupCanvas>, layout?: WorkspaceLayoutV1): Partial<TabsState> {
   const tabViews = viewsOfCanvas(canvas, layout);
@@ -928,8 +966,8 @@ export const useTabsStore = create<TabsState>()((commit, get) => {
     const state = get();
     if (on === !!state.groups) return;
     if (on) set(stripWindow(groupCanvas(state.tabs, state.activeId, { initialRoot: state.root })));
-    // Each pane on screen gets a strip of its own, whichever tab view it was in.
-    else set(independentStrips({ ...state, root: withoutFrame(state.root) }));
+    // Each pane on screen gets a strip of its own, with the other tabs of its tab view.
+    else set(panesOfViews(state));
   },
   layoutPanes: (mode) => {
     const view = viewFor();
@@ -1690,7 +1728,9 @@ export const useTabsStore = create<TabsState>()((commit, get) => {
       const canvas = groupCanvas(patch.tabs, patch.activeId, {
         initialRoot: patch.root, focus: layout.groupFocus,
       });
-      return { ...patch, ...(state.groups ? stripWindow(canvas, layout) : independentStrips(canvas)) };
+      if (state.groups) return { ...patch, ...stripWindow(canvas, layout) };
+      // A strip on every pane: the tab views of the workspace open as the panes they showed.
+      return { ...patch, ...panesOfViews({ ...canvas, tabViews: viewsOfCanvas(canvas, layout) }) };
     }),
   launchSet: (entries, layout) => {
     if (entries.length === 0) return [];
