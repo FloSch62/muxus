@@ -90,11 +90,12 @@ export function useScratchHome() {
     /**
      * A connection manager reading an ssh config of its own. `hosts` maps an
      * alias to its option lines; every alias reaches the container unless it
-     * says otherwise, and starts with an empty known_hosts.
+     * says otherwise, and starts with an empty known_hosts. The aliases in
+     * `plain` get the shell sshd starts: no SFTP and no shell integration.
      */
     manager(
       hosts: Record<string, string[]>,
-      options: { knownHosts?: string; x11?: LocalX11 } = {},
+      options: { knownHosts?: string; x11?: LocalX11; plain?: string[] } = {},
     ): SshConnectionManager {
       const id = counter++;
       const config = path.join(home, `ssh_config-${id}`);
@@ -122,6 +123,7 @@ export function useScratchHome() {
         loadConfig: () => loadConfigDocument(config),
         jumpHopIdleMs: 50,
         ...(options.x11 ? { x11: options.x11 } : {}),
+        ...(options.plain ? { disableSftpForHost: (alias: string) => options.plain!.includes(alias) } : {}),
       });
       managers.push(manager);
       return manager;

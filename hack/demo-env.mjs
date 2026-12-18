@@ -57,6 +57,7 @@ const HIDDEN_REMOTE_ENTRIES = new Set([
   '.bash_profile',
   '.bash_history',
   '.sudo_as_admin_successful',
+  '.hushlogin',
   '.demo',
   '.cache',
   // yazi's config, and the state it keeps between runs.
@@ -182,6 +183,8 @@ async function buildHome(hosts, keys) {
     // Silences the "use sudo <command>" hint /etc/bash.bashrc prints into an
     // otherwise clean demo session.
     await writeFile(path.join(remote, '.sudo_as_admin_successful'), '');
+    // A demo host is this computer, whose message of the day is no part of the demo.
+    await writeFile(path.join(remote, '.hushlogin'), '');
     for (const [name, script] of Object.entries(demoCommands(host))) {
       await writeFile(path.join(remote, 'bin', name), script, 0o755);
     }

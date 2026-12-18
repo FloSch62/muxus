@@ -1,12 +1,16 @@
 import { EventEmitter } from 'node:events';
 import { describe, expect, it, vi } from 'vitest';
 import { SshError } from '../../../server/src/ssh/engine.js';
+import { loginMessagesCommand } from '../../../server/src/ssh/login-messages.js';
 import {
   openRemoteShell,
   parseShellProbe,
   RemoteShellTransportLostError,
   remoteShellCommand,
 } from '../../../server/src/ssh/remote-shell-integration.js';
+
+/** What every integrated shell's command starts with when no last login was read. */
+const MESSAGES = loginMessagesCommand();
 
 class StubChannel extends EventEmitter {
   destroy(): this {
@@ -142,6 +146,94 @@ describe('remote shell integration', () => {
     expect(sftp.writeFile).not.toHaveBeenCalled();
     expect(commands[1]).toMatch(
       /--rcfile '\/home\/u\/\.cache\/muxus\/shell-integration\/[a-f0-9]{12}\/bash-init\.bash'/,
+    );
+  });
+
+  it('reads the last login before the terminal session takes its place', async () => {
+    const order: string[] = [];
+    const probeChannel = new StubChannel();
+    const exec = vi.fn(async (_command: string, options?: unknown) => {
+      if (options) {
+        order.push('terminal');
+        return new StubChannel();
+      }
+      setImmediate(() => {
+        probeChannel.emit(
+          'data',
+          Buffer.from(
+            '__MUXUS_SHELL__=/bin/bash\n__MUXUS_ZDOTDIR__=\n__MUXUS_HOME__=/root\n' +
+              '__MUXUS_UID__=0\n__MUXUS_MACHINE__=arm-unknown-linux-gnueabihf\n',
+          ),
+        );
+        probeChannel.emit('close');
+      });
+      return probeChannel;
+    });
+    // Root's record on a 32-bit Raspberry Pi: time, terminal, origin.
+    const when = Date.UTC(2026, 11, 17, 22, 24, 10) / 1000;
+    const record = Buffer.alloc(292);
+    record.writeUInt32LE(when, 0);
+    record.write('pts/0', 4);
+    record.write('192.168.2.144', 36);
+    const sftp = {
+      stat: async () => ({ isFile: () => true }),
+      open: async () => Buffer.from('handle'),
+      fstat: async () => ({ size: record.length }),
+      read: async (_handle: Buffer, offset: number, length: number) => {
+        order.push('record');
+        return record.subarray(offset, offset + length);
+      },
+      closeHandle: async () => undefined,
+    };
+
+    await openRemoteShell(
+      stubTransport(exec),
+      async () => sftp as never,
+      { pty: { term: 'xterm-256color', cols: 80, rows: 24 } },
+    );
+
+    expect(exec.mock.calls[0]?.[0]).toContain('"${UID-}" "${MACHTYPE-}"');
+    expect(order.at(-1)).toBe('terminal');
+    expect(order).toContain('record');
+    expect(exec.mock.calls.at(-1)?.[0]).toContain(
+      ` muxus-login ${when} 192.168.2.144 2>/dev/null; exec '/bin/bash' --noprofile`,
+    );
+  });
+
+  it('opens the integrated shell without the line when the last login cannot be read', async () => {
+    const probeChannel = new StubChannel();
+    const terminalChannel = new StubChannel();
+    const exec = vi.fn(async (_command: string, options?: unknown) => {
+      if (options) return terminalChannel;
+      setImmediate(() => {
+        probeChannel.emit(
+          'data',
+          Buffer.from(
+            '__MUXUS_SHELL__=/bin/bash\n__MUXUS_HOME__=/home/u\n__MUXUS_UID__=1000\n__MUXUS_MACHINE__=x86_64-pc-linux-gnu\n',
+          ),
+        );
+        probeChannel.emit('close');
+      });
+      return probeChannel;
+    });
+    const sftp = {
+      stat: async () => ({ isFile: () => true }),
+      open: async () => {
+        throw new Error('No such file');
+      },
+    };
+
+    const result = await openRemoteShell(
+      stubTransport(exec),
+      async () => sftp as never,
+      { pty: { term: 'xterm-256color', cols: 80, rows: 24 } },
+    );
+
+    expect(result).toBe(terminalChannel);
+    expect(exec.mock.calls.at(-1)?.[0]).toBe(
+      `${MESSAGES}exec '/bin/bash' --noprofile --rcfile '/home/u/.cache/muxus/shell-integration/${
+        /shell-integration\/([a-f0-9]{12})\//.exec(String(exec.mock.calls.at(-1)?.[0]))?.[1]
+      }/bash-init.bash' -i`,
     );
   });
 
@@ -397,6 +489,23 @@ describe('remote shell integration', () => {
     });
   });
 
+  it('reads the user id and the processor the last login is found with', () => {
+    const probe = (uid: string, machine: string) =>
+      parseShellProbe(
+        `__MUXUS_SHELL__=/bin/bash\n__MUXUS_ZDOTDIR__=\n__MUXUS_HOME__=/root\n__MUXUS_UID__=${uid}\n__MUXUS_MACHINE__=${machine}\n`,
+      );
+    expect(probe('0', 'arm-unknown-linux-gnueabihf')).toEqual({
+      path: '/bin/bash',
+      kind: 'bash',
+      home: '/root',
+      uid: 0,
+      machine: 'arm-unknown-linux-gnueabihf',
+    });
+    expect(probe('1000', 'x86_64')).toMatchObject({ uid: 1000, machine: 'x86_64' });
+    // Neither is needed to start the shell, so a strange value only costs the line.
+    expect(probe('-1', 'x86_64; reboot')).toEqual({ path: '/bin/bash', kind: 'bash', home: '/root' });
+  });
+
   it('rejects unsupported and missing shells', () => {
     expect(
       parseShellProbe(
@@ -421,7 +530,8 @@ describe('remote shell integration', () => {
         '/home/u/.cache/muxus',
       ),
     ).toBe(
-      "export MUXUS_USER_ZDOTDIR='/home/o'\\''hara/.config/zsh'; " +
+      MESSAGES +
+        "export MUXUS_USER_ZDOTDIR='/home/o'\\''hara/.config/zsh'; " +
         "export ZDOTDIR='/home/u/.cache/muxus/zsh'; exec '/usr/bin/zsh' -l",
     );
   });
@@ -433,7 +543,7 @@ describe('remote shell integration', () => {
         '/home/u/.cache/muxus',
       ),
     ).toBe(
-      "exec '/bin/bash' --noprofile --rcfile '/home/u/.cache/muxus/bash-init.bash' -i",
+      `${MESSAGES}exec '/bin/bash' --noprofile --rcfile '/home/u/.cache/muxus/bash-init.bash' -i`,
     );
   });
 
@@ -446,7 +556,8 @@ describe('remote shell integration', () => {
         cwd,
       ),
     ).toBe(
-      "export MUXUS_RESTORE_CWD='/srv/team'\\''s $(project)'; " +
+      MESSAGES +
+        "export MUXUS_RESTORE_CWD='/srv/team'\\''s $(project)'; " +
         "exec '/bin/bash' --noprofile --rcfile '/home/u/.cache/muxus/bash-init.bash' -i",
     );
     expect(
@@ -456,7 +567,8 @@ describe('remote shell integration', () => {
         cwd,
       ),
     ).toBe(
-      "export MUXUS_RESTORE_CWD='/srv/team'\\''s $(project)'; unset MUXUS_USER_ZDOTDIR; " +
+      MESSAGES +
+        "export MUXUS_RESTORE_CWD='/srv/team'\\''s $(project)'; unset MUXUS_USER_ZDOTDIR; " +
         "export ZDOTDIR='/home/u/.cache/muxus/zsh'; exec '/usr/bin/zsh' -l",
     );
   });
@@ -473,7 +585,8 @@ describe('remote shell integration', () => {
         },
       ),
     ).toBe(
-      "export MUXUS_RESTORE_CWD='/srv'; export COLORTERM=${COLORTERM-'truecolor'}; " +
+      MESSAGES +
+        "export MUXUS_RESTORE_CWD='/srv'; export COLORTERM=${COLORTERM-'truecolor'}; " +
         "export TERM_PROGRAM=${TERM_PROGRAM-'muxus-kitty'}; export PI_IMAGE_PROTOCOL=${PI_IMAGE_PROTOCOL-'kitty'}; " +
         "export PI_HYPERLINKS=${PI_HYPERLINKS-'1'}; " +
         "exec '/bin/bash' --noprofile --rcfile '/home/u/.cache/muxus/bash-init.bash' -i",
@@ -486,7 +599,8 @@ describe('remote shell integration', () => {
         { COLORTERM: "24'bit", TERM_PROGRAM: 'bad\0value', PI_IMAGE_PROTOCOL: 'none', PI_HYPERLINKS: '0' },
       ),
     ).toBe(
-      "export COLORTERM='24'\\''bit'; export PI_IMAGE_PROTOCOL='none'; export PI_HYPERLINKS='0'; " +
+      MESSAGES +
+        "export COLORTERM='24'\\''bit'; export PI_IMAGE_PROTOCOL='none'; export PI_HYPERLINKS='0'; " +
         'unset MUXUS_USER_ZDOTDIR; ' +
         "export ZDOTDIR='/home/u/.cache/muxus/zsh'; exec '/usr/bin/zsh' -l",
     );
@@ -530,7 +644,7 @@ describe('remote shell integration', () => {
     );
 
     const zshrc = [...contents].find(([remotePath]) => remotePath.endsWith('/zsh/.zshrc'))?.[1];
-    expect(exec.mock.calls.at(-1)?.[0]).toMatch(/^export MUXUS_RESTORE_CWD='\/srv\/project'; /);
+    expect(exec.mock.calls.at(-1)?.[0]).toContain(`${MESSAGES}export MUXUS_RESTORE_CWD='/srv/project'; `);
     // After the user's .zshrc and the integration hooks, so neither undoes it.
     expect(zshrc?.indexOf('builtin cd -- "$MUXUS_RESTORE_CWD"')).toBeGreaterThan(
       zshrc!.indexOf('add-zsh-hook precmd'),
