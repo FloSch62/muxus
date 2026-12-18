@@ -22,6 +22,8 @@ export interface ServerConfig {
   x11ServerDirectory?: string;
   /** Where to copy that X server to run it, for builds that cannot run it in place (Microsoft Store). */
   x11ServerRunDirectory?: string;
+  /** The locale of this computer, such as `de-DE`, for local terminals that would start without one. */
+  systemLocale?: string;
 }
 
 export function defaultDatabasePath(): string {

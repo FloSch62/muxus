@@ -98,6 +98,7 @@ async function open(wsl: ReturnType<typeof fakeWsl>, args: string[], unattended:
     stalledFor: () => false,
   };
   registerTerminalSocket(app as never, {
+    config: {},
     vault: { secrets: () => [] },
     terminalInputs: new TerminalInputs(),
     database,

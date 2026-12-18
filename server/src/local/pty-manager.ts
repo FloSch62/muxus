@@ -7,6 +7,7 @@ import { REX_APP_CLI_DIR } from '../environments/probe-runner.js';
 import { TERMINAL_DEFAULTS } from '../terminal-environment.js';
 import { integrationRoot, shellIntegration, type ShellIntegration } from './shell-integration.js';
 import { ptyEndings } from './pty-endings.js';
+import { terminalLocale } from './terminal-locale.js';
 import { resolveWindowsExecutable } from './windows-executable.js';
 import { wslTerminalEnvironment, type WslSession } from './wsl.js';
 
@@ -86,12 +87,17 @@ export function ptyStartFailure(
   return `“${terminal.shell}” could not be started${code}.`;
 }
 
-/** `wsl` is what `WslDistributions.prepare` said of the distribution the profile enters. */
+/**
+ * `wsl` is what `WslDistributions.prepare` said of the distribution the profile enters.
+ * `systemLocale` is the locale of this computer, such as `de-DE`, for a
+ * terminal that would start without one.
+ */
 export function spawnLocalPty(
   profile: LocalProfile,
   cols: number,
   rows: number,
-  wsl?: WslSession,
+  wsl: WslSession | undefined,
+  systemLocale: string | undefined,
 ): LocalPty {
   // A container, pod or console session runs its tool directly, with no
   // shell integration: the shell it ends up in belongs to the container.
@@ -103,7 +109,8 @@ export function spawnLocalPty(
   const args = environment
     ? environment.slice(1)
     : localPtyArgs(profile, integration.args, integration.lastArgs);
-  const own = { ...(environment ? ptyEnvironment() : withRexAppCli(ptyEnvironment())), ...integration.env };
+  const inherited = environment ? ptyEnvironment() : withRexAppCli(ptyEnvironment());
+  const own = { ...inherited, ...terminalLocale(inherited, systemLocale), ...integration.env };
   const env = wslLaunch({ shell, args }) ? wslTerminalEnvironment(own, environment ? undefined : wsl) : own;
   const spawned = pty.spawn(ptyExecutable(shell), args, {
     name: DEFAULT_TERM,

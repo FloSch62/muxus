@@ -67,6 +67,7 @@ function terminalRoute(ctx: Record<string, unknown>): (socket: TestSocket) => vo
     log: { info: vi.fn(), warn: vi.fn(), debug: vi.fn() },
   };
   registerTerminalSocket(app as never, {
+    config: {},
     history: historyStore().store,
     vault: { secrets: () => [] },
     terminalInputs: new TerminalInputs(),

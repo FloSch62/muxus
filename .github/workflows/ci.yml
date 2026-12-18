@@ -139,6 +139,14 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: pnpm --filter @muxus/tests exec vitest run unit/server/sr-language.os.test.ts
 
+      # macOS starts an app without a locale. Types letters outside ASCII into
+      # a zsh that a local terminal starts, with the locales this system has.
+      - name: Test local terminal locale
+        if: runner.os == 'macOS'
+        env:
+          MUXUS_TERMINAL_LOCALE_SMOKE: "1"
+        run: pnpm --filter @muxus/tests exec vitest run unit/server/terminal-locale.os.test.ts
+
       - name: Set up the SSH engine toolchain
         uses: ./.github/actions/setup-ssh-engine
 
