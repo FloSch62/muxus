@@ -76,6 +76,7 @@ export const SETTINGS_SEARCH_INDEX: readonly SettingsSearchEntry[] = [
 
   // Input & clipboard
   { section: 'input', group: 'Clipboard & mouse', label: 'Right-click', keywords: ['paste', 'context menu', 'mouse'] },
+  { section: 'input', group: 'Clipboard & mouse', label: 'Middle-click', keywords: ['paste', 'selection', 'mouse wheel', 'mouse'] },
   { section: 'input', group: 'Clipboard & mouse', label: 'Open terminal links', keywords: ['url', 'hyperlink', 'click', 'file paths'] },
   { section: 'input', group: 'Clipboard & mouse', label: 'Copy on select', keywords: ['selection', 'clipboard', 'putty'] },
   { section: 'input', group: 'Clipboard & mouse', label: 'Allow terminal clipboard writes (OSC 52)', keywords: ['tmux', 'zellij', 'clipboard'] },

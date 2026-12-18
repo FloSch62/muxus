@@ -613,6 +613,20 @@ describe('restoring terminal file link activation preferences', () => {
   });
 });
 
+describe('restoring the middle-click preference', () => {
+  const prefs = (patch: Record<string, unknown>) => patch as unknown as BackupPreferences;
+
+  it.each(['paste', 'none'] as const)('restores %s', (value) => {
+    expect(sanitizePreferences(prefs({ middleClickAction: value }))).toMatchObject({
+      middleClickAction: value,
+    });
+  });
+
+  it('drops a choice it does not know', () => {
+    expect(sanitizePreferences(prefs({ middleClickAction: 'menu' })).middleClickAction).toBeUndefined();
+  });
+});
+
 describe('restoring paste pacing preferences', () => {
   const prefs = (patch: Record<string, unknown>) => patch as unknown as BackupPreferences;
 

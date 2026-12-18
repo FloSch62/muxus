@@ -111,6 +111,7 @@ the side that types characters takes priority.
 | Setting | Options |
 | --- | --- |
 | **Right-click** | Copy a selection or paste if empty, always paste, or show a menu |
+| **Middle-click** | Paste, or do nothing. On macOS and Windows it pastes the clipboard. On Linux it pastes the text you selected last. |
 | **Open terminal links** | Alt + click by default. Choose a plain click, Ctrl + click on Windows or Linux, or Cmd + click on macOS. |
 | **Copy on select** | Copy text as soon as you select it |
 | **OSC 52 clipboard writes** | Let terminal programs write to the clipboard. Reads stay blocked. |

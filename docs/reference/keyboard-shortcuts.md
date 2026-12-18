@@ -97,6 +97,7 @@ resetting them.
 | --- | --- |
 | Zoom the terminal | ++ctrl++ + scroll wheel |
 | Open a terminal path in the editor | Hold ++alt++ and click an underlined path by default |
+| Paste into a terminal | Middle-click it. [Settings → Input & clipboard](../guide/settings.md#input-clipboard) can turn this off. |
 | Resize a split, reset it to half | Drag the divider, double-click it |
 | Split a pane | **Split right** or **Split down** at the end of the tab strip, or right-click the tab |
 | Pane actions (split, zoom, tile, close) | Right-click the tab strip |
