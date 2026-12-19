@@ -1999,6 +1999,9 @@ if (!app.requestSingleInstanceLock(initialCommandLineLaunch ?? {})) {
                 'vcxsrv',
               )
             : undefined,
+        // macOS starts the app without a locale, which a shell needs to read
+        // what is typed: local terminals take this one, as Terminal's do.
+        systemLocale: app.getSystemLocale(),
       });
     } catch (err) {
       mainLog('error', 'the embedded server failed to start', err);

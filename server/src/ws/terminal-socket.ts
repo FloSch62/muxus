@@ -943,7 +943,7 @@ async function handleSession(
       // While the tab is open the distribution runs anyway, and what it keeps is read live.
       if (wsl) socket.once('close', ctx.wsl.use(wsl.distribution));
     }
-    const { pty, shell } = spawnLocalPty(profile, cols, rows, wsl);
+    const { pty, shell } = spawnLocalPty(profile, cols, rows, wsl, ctx.config.systemLocale);
     let startupInput = localStartupInput(profile.startupCommand);
     let startupOutput = '';
     writeInput = (data) => pty.write(data.toString('utf8'));

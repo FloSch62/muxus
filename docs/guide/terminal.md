@@ -420,6 +420,11 @@ supply their own terminal names.
 - Local shells and integrated SSH shells report commands with OSC 133/633.
   Failed commands get a red scrollbar mark. OSC 7501 reports
   [program status on tabs](tabs-and-panes.md#program-status).
+- On macOS, local terminals get the system's language and region as `LANG`,
+  as in Terminal, so letters such as `ä` and `ß` can be typed and read. For a
+  combination macOS has no locale for, such as English in Germany, they get
+  `LC_CTYPE=UTF-8` alone. A `LANG`, `LC_CTYPE` or `LC_ALL` that Muxus was
+  started with, or that your shell's startup files set, is kept.
 
 ### Login messages
 

@@ -45,7 +45,7 @@ describe('a real local PTY', () => {
       },
       log: { info: vi.fn(), warn: vi.fn(), debug: vi.fn() },
     };
-    registerTerminalSocket(app as never, { database, terminalInputs: new TerminalInputs() } as never);
+    registerTerminalSocket(app as never, { config: {}, database, terminalInputs: new TerminalInputs() } as never);
     const socket = new TestSocket();
     // Far more than the window has taken: the first line pauses the PTY.
     socket.bufferedAmount = 5 * 1024 * 1024;
