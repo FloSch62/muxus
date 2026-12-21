@@ -5,6 +5,7 @@ import { isFileEntry, isFolderEntry } from './sftp-panel-state.js';
 import { joinRemotePath } from './sftp-upload.js';
 import { confirmAction } from './state/dialogs.js';
 import { TRANSFER_CANCELLED, type TransferProgressState } from './transfer-progress.js';
+import { eachInTurn, goesBesideOthers, pathsLikeEarlierOnes, readAhead, TransferMeter } from './transfer-queue.js';
 
 // Copying from one side of the file browser to the other: from this computer
 // to a host, back, between two hosts, or between two folders of one. The
@@ -77,6 +78,11 @@ interface CopyItem {
   relativePath: string;
 }
 
+interface CopyFile extends CopyItem {
+  /** Unknown for what a link leads to. */
+  size?: number;
+}
+
 function plural(count: number, one: string, many = `${one}s`): string {
   return `${count} ${count === 1 ? one : many}`;
 }
@@ -145,15 +151,15 @@ export async function copyBetween(
   const { signal, onProgress } = options;
   const deps = options.deps ?? defaultCopyDeps;
   const direction = copyDirection(from.connId, to.connId);
-  const files: Array<CopyItem & { size: number }> = [];
+  const files: CopyFile[] = [];
   // Folders found while listing are appended, so parents come before their children.
   const folders: CopyItem[] = [];
   const directories: string[] = [];
   const result: CopyResult = { copied: 0, fileCount: 0, folders: 0, skipped: [], cancelled: false };
   let totalBytes = 0;
-  const addFile = (item: CopyItem, size = 0) => {
+  const addFile = (item: CopyItem, size?: number) => {
     files.push({ ...item, size });
-    totalBytes += size;
+    totalBytes += size ?? 0;
   };
   let last: CopyProgress = {
     direction,
@@ -173,18 +179,24 @@ export async function copyBetween(
     for (const { entry, path } of targets) {
       if (!isEntryName(entry.name)) result.skipped.push(`${entry.name} (invalid name)`);
       else if (isFolderEntry(entry)) folders.push({ path, relativePath: entry.name });
-      else if (isFileEntry(entry)) addFile({ path, relativePath: entry.name }, entry.type === 'file' ? entry.size : 0);
+      else if (isFileEntry(entry)) addFile({ path, relativePath: entry.name }, entry.type === 'file' ? entry.size : undefined);
       else result.skipped.push(`${entry.name} (${entry.type === 'link' ? 'link' : 'special file'})`);
     }
     report({});
     let entries = targets.length;
     const listed = new Set<string>();
+    const listings = readAhead(
+      folders,
+      (folder) =>
+        deps.list(from.connId, folder.path, signal).catch((error: unknown) => {
+          throw couldNot('list', folder.relativePath, error, signal);
+        }),
+      signal,
+    );
     for (let index = 0; index < folders.length; index++) {
       const folder = folders[index]!;
       report({ name: folder.relativePath });
-      const listing = await deps.list(from.connId, folder.path, signal).catch((error: unknown) => {
-        throw couldNot('list', folder.relativePath, error, signal);
-      });
+      const listing = await listings.next();
       // A link listed as the folder it leads to must not lead back into the copy.
       if (listed.has(listing.path)) {
         result.skipped.push(`${folder.relativePath} (link)`);
@@ -210,85 +222,85 @@ export async function copyBetween(
       }
     }
 
-    for (const relativePath of directories) {
-      signal.throwIfAborted();
-      report({ name: relativePath, phase: 'preparing' });
-      await deps.mkdir(to.connId, joinRemotePath(directory, relativePath), signal).catch((error: unknown) => {
-        throw couldNot('create', relativePath, error, signal);
-      });
-      result.folders++;
-    }
+    await eachInTurn(
+      directories,
+      async (relativePath) => {
+        report({ name: relativePath, phase: 'preparing' });
+        await deps.mkdir(to.connId, joinRemotePath(directory, relativePath), signal).catch((error: unknown) => {
+          throw couldNot('create', relativePath, error, signal);
+        });
+        result.folders++;
+      },
+      { signal },
+    );
     result.fileCount = files.length;
+    report({ fileCount: files.length });
 
-    let completedBytes = 0;
     let replaceAll = false;
-    for (const [index, file] of files.entries()) {
-      // A cancel while the replace question was open must stop the next request too.
-      signal.throwIfAborted();
-      const current = { name: file.relativePath, fileIndex: index + 1, fileCount: files.length };
-      report({ ...current, loaded: completedBytes, total: totalBytes || undefined, bytesPerSecond: 0, phase: 'preparing' });
-      const send = (overwrite: boolean) =>
-        deps.copy(
+    const alike = pathsLikeEarlierOnes(files.map(({ relativePath }) => relativePath));
+    const meter = new TransferMeter(totalBytes, report);
+    const send = async (file: CopyFile, index: number, overwrite: boolean) => {
+      const progress = meter.start(file.relativePath, index + 1, file.size);
+      progress.preparing();
+      try {
+        await deps.copy(
           to.connId,
           {
             from: { connId: from.connId, path: file.path },
             path: joinRemotePath(directory, file.relativePath),
             ...(overwrite ? { overwrite: true } : {}),
           },
-          (progress) =>
-            report({
-              ...current,
-              loaded: completedBytes + progress.loaded,
-              // A file that grew since it was listed must not run past the end of the bar.
-              total: Math.max(totalBytes, completedBytes + progress.loaded) || undefined,
-              bytesPerSecond: progress.bytesPerSecond,
-              phase: 'transferring',
-            }),
+          progress.progress,
           signal,
         );
-      try {
-        try {
-          await send(replaceAll);
-          result.copied++;
-        } catch (copyError) {
-          if (!isConflict(copyError, 'SFTP_DESTINATION_EXISTS')) throw copyError;
-          const replace = await deps.confirm({
-            title: 'Replace the existing file?',
-            description: `${file.relativePath} already exists on ${to.label}.`,
-            confirmLabel: 'Replace',
-            destructive: true,
-            ...(files.length - index > 1
-              ? {
-                  checkbox: {
-                    label: 'Replace every file that already exists',
-                    onChecked: () => {
-                      replaceAll = true;
-                    },
-                  },
-                }
-              : {}),
-          });
-          if (replace) {
-            signal.throwIfAborted();
-            await send(true);
-            result.copied++;
-          } else {
-            result.skipped.push(`${file.relativePath} (already exists)`);
-          }
-        }
       } catch (error) {
+        progress.end();
         throw couldNot('copy', file.relativePath, error, signal);
       }
-      completedBytes += file.size;
-    }
+      progress.end(file.size);
+      result.copied++;
+    };
+    await eachInTurn(files, (file, index) => send(file, index, replaceAll), {
+      signal,
+      beside: ({ relativePath, size }) => goesBesideOthers(size) && !alike.has(relativePath),
+      answer: async (file, index, copyError) => {
+        if (!isConflict(copyError, 'SFTP_DESTINATION_EXISTS')) return false;
+        // A file already under way when the user agreed to replace them all is not asked about.
+        const replace = replaceAll || (await deps.confirm({
+          title: 'Replace the existing file?',
+          description: `${file.relativePath} already exists on ${to.label}.`,
+          confirmLabel: 'Replace',
+          destructive: true,
+          ...(files.length - index > 1
+            ? {
+                checkbox: {
+                  label: 'Replace every file that already exists',
+                  onChecked: () => {
+                    replaceAll = true;
+                  },
+                },
+              }
+            : {}),
+        }));
+        if (replace) {
+          // A cancel while the question was open must stop the next request too.
+          signal.throwIfAborted();
+          await send(file, index, true);
+        } else {
+          result.skipped.push(`${file.relativePath} (already exists)`);
+          meter.completed += file.size ?? 0;
+        }
+        return true;
+      },
+    });
 
     report({
       name:
         result.copied > 0 || result.folders === 0
           ? plural(result.copied, 'file')
           : plural(result.folders, 'folder'),
-      loaded: completedBytes,
-      total: completedBytes,
+      loaded: meter.completed,
+      total: meter.completed,
       bytesPerSecond: 0,
       phase: 'complete',
       fileIndex: files.length,

@@ -70,6 +70,43 @@ describe('SFTP upload overwrite policy', () => {
     );
   });
 
+  it('refuses a destination that somebody else took while the bytes were travelling', async () => {
+    const events: string[] = [];
+    let arrived = false;
+    const lstat = vi.fn(async (path: string) => {
+      events.push(`lstat ${path}`);
+      if (!arrived) throw noSuchFile();
+      return regularFile;
+    });
+    const rename = vi.fn(async (_from: string, _to: string) => undefined);
+    const unlink = vi.fn(async (_path: string) => undefined);
+    const handler = captureUploadHandler({
+      lstat,
+      open: openNewFile,
+      createWriteStream: () => new Writable({
+        write(_chunk, _encoding, callback) {
+          arrived = true;
+          events.push('written');
+          setTimeout(callback, 2);
+        },
+        destroy(error, callback) {
+          events.push('close');
+          callback(error);
+        },
+      }),
+      rename,
+      unlink,
+    });
+
+    const response = await invoke(handler, { path: '/remote/report.txt' });
+
+    expect(response).toMatchObject({ status: 409, body: { code: 'SFTP_DESTINATION_EXISTS' } });
+    // Asked only once every byte is there.
+    expect(events.slice(0, 4)).toEqual(['lstat /remote/report.txt', 'written', 'lstat /remote/report.txt', 'close']);
+    expect(rename).not.toHaveBeenCalled();
+    expect(unlink).toHaveBeenCalledWith(expect.stringMatching(/\.upload$/));
+  });
+
   it('creates clipboard images with owner-only permissions', async () => {
     const open = vi.fn(openNewFile);
     const fchmod = vi.fn(async (_handle: Buffer, _mode: number) => undefined);
@@ -339,6 +376,28 @@ describe('SFTP file modes', () => {
     // The umask narrows the mode a file is opened with, so the open file is given it exactly.
     expect(fchmod).toHaveBeenCalledWith(Buffer.from('handle'), 0o750);
     expect(createWriteStream).toHaveBeenCalledWith(Buffer.from('handle'));
+  });
+
+  it('puts a replaced file in place only once its mode is set', async () => {
+    let moded = false;
+    const posixRename = vi.fn(async () => {
+      expect(moded).toBe(true);
+    });
+    const handler = captureUploadHandler({
+      lstat: async () => ({ ...regularFile, mode: 0o100600 }),
+      stat: statWithoutTime,
+      open: openNewFile,
+      fchmod: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        moded = true;
+      },
+      createWriteStream: sink(),
+      posixRename,
+      unlink: vi.fn(),
+    });
+
+    expect((await invoke(handler, { path: '/remote/id_key', overwrite: 'true' })).result).toEqual({ ok: true });
+    expect(posixRename).toHaveBeenCalledOnce();
   });
 
   it('saves from the editor as a new file when the server reports no mode', async () => {

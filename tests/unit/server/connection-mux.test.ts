@@ -50,6 +50,10 @@ function startServer(opts: {
   disconnectOnExec?: boolean;
   /** What an exec prints before it ends, as a host that runs the shell probe does. */
   execOutput?: string;
+  /** SFTP with the shell integration installed, instead of none. */
+  integrationInstalled?: boolean;
+  /** The first exec of a connection ends only once SFTP has been asked for too. */
+  probeWaitsForSftp?: boolean;
   rejectPty?: boolean;
   /** Console servers that only serve interactive terminals reject shells with no pty. */
   requirePty?: boolean;
@@ -71,6 +75,8 @@ function startServer(opts: {
   const server = new Server({ hostKeys: [HOST_KEY] }, (conn) => {
     stats.connections += 1;
     let shells = 0;
+    let probe: (() => void) | undefined;
+    let askedForSftp = false;
     conn.on('error', () => undefined);
     conn.on('authentication', (authCtx) => {
       if (authCtx.method === 'password' && authCtx.password === PASSWORD) {
@@ -107,13 +113,24 @@ function startServer(opts: {
             return;
           }
           const stream = acceptExec();
-          if (opts.execOutput) stream.write(opts.execOutput);
-          stream.exit(0);
-          stream.end();
+          const answer = () => {
+            if (opts.execOutput) stream.write(opts.execOutput);
+            stream.exit(0);
+            stream.end();
+          };
+          if (opts.probeWaitsForSftp && !hasPty && !askedForSftp) probe = answer;
+          else answer();
         });
-        session.on('sftp', (_acceptSftp, rejectSftp) => {
+        session.on('sftp', (acceptSftp, rejectSftp) => {
           stats.sftpRequests += 1;
-          rejectSftp?.();
+          if (!opts.integrationInstalled) {
+            rejectSftp?.();
+          } else {
+            const sftp = acceptSftp();
+            sftp.on('STAT', (id) => sftp.attrs(id, { mode: 0o100600, uid: 0, gid: 0, size: 12, atime: 0, mtime: 0 }));
+          }
+          askedForSftp = true;
+          probe?.();
         });
         session.on('shell', (acceptShell, rejectShell) => {
           if (shells >= (opts.maxShellsPerConnection ?? Number.POSITIVE_INFINITY)) {
@@ -890,6 +907,31 @@ describe('SSH connection multiplexing', () => {
     expect(next.lease.connection.sftpAvailable).toBe(true);
     expect(next.lease.connection.ranCommand()).toBe(true);
     expect(started.stats).toMatchObject({ connections: 3, execs: 3, shells: 2 });
+  }, 15_000);
+
+  it('opens SFTP beside the probe only on a host that took both before', async () => {
+    const serverOptions = {
+      integrationInstalled: true,
+      probeWaitsForSftp: false,
+      execOutput: '__MUXUS_SHELL__=/bin/bash\n__MUXUS_ZDOTDIR__=\n__MUXUS_HOME__=/home/tester\n__MUXUS_UID__=\n__MUXUS_MACHINE__=\n',
+    };
+    const started = await startServer(serverOptions);
+    server = started.server;
+    manager = makeManager();
+    const connect = async () => {
+      const shell = await manager!.connectShell(profile(started.port), makeIo().io, 80, 24, 'xterm-256color');
+      shell.stream.close();
+      shell.lease.release();
+      await vi.waitFor(() => expect(shell.lease.connection.transport.closed).toBe(true));
+    };
+    // The probe, then the terminal's own command: an integrated shell.
+    await connect();
+    expect(started.stats).toMatchObject({ connections: 1, execs: 2, sftpRequests: 1, shells: 0 });
+
+    // Now SFTP is asked for before the probe has answered; otherwise this waits in vain.
+    serverOptions.probeWaitsForSftp = true;
+    await connect();
+    expect(started.stats).toMatchObject({ connections: 2, execs: 4, sftpRequests: 2, shells: 0 });
   }, 15_000);
 
   it('does not share transports between disable-SFTP and console modes', async () => {

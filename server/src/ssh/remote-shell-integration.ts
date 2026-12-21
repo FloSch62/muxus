@@ -115,11 +115,15 @@ export class RemoteShellTransportLostError extends Error {
  * `knownToAnswer`: the host answered the probe, on this connection or on an
  * earlier one, so its silence is waited out as a stalled network. It is
  * cleared when the host stays silent through that wait as well.
+ * `shell`: its whole answer, null for a shell Muxus does not integrate. A
+ * login keeps its shell and home as long as the connection lasts, so later
+ * shells go by it instead of probing again.
  */
 export interface ShellProbeMemo {
   ranCommand: boolean;
   execRefused: boolean;
   knownToAnswer?: boolean;
+  shell?: SupportedShell | null;
 }
 
 /**
@@ -174,7 +178,7 @@ async function tryOpenIntegratedRemoteShell(
     // Do not speculatively open SFTP against console appliances. Many expose
     // only a plain shell channel and some disconnect the whole transport when
     // an unsupported subsystem is requested.
-    const shell = await probeShell(transport, probe);
+    const shell = probe?.shell === undefined ? await probeShell(transport, probe) : probe.shell;
     if (!shell) return undefined;
     const sftp = await getSftp();
     // The last login has to be read before the terminal session opens, which
@@ -272,12 +276,15 @@ async function probeShell(
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      const shell = parseShellProbe(output);
       // Any shell printed the marker, even one Muxus does not integrate.
       if (memo && /^__MUXUS_SHELL__=/m.test(output)) {
         memo.ranCommand = true;
         memo.knownToAnswer = true;
+        // The probe's last line, so nothing of the answer is missing.
+        if (/^__MUXUS_MACHINE__=.*$/m.test(output)) memo.shell = shell ?? null;
       }
-      resolve(parseShellProbe(output));
+      resolve(shell);
     };
     const timer = setTimeout(
       () => {
@@ -311,7 +318,7 @@ async function installIntegration(sftp: SftpClient, shell: SupportedShell): Prom
 
   const directories =
     shell.kind === 'zsh' ? [root, path.posix.join(root, 'zsh')] : [root];
-  for (const directory of directories) await ensureDirectory(sftp, directory);
+  await ensureDirectories(sftp, directories);
 
   const files = shell.kind === 'zsh'
     ? [
@@ -326,22 +333,30 @@ async function installIntegration(sftp: SftpClient, shell: SupportedShell): Prom
   return root;
 }
 
-async function ensureDirectory(sftp: SftpClient, directory: string): Promise<void> {
-  const normalized = path.posix.normalize(directory);
-  const parts = normalized.split('/').filter(Boolean);
-  let current = '/';
-  for (const part of parts) {
-    current = path.posix.join(current, part);
-    const existing = await sftp.stat(current).catch(() => undefined);
-    if (existing?.isDirectory()) continue;
-    if (existing) throw new Error(`${current} is not a directory`);
-    try {
-      await sftp.mkdir(current, 0o700);
-    } catch (error) {
-      // Another terminal may have created it between stat and mkdir.
-      const attrs = await sftp.stat(current).catch(() => undefined);
-      if (!attrs?.isDirectory()) throw error;
+/** Create the folders that are missing; each of `directories` comes after its parent. */
+async function ensureDirectories(sftp: SftpClient, directories: readonly string[]): Promise<void> {
+  const folders: string[] = [];
+  for (const directory of directories) {
+    let current = '/';
+    for (const part of path.posix.normalize(directory).split('/').filter(Boolean)) {
+      current = path.posix.join(current, part);
+      if (!folders.includes(current)) folders.push(current);
     }
+  }
+  const found = await Promise.all(folders.map((folder) => sftp.stat(folder).catch(() => undefined)));
+  const missing = folders.filter((folder, index) => {
+    const existing = found[index];
+    if (existing && !existing.isDirectory()) throw new Error(`${folder} is not a directory`);
+    return !existing;
+  });
+  // Sent parents first without waiting in between. A server that does not take
+  // them in that order, or another terminal that creates them too, makes some
+  // fail; those are created one after the other.
+  const made = await Promise.allSettled(missing.map((folder) => sftp.mkdir(folder, 0o700)));
+  for (const [index, folder] of missing.entries()) {
+    if (made[index]!.status === 'fulfilled') continue;
+    const attrs = await sftp.stat(folder).catch(() => undefined);
+    if (!attrs?.isDirectory()) await sftp.mkdir(folder, 0o700);
   }
 }
 

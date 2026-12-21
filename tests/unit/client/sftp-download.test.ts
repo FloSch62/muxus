@@ -676,6 +676,65 @@ describe('downloading folders', () => {
     expect(created()).toEqual([]);
   });
 
+  it('gives files under way at once names of their own', async () => {
+    const { folder, written } = memoryFolder();
+    // Every one of them is called a_b here.
+    const names = ['0', '1', '2', 'a:b', 'a?b', 'a*b', 'a|b'];
+    const { deps, target } = remote({ '/srv/logs': names.map((name): RemoteEntry => [name, 'file']) });
+    let underWay = 0;
+    let most = 0;
+    const download = deps.download;
+    deps.download = vi.fn(async (...args: Parameters<DownloadDeps['download']>) => {
+      most = Math.max(most, ++underWay);
+      await new Promise((resolve) => setTimeout(resolve, 3));
+      return download(...args).finally(() => underWay--);
+    });
+
+    const result = await downloadFromRemote('conn-1', [target('logs', 'dir')], folder, quietly(deps));
+
+    expect(result).toMatchObject({ downloaded: 7, skipped: [] });
+    expect(most).toBeGreaterThan(1);
+    expect(Object.fromEntries(written)).toEqual({
+      'logs/0': '/srv/logs/0', 'logs/1': '/srv/logs/1', 'logs/2': '/srv/logs/2',
+      'logs/a_b': '/srv/logs/a:b', 'logs/a_b (1)': '/srv/logs/a?b', 'logs/a_b (2)': '/srv/logs/a*b', 'logs/a_b (3)': '/srv/logs/a|b',
+    });
+  });
+
+  it('removes the empty file of one that failed beside others, and keeps the others', async () => {
+    const { folder, written, kinds } = memoryFolder();
+    const { deps, target } = remote({ '/srv/logs': Array.from({ length: 9 }, (_, index): RemoteEntry => [`${index}.log`, 'file']) });
+    const download = deps.download;
+    deps.download = vi.fn(async (...args: Parameters<DownloadDeps['download']>) => {
+      await new Promise((resolve) => setTimeout(resolve, 3));
+      if (args[0].includes('3.log')) throw new ApiError(500, 'Permission denied');
+      return download(...args);
+    });
+
+    await expect(downloadFromRemote('conn-1', [target('logs', 'dir')], folder, quietly(deps))).rejects.toThrow(
+      'Could not download logs/3.log: Permission denied',
+    );
+
+    expect(kinds.has('logs/3.log')).toBe(false);
+    expect(written.get('logs/4.log')).toBe('/srv/logs/4.log');
+    // Every file that was created holds its content.
+    expect([...kinds].filter(([, kind]) => kind === 'file').map(([name]) => name).toSorted()).toEqual([...written.keys()].toSorted());
+  });
+
+  it('hands files to the browser one by one', async () => {
+    const { deps, saved, target } = remote({});
+    let underWay = 0;
+    const download = deps.download;
+    deps.download = vi.fn(async (...args: Parameters<DownloadDeps['download']>) => {
+      expect(++underWay).toBe(1);
+      await new Promise((resolve) => setTimeout(resolve, 2));
+      underWay--;
+      return download(...args);
+    });
+    const names = Array.from({ length: 6 }, (_, index) => `${index}.txt`);
+    await downloadFromRemote('conn-1', names.map((name) => target(name, 'file')), undefined, quietly(deps));
+    expect(saved).toEqual(names);
+  });
+
   it('saves nothing when the question is declined', async () => {
     const { folder, written, created } = memoryFolder();
     const { deps, target } = remote({ '/srv/logs': [['app.log', 'file']] }, { answer: false });

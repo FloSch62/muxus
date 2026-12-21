@@ -30,7 +30,7 @@ import { useLocalCopiesStore } from '../../state/local-copies.js';
 import { showErrorToast, showToast } from '../../state/toast.js';
 import { reportStoppedTransfer, type TransferProgressState } from '../../transfer-progress.js';
 import { useOpenWith } from '../OpenWithDialog.js';
-import { type FileTarget, deletionRoots } from './file-targets.js';
+import { type FileTarget, deleteInTurn, deletionRoots } from './file-targets.js';
 
 export function useFileOperations({
   connId,
@@ -342,7 +342,6 @@ export function useFileOperations({
     const [first] = targets;
     if (!first) return;
     const tops = deletionRoots(targets);
-    const files = tops.map((row) => row.path);
     const folders = tops.some((row) => row.entry.type === 'dir');
     const from = local ? 'this computer, not moved to its trash' : 'the remote host';
     void confirmAction({
@@ -360,12 +359,8 @@ export function useFileOperations({
     }).then((confirmed) => {
       if (!confirmed) return;
       clearSelection();
-      // One at a time: the SFTP channel is shared, and a failure stops the rest.
-      run(async () => {
-        for (const file of files) {
-          await post('delete', { path: file });
-        }
-      });
+      // A failure stops the rest.
+      run(() => deleteInTurn(tops, (path) => post('delete', { path })));
     });
   };
 

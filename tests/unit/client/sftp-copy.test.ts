@@ -245,6 +245,117 @@ describe('copying to the other side', () => {
     expect(copy.mock.calls.map(([, request]) => request.overwrite === true)).toEqual([false, true, true, true]);
   });
 
+  const many = (count: number) => Array.from({ length: count }, (_, index) => at('/home/me', file(`${index}.txt`)));
+  const soon = () => new Promise((resolve) => setTimeout(resolve, 3));
+
+  it('does not ask again about files that were under way when all may be replaced', async () => {
+    const copied: string[] = [];
+    const copy = vi.fn<CopyDeps['copy']>(async (_connId, request) => {
+      await soon();
+      const name = request.path.split('/').at(-1)!;
+      if (!request.overwrite && Number.parseInt(name) > 2) throw exists();
+      copied.push(name);
+    });
+    const questions: string[] = [];
+    const { deps } = fakeDeps({}, {
+      copy,
+      confirm: async (options) => {
+        questions.push((options.description as string));
+        options.checkbox?.onChecked?.();
+        return true;
+      },
+    });
+
+    const result = await run(many(9), deps);
+
+    expect(questions).toEqual(['3.txt already exists on web-01.']);
+    expect(result).toEqual({ copied: 9, fileCount: 9, folders: 0, skipped: [], cancelled: false });
+    expect(copied.toSorted()).toEqual(many(9).map(({ entry }) => entry.name));
+  });
+
+  it('copies files whose names differ only in case one after the other', async () => {
+    // As a Windows side does, which takes both for one file.
+    const there = new Set<string>();
+    let underWay = 0;
+    const copy = vi.fn<CopyDeps['copy']>(async (_connId, request) => {
+      if (/makefile$/i.test(request.path)) expect(++underWay).toBe(1);
+      const taken = there.has(request.path.toLowerCase());
+      await soon();
+      there.add(request.path.toLowerCase());
+      if (/makefile$/i.test(request.path)) underWay--;
+      if (taken && !request.overwrite) throw exists();
+    });
+    const { deps, questions } = fakeDeps({}, { copy });
+
+    await run([...many(4), at('/home/me', file('Makefile')), at('/home/me', file('makefile'))], deps);
+
+    expect(questions.map(({ description }) => description)).toEqual(['makefile already exists on web-01.']);
+  });
+
+  it('skips each file the user keeps, and asks about them in order', async () => {
+    const copy = vi.fn<CopyDeps['copy']>(async (_connId, request) => {
+      await soon();
+      if (!request.overwrite && /[3457]\.txt$/.test(request.path)) throw exists();
+    });
+    const questions: string[] = [];
+    const { deps } = fakeDeps({}, {
+      copy,
+      confirm: async (options) => {
+        const [name] = (options.description as string).split(' ');
+        questions.push(name!);
+        return name === '4.txt';
+      },
+    });
+
+    const result = await run(many(9), deps);
+
+    expect(questions).toEqual(['3.txt', '4.txt', '5.txt', '7.txt']);
+    expect(result).toMatchObject({
+      copied: 6,
+      skipped: ['3.txt (already exists)', '5.txt (already exists)', '7.txt (already exists)'],
+    });
+  });
+
+  it('arrives in full on a device that allows one open file', async () => {
+    let open = 0;
+    const copy = vi.fn<CopyDeps['copy']>(async (_connId, _request, onProgress) => {
+      open++;
+      const refused = open > 1;
+      onProgress({ loaded: 5, total: 10, bytesPerSecond: 0 });
+      await soon();
+      open--;
+      if (refused) throw new ApiError(500, 'Failure');
+    });
+    const { deps } = fakeDeps({}, { copy });
+    const seen: number[] = [];
+
+    const result = await run(many(10), deps, { onProgress: ({ loaded, total }) => {
+      expect(loaded).toBeLessThanOrEqual(total ?? Infinity);
+      seen.push(loaded);
+    } });
+
+    expect(result).toMatchObject({ copied: 10, skipped: [] });
+    expect(seen).toEqual(seen.toSorted((a, b) => a - b));
+  });
+
+  it('counts what was finished when Cancel comes with several under way', async () => {
+    const controller = new AbortController();
+    const copy = vi.fn<CopyDeps['copy']>(async (_connId, request, _onProgress, signal) => {
+      if (request.path.endsWith('/4.txt')) controller.abort(TRANSFER_CANCELLED);
+      await soon();
+      // The first of them was through already.
+      if (!request.path.endsWith('/3.txt')) signal?.throwIfAborted();
+    });
+    const { deps } = fakeDeps({}, { copy });
+
+    const result = await run(many(20), deps, { signal: controller.signal });
+
+    expect(result.cancelled).toBe(true);
+    expect(copy.mock.calls.length).toBeLessThanOrEqual(6);
+    expect(result.copied).toBeGreaterThanOrEqual(3);
+    expect(result.copied).toBeLessThan(6);
+  });
+
   it('names the file a failure stopped at', async () => {
     const { deps } = fakeDeps({}, { copy: async () => Promise.reject(new ApiError(500, 'Permission denied')) });
 

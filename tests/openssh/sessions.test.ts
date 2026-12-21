@@ -66,6 +66,25 @@ describe('sessions on OpenSSH', () => {
     }
   });
 
+  it('integrates a further terminal after the installed scripts were removed', async () => {
+    const manager = home.manager({ box: ALICE });
+    const first = await manager.connectShell(ssh('box'), recordingIo().io, 80, 24, 'xterm-256color');
+    inContainer('rm', '-rf', '/home/alice/.cache');
+    const second = await manager.connectShell(ssh('box'), recordingIo().io, 80, 24, 'xterm-256color');
+    expect(second.transport).toBe('shared');
+    const output = terminalOutput(second.stream);
+    second.stream.write('echo again-$((40+2))\r');
+    await output.waitFor('again-42');
+    expect(output.text()).toContain('\x1b]133;A');
+    expect(inContainer('sh', '-c', 'stat -c "%a %U" /home/alice/.cache /home/alice/.cache/muxus/shell-integration/*').trim()).toBe(
+      '700 alice\n700 alice',
+    );
+    for (const shell of [first, second]) {
+      shell.stream.close();
+      shell.lease.release();
+    }
+  });
+
   it('dials a connection of its own when the shared one takes no more sessions', async () => {
     // Two sessions per connection: the file browser's and the first terminal's.
     const manager = home.manager({ box: ['User twosessions', ...ALICE.slice(1)] });

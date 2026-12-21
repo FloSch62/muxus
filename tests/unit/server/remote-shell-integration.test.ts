@@ -149,6 +149,135 @@ describe('remote shell integration', () => {
     );
   });
 
+  describe('further shells on a connection', () => {
+    const options = { pty: { term: 'xterm-256color', cols: 80, rows: 24 } };
+
+    /** A host whose integration folder is `installed` or not, and what it was asked. */
+    function connectedHost(shellPath: string) {
+      const host = { installed: true, writes: 0, probes: 0, made: [] as string[], shell: vi.fn(async () => new StubChannel()) };
+      const exec = vi.fn(async (_command: string, sessionOptions?: unknown) => {
+        const channel = new StubChannel();
+        if (sessionOptions) return channel;
+        host.probes++;
+        setImmediate(() => {
+          channel.emit(
+            'data',
+            Buffer.from(
+              `__MUXUS_SHELL__=${shellPath}\n__MUXUS_ZDOTDIR__=\n__MUXUS_HOME__=/home/u\n__MUXUS_UID__=\n__MUXUS_MACHINE__=\n`,
+            ),
+          );
+          channel.emit('close');
+        });
+        return channel;
+      });
+      const present = new Set(['/home', '/home/u', '/home/u/.cache']);
+      const sftp = {
+        stat: async (path: string) => {
+          if (path.endsWith('/.complete') && host.installed) return { isFile: () => true };
+          if (!present.has(path)) throw new Error('No such file');
+          return { isDirectory: () => true, isFile: () => false };
+        },
+        mkdir: async (path: string) => {
+          if (!present.has(path.slice(0, path.lastIndexOf('/')))) throw new Error('No such file');
+          present.add(path);
+          host.made.push(path);
+        },
+        writeFile: async (path: string) => {
+          if (!present.has(path.slice(0, path.lastIndexOf('/')))) throw new Error('No such file');
+          host.writes++;
+          if (path.endsWith('/.complete')) host.installed = true;
+        },
+      };
+      const getSftp = vi.fn(async () => sftp as never);
+      return Object.assign(host, { exec, getSftp, transport: Object.assign(stubTransport(exec), { shell: host.shell }) });
+    }
+
+    it('go by the first answer to the probe', async () => {
+      const host = connectedHost('/bin/bash');
+      const probe = { ranCommand: false, execRefused: false };
+      await openRemoteShell(host.transport, host.getSftp, options, undefined, probe);
+      await openRemoteShell(host.transport, host.getSftp, options, '/srv', probe);
+      expect(host.probes).toBe(1);
+      expect(host.exec).toHaveBeenCalledTimes(3);
+      expect(host.exec.mock.calls[2]![0]).toBe(
+        host.exec.mock.calls[1]![0].replace(MESSAGES, `${MESSAGES}export MUXUS_RESTORE_CWD='/srv'; `),
+      );
+      expect(host.writes).toBe(0);
+    });
+
+    it('install the scripts again when somebody has removed them meanwhile', async () => {
+      const host = connectedHost('/usr/bin/zsh');
+      const probe = { ranCommand: false, execRefused: false };
+      await openRemoteShell(host.transport, host.getSftp, options, undefined, probe);
+      expect(host.writes).toBe(0);
+
+      host.installed = false;
+      await openRemoteShell(host.transport, host.getSftp, options, undefined, probe);
+
+      expect(host.probes).toBe(1);
+      expect(host.made.map((path) => path.replace(/[a-f0-9]{12}/, 'version'))).toEqual([
+        '/home/u/.cache/muxus',
+        '/home/u/.cache/muxus/shell-integration',
+        '/home/u/.cache/muxus/shell-integration/version',
+        '/home/u/.cache/muxus/shell-integration/version/zsh',
+      ]);
+      expect(host.writes).toBe(4);
+      expect(host.shell).not.toHaveBeenCalled();
+    });
+
+    it('stay plain, without another probe, where Muxus does not integrate the shell', async () => {
+      const host = connectedHost('/usr/bin/fish');
+      const probe = { ranCommand: false, execRefused: false };
+      await openRemoteShell(host.transport, host.getSftp, options, undefined, probe);
+      await openRemoteShell(host.transport, host.getSftp, options, undefined, probe);
+      expect(host.probes).toBe(1);
+      expect(host.shell).toHaveBeenCalledTimes(2);
+      expect(host.getSftp).not.toHaveBeenCalled();
+    });
+  });
+
+  it('creates folders one after the other on a server that does not take them in the order sent', async () => {
+    const present = new Set(['/home', '/home/u']);
+    const parent = (path: string) => path.slice(0, path.lastIndexOf('/'));
+    const probeChannel = new StubChannel();
+    const terminalChannel = new StubChannel();
+    const exec = vi.fn(async (_command: string, options?: unknown) => {
+      if (options) return terminalChannel;
+      setImmediate(() => {
+        probeChannel.emit('data', Buffer.from('__MUXUS_SHELL__=/bin/bash\n__MUXUS_HOME__=/home/u\n'));
+        probeChannel.emit('close');
+      });
+      return probeChannel;
+    });
+    const written: string[] = [];
+    let slower = 5;
+    const sftp = {
+      stat: async (path: string) => {
+        if (!present.has(path)) throw new Error('No such file');
+        return { isDirectory: () => true, isFile: () => false };
+      },
+      // What was sent last is dealt with first.
+      mkdir: async (path: string) => {
+        await new Promise((resolve) => setTimeout(resolve, slower--));
+        if (!present.has(parent(path))) throw new Error('No such file');
+        present.add(path);
+      },
+      writeFile: async (path: string) => {
+        if (!present.has(parent(path))) throw new Error('No such file');
+        written.push(path);
+      },
+    };
+
+    const result = await openRemoteShell(
+      stubTransport(exec),
+      async () => sftp as never,
+      { pty: { term: 'xterm-256color', cols: 80, rows: 24 } },
+    );
+
+    expect(result).toBe(terminalChannel);
+    expect(written).toHaveLength(2);
+  });
+
   it('reads the last login before the terminal session takes its place', async () => {
     const order: string[] = [];
     const probeChannel = new StubChannel();

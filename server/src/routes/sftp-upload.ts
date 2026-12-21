@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { Readable, type Writable } from 'node:stream';
+import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { SftpEntryType } from '@muxus/shared';
 import {
@@ -27,30 +27,36 @@ export async function atomicTextSave(
   mode: number | undefined,
 ): Promise<void> {
   const temp = `${file}.muxus-${randomBytes(6).toString('hex')}.tmp`;
-  return writeAndCommit(sftp, file, temp, true, async () => {
-    await pipeline(Readable.from(bytes), await createTempFile(sftp, temp, mode));
-  });
+  return writeAndCommit(sftp, file, temp, true, (written) =>
+    writeTempFile(sftp, temp, Readable.from(bytes), mode, true, written),
+  );
 }
 
 /**
- * A write stream into a new temporary file. It gets `mode`, the mode of the
+ * Write `body` into a new temporary file. It gets `mode`, the mode of the
  * file it replaces, exactly: the server's umask narrows the mode a file is
  * opened with, so it is set again on the open file. A new file is opened with
  * NEW_FILE_MODE and keeps what the umask leaves of it; so does a mode that is
- * only asked for, not `exact`.
+ * only asked for, not `exact`. `written` is called once the server has taken
+ * every byte, before the file is closed.
  */
-async function createTempFile(
+async function writeTempFile(
   sftp: SftpClient,
   temp: string,
+  body: NodeJS.ReadableStream,
   mode: number | undefined,
-  exact = true,
-): Promise<Writable> {
-  if (mode === undefined) return sftp.createWriteStream(await sftp.open(temp, 'wx', NEW_FILE_MODE));
-  const bits = mode & 0o7777;
+  exact: boolean,
+  written: () => void,
+): Promise<void> {
+  const bits = mode === undefined ? NEW_FILE_MODE : mode & 0o7777;
   const handle = await sftp.open(temp, 'wx', bits);
   // Not every server lets a client change modes; the file is still written.
-  if (exact) await sftp.fchmod(handle, bits).catch(() => undefined);
-  return sftp.createWriteStream(handle);
+  // The bytes need not wait for the answer: it is due before the rename.
+  const moded = mode !== undefined && exact ? sftp.fchmod(handle, bits).catch(() => undefined) : undefined;
+  const target = sftp.createWriteStream(handle);
+  target.once('finish', written);
+  await pipeline(body, target);
+  await moded;
 }
 
 /**
@@ -67,9 +73,9 @@ export async function atomicStreamUpload(
   exactMode = true,
 ): Promise<void> {
   const temp = `${file}.muxus-${randomBytes(6).toString('hex')}.upload`;
-  return writeAndCommit(sftp, file, temp, overwrite, async () => {
-    await pipeline(body, await createTempFile(sftp, temp, mode, exactMode));
-  });
+  return writeAndCommit(sftp, file, temp, overwrite, (written) =>
+    writeTempFile(sftp, temp, body, mode, exactMode, written),
+  );
 }
 
 async function writeAndCommit(
@@ -77,11 +83,18 @@ async function writeAndCommit(
   file: string,
   temp: string,
   overwrite: boolean,
-  write: () => Promise<void>,
+  write: (written: () => void) => Promise<void>,
 ): Promise<void> {
+  // Whether something took the destination meanwhile. It is asked while the
+  // temporary file is being closed, which its answer has nothing to do with.
+  let taken: Promise<SftpStats | undefined> | undefined;
   try {
-    await write();
-    await commitTempFile(sftp, temp, file, overwrite);
+    await write(() => {
+      if (overwrite) return;
+      taken = lstatIfPresent(sftp, file);
+      taken.catch(() => undefined);
+    });
+    await commitTempFile(sftp, temp, file, overwrite, taken);
   } catch (error) {
     await unlinkIfPresent(sftp, temp);
     throw error;
@@ -100,6 +113,11 @@ export function sourceKey({ size, lastModified, fingerprint }: UploadSource): st
   return createHash('sha256').update(`${size}:${lastModified}:${fingerprint}`).digest('hex').slice(0, 12);
 }
 
+/** Where {@link resumableUpload} stages the upload of `source` to `file`. */
+export function stagedPath(file: string, source: UploadSource): string {
+  return `${file}.muxus-${sourceKey(source)}.upload`;
+}
+
 /** What an interrupted attempt left in a staged file: open where it ends, with its last bytes. */
 interface StagedPart {
   handle: Buffer;
@@ -113,7 +131,7 @@ interface StagedPart {
  * staged file that does not match the body is never written to: the client
  * sends the file again as a new upload. Anything else under that name is
  * removed, or left alone when it cannot be, and the upload goes under a random
- * name.
+ * name. `leftOver` is what holds that name so far.
  */
 export async function resumableUpload(
   sftp: SftpClient,
@@ -122,9 +140,10 @@ export async function resumableUpload(
   overwrite: boolean,
   mode: number | undefined,
   source: UploadSource,
+  leftOver: Promise<SftpStats | undefined>,
 ): Promise<void> {
-  const staged = `${file}.muxus-${sourceKey(source)}.upload`;
-  const found = await lstatIfPresent(sftp, staged);
+  const staged = stagedPath(file, source);
+  const found = await leftOver;
   // Only a regular file is opened: opening a FIFO or a device can block, or act on it.
   const part = found && entryType(found.mode ?? 0) === 'file'
     ? await openStaged(sftp, staged, source.size)
@@ -132,9 +151,9 @@ export async function resumableUpload(
   const temp = !found || part || (await removed(sftp, staged))
     ? staged
     : `${file}.muxus-${randomBytes(6).toString('hex')}.upload`;
-  return writeAndCommit(sftp, file, temp, overwrite, async () => {
+  return writeAndCommit(sftp, file, temp, overwrite, async (written) => {
     if (part) await continueUpload(sftp, temp, body, part, source.size);
-    else await pipeline(body, await createTempFile(sftp, temp, mode));
+    else await writeTempFile(sftp, temp, body, mode, true, written);
   });
 }
 
@@ -233,9 +252,10 @@ async function commitTempFile(
   temp: string,
   destination: string,
   overwrite: boolean,
+  taken?: Promise<SftpStats | undefined>,
 ): Promise<void> {
   if (!overwrite) {
-    if (await lstatIfPresent(sftp, destination)) {
+    if (await (taken ?? lstatIfPresent(sftp, destination))) {
       throw new HttpProblem(409, 'a file already exists at the upload destination', 'SFTP_DESTINATION_EXISTS');
     }
     await sftp.rename(temp, destination);
