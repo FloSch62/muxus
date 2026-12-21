@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { isNewerVersion } from '@muxus/shared';
-import type { AppInfo, UpdateCheckResult, X11Status } from '@muxus/shared';
+import type { AppInfo, EarlyAnswer, UpdateCheckResult, X11Status } from '@muxus/shared';
 import type { AppContext } from '../app.js';
 import { defaultShell } from '../local/pty-manager.js';
 import { supportedAlgorithms } from '../ssh/algorithms.js';
@@ -127,5 +127,12 @@ export function registerAppRoutes(app: FastifyInstance, ctx: AppContext): void {
     if (req.query.force === 'true') updateCheck = checkForUpdate(true);
     updateCheck ??= checkForUpdate();
     return updateCheck;
+  });
+  // What an upload was answered before its body had arrived, for a client
+  // whose connection failed before it read that.
+  app.get<{ Params: { id: string } }>('/api/early-answers/:id', async (req, reply): Promise<EarlyAnswer | void> => {
+    const answer = ctx.earlyAnswers.take(req.params.id);
+    if (!answer) return sendError(reply, new HttpProblem(404, 'no answer is kept for this request'));
+    return answer;
   });
 }

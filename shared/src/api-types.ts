@@ -6,6 +6,19 @@ export interface ApiErrorBody {
   code?: string;
 }
 
+/** Request header: the name an upload gives itself, to ask for its {@link EarlyAnswer}. */
+export const REQUEST_ID_HEADER = 'x-muxus-request-id';
+
+/**
+ * Answer of GET /api/early-answers/:id: what the server answered the request
+ * of that name before its body had arrived. The connection is closed with such
+ * an answer, and on Windows the browser does not get to read it.
+ */
+export interface EarlyAnswer {
+  status: number;
+  body?: ApiErrorBody;
+}
+
 export interface AppInfo {
   name: string;
   version: string;
