@@ -235,8 +235,8 @@ to skip retries.
 | Tab menu | What happens |
 | --- | --- |
 | **Reconnect** | Retry the session |
-| **Reconnect + tmux** or **Reconnect + screen** | Start a new SSH connection and reattach |
-| **Force reconnect (new connection)** | Replace this connection, including jump hosts. New sessions use the replacement. |
+| **Session actions → Reconnect + tmux** or **Reconnect + screen** | Start a new SSH connection and reattach |
+| **Session actions → Force reconnect (new connection)** | Replace this connection, including jump hosts. New sessions use the replacement. |
 
 **Force reconnect** ends a live shell. Use the [workspace dialog](workspaces.md#what-restore-does)
 to reconnect several tabs together. Running saved tunnels keep their existing connections.

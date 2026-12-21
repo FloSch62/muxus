@@ -11,11 +11,11 @@ Split the window to watch a log while you work in another shell.
 | I want to | How |
 | --- | --- |
 | Open a second shell on this host | **Split right** at the end of the tab strip, or ++ctrl+shift+right++ (++cmd+shift+right++ on macOS) |
-| Browse files beside a shell | Right-click the tab → **Add pane to the right → SFTP** |
+| Browse files beside a shell | Right-click the tab → **Pane layout → Add pane to the right → SFTP** |
 | Put two open hosts side by side | Drag one tab onto the side of the other's pane |
-| Go back to one host | Right-click its tab and choose **Show alone** |
-| Keep one tab in view while I switch between the others | Drag the tab to the left or right side of the window, or right-click it → **Move to a new tab view on the left** |
-| Connect to a different host beside this one | Right-click the tab → **Add pane to the right → Hosts**, then choose the host |
+| Go back to one host | Right-click its tab → **Pane layout → Show alone** |
+| Keep one tab in view while I switch between the others | Drag the tab to the left or right side of the window, or right-click it → **Tab views & windows → Move to a new tab view on the left** |
+| Connect to a different host beside this one | Right-click the tab → **Pane layout → Add pane to the right → Hosts**, then choose the host |
 | Focus one pane temporarily | ++ctrl+shift+z++ to zoom, again to restore |
 | Keep just this split | **Layout → Save split as workspace…** |
 
@@ -88,7 +88,7 @@ Drag a pane heading out of the layout onto the sidebar or top bar. The
 remaining panes fill the space. The removed terminal stays connected in a
 standalone tab. **Hide pane** does the same thing.
 
-- Choose **Show alone** in a tab's menu to take that tab out and focus it.
+- Choose **Pane layout → Show alone** in a tab's menu to take that tab out and focus it.
 - Choose **Layout → Separate tabs** to break up the current split.
 - To focus one pane temporarily, double-click its heading to [zoom](#moving-around).
 
@@ -114,9 +114,9 @@ into panes.
 - **Split tab view** at the end of a row of tabs opens the session in focus
   again, in a new tab view beside its own. With **New splits continue the
   current session** turned off it asks what to show.
-- Right-click a tab for **Move to a new tab view on the left** or **on the
-  right**. With several tab views the menu also has **Move to the tab view on
-  the left** and **on the right**.
+- Right-click a tab and open **Tab views & windows** to move it to a new tab
+  view on the left or right. If there's already a tab view on that side, you
+  can move the tab there too.
 - Drag a tab to the left or the right side of the window to give it a tab view
   of its own. A tab that is alone in its tab view takes the tab view along.
   Drop a tab on another row of tabs or on a pane of another tab view to move
@@ -184,9 +184,11 @@ session to continue, such as a file browser.
 
 ## Arranging panes
 
-Right-click a tab and choose **Add pane to the right** or **Add pane below** to
-pick a tool on the current host, a different host or a running session. With
-several panes on screen, **+** on a pane's heading adds one beside that pane.
+Right-click a tab and open **Pane layout**. Choose **Add pane to the right** or
+**Add pane below** to pick a tool on the current host, a different host or a
+running session. When a split already asks what to open, both **Add pane**
+actions appear directly in the tab menu. With several panes on screen, **+**
+on a pane's heading adds one beside that pane.
 Press ++esc++ to cancel.
 Tools opened from Rex or tmux belong to the host's group.
 
@@ -215,6 +217,10 @@ On macOS, ++option+left++ and ++option+right++ always [move by word](terminal.md
 
 ## Tabs
 
+Right-click a tab or focus it and press ++shift+f10++. The menu acts on that
+tab, even when another terminal is in front. Use ++right++ to open a submenu
+and ++left++ to return. On the flag row, these keys move between colours.
+
 | Action | How |
 | --- | --- |
 | Choose by number | Hold ++alt++ to see the numbers, then press 1–9. Use ++cmd++ on macOS. |
@@ -223,9 +229,14 @@ On macOS, ++option+left++ and ++option+right++ always [move by word](terminal.md
 | Rename | Double-click the title. Clear the name to restore the default. |
 | Duplicate | ++ctrl+shift+d++ opens another session on that host |
 | Pin or add a colour flag | Right-click the tab. Pinned tabs stay left and survive **Close other tabs**. |
-| Move to another window | Drag the tab there to keep the live session and scrollback |
-| Start fresh in another window | Right-click → **Open in new window** |
+| Move to another window with the live session and scrollback | Drag the tab there, or choose **Tab views & windows → Move to new window** |
+| Start fresh in another window | Right-click → **Tab views & windows → Open in new window** |
 | Close | ++ctrl+shift+w++ or ++cmd+w++ on macOS |
+
+When there are no other tab views to move to or create, the window commands
+are under **New window**. **Session actions** includes logging, saving output
+and multi-execution. The numbers next to **Close other tabs** and **Close tabs
+to the right** count the unpinned tabs each command will close.
 
 <figure markdown="span">
   ![Terminal tab menu with Send special key expanded](../assets/screenshots/tab-menu.png#only-light){ .shadow }
@@ -284,6 +295,9 @@ to disable status reporting.
 that terminal for everyone). ++enter++ detaches and ++esc++ cancels. The close-tab
 shortcut and middle-click detach. For one-click detach, change
 [Settings → Rex & tmux](settings.md#rex-tmux).
+
+To detach all tabs of the same session in this window, right-click one of them
+and open **Session actions**. **Detach all** shows how many tabs will detach.
 
 The **…** menu beside the group name acts on the entire session.
 **Detach session** closes its tabs in this window. **End session…** stops every

@@ -143,9 +143,10 @@ and the device's reply.
 
 ### Sending a text file
 
-Choose **Send text file…** from the terminal actions, the tab menu or the
-[quick launcher](quick-launcher.md). This types the file into an SSH, Telnet
-or serial session. To transfer a file without typing it, use [SFTP](files.md).
+Right-click a tab and choose **Session actions → Send text file…**. You can
+also find it in the terminal actions and the [quick launcher](quick-launcher.md).
+This types the file into an SSH, Telnet or serial session. To transfer a file
+without typing it, use [SFTP](files.md).
 
 - Choose UTF-8 text up to 1 MB. Files containing NUL bytes or invalid UTF-8 are rejected.
 - Each line break presses Enter. The last line runs only if it ends with a line break.

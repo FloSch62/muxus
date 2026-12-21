@@ -50,6 +50,25 @@ try {
   assert.equal(await app.locator('[aria-label="Session tabs"]').count(), 1);
   assert.equal(await page.evaluate(() => document.activeElement.tagName !== 'IFRAME' && scrollY === 0), true);
   await command('pwd', '/home/deploy');
+
+  // The tab menu must fit in the embedded workspace. Enter and leave a
+  // submenu without dismissing the parent or sending keys to the terminal.
+  const tab = app.locator('[data-muxus-tab][aria-selected="true"]').first();
+  await tab.click({ button: 'right' });
+  const menu = frame.getByRole('menu', { name: /Tab actions for/ });
+  await menu.waitFor();
+  assert.ok(await menu.evaluate(list => list.scrollHeight <= list.parentElement.clientHeight));
+  const layout = menu.getByRole('menuitem', { name: 'Pane layout' });
+  await layout.press('ArrowRight');
+  const submenu = frame.getByRole('menu', { name: 'Pane layout' });
+  await submenu.locator('[role="menuitem"]:focus').waitFor();
+  await page.keyboard.press('Escape');
+  await submenu.waitFor({ state: 'detached' });
+  assert.ok(await layout.evaluate(item => item === document.activeElement));
+  await page.keyboard.press('Escape');
+  await menu.waitFor({ state: 'detached' });
+  assert.equal(await app.locator('.xterm-helper-textarea:focus').count(), 1);
+
   await tour.click();
   await frame.getByText('Open a host', { exact: true }).waitFor();
   await frame.locator('#watch').click();

@@ -27,7 +27,8 @@ Click the workspace name in the top bar.
 | **Startup workspace** | Choose the layout for new windows |
 
 To save a single split, choose **Layout → Save split as workspace…** or
-right-click one of its tabs. Give the copy a name and click **Save**.
+right-click a visible tab in the split and choose **Pane layout → Save split as workspace…**.
+Give the copy a name and click **Save**.
 The copy keeps the panes in that split, their sizes and their positions.
 Your original workspace stays open.
 
