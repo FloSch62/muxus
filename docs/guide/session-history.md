@@ -116,8 +116,9 @@ A log file only holds what arrives after it is started. To keep what a terminal 
 shows, without logging the session, use
 [**Save output as text…**](terminal.md#copy-paste-and-export) instead.
 
-**Log session to file…** in the terminal-actions menu or a tab's context menu asks where to
-write, offering a free name in the log folder; the desktop app shows the system save dialog.
+Choose **Log session to file…** in the terminal-actions menu or right-click a tab and
+choose **Session actions → Log session to file…**. Muxus suggests a free name in the
+log folder. The desktop app shows the system save dialog.
 An existing file is added to, never replaced. **Stop logging to file** closes the file, as
 does the end of the session, and in the desktop app **Show log file** opens its folder.
 

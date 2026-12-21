@@ -330,6 +330,7 @@ add('grouped-panes', async () => {
   await run(page, 'll conf/');
   // The strip's buttons split the terminal as it is; the pane that asks is in the tab's menu.
   await page.getByRole('tablist', { name: 'Session tabs' }).getByRole('tab', { selected: true }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Pane layout' }).click();
   await page.getByRole('menuitem', { name: 'Add pane to the right', exact: true }).click();
   await page.getByRole('button', { name: 'SFTP', exact: true }).click();
   await page.getByText('docker-compose.yml', { exact: true }).first().waitFor();
@@ -346,6 +347,7 @@ add('tab-views', async () => {
   await connect(page, 'cache-01');
   // The log gets a tab view of its own. The other two hosts stay tabs of the first.
   await page.getByRole('tab', { name: /web-01/ }).first().click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Tab views & windows' }).click();
   await page.getByRole('menuitem', { name: 'Move to a new tab view on the left', exact: true }).click();
   await wait(600);
   // The edge between the two tab views gives the log the room its lines need.
@@ -624,14 +626,14 @@ add('settings-logging', async () => {
 
 add('tab-menu', async () => {
   const page = await open();
-  await page.setViewportSize({ width: 1040, height: 1160 });
+  await page.setViewportSize({ width: 1140, height: 700 });
   await connect(page, 'web-01');
   await page.locator('[aria-label="Session tabs"] [role="tab"]').first().click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Send special key' }).hover();
   await page.getByRole('menu', { name: 'Send special key' }).waitFor();
   await wait(400);
   await shot(page, 'tab-menu', {
-    scale: 'css', keepPointer: true, clip: { x: 330, y: 54, width: 710, height: 1072 },
+    keepPointer: true, clip: { x: 330, y: 54, width: 810, height: 610 },
   });
   await page.close_();
 });

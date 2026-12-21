@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type PointerEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FocusEvent, type PointerEvent, type ReactNode } from 'react';
 import Box from '@mui/material/Box';
 import Divider from '@mui/material/Divider';
 import Fade from '@mui/material/Fade';
@@ -41,6 +41,7 @@ export function TerminalMenu(props: MenuProps) {
       transitionDuration={120}
       sx={zoom === 1 ? undefined : {
         zoom: 1 / zoom,
+        '--menu-zoom': zoom,
         '& .MuiMenu-list > :not([role="presentation"]), & .MuiMenu-list > [role="presentation"] > .MuiPaper-root': { zoom },
       }}
       {...props}
@@ -50,7 +51,7 @@ export function TerminalMenu(props: MenuProps) {
 
 const MenuPaper = styled(Paper, { name: 'MuiMenu', slot: 'Paper' })({
   minWidth: 216,
-  maxHeight: 'calc(100vh - 16px)',
+  maxHeight: 'calc((100vh - 16px) / var(--menu-zoom, 1))',
   overflow: 'auto',
 });
 
@@ -59,24 +60,30 @@ const MenuPaper = styled(Paper, { name: 'MuiMenu', slot: 'Paper' })({
 const flyoutOptions = {
   strategy: 'fixed' as const,
   modifiers: [
-    { name: 'flip', options: { altBoundary: false, padding: 8 } },
+    // Choose the side with more room, then slide vertically to stay in view.
+    { name: 'flip', options: {
+      altBoundary: false, altAxis: false, padding: 8, allowedAutoPlacements: ['right-start', 'left-start'],
+    } },
     { name: 'preventOverflow', options: { altBoundary: false, altAxis: true, padding: 8 } },
-    { name: 'offset', options: { offset: [-7, 3] } },
+    { name: 'offset', options: { offset: [-6, 8] } },
   ],
 };
 
-/** Targets the terminal whose menu was opened, including a tab in another pane. */
-export function SpecialKeyMenuItem({ tab, onClose }: { tab?: TerminalTab; onClose: () => void }) {
+/** One level of commands off a terminal or tab menu. Focus stays on the
+ * trigger on hover, and enters the list on click, Enter or Right. */
+export function TerminalSubmenu({ label, icon, disabled, children }: {
+  label: string;
+  icon: ReactNode;
+  disabled?: boolean;
+  children: ReactNode;
+}) {
   const menuId = useId();
   const trigger = useRef<HTMLLIElement>(null);
   const [open, setOpen] = useState<'hover' | 'focus' | null>(null);
   const timer = useRef<number | undefined>(undefined);
-  const bindings = usePrefsStore((state) => state.keybindings);
   const cancelTimer = () => window.clearTimeout(timer.current);
   useEffect(() => cancelTimer, []);
 
-  if (!supportsSpecialKeys(tab)) return null;
-  const enabled = canSendSpecialKey(tab);
   const show = () => {
     cancelTimer();
     setOpen('focus');
@@ -86,28 +93,26 @@ export function SpecialKeyMenuItem({ tab, onClose }: { tab?: TerminalTab; onClos
     setOpen(null);
     trigger.current?.focus();
   };
+  // Moving focus to another row (including another trigger) closes this
+  // flyout immediately, without a pending timer taking focus back later.
+  const blur = (event: FocusEvent) => {
+    const next = event.relatedTarget;
+    if (next instanceof Element && (trigger.current?.contains(next) || next.closest('[role="menu"]')?.id === menuId)) return;
+    cancelTimer();
+    setOpen(null);
+  };
   const leave = (event: PointerEvent) => {
     if (event.pointerType !== 'mouse') return;
     cancelTimer();
     // Give the pointer time to cross the gap, including on a diagonal.
     if (open) timer.current = window.setTimeout(dismiss, 240);
   };
-  const send = (key: SpecialKey | 'break') => {
-    cancelTimer();
-    if (key === 'break') sendBreak(tab);
-    else sendSpecialKey(tab, key);
-    setOpen(null);
-    onClose();
-    requestAnimationFrame(() => {
-      if (useTabsStore.getState().activeId === tab.id) terminalHandle(tab.id)?.focus();
-    });
-  };
-
   return (
     <>
       <MenuItem
         ref={trigger}
-        disabled={!enabled}
+        disabled={disabled}
+        onBlur={blur}
         aria-haspopup="menu"
         aria-expanded={!!open}
         aria-controls={open ? menuId : undefined}
@@ -128,7 +133,7 @@ export function SpecialKeyMenuItem({ tab, onClose }: { tab?: TerminalTab; onClos
           if (event.key === 'ArrowRight') {
             event.preventDefault();
             show();
-          } else if (open && event.key === 'Escape') {
+          } else if (open && (event.key === 'Escape' || event.key === 'ArrowLeft')) {
             event.stopPropagation();
             dismiss();
           } else if (open && event.key !== 'Enter' && event.key !== ' ') {
@@ -137,15 +142,16 @@ export function SpecialKeyMenuItem({ tab, onClose }: { tab?: TerminalTab; onClos
         }}
         sx={{ bgcolor: open ? 'action.selected' : undefined }}
       >
-        <ListItemIcon><KeyboardOutlinedIcon fontSize="small" /></ListItemIcon>
-        <ListItemText>Send special key</ListItemText>
+        <ListItemIcon>{icon}</ListItemIcon>
+        <ListItemText>{label}</ListItemText>
         <ChevronRightIcon sx={{ ml: 2, mr: -0.5, fontSize: 18, color: 'text.secondary' }} />
       </MenuItem>
       <Popper
-        open={!!open && enabled}
+        open={!!open && !disabled}
+        onBlur={blur}
         anchorEl={trigger.current}
         disablePortal
-        placement="right-start"
+        placement="auto-start"
         popperOptions={flyoutOptions}
         slots={{ root: 'li' }}
         slotProps={{ root: { role: 'presentation' } }}
@@ -156,7 +162,7 @@ export function SpecialKeyMenuItem({ tab, onClose }: { tab?: TerminalTab; onClos
         <MenuPaper>
           <MenuList
             id={menuId}
-            aria-label="Send special key"
+            aria-label={label}
             autoFocusItem={open === 'focus'}
             onKeyDown={(event) => {
               cancelTimer();
@@ -170,36 +176,62 @@ export function SpecialKeyMenuItem({ tab, onClose }: { tab?: TerminalTab; onClos
             }}
             sx={{ py: 0.75 }}
           >
-            {SPECIAL_KEYS.map((key) => (
-              <MenuItem
-                key={key.id}
-                aria-label={`Send ${key.label}`}
-                aria-describedby={`${menuId}-${key.id}`}
-                onClick={() => send(key)}
-                sx={{ gap: 1.5, minHeight: 36 }}
-              >
-                <Box component="kbd" sx={{ ...keycapSx(11.5), width: 58, lineHeight: '20px' }}>
-                  {key.label === 'Escape' ? 'Esc' : key.label}
-                </Box>
-                <ListItemText id={`${menuId}-${key.id}`}>
-                  {specialKeyDescription(key, isLibvirtConsole(tab))}
-                </ListItemText>
-                <ChordHint chord={chordLabels(key.id, bindings)[0]} />
-              </MenuItem>
-            ))}
-            {supportsBreak(tab) ? <Divider /> : null}
-            {supportsBreak(tab) ? (
-              <MenuItem onClick={() => send('break')} sx={{ gap: 1.5 }}>
-                <ListItemIcon sx={{ width: 58, justifyContent: 'center' }}>
-                  <PowerInputOutlinedIcon fontSize="small" />
-                </ListItemIcon>
-                <ListItemText>Send BREAK</ListItemText>
-                <ChordHint chord={chordLabels('terminal.send-break', bindings)[0]} />
-              </MenuItem>
-            ) : null}
+            {children}
           </MenuList>
         </MenuPaper>
       </Popper>
     </>
+  );
+}
+
+/** Targets the terminal whose menu was opened, including a tab in another pane. */
+export function SpecialKeyMenuItem({ tab, onClose }: { tab?: TerminalTab; onClose: () => void }) {
+  const menuId = useId();
+  const bindings = usePrefsStore((state) => state.keybindings);
+  const focused = useTabsStore((state) => state.activeId === tab?.id);
+  if (!supportsSpecialKeys(tab)) return null;
+  const send = (key: SpecialKey | 'break') => {
+    if (key === 'break') sendBreak(tab);
+    else sendSpecialKey(tab, key);
+    onClose();
+    requestAnimationFrame(() => {
+      if (useTabsStore.getState().activeId === tab.id) terminalHandle(tab.id)?.focus();
+    });
+  };
+
+  return (
+    <TerminalSubmenu
+      label="Send special key"
+      icon={<KeyboardOutlinedIcon fontSize="small" />}
+      disabled={!canSendSpecialKey(tab)}
+    >
+      {SPECIAL_KEYS.map((key) => (
+        <MenuItem
+          key={key.id}
+          aria-label={`Send ${key.label}`}
+          aria-describedby={`${menuId}-${key.id}`}
+          onClick={() => send(key)}
+          sx={{ gap: 1.5, minHeight: 36 }}
+        >
+          <Box component="kbd" sx={{ ...keycapSx(11.5), width: 58, lineHeight: '20px' }}>
+            {key.label === 'Escape' ? 'Esc' : key.label}
+          </Box>
+          <ListItemText id={`${menuId}-${key.id}`}>
+            {specialKeyDescription(key, isLibvirtConsole(tab))}
+          </ListItemText>
+          {focused && <ChordHint chord={chordLabels(key.id, bindings)[0]} />}
+        </MenuItem>
+      ))}
+      {supportsBreak(tab) ? <Divider /> : null}
+      {supportsBreak(tab) ? (
+        <MenuItem onClick={() => send('break')} sx={{ gap: 1.5 }}>
+          <ListItemIcon sx={{ width: 58, justifyContent: 'center' }}>
+            <PowerInputOutlinedIcon fontSize="small" />
+          </ListItemIcon>
+          <ListItemText>Send BREAK</ListItemText>
+          {focused && <ChordHint chord={chordLabels('terminal.send-break', bindings)[0]} />}
+        </MenuItem>
+      ) : null}
+    </TerminalSubmenu>
   );
 }

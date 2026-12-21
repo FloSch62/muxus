@@ -261,12 +261,6 @@ function groupActions({ members, front, placement }: StripGroup): PlacementActio
 }
 
 /**
- * What a tab can do about its pane, in its own menu. Out of sight, it comes to
- * a side of the pane in focus. In view, it can be split, a pane of another
- * kind can be added beside it, and it can have the view to itself or leave it
- * while there is more on screen.
- */
-/**
  * What a tab can do about the tab view it is in: take one of its own on a
  * side of it, or join the row of the tab view beside it.
  */
@@ -285,67 +279,51 @@ function tabViewActions(tab: TerminalTab): PlacementAction[] {
         ? [{ label: `Move to the tab view on the ${side}`, Icon: icon[side], run: () => void store().moveTabToView(tab.id, beside.id) }]
         : [];
     }),
-    ...sides.map((side): PlacementAction => ({
+    ...sides.flatMap((side): PlacementAction[] => canMoveToNewView(state, tab.id, { side }) ? [{
       label: `Move to a new tab view on the ${side}`,
       Icon: icon[side],
-      disabled: !canMoveToNewView(state, tab.id, { side }),
       run: () => void store().moveTabToNewView(tab.id, { side }),
-    })),
+    }] : []),
   ];
 }
 
-export function tabPlacementItems(tab: TerminalTab, onClose?: () => void, chords: SplitChords = {}) {
+/** Keep the two actions from the strip at hand. A background tab comes
+ * beside the focused pane, and a visible one splits where it is. */
+export function tabPlacementItems(tab: TerminalTab, onClose: () => void, chords: SplitChords) {
   const store = useTabsStore.getState;
-  const save = tabLayout(store(), tab.id) ? [saveSplitAction(tab.id)] : [];
-  const views = [<Divider key="tab-views" />, ...placementItems(tabViewActions(tab), onClose)];
-  if (!isOnScreen(store(), tab.id)) return [...placementItems([...showActions(tab.id), ...save], onClose), ...views];
-  const alone = !canHidePane(store(), tab.id);
-  // A pane that is still asking is the one to answer first.
-  const addable = !!tab.profile && tab.tool !== 'new';
+  const state = store();
+  const views = placementItems(tabViewActions(tab), onClose);
+  const layout = tabLayout(state, tab.id) ? [saveSplitAction(tab.id)] : [];
+  if (!isOnScreen(state, tab.id)) {
+    return { primary: placementItems(showActions(tab.id), onClose), layout: placementItems(layout, onClose), views };
+  }
+  if (canHidePane(state, tab.id)) {
+    layout.unshift(
+      { label: 'Show alone', Icon: CropSquareOutlinedIcon, run: () => store().showAlone([tab.id]) },
+      { label: 'Hide pane', Icon: VisibilityOffOutlinedIcon, run: () => void store().hidePanes([tab.id]) },
+    );
+  }
   const copies = splitCopiesSession(tab, usePrefsStore.getState().splitInheritsSession);
-  // The keys split the pane in focus, so they are named on its tab only.
-  const keys = store().activeId === tab.id ? chords : {};
-  return placementItems(
-    [
-      // Its session again, at once. Where a split would only ask, "Add pane" below is that split.
-      ...(copies
-        ? [
-            {
-              label: splitLabel(true, 'right'),
-              Icon: VerticalSplitOutlinedIcon,
-              chord: keys.right,
-              run: () => splitBeside(tab, 'right'),
-            },
-            {
-              label: splitLabel(true, 'down'),
-              Icon: HorizontalSplitOutlinedIcon,
-              chord: keys.down,
-              run: () => splitBeside(tab, 'down'),
-            },
-          ]
-        : []),
-      ...(addable
-        ? [
-            {
-              label: splitLabel(false, 'right'),
-              Icon: AddIcon,
-              chord: copies ? undefined : keys.right,
-              run: () => choosePane({ source: tab.id, direction: 'right' }),
-            },
-            {
-              label: splitLabel(false, 'down'),
-              Icon: AddIcon,
-              chord: copies ? undefined : keys.down,
-              run: () => choosePane({ source: tab.id, direction: 'down' }),
-            },
-          ]
-        : []),
-      { label: 'Show alone', Icon: CropSquareOutlinedIcon, disabled: alone, run: () => store().showAlone([tab.id]) },
-      { label: 'Hide pane', Icon: VisibilityOffOutlinedIcon, disabled: alone, run: () => void store().hidePanes([tab.id]) },
-      ...save,
-    ],
-    onClose,
-  ).concat(views);
+  const directions = ['right', 'down'] as const;
+  const keys = state.activeId === tab.id ? chords : {};
+  const split = directions.map((direction) => ({
+    label: splitLabel(true, direction),
+    Icon: direction === 'right' ? VerticalSplitOutlinedIcon : HorizontalSplitOutlinedIcon,
+    chord: keys[direction],
+    run: () => splitBeside(tab, direction),
+  }));
+  // When a split would ask what to open, "Add pane" is that split.
+  const add = tab.profile && tab.tool !== 'new' ? directions.map((direction) => ({
+    label: splitLabel(false, direction),
+    Icon: AddIcon,
+    chord: copies ? undefined : keys[direction],
+    run: () => choosePane({ source: tab.id, direction }),
+  })) : [];
+  return {
+    primary: placementItems(copies ? split : add, onClose),
+    layout: placementItems(copies ? [...add, ...layout] : layout, onClose),
+    views,
+  };
 }
 
 /**
