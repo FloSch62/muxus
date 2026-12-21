@@ -1,6 +1,7 @@
-import type { ApiErrorBody, SftpCopyEvent, SftpCopyRequest } from '@muxus/shared';
+import { REQUEST_ID_HEADER } from '@muxus/shared';
+import type { ApiErrorBody, EarlyAnswer, SftpCopyEvent, SftpCopyRequest } from '@muxus/shared';
 import { reportAuthInvalid, reportBackendDown, reportBackendUp } from '../state/backend.js';
-import { ApiError, apiFetchRaw, authToken } from './http.js';
+import { ApiError, apiFetch, apiFetchRaw, authToken } from './http.js';
 
 export interface ByteProgress {
   loaded: number;
@@ -82,6 +83,21 @@ function xhrError(xhr: XMLHttpRequest): ApiError {
 }
 
 /**
+ * What the server answered the upload `id` before its body had arrived, if
+ * anything. It closes the connection with such an answer, and on Windows the
+ * browser then reports only the failed send, not the answer.
+ */
+async function earlyAnswer(id: string, signal?: AbortSignal): Promise<ApiError | undefined> {
+  try {
+    const { status, body } = await apiFetch<EarlyAnswer>(`/api/early-answers/${id}`, { signal });
+    return new ApiError(status, body?.message || `${status}`, body);
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') throw error;
+    return undefined;
+  }
+}
+
+/**
  * XMLHttpRequest remains the browser API that exposes upload byte progress.
  * Resolves with the parsed JSON response, if there is one.
  */
@@ -103,11 +119,18 @@ export function uploadRawWithProgress(
     xhr.open('POST', path);
     xhr.setRequestHeader('authorization', `Bearer ${authToken()}`);
     xhr.setRequestHeader('content-type', 'application/octet-stream');
+    // A page served over plain HTTP from another machine has no randomUUID.
+    const id =
+      globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+    xhr.setRequestHeader(REQUEST_ID_HEADER, id);
     xhr.upload.onprogress = (event) => report(event.loaded, file.size, event.loaded >= file.size);
     xhr.upload.onload = () => options.onUploadComplete?.();
     xhr.onerror = () => {
-      reportBackendDown();
-      reject(new ApiError(0, 'Cannot reach the Muxus backend'));
+      // A refusal, such as a file that already exists, can end like this too.
+      earlyAnswer(id, options.signal).then((answer) => {
+        if (!answer) reportBackendDown();
+        reject(answer ?? new ApiError(0, 'Cannot reach the Muxus backend'));
+      }, reject);
     };
     xhr.onabort = () => reject(new DOMException('Transfer cancelled', 'AbortError'));
     xhr.onload = () => {

@@ -7,6 +7,7 @@ import Fastify, { type FastifyBaseLogger, type FastifyInstance } from 'fastify';
 import pino from 'pino';
 import fastifyWebsocket from '@fastify/websocket';
 import fastifyStatic from '@fastify/static';
+import { REQUEST_ID_HEADER } from '@muxus/shared';
 import { DESKTOP_RDP_WS_PATH, TERMINAL_WS_PROTOCOL } from '@muxus/shared/ws-protocol';
 import type { ServerConfig } from './config.js';
 import { SshConnectionManager } from './ssh/connection-manager.js';
@@ -66,6 +67,7 @@ import {
 } from './session-logging/history-store.js';
 import { PasswordManagers } from './password-managers/password-managers.js';
 import { PasswordVault } from './security/password-vault.js';
+import { EarlyAnswers } from './util/early-answers.js';
 
 export interface AppContext {
   config: ServerConfig;
@@ -94,6 +96,8 @@ export interface AppContext {
   tmux: TmuxHosts;
   /** The srpls language servers for Nokia SR OS and SR Linux config files. */
   srLanguage: SrLanguageService;
+  /** Answers to uploads that were refused before their body had arrived. */
+  earlyAnswers: EarlyAnswers;
 }
 
 // Not named __dirname: the Electron esbuild bundle defines that identifier
@@ -229,6 +233,7 @@ export async function buildApp(config: ServerConfig): Promise<{ app: FastifyInst
           : path.join(path.dirname(config.databasePath), 'srpls'),
       log: app.log,
     }),
+    earlyAnswers: new EarlyAnswers(),
   };
   database.pruneTerminalSnapshots();
 
@@ -240,9 +245,13 @@ export async function buildApp(config: ServerConfig): Promise<{ app: FastifyInst
   // would only show when the keep-alive timeout closes it 72 s later.
   // `complete` alone is false for a body-less request answered while it is
   // parsed, and undefined under inject().
-  app.addHook('onSend', async (req, reply) => {
+  app.addHook('onSend', async (req, reply, payload) => {
     const hasBody = Number(req.headers['content-length']) > 0 || req.headers['transfer-encoding'] !== undefined;
-    if (hasBody && req.raw.complete === false) void reply.header('connection', 'close');
+    if (hasBody && req.raw.complete === false) {
+      void reply.header('connection', 'close');
+      // On Windows the browser loses the answer with the connection, and asks for it.
+      ctx.earlyAnswers.keep(req.headers[REQUEST_ID_HEADER], reply.statusCode, payload);
+    }
   });
 
   await app.register(fastifyWebsocket, {

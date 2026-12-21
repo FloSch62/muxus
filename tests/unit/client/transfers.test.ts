@@ -1,6 +1,7 @@
 import type {} from '../../../client/src/desktop.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../../client/src/api/http.js';
+import { useBackendStore } from '../../../client/src/state/backend.js';
 import {
   copyWithProgress,
   downloadBlobWithProgress,
@@ -17,7 +18,35 @@ declare global {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  useBackendStore.setState({ unreachable: false, authInvalid: false });
 });
+
+/** An upload whose connection fails while the file is sent. Returns the headers it was sent with. */
+function failUploadConnections(): Map<string, string> {
+  const headers = new Map<string, string>();
+  vi.stubGlobal(
+    'XMLHttpRequest',
+    class {
+      upload = {};
+      status = 0;
+      responseText = '';
+      onerror?: () => void;
+      onloadend?: () => void;
+      open() {}
+      setRequestHeader(name: string, value: string) {
+        headers.set(name, value);
+      }
+      abort() {}
+      send() {
+        queueMicrotask(() => {
+          this.onerror?.();
+          this.onloadend?.();
+        });
+      }
+    },
+  );
+  return headers;
+}
 
 describe('SFTP transfer progress', () => {
   it('does not send an upload that was cancelled before it started', async () => {
@@ -45,6 +74,87 @@ describe('SFTP transfer progress', () => {
       uploadRawWithProgress('/upload', new Blob(['payload']), { signal: controller.signal, onProgress: vi.fn() }),
     ).rejects.toMatchObject({ name: 'AbortError' });
     expect(send).not.toHaveBeenCalled();
+  });
+
+  it('asks what the server answered when the connection of an upload fails', async () => {
+    const headers = failUploadConnections();
+    const refusal = { message: 'a file already exists at the upload destination', code: 'SFTP_DESTINATION_EXISTS' };
+    const fetch = vi.fn(async (_path: string, _init?: RequestInit) => Response.json({ status: 409, body: refusal }));
+    vi.stubGlobal('fetch', fetch);
+
+    const failure = await uploadRawWithProgress('/upload', new Blob(['payload']), { onProgress: vi.fn() }).catch(
+      (error: unknown) => error,
+    );
+
+    expect(failure).toBeInstanceOf(ApiError);
+    expect(failure).toMatchObject({ status: 409, message: refusal.message, body: refusal });
+    const id = headers.get('x-muxus-request-id');
+    expect(id).toMatch(/^[\w-]{8,64}$/);
+    expect(fetch.mock.calls.map(([path]) => path)).toEqual([`/api/early-answers/${id}`]);
+    expect(useBackendStore.getState().unreachable).toBe(false);
+  });
+
+  it('gives each upload a name of its own', async () => {
+    const headers = failUploadConnections();
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ status: 409, body: { message: 'refused' } })));
+
+    await uploadRawWithProgress('/upload', new Blob(['payload']), { onProgress: vi.fn() }).catch(() => undefined);
+    const first = headers.get('x-muxus-request-id');
+    await uploadRawWithProgress('/upload', new Blob(['payload']), { onProgress: vi.fn() }).catch(() => undefined);
+
+    expect(headers.get('x-muxus-request-id')).not.toBe(first);
+  });
+
+  it('still names an upload where the page has no randomUUID, as over plain HTTP from another machine', async () => {
+    const headers = failUploadConnections();
+    vi.stubGlobal('crypto', {});
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ status: 409, body: { message: 'refused' } })));
+
+    await expect(
+      uploadRawWithProgress('/upload', new Blob(['payload']), { onProgress: vi.fn() }),
+    ).rejects.toMatchObject({ status: 409 });
+    // What the server accepts as a name.
+    expect(headers.get('x-muxus-request-id')).toMatch(/^[\w-]{8,64}$/);
+  });
+
+  it('reports the backend as unreachable when it kept no answer for the failed upload', async () => {
+    failUploadConnections();
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ message: 'no answer is kept for this request' }, { status: 404 })));
+
+    await expect(
+      uploadRawWithProgress('/upload', new Blob(['payload']), { onProgress: vi.fn() }),
+    ).rejects.toMatchObject({ status: 0, message: 'Cannot reach the Muxus backend' });
+    expect(useBackendStore.getState().unreachable).toBe(true);
+  });
+
+  it('reports the backend as unreachable when it cannot be asked either', async () => {
+    failUploadConnections();
+    vi.stubGlobal('fetch', vi.fn(async () => Promise.reject(new TypeError('Failed to fetch'))));
+
+    await expect(
+      uploadRawWithProgress('/upload', new Blob(['payload']), { onProgress: vi.fn() }),
+    ).rejects.toMatchObject({ status: 0, message: 'Cannot reach the Muxus backend' });
+    expect(useBackendStore.getState().unreachable).toBe(true);
+  });
+
+  it('stops asking for the answer when the upload is cancelled', async () => {
+    failUploadConnections();
+    const controller = new AbortController();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        (_path: string, init?: RequestInit) =>
+          new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+            queueMicrotask(() => controller.abort());
+          }),
+      ),
+    );
+
+    await expect(
+      uploadRawWithProgress('/upload', new Blob(['payload']), { signal: controller.signal, onProgress: vi.fn() }),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    expect(useBackendStore.getState().unreachable).toBe(false);
   });
 
   it('streams downloads and reports their final byte count', async () => {
