@@ -88,24 +88,25 @@ export const statusTextColor =
   (theme: Theme): string =>
     theme.palette.appThemeId === 'light' ? theme.palette[color].dark : theme.palette[color].main;
 
-/** The desktop window controls share the TopBar's background and ink. */
-export function titleBarColors(c: AppTheme, options: { dim?: number } = {}): { color: string; symbolColor: string } {
-  const dim = options.dim ?? 0;
-  return {
-    color: compositeModalBackdrop(c.sidebar, dim),
-    symbolColor: compositeModalBackdrop(c.text, dim),
-  };
+/**
+ * The desktop window controls share the TopBar's background and ink, under
+ * the same modal backdrops: one opacity (0..1) for each that is showing.
+ */
+export function titleBarColors(
+  c: AppTheme,
+  backdropOpacities: Iterable<number> = [],
+): { color: string; symbolColor: string } {
+  let light = 1;
+  for (const opacity of backdropOpacities) light *= 1 - modalBackdropAlpha * opacity;
+  return { color: dimmed(c.sidebar, light), symbolColor: dimmed(c.text, light) };
 }
 
-/** Composite the modal backdrop (black at modalBackdropAlpha × backdropOpacity)
- *  over an opaque hex color, so the native overlay can match the web backdrop
- *  at any point during its fade. */
-function compositeModalBackdrop(hex: string, backdropOpacity: number): string {
-  if (backdropOpacity <= 0) return hex;
-  const factor = 1 - modalBackdropAlpha * Math.min(1, backdropOpacity);
+/** An opaque hex color under black backdrops that let this share of light through. */
+function dimmed(hex: string, light: number): string {
+  if (light >= 1) return hex;
   const value = hex.replace('#', '');
   const channels = [0, 2, 4].map((offset) => parseInt(value.slice(offset, offset + 2), 16));
-  return `#${channels.map((channel) => Math.round(channel * factor).toString(16).padStart(2, '0')).join('')}`;
+  return `#${channels.map((channel) => Math.round(channel * light).toString(16).padStart(2, '0')).join('')}`;
 }
 
 function surfaceColors(c: AppTheme) {
@@ -138,7 +139,7 @@ function surfaceColors(c: AppTheme) {
   };
 }
 
-export function buildTheme(c: AppTheme, options: { modalBackdrop?: ElementType } = {}): Theme {
+export function buildTheme(c: AppTheme, options: { backdropTransition?: ElementType } = {}): Theme {
   const dark = c.mode === 'dark';
   const { active, disabled, divider, hover, selected, selectedHover, scrollThumb, scrollThumbHover, tooltipBg } =
     surfaceColors(c);
@@ -182,19 +183,9 @@ export function buildTheme(c: AppTheme, options: { modalBackdrop?: ElementType }
       button: { fontWeight: 550 },
     },
     components: {
-      ...(options.modalBackdrop
-        ? {
-            MuiDrawer: {
-              defaultProps: {
-                slots: { backdrop: options.modalBackdrop },
-              },
-            },
-            MuiModal: {
-              defaultProps: {
-                slots: { backdrop: options.modalBackdrop },
-              },
-            },
-          }
+      // Every dialog and drawer fades its backdrop through this one slot.
+      ...(options.backdropTransition
+        ? { MuiBackdrop: { defaultProps: { slots: { transition: options.backdropTransition } } } }
         : {}),
       MuiCssBaseline: {
         defaultProps: { enableColorScheme: true },
@@ -279,7 +270,6 @@ export function buildTheme(c: AppTheme, options: { modalBackdrop?: ElementType }
         },
       },
       MuiDialog: {
-        defaultProps: options.modalBackdrop ? { slots: { backdrop: options.modalBackdrop } } : undefined,
         styleOverrides: {
           paper: {
             borderRadius: 12,

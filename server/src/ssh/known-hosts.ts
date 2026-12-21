@@ -68,6 +68,17 @@ export function hostKeyType(key: Buffer): string {
   }
 }
 
+/**
+ * OpenSSH users commonly select the null device to accept host keys without
+ * persisting them. On Windows that is `NUL`, but `ssh` there reads `/dev/null`
+ * as it too, where Node would find a file of that name on the drive. A config
+ * file's `\\.\NUL` has lost a backslash to its quoting by the time it gets here.
+ */
+export function isNullDevice(file: string, platform: NodeJS.Platform = process.platform): boolean {
+  if (platform !== 'win32') return file === '/dev/null';
+  return /^(?:\/dev\/null|(?:\\{1,2}\.\\)?nul)$/i.test(file);
+}
+
 export class KnownHostsStore {
   /** New entries land in the first user file; the rest are read-only. */
   private readonly userFiles: string[];
@@ -113,10 +124,9 @@ export class KnownHostsStore {
   record(host: string, port: number, key: Buffer): void {
     const target = this.userFiles[0];
     if (!target) return; // UserKnownHostsFile none — nowhere to remember it
-    // OpenSSH users commonly select the null device to accept host keys
-    // without persisting them. Our atomic sibling-file rewrite cannot apply
-    // there, and the device already provides the intended discard semantics.
-    if (target === os.devNull) return;
+    // Our atomic sibling-file rewrite cannot apply to the null device, which
+    // already provides the intended discard semantics.
+    if (isNullDevice(target)) return;
     // Only a plain name or address: commas, spaces, wildcards or a line break
     // would add host patterns of their own.
     if (!SSH_HOSTNAME_PATTERN.test(host) && !IPV6_ADDRESS_PATTERN.test(host)) {
@@ -155,6 +165,7 @@ function hostNames(host: string, port: number): [string, ...string[]] {
 }
 
 function* readEntries(file: string): Generator<KnownHostLine> {
+  if (isNullDevice(file)) return;
   let text: string;
   try {
     text = fs.readFileSync(file, 'utf8');

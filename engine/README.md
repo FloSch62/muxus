@@ -36,6 +36,9 @@ of date. `index.cjs` loads the binary for the computer it runs on.
 `MUXUS_ENGINE_TARGETS` builds for other Rust targets instead, comma separated. The macOS
 release sets it to both CPUs, because the universal app carries one binary for each.
 
+On Windows the C runtime is linked in (`.cargo/config.toml`), because Windows does not come with
+it. The build fails when the engine would need `VCRUNTIME140.dll`.
+
 ## Errors
 
 Failures reach JavaScript as `[CODE] message`, or `[CODE#detail] message` when a number

@@ -8,10 +8,11 @@ import { putX11Settings, X11_STATUS_KEY } from './api/x11.js';
 import { applyInterfaceZoom } from './interface-zoom.js';
 import { themeForMode } from './appearance.js';
 import { buildTheme } from './theme.js';
-import { setTitleBarTheme } from './titlebar-overlay.js';
+import { dimsTitleBar, setTitleBarTheme } from './titlebar-overlay.js';
 import { usePrefsStore } from './state/prefs.js';
 import { useUiStore } from './state/ui.js';
 import { AppShell } from './layout/AppShell.js';
+import { BackdropFade } from './components/BackdropFade.js';
 import { ErrorBoundary } from './components/ErrorBoundary.js';
 import { BackendStatusBanner } from './components/BackendStatusBanner.js';
 import { UpdateNotification } from './components/UpdateNotification.js';
@@ -88,6 +89,8 @@ const SettingsWindow = lazyReady(
   (module) => module.SettingsWindow,
 );
 
+const themeOptions = dimsTitleBar ? { backdropTransition: BackdropFade } : {};
+
 export default function App({ launch }: { launch?: AppWindowLaunch }) {
   const interfaceZoom = usePrefsStore((s) => s.interfaceZoom);
   const debugMode = usePrefsStore((s) => s.debugMode);
@@ -126,7 +129,7 @@ export default function App({ launch }: { launch?: AppWindowLaunch }) {
   const appTheme = usePrefsStore((prefs) =>
     themeForMode(prefs, prefs.themeMode === 'os' ? osTheme : prefs.themeMode),
   );
-  const theme = useMemo(() => buildTheme(appTheme), [appTheme]);
+  const theme = useMemo(() => buildTheme(appTheme, themeOptions), [appTheme]);
   useLayoutEffect(() => {
     // Keep the desktop app's native window controls in sync with the theme.
     setTitleBarTheme(appTheme);

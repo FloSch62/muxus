@@ -56,6 +56,10 @@ win:
   extraResources:
     - from: vendor/vcxsrv
       to: vcxsrv
+    # The credential-store binding needs the Visual C++ runtime, which Windows
+    # does not come with. It is looked for beside the binding first.
+    - from: vendor/vcxsrv/vcruntime140.dll
+      to: app.asar.unpacked/node_modules/@napi-rs/keyring-win32-x64-msvc/vcruntime140.dll
 appx:
   # Reserved identity and publisher are required by scripts/build-config.ts.
   applicationId: Muxus
