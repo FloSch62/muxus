@@ -25,8 +25,8 @@ function isAbortError(error: unknown): boolean {
 
 /**
  * Say why a transfer stopped with `error`: cancelled after Cancel, the lost
- * connection, or the failure itself. Aborted for any other reason, as when its
- * file browser closes, it stops without a message.
+ * connection, or the failure itself. Aborted for any other reason, it stops
+ * without a message.
  */
 export function reportStoppedTransfer(
   error: unknown,

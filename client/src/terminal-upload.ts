@@ -5,7 +5,7 @@ import {
   type DropPayload,
   type UploadDeps,
 } from './sftp-upload.js';
-import { useSftpUploadsStore, type TerminalUpload } from './state/sftp-uploads.js';
+import { terminalSlot, useFileTransfersStore, type FileTransfer } from './state/file-transfers.js';
 import { errorDetails, showToast, type ToastSeverity } from './state/toast.js';
 
 export interface TerminalUploadRequest {
@@ -35,17 +35,18 @@ function isAbortError(error: unknown): boolean {
 export async function startTerminalUpload(request: TerminalUploadRequest): Promise<void> {
   const { connId, host, refresh } = request;
   const notify = request.notify ?? showToast;
+  const slot = terminalSlot(connId);
   // A finished upload only lingers on screen; the next one replaces it.
-  const running = useSftpUploadsStore.getState().uploads[connId];
+  const running = useFileTransfersStore.getState().transfers[slot];
   if (running && running.phase !== 'complete') {
     notify('warning', 'Wait for the current upload to finish.');
     return;
   }
   const id = nextUploadId++;
   const controller = new AbortController();
-  let progress: TerminalUpload = {
+  let progress: FileTransfer = {
     id,
-    connId,
+    slot,
     ...(host ? { host } : {}),
     direction: 'upload',
     name: 'files',
@@ -57,11 +58,11 @@ export async function startTerminalUpload(request: TerminalUploadRequest): Promi
       controller.abort();
     },
   };
-  const show = (patch: Partial<TerminalUpload>) => {
+  const show = (patch: Partial<FileTransfer>) => {
     progress = { ...progress, ...patch };
-    useSftpUploadsStore.getState().show(progress);
+    useFileTransfersStore.getState().show(progress);
   };
-  const hide = () => useSftpUploadsStore.getState().clear(connId, id);
+  const hide = () => useFileTransfersStore.getState().clear(slot, id);
 
   try {
     show({});

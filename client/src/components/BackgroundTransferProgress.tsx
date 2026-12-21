@@ -1,20 +1,21 @@
 import Paper from '@mui/material/Paper';
 import Stack from '@mui/material/Stack';
+import { useFileTransfersStore } from '../state/file-transfers.js';
 import { useLocalCopiesStore } from '../state/local-copies.js';
-import { useSftpUploadsStore } from '../state/sftp-uploads.js';
 import { TransferProgress } from './TransferProgress.js';
 
 /**
- * Progress of files dropped onto SSH terminals whose file browser is not on
- * screen, in the corner where uploads of locally opened files show. A file
- * browser showing the connection reports the upload itself.
+ * Progress of the transfers no file browser on screen shows: one whose tab is
+ * not in front or was closed, and files dropped onto a terminal. They are in
+ * the corner where uploads of locally opened files show. A file browser on the
+ * same files reports the transfer itself.
  */
-export function TerminalUploadProgress() {
-  const uploads = useSftpUploadsStore((state) => state.uploads);
-  const browsers = useSftpUploadsStore((state) => state.browsers);
+export function BackgroundTransferProgress() {
+  const transfers = useFileTransfersStore((state) => state.transfers);
+  const shown = useFileTransfersStore((state) => state.shown);
   // Sits above the card of a local copy being uploaded back.
   const besideLocalCopy = useLocalCopiesStore((state) => !!state.upload);
-  const unseen = Object.values(uploads).filter((upload) => !browsers[upload.connId]);
+  const unseen = Object.values(transfers).filter((transfer) => !shown[transfer.slot]);
   if (unseen.length === 0) return null;
   return (
     <Stack
@@ -29,17 +30,17 @@ export function TerminalUploadProgress() {
         maxWidth: 'calc(100vw - 32px)',
       })}
     >
-      {unseen.map((upload) => (
+      {unseen.map((transfer) => (
         <Paper
-          key={upload.connId}
+          key={transfer.slot}
           elevation={6}
-          aria-label="Upload progress"
+          aria-label="Transfer progress"
           sx={{ borderRadius: 1.5, bgcolor: 'background.paper' }}
         >
           <TransferProgress
-            transfer={upload}
-            host={upload.host}
-            onCancel={upload.cancel}
+            transfer={transfer}
+            host={transfer.host}
+            onCancel={transfer.cancel}
             sx={{ border: 0 }}
           />
         </Paper>

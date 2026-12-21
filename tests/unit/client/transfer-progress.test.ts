@@ -28,7 +28,7 @@ describe('a stopped transfer', () => {
     expect(toast()).toMatchObject({ severity: 'info', message: 'Upload cancelled' });
   });
 
-  it('says nothing when its file browser closed', () => {
+  it('says nothing when it was stopped for another reason', () => {
     reportStoppedTransfer(aborted, abortedSignal(), messages);
     expect(toast()).toBeNull();
   });
@@ -38,7 +38,7 @@ describe('a stopped transfer', () => {
     expect(toast()).toMatchObject({ severity: 'error', message: 'Upload stopped: connection lost' });
   });
 
-  it('shows a failure, also one that arrives as the browser closes', () => {
+  it('shows a failure, also one that arrives as it is stopped', () => {
     reportStoppedTransfer(new Error('permission denied'), new AbortController().signal, messages);
     expect(toast()).toMatchObject({ severity: 'error', message: 'permission denied' });
 

@@ -826,8 +826,8 @@ function RailBadge({ count, color }: { count: number; color: 'primary' | 'warnin
 
 /**
  * The active session's files. Behind another view the browser stays on the
- * session it last showed, so an upload in flight or the folder it was in
- * survives a look at the hosts.
+ * session it last showed, so the folder it was in survives a look at the
+ * hosts.
  */
 function SidebarFileBrowser({
   shown,

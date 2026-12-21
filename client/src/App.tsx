@@ -28,7 +28,7 @@ import { ScriptsDialog } from './components/ScriptsDialog.js';
 import { useDialogStore } from './state/dialogs.js';
 import { useToastStore } from './state/toast.js';
 import { useLocalCopiesStore } from './state/local-copies.js';
-import { useSftpUploadsStore } from './state/sftp-uploads.js';
+import { useFileTransfersStore } from './state/file-transfers.js';
 import type { WorkspaceInitialSelection } from './workspace-persistence.js';
 import {
   loadHostEditorDialog,
@@ -92,9 +92,9 @@ const LocalCopySync = lazy(() =>
     default: module.LocalCopySync,
   })),
 );
-const TerminalUploadProgress = lazy(() =>
-  import('./components/TerminalUploadProgress.js').then((module) => ({
-    default: module.TerminalUploadProgress,
+const BackgroundTransferProgress = lazy(() =>
+  import('./components/BackgroundTransferProgress.js').then((module) => ({
+    default: module.BackgroundTransferProgress,
   })),
 );
 const CommandButtonMenu = lazy(() =>
@@ -159,7 +159,7 @@ export default function App({ launch }: { launch?: AppWindowLaunch }) {
   const dialogOpen = useDialogStore((s) => s.queue.length > 0);
   const toastOpen = useToastStore((s) => !!s.toast);
   const localCopiesOpened = useLocalCopiesStore((s) => Object.keys(s.copies).length > 0);
-  const terminalUploading = useSftpUploadsStore((s) => Object.keys(s.uploads).length > 0);
+  const transferring = useFileTransfersStore((s) => Object.keys(s.transfers).length > 0);
   const standaloneLaunch = launch?.kind === 'session' || launch?.kind === 'tab-transfer';
   const [startupReady, setStartupReady] = useState(standaloneLaunch);
   const [newWorkspaceId] = useState(() =>
@@ -264,10 +264,10 @@ export default function App({ launch }: { launch?: AppWindowLaunch }) {
         {localCopiesOpened ? <LocalCopySync /> : null}
         {!launch || launch.kind === 'workspace' ? <SharedSessionsSync /> : null}
       </Suspense>
-      {/* Its own boundary: a dialog or toast loading must not hide upload progress. */}
-      {terminalUploading ? (
+      {/* Its own boundary: a dialog or toast loading must not hide transfer progress. */}
+      {transferring ? (
         <Suspense fallback={null}>
-          <TerminalUploadProgress />
+          <BackgroundTransferProgress />
         </Suspense>
       ) : null}
       <BackendStatusBanner />
