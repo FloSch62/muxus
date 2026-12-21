@@ -189,8 +189,9 @@ export class SessionRecorder {
     this.file?.input(data);
     if (!this.state.enabled) return;
     this.flushOutputNormalizerSnapshot();
-    const text = this.inputNormalizer.write(data);
-    this.append('input', data, text, this.inputNormalizer.takeLineTimestamps());
+    const now = Date.now();
+    const text = this.inputNormalizer.write(data, isoTime(now));
+    this.append('input', now, data, text, this.inputNormalizer.takeLineTimestamps());
   }
 
   output(data: Buffer | string): void {
@@ -199,8 +200,9 @@ export class SessionRecorder {
     this.file?.output(raw);
     if (!this.state.enabled) return;
     if (this.state.captureInput) this.flushInputNormalizerSnapshot();
-    const text = this.outputNormalizer.write(raw);
-    this.append('output', raw, text, this.outputNormalizer.takeLineTimestamps());
+    const now = Date.now();
+    const text = this.outputNormalizer.write(raw, isoTime(now));
+    this.append('output', now, raw, text, this.outputNormalizer.takeLineTimestamps());
   }
 
   /**
@@ -215,6 +217,11 @@ export class SessionRecorder {
       return false;
     }
     return true;
+  }
+
+  /** Called while history has little left to write, until the returned function is. */
+  onHistoryCaughtUp(listener: () => void): (() => void) | undefined {
+    return this.state.enabled ? this.history.onCaughtUp(listener) : undefined;
   }
 
   /** A status line for every active log. */
@@ -350,40 +357,39 @@ export class SessionRecorder {
 
   private append(
     direction: SessionLogDirection,
+    now: number,
     raw: Buffer,
-    normalized?: string,
-    lineTimestamps: SessionLineTimestamp[] = [],
+    text: string,
+    lineTimestamps: SessionLineTimestamp[],
   ): void {
-    const text = normalized ?? raw.toString('utf8');
     if (
       !this.state.enabled ||
       this.state.paused ||
       this.terminalEnded ||
       (raw.byteLength === 0 && text.length === 0)
     ) return;
-    const recordedAt = new Date().toISOString();
-    const elapsedMs = Math.max(0, Date.parse(recordedAt) - this.startedAtMs);
     const previous = this.pending.at(-1);
     if (
       previous?.direction === direction &&
       previous.rawBytes + raw.byteLength <= MAX_BUFFERED_EVENT_BYTES
     ) {
-      const offset = previous.text.reduce((length, part) => length + part.length, 0);
+      // The stamps were made for this batch alone, so they can be shifted in place.
       for (const stamp of lineTimestamps) {
-        previous.lineTimestamps.push({ ...stamp, offset: stamp.offset + offset });
+        stamp.offset += previous.text.length;
+        previous.lineTimestamps.push(stamp);
       }
       previous.raw.push(raw);
-      previous.text.push(text);
+      previous.text += text;
       previous.rawBytes += raw.byteLength;
     } else {
       this.pending.push({
         sequence: ++this.sequence,
-        recordedAt,
-        elapsedMs,
+        recordedAt: isoTime(now),
+        elapsedMs: Math.max(0, now - this.startedAtMs),
         direction,
         lineTimestamps,
         raw: [raw],
-        text: [text],
+        text,
         rawBytes: raw.byteLength,
       });
     }
@@ -440,7 +446,7 @@ export class SessionRecorder {
           event.raw.length === 1
             ? event.raw[0]!
             : Buffer.concat(event.raw, event.rawBytes),
-        text: event.text.join(''),
+        text: event.text,
         lineTimestamps: event.lineTimestamps,
       }));
     if (events.length > 0) this.persist(events);
@@ -502,13 +508,25 @@ const MAX_BUFFERED_EVENT_BYTES = 256 * 1024;
 /** Far beyond a busy worker's longest write; a terminal held this long is given back. */
 const HISTORY_STALL_MS = 5_000;
 
+let isoMs = Number.NaN;
+let iso = '';
+
+/** The time as text; many chunks of output arrive within one millisecond. */
+function isoTime(ms: number): string {
+  if (ms !== isoMs) {
+    iso = new Date(ms).toISOString();
+    isoMs = ms;
+  }
+  return iso;
+}
+
 interface PendingEvent {
   sequence: number;
   recordedAt: string;
   elapsedMs: number;
   direction: SessionLogDirection;
   raw: Buffer[];
-  text: string[];
+  text: string;
   rawBytes: number;
   lineTimestamps: SessionLineTimestamp[];
 }

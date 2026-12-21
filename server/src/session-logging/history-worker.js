@@ -33,7 +33,14 @@ const DIRECTION_TO_BYTE = { input: 1, output: 2, system: 3 };
 const BYTE_TO_DIRECTION = { 1: 'input', 2: 'output', 3: 'system' };
 const QUOTA_CHECK_BYTES = 1024 * 1024;
 const QUOTA_CHECK_INTERVAL_MS = 2_000;
+const SETTLED_SIZE_MS = 60_000;
 const writers = new Map();
+/**
+ * Size of the recordings nothing is writing to, and when it was measured. A long-used
+ * install has thousands, and stating every file for each megabyte recorded costs more
+ * than the recording. Measured again once a minute, for files changed from outside.
+ */
+let settled;
 let bytesSinceQuotaCheck = 0;
 let lastQuotaCheck = 0;
 let quotaSuspended = false;
@@ -160,7 +167,8 @@ function appendEvents({ sessionId, events, policy }) {
   let rawBytes = 0;
   let normalizedBytes = 0;
   for (const event of events) {
-    const raw = Buffer.from(event.raw);
+    // A view: the message this arrived in is the worker's own copy already.
+    const raw = Buffer.from(event.raw.buffer, event.raw.byteOffset, event.raw.byteLength);
     const frame = encodeFrame(event, raw);
     if (
       writer.eventCount > 0 &&
@@ -201,7 +209,7 @@ function appendEvents({ sessionId, events, policy }) {
         event.elapsedMs,
         event.direction,
         event.text,
-        event.lineTimestamps?.length ? JSON.stringify(event.lineTimestamps) : null,
+        event.lineTimestamps ? lineTimestampsJson(event.lineTimestamps) : null,
       );
     }
     db.prepare(`
@@ -236,6 +244,19 @@ function appendEvents({ sessionId, events, policy }) {
   return true;
 }
 
+/** `[{ offset, recordedAt }, …]` as stored, from the packed form the store sends. */
+function lineTimestampsJson({ offsets, times }) {
+  let json = '';
+  for (let run = 0; run < times.length; run += 1) {
+    const end = times[run + 1]?.from ?? offsets.length;
+    const rest = `,"recordedAt":${JSON.stringify(times[run].recordedAt)}}`;
+    for (let index = times[run].from; index < end; index += 1) {
+      json += `${json ? ',' : '['}{"offset":${offsets[index]}${rest}`;
+    }
+  }
+  return `${json}]`;
+}
+
 function setSessionState({ sessionId, patch }) {
   const row = db
     .prepare('SELECT paused, capture_input FROM session_logs WHERE id = ?')
@@ -255,7 +276,9 @@ function setSessionState({ sessionId, patch }) {
 }
 
 function finishSession({ sessionId, status, endedAt }) {
+  const recording = writers.has(sessionId);
   finalizeWriter(sessionId);
+  if (settled && recording) settled.bytes += sizeIfPresent(sessionDirectory(sessionId));
   db.prepare(`
     UPDATE session_logs
     SET status = ?, ended_at = ?, paused = 0, current_part_bytes = 0
@@ -436,7 +459,9 @@ function deleteSession(id, quotaDelete) {
   const directory = sessionDirectory(id);
   if (existsSync(directory)) {
     const trash = path.join(trashRoot, `${safeSessionName(id)}-${Date.now()}`);
+    const size = settled && directorySize(directory);
     renameSync(directory, trash);
+    if (settled) settled.bytes -= size;
     db.prepare('DELETE FROM session_logs WHERE id = ? AND status <> ?')
       .run(id, 'active');
     rmSync(trash, { recursive: true, force: true });
@@ -509,6 +534,7 @@ function enforceRetention(force) {
 }
 
 function storageStatus({ configuredLocation }) {
+  settled = undefined;
   enforceRetention(false);
   const disk = diskStatus();
   return {
@@ -526,16 +552,34 @@ function storageStatus({ configuredLocation }) {
 function diskStatus() {
   const stats = statfsSync(root);
   return {
-    usageBytes: directorySize(root),
+    usageBytes: historySize(),
     freeBytes: Number(stats.bavail) * Number(stats.bsize),
     totalBytes: Number(stats.blocks) * Number(stats.bsize),
   };
 }
 
-function directorySize(directory) {
+function historySize() {
+  const active = [...writers.keys()].map(sessionDirectory);
+  const now = Date.now();
+  if (!settled || now < settled.at || now - settled.at > SETTLED_SIZE_MS) {
+    settled = { at: now, bytes: sizeIfPresent(sessionsRoot, new Set(active)) };
+  }
+  return active.reduce(
+    (total, directory) => total + sizeIfPresent(directory),
+    settled.bytes + directorySize(root, new Set([sessionsRoot])),
+  );
+}
+
+/** Someone may have cleaned up by hand, which must not end a recording. */
+function sizeIfPresent(directory, except) {
+  return existsSync(directory) ? directorySize(directory, except) : 0;
+}
+
+function directorySize(directory, except) {
   let total = 0;
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
     const file = path.join(directory, entry.name);
+    if (except?.has(file)) continue;
     if (entry.isDirectory()) total += directorySize(file);
     else if (entry.isFile()) {
       const stats = statSync(file);

@@ -35,34 +35,34 @@ export class RexStreamFilter {
       this.held = undefined;
     }
     const output: Buffer[] = [];
+    /** Start of the program's bytes that are not in `output` yet. */
+    let from = 0;
     let offset = 0;
     while (offset < data.length) {
       if (this.body) {
-        offset = this.readBody(data, offset, output);
+        offset = from = this.readBody(data, offset, output);
         continue;
       }
       const start = data.indexOf(ESC, offset);
-      if (start < 0) {
-        output.push(data.subarray(offset));
-        break;
-      }
-      if (start > offset) output.push(data.subarray(offset, start));
+      if (start < 0) break;
       const available = data.length - start;
       const compared = Math.min(available, this.prefix.length);
       if (data.compare(this.prefix, 0, compared, start, start + compared) !== 0) {
         // Some other escape sequence: the ESC is the program's.
-        output.push(data.subarray(start, start + 1));
         offset = start + 1;
         continue;
       }
+      if (start > from) output.push(data.subarray(from, start));
       if (available < this.prefix.length) {
         this.held = Buffer.from(data.subarray(start));
+        from = data.length;
         break;
       }
       this.body = [];
       this.bodyBytes = 0;
-      offset = start + this.prefix.length;
+      offset = from = start + this.prefix.length;
     }
+    if (from < data.length) output.push(data.subarray(from));
     return output.length === 1 ? output[0]! : Buffer.concat(output);
   }
 

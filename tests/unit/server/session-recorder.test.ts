@@ -301,6 +301,31 @@ describe('TerminalTextNormalizer', () => {
     }
   });
 
+  it('edits inside, behind and at the end of a row as a screen would', () => {
+    for (const [output, transcript] of [
+      ['\r\nabc\b \b\b \bd\r\n', '\nad\n'],
+      ['abc\x1b[1K\r\nabc\x1b[2D\x1b[1Kz\r\n', '\n zc\n'],
+      ['abc\x1b[3C\x1b[2@x\r\n', 'abc   x\n'],
+      ['abcdef\r\x1b[2C\x1b[K12\r\n', 'ab12\n'],
+      ['abcdef\rghijkl\rmnopqrst\r\n', 'mnopqrst\n'],
+      ['a🎉b\r\tc\r\n', '        c\n'],
+      ['a🎉b\rxy\x1b[Kz🎉\r\n', 'xyz🎉\n'],
+      ['ab\x1b[5C日本\x1b[4DX\r\n', 'ab   X 日本\n'],
+      ['abc\x1b[9X\x1b[9P\x1b[2D\x1b[9X!\r\n', 'a!\n'],
+      ['tail   \x1b[Kx \t \r\n', 'tail   x\n'],
+      ['one\r\ntwo\r\nthree\x1b[2;2H\x1b[1Jz\x1b[4;1Hend', '\n zo\nthree\nend'],
+      ['\x1b7one\r\ntwo\x1b8ONE!\x1b[2B\r\n', 'ONE!\ntwo\n'],
+      ['old screen\x1b[2Jnew\x1bcnewer\r\n', 'old screennewer\n'],
+    ] as const) {
+      expect(normalized([Buffer.from(output)]).transcript).toBe(transcript);
+      expectSameHoweverSplit(output);
+    }
+    const line = 'x'.repeat(5000);
+    expect(normalized([Buffer.from(`${line}\rab\x1b[4998C\x1b[Kc\x1b[2D\x1b[K!\r\n`)]).transcript)
+      .toBe(`ab${'x'.repeat(4093)}!\n`);
+    expect(normalized([Buffer.from(`${line}\r${line}yz\b \b\r\n`)]).transcript).toBe(`${line}y\n`);
+  });
+
   it('dates a line by the last text written to it', () => {
     const normalizer = new TerminalTextNormalizer();
     normalizer.write(Buffer.from('ab'), '2026-09-24T10:00:01.000Z');

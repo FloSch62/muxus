@@ -18,6 +18,7 @@ import type {
   SshTunnel,
   X11Request,
 } from '@muxus/ssh-engine';
+import { afterGathering, OutputBurst } from '../transports/output-burst.js';
 
 /**
  * The SSH engine as the rest of the server uses it. The engine itself is a
@@ -170,6 +171,9 @@ export function connectLocalSocket(path: string, timeoutMs: number): Promise<Loc
 // Channels
 // ---------------------------------------------------------------------------
 
+/** A read this large was worth its cost already, and more may be waiting in the engine. */
+const LARGE_READ_BYTES = 64 * 1024;
+
 /**
  * A session or tunnel channel as a stream. Output is `data`, standard error
  * is on {@link stderr}, and `exit` carries the exit status (or `null` and the
@@ -181,7 +185,10 @@ export class SshChannel extends Duplex {
   private waiting = false;
   private remoteClosed = false;
 
-  constructor(private readonly channel: NativeChannel) {
+  constructor(
+    private readonly channel: NativeChannel,
+    private readonly terminal = false,
+  ) {
     super({ allowHalfOpen: true });
     this.pump();
   }
@@ -243,12 +250,20 @@ export class SshChannel extends Duplex {
     this.reading = true;
     void (async () => {
       try {
+        // What a terminal's flood sends during a short wait comes back as one read. A protocol on
+        // another kind of channel is never held up. Windows would make 15 ms of the millisecond.
+        const burst =
+          this.terminal && process.platform !== 'win32' ? new OutputBurst() : undefined;
         for (;;) {
           const event = await this.channel.read();
           if (event.kind === 'data') {
             if (!this.push(event.data)) {
               this.waiting = true;
               return;
+            }
+            if (burst?.add() && (event.data?.length ?? 0) < LARGE_READ_BYTES) {
+              await new Promise<void>((resolve) => afterGathering(resolve));
+              burst.waited();
             }
           } else if (event.kind === 'stderr') {
             if (!this.stderr.push(event.data)) {
@@ -715,7 +730,7 @@ export class SshTransport {
         ...(env ? { env: Object.entries(env).map(([name, value]) => ({ name, value })) } : {}),
       }),
     );
-    return new SshChannel(channel);
+    return new SshChannel(channel, request.pty !== undefined);
   }
 
   /** A channel to `host:port`, resolved and dialed on the server's side. */
@@ -779,21 +794,6 @@ export class SshTransport {
 /** Accept a connection the server opened towards us as a native channel. */
 export async function acceptIncoming(incoming: IncomingChannel): Promise<NativeChannel> {
   return coded(incoming.accept());
-}
-
-/** Read from a native channel until `enough` says so; `undefined` when it closes first. */
-export async function readUntil(
-  channel: NativeChannel,
-  enough: (received: Buffer) => boolean,
-): Promise<Buffer | undefined> {
-  let received: Buffer = Buffer.alloc(0);
-  for (;;) {
-    const event = await coded(channel.read());
-    if (event.kind === 'close' || event.kind === 'eof') return undefined;
-    if (event.kind !== 'data' || !event.data) continue;
-    received = received.length ? Buffer.concat([received, event.data]) : event.data;
-    if (enough(received)) return received;
-  }
 }
 
 /** Join a native channel to a local stream until either ends; `head` goes to the local side first. */

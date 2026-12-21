@@ -45,7 +45,13 @@ describe('hybrid session history store', () => {
     expect((await store.sessionLog(id))?.events[0]?.text).toBe('old\n');
     expect((await store.sessionLog(id))?.events[0]?.lineTimestamps).toBeUndefined();
     const next = store.beginSession({ profileKey: 'local', title: 'New', kind: 'local', host: 'local', startedAt: time, captureInput: false }, policy);
-    const lineTimestamps = [{ offset: 0, recordedAt: time }];
+    const later = '2026-09-22T10:00:02.000Z';
+    const lineTimestamps = [
+      { offset: 0, recordedAt: time },
+      { offset: 1, recordedAt: time },
+      { offset: 2, recordedAt: later },
+      { offset: 3, recordedAt: time },
+    ];
     store.append(next, [{ sequence: 1, recordedAt: time, elapsedMs: 0, direction: 'output', raw: Buffer.from('new\n'), text: 'new\n', lineTimestamps }], policy);
     store.finishSession(next, 'completed', time);
     await store.close();
@@ -286,6 +292,29 @@ describe('hybrid session history store', () => {
     store = await SessionHistoryStore.open({ root, settings: { ...settings, maxAgeDays: 1 } });
     expect((await store.sessionHistory({ limit: 10 })).sessions).toEqual([]);
     expect(readdirSync(path.join(root, 'sessions'))).toEqual([]);
+  });
+
+  it('evicts only as many of the oldest recordings as the quota asks for', async () => {
+    root = mkdtempSync(path.join(os.tmpdir(), 'muxus-history-test-'));
+    store = await SessionHistoryStore.open({ root, settings });
+    const policy = { maxPartBytes: 4 * 1024 * 1024, maxParts: 2 };
+    const ids: string[] = [];
+    for (let index = 0; index < 8; index += 1) {
+      const time = `2026-01-0${index + 1}T10:00:00.000Z`;
+      const id = store.beginSession({ profileKey: 'local', title: 'Local', kind: 'local', host: 'local', startedAt: time, captureInput: false }, policy);
+      store.append(id, [{ sequence: 1, recordedAt: time, elapsedMs: 0, direction: 'output', raw: randomBytes(1_000_000), text: '' }], policy);
+      store.finishSession(id, 'completed', time);
+      ids.push(id);
+    }
+    const before = await store.storageStatus();
+    expect(before.usageBytes).toBeGreaterThan(8_000_000);
+
+    const maxTotalBytes = before.usageBytes - 500_000;
+    await store.updateSettings({ ...settings, maxTotalBytes });
+    const kept = readdirSync(path.join(root, 'sessions'));
+    // 85% of the limit: two recordings go, and the third stays.
+    expect(kept.sort()).toEqual(ids.slice(2).sort());
+    expect((await store.storageStatus()).usageBytes).toBeLessThan(maxTotalBytes * 0.85);
   });
 
   it('never evicts an active session and reports quota suspension', async () => {

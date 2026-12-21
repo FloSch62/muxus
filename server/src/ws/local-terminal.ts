@@ -52,9 +52,10 @@ export async function attachLocalTerminal(
   control.onMessage = (msg) => {
     if (msg.op === 'resize') pty.resize(msg.cols, msg.rows);
   };
-  // The PTY hands over about half a kilobyte at a time: output read within a
-  // millisecond goes out as one frame, and a window or a session history that
-  // falls behind pauses the shell, as it pauses every other transport.
+  // The PTY hands over about half a kilobyte at a time: what one turn of the event
+  // loop reads goes on together, and the socket gathers a flood into larger frames.
+  // A window or a session history that falls behind pauses the shell, as it pauses
+  // every other transport.
   let pending: Buffer[] = [];
   let pendingBytes = 0;
   // node-pty discards buffered data 200 ms after the shell exits. Drain
@@ -68,9 +69,9 @@ export async function attachLocalTerminal(
     output.send(chunk);
   };
   pty.onData((data) => {
-    recorder.output(data);
     const chunk = Buffer.from(data, 'utf8');
-    if (pendingBytes === 0) setTimeout(flushOutput, 1);
+    recorder.output(chunk);
+    if (pendingBytes === 0) setImmediate(flushOutput);
     pending.push(chunk);
     pendingBytes += chunk.length;
     if (startupInput) {

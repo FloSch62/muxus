@@ -87,6 +87,7 @@ class TestSocket extends EventEmitter {
 /** Session history whose writer keeps what it is given until `drain`, in an 8 MiB queue like the worker's. */
 function slowHistory() {
   let queued = 0;
+  const waiting = new Set<() => void>();
   const store = {
     beginSession: () => 'session-1',
     onSessionFailure: () => () => undefined,
@@ -102,12 +103,25 @@ function slowHistory() {
     get behind() {
       return queued > 4 * MiB;
     },
+    onCaughtUp(listener: () => void) {
+      waiting.add(listener);
+      return () => waiting.delete(listener);
+    },
     stalled: false,
     stalledFor(): boolean {
       return this.stalled;
     },
   };
-  return { store, drain: () => (queued = 0) };
+  return {
+    store,
+    waiting,
+    drain: () => (queued = 0),
+    /** Empties the queue and says so, as the worker's answer does. */
+    catchUp: () => {
+      queued = 0;
+      for (const listener of waiting) listener();
+    },
+  };
 }
 
 function recordEverything(database: MuxusDatabase): void {
@@ -266,6 +280,33 @@ describe('session history under a flood', () => {
       expect(shell.pty.resume).toHaveBeenCalled();
     } finally {
       socket.close(1000, TERMINAL_SESSION_CLOSE_REASON);
+      database.close();
+    }
+  });
+
+  it('resumes the shell as soon as history has caught up, unless the window is behind too', async () => {
+    const database = new MuxusDatabase(':memory:');
+    recordEverything(database);
+    const history = slowHistory();
+    const socket = await localShell(database, history.store);
+    try {
+      await flood((chunk) => shell.state.output!(chunk), () => shell.pty.pause.mock.calls.length > 0);
+      socket.bufferedAmount = 5 * MiB;
+      history.catchUp();
+      expect(shell.pty.resume).not.toHaveBeenCalled();
+
+      socket.bufferedAmount = 0;
+      history.catchUp();
+      expect(shell.pty.resume).toHaveBeenCalledTimes(1);
+      expect(history.waiting.size).toBe(0);
+      await vi.advanceTimersByTimeAsync(200);
+      expect(shell.pty.resume).toHaveBeenCalledTimes(1);
+
+      await flood((chunk) => shell.state.output!(chunk), () => shell.pty.pause.mock.calls.length > 1);
+      expect(history.waiting.size).toBe(1);
+    } finally {
+      socket.close(1000, TERMINAL_SESSION_CLOSE_REASON);
+      expect(history.waiting.size).toBe(0);
       database.close();
     }
   });

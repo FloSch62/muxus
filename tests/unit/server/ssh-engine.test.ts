@@ -106,6 +106,30 @@ describe('the SSH engine', () => {
     });
   });
 
+  it.each([undefined, { term: 'xterm', cols: 80, rows: 24 }])('keeps every byte of a flood in order, up to the exit (pty %j)', async (pty) => {
+    const pieces = Array.from({ length: 3000 }, (_, index) => `${index} ${'x'.repeat(index % 90)}\n`);
+    const port = await startServer((session) => {
+      session.on('pty', (accept) => accept());
+      session.on('exec', (accept) => {
+        const channel = accept();
+        for (const piece of pieces) channel.write(piece);
+        channel.exit(3);
+        channel.end();
+      });
+    });
+    const channel = await (await connect(port)).exec('flood', { pty });
+    const done = finished(channel);
+    // A reader that falls behind for a moment.
+    channel.pause();
+    setTimeout(() => channel.resume(), 5);
+    channel.end();
+    expect(await done).toEqual({
+      events: ['exit 3', 'end', 'close'],
+      stdout: pieces.join(''),
+      stderr: '',
+    });
+  });
+
   it('names what the server refused', async () => {
     const port = await startServer((session) => {
       session.on('pty', (_accept, reject) => reject());

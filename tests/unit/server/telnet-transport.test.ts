@@ -104,6 +104,18 @@ describe('TelnetCodec', () => {
     expect(Buffer.concat(test.received)).toEqual(Buffer.from([65, 13, 66, 13, 10, 67]));
   });
 
+  it('carries a CR held back from one chunk into the next', () => {
+    const received: Buffer[] = [];
+    const codec = new TelnetCodec(80, 24, () => undefined, (data) => received.push(data));
+    codec.feed(Buffer.from('a\r'));
+    codec.feed(Buffer.from([10, 255, 255]));
+    codec.feed(Buffer.from('b\r'));
+    codec.feed(Buffer.from([255, 251, 0, 0, 13]));
+    codec.feed(Buffer.from('c\r'));
+    codec.flush();
+    expect(Buffer.concat(received)).toEqual(Buffer.from('a\r\n\xffb\r\0\rc\r', 'latin1'));
+  });
+
   it('keeps only the start of a sub-negotiation the server never ends', () => {
     const test = codec();
     test.codec.feed(Buffer.from([IAC, DO, TTYPE, IAC, SB, TTYPE, 1]));
