@@ -22,8 +22,9 @@ The badge counts active forwards.
 
 ## Persistent tunnels
 
-Give the tunnel a name, choose an SSH host and add a rule. Click
-:material-play: to start it. Muxus reuses a live connection when possible.
+Choose an SSH host and enter the forwarding rule. The tunnel name is optional.
+Click **Save** to keep it for later or **Save & start** to use it immediately.
+Muxus reuses a live connection when possible.
 Otherwise it asks you to sign in without opening a terminal.
 
 | Type | Flag | What it does |
@@ -95,9 +96,15 @@ it in your browser. You can [change the click shortcut](settings.md#input-clipbo
 
 ## Adding a forward
 
-Use **+ Tunnel** in the panel header, or **+** on a live connection. Both require a bind
-port, a target host and a target port, and the
-[host editor's](adding-hosts.md#port-forwarding) diagram shows the resulting direction.
+The tunnel editor, live connection dialog and [host editor](adding-hosts.md#port-forwarding)
+show the same diagram. Follow the arrows from the app to its destination.
+
+- **Local** listens on this computer. Enter the local port and the destination host
+  and port as seen from the SSH server.
+- **Remote** listens on the SSH server. Enter the server port and the destination
+  host and port as seen from this computer.
+- **SOCKS proxy** needs only a local port. Configure your app to use that SOCKS5
+  proxy. The app chooses the destination for each connection.
 
 !!! tip "Choosing between the two"
 

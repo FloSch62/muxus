@@ -1,12 +1,8 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Chip from '@mui/material/Chip';
 import CircularProgress from '@mui/material/CircularProgress';
-import Dialog from '@mui/material/Dialog';
-import DialogActions from '@mui/material/DialogActions';
-import DialogContent from '@mui/material/DialogContent';
-import DialogTitle from '@mui/material/DialogTitle';
 import Divider from '@mui/material/Divider';
 import IconButton from '@mui/material/IconButton';
 import ListItemIcon from '@mui/material/ListItemIcon';
@@ -53,7 +49,9 @@ import {
   type AuthPromptResult,
 } from './AuthPromptDialog.js';
 import { HostKeyDialog, type HostKeyRequest } from './HostKeyDialog.js';
-import { FORWARD_FLAG, ForwardRuleForm, describeForward } from './ForwardRuleForm.js';
+import { FORWARD_FLAG, describeForward } from '../forward-rule.js';
+import { ForwardDialog } from './ForwardDialog.js';
+import { ForwardRuleForm, useForwardRule } from './ForwardRuleForm.js';
 import { TunnelEditorDialog, type TunnelEditorState } from './TunnelEditorDialog.js';
 import { PanelHeader } from './sidebar/PanelHeader.js';
 
@@ -480,27 +478,14 @@ export function ForwardingPanel({ connId }: { connId?: string } = {}) {
 
       <TunnelEditorDialog state={editor} onClose={() => setEditor(null)} onSaved={onTunnelSaved} />
 
-      <Dialog open={!!adhocConn} onClose={() => setAdhocConn(null)} maxWidth="sm" fullWidth>
-        <DialogTitle>
-          Forward on {adhocConn?.target}
-        <Typography variant="caption" color="textSecondary" sx={{ display: 'block' }}>
-            Belongs to this terminal session; save it as a tunnel to keep it after the terminal closes.
-          </Typography>
-        </DialogTitle>
-        <DialogContent>
-          <Box sx={{ mt: 0.5 }}>
-            <ForwardRuleForm
-              serverLabel={adhocConn?.target ?? 'SSH server'}
-              busy={adhocStart.isPending}
-              submitLabel="Start"
-              onAdd={(rule) => adhocConn && adhocStart.mutate({ connId: adhocConn.id, rule })}
-            />
-          </Box>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setAdhocConn(null)}>Cancel</Button>
-        </DialogActions>
-      </Dialog>
+      {adhocConn && (
+        <SessionForwardDialog
+          target={adhocConn.target}
+          busy={adhocStart.isPending}
+          onClose={() => setAdhocConn(null)}
+          onStart={(rule) => adhocStart.mutate({ connId: adhocConn.id, rule })}
+        />
+      )}
 
       <AuthPromptDialog
         request={dialAuth?.request ?? null}
@@ -517,6 +502,55 @@ export function ForwardingPanel({ connId }: { connId?: string } = {}) {
         }}
       />
     </Box>
+  );
+}
+
+function SessionForwardDialog({
+  target,
+  busy,
+  onClose,
+  onStart,
+}: {
+  target: string;
+  busy: boolean;
+  onClose: () => void;
+  onStart: (rule: ConfigForward) => void;
+}) {
+  const { content, fields, rule, reportErrors } = useForwardRule();
+  const formId = useId();
+  return (
+    <ForwardDialog
+      title={`Forward on ${target}`}
+      description="Stops when this session ends. Save it as a tunnel to keep it."
+      contentRef={content}
+      onClose={onClose}
+      actions={
+        <Button
+          type="submit"
+          form={formId}
+          variant="contained"
+          disableElevation
+          startIcon={<PlayArrowIcon />}
+          disabled={busy}
+          sx={{ px: 2, py: 0.875 }}
+        >
+          Start
+        </Button>
+      }
+    >
+      <Box
+        component="form"
+        id={formId}
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (busy) return;
+          if (!rule) return reportErrors();
+          onStart(rule);
+        }}
+      >
+        <ForwardRuleForm {...fields} server={target} />
+      </Box>
+    </ForwardDialog>
   );
 }
 

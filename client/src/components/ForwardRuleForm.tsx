@@ -1,104 +1,285 @@
-import { useState } from 'react';
-import Button from '@mui/material/Button';
+import { useRef, useState } from 'react';
+import Box from '@mui/material/Box';
+import InputAdornment from '@mui/material/InputAdornment';
 import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
-import AddIcon from '@mui/icons-material/Add';
+import Typography from '@mui/material/Typography';
+import { alpha } from '@mui/material/styles';
 import type { ConfigForward, ForwardType } from '@muxus/shared';
-import { ForwardDiagram } from './ForwardDiagram.js';
+import { statusTextColor } from '../theme.js';
+import { FORWARD_FLAG, forwardRule, portOk, type ForwardDraft } from '../forward-rule.js';
+import { ForwardHop, SshLink, wideRoute } from './ForwardDiagram.js';
 
-/**
- * Tunnel-type toggle + live diagram + the three fields, shared between the
- * host editor (rules written to ssh config) and the runtime forwards dialog
- * (rules started on the live connection).
- */
-export function ForwardRuleForm({
-  serverLabel,
-  onAdd,
-  busy = false,
-  submitLabel = 'Add',
-}: {
-  serverLabel: string;
-  onAdd: (rule: ConfigForward) => void;
-  busy?: boolean;
-  submitLabel?: string;
-}) {
-  const [type, setType] = useState<ForwardType>('local');
-  const [bindPort, setBindPort] = useState('');
-  const [targetHost, setTargetHost] = useState('localhost');
-  const [targetPort, setTargetPort] = useState('');
+const mono = '"JetBrains Mono", monospace';
+const types = [
+  { type: 'local', label: 'Local' },
+  { type: 'remote', label: 'Remote' },
+  { type: 'dynamic', label: 'SOCKS proxy' },
+] as const;
 
-  const portOk = (v: string) => Number.isInteger(Number(v)) && Number(v) > 0 && Number(v) < 65536;
-  const valid = portOk(bindPort) && (type === 'dynamic' || (!!targetHost.trim() && portOk(targetPort)));
+/** The three editors use the same draft, validation and serialization. */
+export function useForwardRule(initial?: ConfigForward) {
+  const content = useRef<HTMLDivElement>(null);
+  const [showErrors, setShowErrors] = useState(false);
+  const [draft, setDraft] = useState<ForwardDraft>(() => ({
+    type: initial?.type ?? 'local',
+    bindPort: initial?.bindPort.toString() ?? '',
+    targetHost: initial?.targetHost ?? 'localhost',
+    targetPort: initial?.targetPort?.toString() ?? '',
+  }));
 
-  const submit = () => {
-    if (!valid || busy) return;
-    onAdd(
-      type === 'dynamic'
-        ? { type, bindPort: Number(bindPort) }
-        : { type, bindPort: Number(bindPort), targetHost: targetHost.trim(), targetPort: Number(targetPort) },
-    );
-    setBindPort('');
-    setTargetPort('');
+  const reportErrors = () => {
+    setShowErrors(true);
+    requestAnimationFrame(() => content.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
   };
 
+  const clearPorts = () => {
+    setDraft((current) => ({ ...current, bindPort: '', targetPort: '' }));
+    setShowErrors(false);
+  };
+
+  return { content, fields: { draft, setDraft, showErrors }, rule: forwardRule(draft), reportErrors, clearPorts };
+}
+
+function portError(value: string, showRequired: boolean) {
+  if (!value) return showRequired ? 'Required' : undefined;
+  return portOk(value) ? undefined : '1–65535';
+}
+
+export function PortField({
+  label,
+  value,
+  onChange,
+  placeholder,
+  showRequired = false,
+  listener = false,
+  accessibleLabel,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  placeholder: string;
+  showRequired?: boolean;
+  accessibleLabel?: string;
+  listener?: boolean;
+}) {
+  const error = portError(value, showRequired);
   return (
-    <Stack spacing={2}>
-      <ToggleButtonGroup
-        exclusive
-        fullWidth
-        size="small"
-        value={type}
-        onChange={(_e, v: ForwardType | null) => {
-          if (v) setType(v);
-        }}
-      >
-        <ToggleButton value="local">Local (-L)</ToggleButton>
-        <ToggleButton value="remote">Remote (-R)</ToggleButton>
-        <ToggleButton value="dynamic">SOCKS proxy (-D)</ToggleButton>
-      </ToggleButtonGroup>
-
-      <ForwardDiagram type={type} bindPort={bindPort} targetHost={targetHost} targetPort={targetPort} serverLabel={serverLabel} />
-
-      <Stack direction="row" spacing={1.5}>
-        <TextField
-          label={type === 'remote' ? 'Port on server' : 'Local port'}
-          value={bindPort}
-          onChange={(e) => setBindPort(e.target.value.replace(/[^\d]/g, ''))}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') submit();
-          }}
-          sx={{ width: 140 }}
-          autoComplete="off"
-        />
-        {type !== 'dynamic' && (
-          <>
-            <TextField label="Target host" value={targetHost} onChange={(e) => setTargetHost(e.target.value)} fullWidth />
-            <TextField
-              label="Target port"
-              value={targetPort}
-              onChange={(e) => setTargetPort(e.target.value.replace(/[^\d]/g, ''))}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') submit();
-              }}
-              sx={{ width: 140 }}
-              autoComplete="off"
-            />
-          </>
-        )}
-        <Button variant="outlined" startIcon={<AddIcon />} disabled={!valid || busy} onClick={submit} sx={{ flexShrink: 0, alignSelf: 'center' }}>
-          {submitLabel}
-        </Button>
-      </Stack>
-    </Stack>
+    <TextField
+      label={label}
+      placeholder={placeholder}
+      value={value}
+      onChange={(event) => onChange(event.target.value.replace(/\D/g, ''))}
+      autoComplete="off"
+      error={!!error}
+      helperText={error}
+      slotProps={{
+        inputLabel: { shrink: true },
+        htmlInput: { inputMode: 'numeric', 'aria-label': accessibleLabel },
+        input: {
+          startAdornment: listener ? (
+            <InputAdornment
+              position="start"
+              disableTypography
+              sx={{ fontFamily: mono, fontSize: 13, color: 'text.secondary' }}
+            >
+              127.0.0.1:
+            </InputAdornment>
+          ) : undefined,
+        },
+      }}
+      sx={{ minWidth: 0, '& input': { fontFamily: mono } }}
+    />
   );
 }
 
-export function describeForward(f: Pick<ConfigForward, 'type' | 'bindPort' | 'targetHost' | 'targetPort'>): string {
-  if (f.type === 'dynamic') return `SOCKS5 on 127.0.0.1:${f.bindPort}`;
-  if (f.type === 'local') return `127.0.0.1:${f.bindPort} → ${f.targetHost}:${f.targetPort}`;
-  return `remote :${f.bindPort} → ${f.targetHost}:${f.targetPort}`;
-}
+/** Each field sits under the machine that uses it. Only the hop between them is SSH. */
+export function ForwardRuleForm({
+  server,
+  draft,
+  setDraft,
+  showErrors,
+}: {
+  server: string;
+  draft: ForwardDraft;
+  setDraft: (draft: ForwardDraft) => void;
+  showErrors: boolean;
+}) {
+  const { type, bindPort, targetHost, targetPort } = draft;
+  const remote = type === 'remote';
+  const socks = type === 'dynamic';
+  const missingTarget = showErrors && !targetHost.trim();
+  const sshHost = server || 'SSH server';
+  const address = portOk(bindPort) ? `127.0.0.1:${bindPort}` : null;
+  const destination = targetHost.trim();
+  const loopback = ['localhost', '127.0.0.1', '::1', '[::1]'].includes(destination.toLowerCase());
+  const host = server || 'the SSH server';
+  const describeTarget = (via: string) =>
+    loopback
+      ? `${portOk(targetPort) ? `port ${targetPort}` : 'a service'} on ${via}`
+      : `${destination || 'the destination'}${portOk(targetPort) ? ` on port ${targetPort}` : ''} via ${via}`;
+  const summaries: Record<ForwardType, string> = {
+    local: `Apps on this computer use ${address || 'the local port'} to reach ${describeTarget(host)}.`,
+    remote: `Apps on ${host} use ${address || 'the server port'} to reach ${describeTarget('this computer')}.`,
+    dynamic: `Set your app’s SOCKS5 proxy to ${address || 'the local port'} to reach any host through ${host}.`,
+  };
 
-export const FORWARD_FLAG: Record<ForwardType, string> = { local: '-L', remote: '-R', dynamic: '-D' };
+  return (
+    <Stack spacing={1.5} sx={{ containerType: 'inline-size' }}>
+      <ToggleButtonGroup
+        aria-label="Forwarding type"
+        exclusive
+        fullWidth
+        value={type}
+        onChange={(_, value: ForwardType | null) => {
+          if (value) setDraft({ ...draft, type: value });
+        }}
+        sx={(theme) => ({
+          p: '3px',
+          bgcolor: alpha(theme.palette.text.primary, 0.045),
+          border: 1,
+          borderColor: 'divider',
+          borderRadius: 1.25,
+          '& .MuiToggleButton-root': {
+            gap: 1,
+            py: 0.75,
+            px: 0.5,
+            border: '1px solid transparent',
+            borderRadius: 0.875,
+            color: 'text.secondary',
+            fontSize: 13,
+            whiteSpace: 'nowrap',
+            '&.Mui-selected': {
+              color:
+                theme.palette.mode === 'dark' ? theme.palette.primary.light : statusTextColor('primary')(theme),
+              bgcolor: alpha(theme.palette.primary.main, theme.palette.mode === 'dark' ? 0.14 : 0.08),
+              borderColor: alpha(theme.palette.primary.main, 0.4),
+            },
+            '&.Mui-focusVisible': { outline: '2px solid', outlineColor: 'primary.main' },
+          },
+        })}
+      >
+        {types.map(({ type: value, label }) => (
+          <ToggleButton value={value} key={value}>
+            {label}
+            <Box
+              component="span"
+              sx={{
+                fontFamily: mono,
+                fontSize: 12,
+                opacity: 0.85,
+                display: 'none',
+                [wideRoute]: { display: 'inline' },
+              }}
+            >
+              {FORWARD_FLAG[value]}
+            </Box>
+          </ToggleButton>
+        ))}
+      </ToggleButtonGroup>
+      <Box
+        sx={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(12, minmax(0, 1fr))',
+          alignItems: 'start',
+          border: 1,
+          borderColor: 'divider',
+          borderRadius: 1.5,
+          p: 1.75,
+          [wideRoute]: { p: 2.25 },
+          bgcolor: 'background.default',
+          '& .MuiOutlinedInput-root': { bgcolor: 'background.paper' },
+        }}
+      >
+        <ForwardHop
+          remote={remote}
+          port={bindPort}
+          from={remote ? 'Remote app' : 'Local app'}
+          to={remote ? sshHost : 'This computer'}
+        />
+        <Box
+          sx={{ display: 'grid', gridColumn: '1 / -1', [wideRoute]: { gridColumn: '1 / 6' }, gridRow: 2, mt: 2.25 }}
+        >
+          <PortField
+            label={remote ? 'Server port' : socks ? 'SOCKS5 port' : 'Local port'}
+            placeholder={socks ? '1080' : '8080'}
+            listener
+            value={bindPort}
+            onChange={(bindPort) => setDraft({ ...draft, bindPort })}
+            showRequired={showErrors}
+          />
+        </Box>
+        <SshLink />
+        <ForwardHop
+          remote={remote}
+          port={socks ? undefined : targetPort}
+          from={remote ? 'This computer' : sshHost}
+          to={socks ? 'Any host' : 'Destination'}
+          destination
+        />
+        <Box
+          sx={{
+            display: 'grid',
+            gridColumn: '1 / -1',
+            gridRow: 5,
+            [wideRoute]: { gridColumn: '7 / -1', gridRow: 2 },
+            mt: 2.25,
+            minWidth: 0,
+          }}
+        >
+          {/* Keep the same row height, including validation, when switching to SOCKS. */}
+          <Box
+            inert={socks}
+            sx={{
+              gridArea: '1 / 1',
+              visibility: socks ? 'hidden' : 'visible',
+              display: 'grid',
+              gridTemplateColumns: 'minmax(0, 1fr) 92px',
+              gap: 1.25,
+              '@container (max-width: 300px)': { gridTemplateColumns: 'minmax(0, 1fr) 78px', gap: 1 },
+            }}
+          >
+            <TextField
+              label="Destination host"
+              value={targetHost}
+              onChange={(event) => setDraft({ ...draft, targetHost: event.target.value })}
+              placeholder="localhost"
+              slotProps={{ inputLabel: { shrink: true } }}
+              error={missingTarget}
+              helperText={missingTarget ? 'Enter a host' : undefined}
+              sx={{ '& input': { fontFamily: mono } }}
+            />
+            <PortField
+              label="Port"
+              accessibleLabel="Destination port"
+              placeholder="3000"
+              value={targetPort}
+              onChange={(targetPort) => setDraft({ ...draft, targetPort })}
+              showRequired={showErrors}
+            />
+          </Box>
+          {socks && (
+            <Typography variant="body2" color="textSecondary" sx={{ gridArea: '1 / 1', alignSelf: 'center' }}>
+              Your app chooses the host and port.
+            </Typography>
+          )}
+        </Box>
+        {/* Let the longest explanation size the row, even when a host name wraps. */}
+        <Box sx={{ display: 'grid', gridColumn: '1 / -1', mt: 1.5 }}>
+          {types.map(({ type: mode }) => (
+            <Typography
+              key={mode}
+              variant="body2"
+              color="textSecondary"
+              sx={{ gridArea: '1 / 1', overflowWrap: 'anywhere', visibility: mode === type ? 'visible' : 'hidden' }}
+            >
+              {summaries[mode]}
+            </Typography>
+          ))}
+        </Box>
+      </Box>
+    </Stack>
+  );
+}

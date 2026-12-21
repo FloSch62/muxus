@@ -1,4 +1,5 @@
 import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
 import Chip from '@mui/material/Chip';
 import Divider from '@mui/material/Divider';
 import IconButton from '@mui/material/IconButton';
@@ -7,11 +8,13 @@ import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
+import AddIcon from '@mui/icons-material/Add';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlined';
 import type { X11Status } from '@muxus/shared';
 import { useAppInfo } from '../../api/queries.js';
 import { useX11Status } from '../../api/x11.js';
-import { FORWARD_FLAG, ForwardRuleForm, describeForward } from '../ForwardRuleForm.js';
+import { FORWARD_FLAG, describeForward } from '../../forward-rule.js';
+import { ForwardRuleForm, useForwardRule } from '../ForwardRuleForm.js';
 import type { ForwardX11Mode, HostDraft } from './draft.js';
 import { draftAliases } from './draft.js';
 
@@ -21,13 +24,14 @@ import { draftAliases } from './draft.js';
  * with every session, and the live diagram explains the selected tunnel type.
  */
 export function ForwardsSection({ draft, set }: { draft: HostDraft; set: (patch: Partial<HostDraft>) => void }) {
-  const serverLabel = draftAliases(draft)[0] || draft.hostname || 'SSH server';
+  const serverLabel = draftAliases(draft)[0] || draft.hostname;
+  const { content, fields, rule, reportErrors, clearPorts } = useForwardRule();
   const platform = useAppInfo().data?.platform;
   const x11 = useX11Status().data;
   const configBacked = draft.storage === 'openssh';
 
   return (
-    <Stack spacing={2}>
+    <Stack spacing={1.5}>
       <Stack spacing={1.5}>
         <Box>
           <Typography variant="subtitle2">Graphical applications (X11)</Typography>
@@ -51,21 +55,39 @@ export function ForwardsSection({ draft, set }: { draft: HostDraft; set: (patch:
         </TextField>
       </Stack>
       <Divider />
-      <Typography variant="subtitle2">Port forwards</Typography>
-      <ForwardRuleForm serverLabel={serverLabel} onAdd={(rule) => set({ forwards: [...draft.forwards, rule] })} />
-      <Divider />
-      {draft.forwards.length === 0 ? (
-        <Typography variant="body2" color="textSecondary">
-          {configBacked
-            ? 'No forwards configured. Rules added here are written to the Host block and start with every connection.'
-            : 'No forwards configured. Rules added here are stored in Muxus and start with every connection.'}
-        </Typography>
-      ) : (
+      <Box ref={content}>
+        <Stack
+          component="form"
+          spacing={1.5}
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!rule) return reportErrors();
+            set({ forwards: [...draft.forwards, rule] });
+            clearPorts();
+          }}
+        >
+          <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
+            <Box>
+              <Typography variant="subtitle2">Port forwards</Typography>
+              <Typography variant="caption" color="textSecondary">
+                {configBacked
+                  ? 'Rules are saved in the SSH Host block and start with each connection.'
+                  : 'Rules are saved in Muxus and start with each connection.'}
+              </Typography>
+            </Box>
+            <Button type="submit" variant="outlined" startIcon={<AddIcon />} sx={{ flexShrink: 0 }}>
+              Add rule
+            </Button>
+          </Stack>
+          <ForwardRuleForm {...fields} server={serverLabel} />
+        </Stack>
+      </Box>
+      {draft.forwards.length > 0 && (
         <Stack spacing={0.75}>
           {draft.forwards.map((f, i) => (
             <Stack key={`${f.type}-${f.bindPort}-${i}`} direction="row" spacing={1} sx={{ alignItems: 'center' }}>
               <Chip size="small" label={FORWARD_FLAG[f.type]} sx={{ fontFamily: '"JetBrains Mono", monospace', width: 44 }} />
-              <Typography variant="body2" sx={{ flex: 1, fontFamily: '"JetBrains Mono", monospace', fontSize: 12 }}>
+              <Typography variant="body2" sx={{ flex: 1, overflowWrap: 'anywhere', fontFamily: '"JetBrains Mono", monospace', fontSize: 12 }}>
                 {describeForward(f)}
               </Typography>
               <Tooltip title="Remove rule">
