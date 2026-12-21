@@ -1732,9 +1732,9 @@ function RexSection() {
     >
       <SettingsGroup title="Sessions">
         <SettingRow
-          label="Keep Rex and tmux sessions up to date"
+          label="Monitor Rex and tmux on all listed hosts"
           labelFor="settings-rex-stay-connected"
-          description="Connects in the background to the hosts whose Rex or tmux sessions are in the sidebar, so the list shows what runs there now and a session opens at once. It never asks for a password or a host key: a host that would ask is connected when you open one of its sessions or choose Connect."
+          description="Keep SSH connections open in the background, even after the last tab closes. By default, Muxus shows the last known sessions. To monitor just one host, right-click it in the sidebar."
           control={
             <Switch
               id="settings-rex-stay-connected"

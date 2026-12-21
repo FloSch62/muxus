@@ -313,6 +313,14 @@ describe('a quiet dial', () => {
     reused: false,
   });
 
+  it('releases a background login immediately when its window reloads', async () => {
+    const lease = established();
+    const { socket, frames } = await dial(() => Promise.resolve(lease));
+    await vi.waitFor(() => expect(frames().some((frame) => frame.op === 'ready')).toBe(true));
+    socket.close(1001);
+    expect(lease.release).toHaveBeenCalledOnce();
+  });
+
   it('is told apart for the connection manager, and gets through where nothing is asked', async () => {
     const { connect, frames } = await dial(() => Promise.resolve(established()));
     expect(connect.mock.calls[0]![2]).toBe('dial');
@@ -386,7 +394,7 @@ describe('a quiet dial', () => {
 });
 
 describe('terminal socket connect mode', () => {
-  it('sends the SSH session summary with the config forwards that started', async () => {
+  it.each([0, 1])('cleans up session forwards only after the last terminal (%i others, one background login)', async (others) => {
     let route!: (socket: TestSocket) => void;
     const stream = Object.assign(new EventEmitter(), {
       close: vi.fn(),
@@ -443,7 +451,7 @@ describe('terminal socket connect mode', () => {
         usesSystemOpenSsh: () => false,
         connectShell,
         resolveProfile: (profile: unknown) => profile,
-        leaseCount: () => 0,
+        leaseCount: (_id: string, owners: string[]) => others + Number(owners.includes('dial')),
       },
       forwards: { startConfig, stop: vi.fn(), stopSessionForConnection: vi.fn() },
       database: {
@@ -478,6 +486,7 @@ describe('terminal socket connect mode', () => {
       forwards: [{ type: 'local', bindPort: 8080, targetHost: 'db', targetPort: 5432 }],
     });
     socket.close(1000, TERMINAL_SESSION_CLOSE_REASON);
+    expect(ctx.forwards.stopSessionForConnection).toHaveBeenCalledTimes(others === 0 ? 1 : 0);
   });
 
   it('runs a host set to system OpenSSH through its own transport', async () => {

@@ -204,7 +204,7 @@ Double-click a tab title to set your own label in Muxus.
 
     Programs can rename their session, including tools configured with
     `rex skill setup --session-naming`. Muxus follows name, title, program and
-    status changes while attached. Visible lists refresh other sessions every few seconds.
+    status changes while attached. Visible lists refresh sessions on connected hosts every few seconds.
 
     Muxus omits generated labels such as `Window ddea9ec8`, shell prompt titles,
     duplicate session names and leading status symbols. It keeps titles set by
@@ -215,18 +215,26 @@ Double-click a tab title to set your own label in Muxus.
 
 ## Staying up to date
 
-By default, Muxus keeps a shared connection to each host with listed sessions.
-Turn off **Keep Rex and tmux sessions up to date** in
-[Settings](settings.md#rex-tmux) to refresh through open tabs or manual connections only.
+Muxus remembers the last session list for each host. At startup you can see those
+sessions without logging in. The sidebar shows when it last read a disconnected
+host. Click the broken link beside the host to refresh once, or open a session
+to check it still exists and attach to it.
 
-- Hosts that can log in unattended reconnect in the background.
-- If a password, key approval or other interaction is required, click **Sign in**
-  or open a session. An existing login in another tab or Workloads also works.
-- Retries start after 15 seconds and become less frequent. Returning to the window
-  or going back online triggers an immediate retry. Click the spinner to cancel.
+While a terminal is connected, the sidebar refreshes through that connection.
+Closing the last tab or pane releases SSH unless another feature, such as a
+persistent tunnel, still needs it. Detached Rex and tmux sessions keep running
+on the server.
 
-Choose **Disconnect from Rex** to stop background connections to one host.
-Existing tabs keep their connections and can still supply updates.
+To keep the list current even with no tabs open, right-click a host in the
+sidebar and choose **Monitor Rex in the background**. The label reflects
+whether the host uses Rex, tmux or both. To monitor every listed SSH host,
+enable **Monitor Rex and tmux on all listed hosts** in
+[Settings](settings.md#rex-tmux). Both options are off by default.
+
+Monitored hosts can reconnect at startup and after a dropped connection.
+If the login requires input, click **Sign in** or open a session. Choose
+**Disconnect from Rex** to pause monitoring for this run, or uncheck the
+monitoring option to turn it off.
 
 ## Links a program asks to open
 

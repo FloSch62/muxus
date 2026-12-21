@@ -57,8 +57,9 @@ while idle and a status icon when a program reports activity.
   keeps a session. A host with tmux and no session looks like any other host, and its
   context menu offers **New tmux session…**.
 - While a tab is attached to a session, tmux tells Muxus what changes in it as it
-  happens: a new name, a new window, a program that starts or ends. Sessions without a
-  tab are read every few seconds while a list shows them.
+  happens: a new name, a new window, a program that starts or ends. Once you close
+  the last tab, the sidebar shows the last known sessions. To keep them up to date
+  over SSH, enable [background monitoring](rex.md#staying-up-to-date) for the host.
 - When tmux retains [program status](tabs-and-panes.md#program-status), the sidebar
   can show it even while detached. With tmux 3.8 and older, Muxus uses reports
   from attached tabs while program status is enabled.

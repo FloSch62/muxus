@@ -19,10 +19,11 @@ import {
   connectRexHost,
   disconnectRexHost,
   openListedRexSession,
+  rexAct,
   refreshRex,
-  releaseRexConnections,
   retryUnreachableRexHosts,
   rexConnectionKept,
+  setRexMonitoring,
   rexProfile,
   tendRexHost,
   typedRexHost,
@@ -299,6 +300,134 @@ describe('a connection kept for a host', () => {
     await second;
     releaseEnvironmentDials();
     expect(dials[1]!.closed).toBe(true);
+  });
+});
+
+describe('remembered sessions without background SSH', () => {
+  beforeEach(() => {
+    usePrefsStore.setState({ rexStayConnected: usePrefsStore.getInitialState().rexStayConnected });
+    promptHost();
+  });
+
+  it('keeps the cache offline at startup and after closing the last pane, including on network changes', async () => {
+    const box = host('box');
+    listed(box);
+    await tendRexHost(box);
+    expect(link(box)?.state).toBe('offline');
+    const first = connectedTab(box, 'shared');
+    const second = connectedTab(box, 'shared');
+    readings.set('shared', { environment: rexOf([session('new')]) });
+    await tendRexHost(box);
+    useTabsStore.getState().close(first);
+    await tendRexHost(box);
+    expect(link(box)?.state).toBe('live');
+    useTabsStore.getState().close(second);
+    vi.advanceTimersByTime(60_000);
+    retryUnreachableRexHosts();
+    await tendRexHost(box);
+    expect(link(box)?.state).toBe('offline');
+    expect(rex().hosts[box.key]?.sessions[0]?.label).toBe('new');
+    expect(dials).toHaveLength(0);
+  });
+
+  it('shares one manual refresh and releases it after both readers finish', async () => {
+    const box = host('box');
+    listed(box);
+    const requests = [connectRexHost(box), connectRexHost(box)];
+    const dial = dials[0]!;
+    readings.set(dial.connId, { environment: rexOf([session('latest')]) });
+    dial.reach();
+    expect(await Promise.all(requests)).toEqual([true, true]);
+    expect(dial.closed).toBe(true);
+    await tendRexHost(box);
+    expect(dials).toHaveLength(1);
+    expect(link(box)?.state).toBe('offline');
+    expect(rex().hosts[box.key]?.sessions[0]?.label).toBe('latest');
+  });
+
+  it.each(['connected', 'cancelled', 'failed'] as const)('hands the login to an opening tab (%s)', async (result) => {
+    const box = host('box');
+    const work = session('work');
+    listed(box, [work]);
+    const opening = openListedRexSession(box, work);
+    const dial = dials[0]!;
+    readings.set(dial.connId, { environment: rexOf([work]) });
+    dial.reach();
+    await opening;
+    expect(dial.closed).toBe(false);
+    const tab = tabs()[0]!;
+    if (result === 'cancelled') useTabsStore.getState().close(tab.id);
+    else if (result === 'failed') useTabsStore.getState().update(tab.id, { status: 'closed' });
+    else useTabsStore.getState().update(tab.id, { status: 'connected', connId: dial.connId });
+    expect(dial.closed).toBe(true);
+    expect(hostConnected(box)).toBe(result === 'connected');
+    if (result !== 'cancelled') useTabsStore.getState().close(tab.id);
+    await tendRexHost(box);
+    expect(link(box)?.state).toBe('offline');
+    expect(dials).toHaveLength(1);
+  });
+
+  it('releases the login when a remembered session no longer exists', async () => {
+    const box = host('box');
+    const gone = session('gone');
+    listed(box, [gone]);
+    const opening = openListedRexSession(box, gone);
+    readings.set(dials[0]!.connId, { environment: rexOf([]) });
+    dials[0]!.reach();
+    await opening;
+    expect(tabs()).toHaveLength(0);
+    expect(dials[0]!.closed).toBe(true);
+  });
+
+  it('releases SSH after a tmux command even when the server refuses it', async () => {
+    const box = host('box');
+    const work = { ...session('work'), server: 'tmux' as const };
+    const tmux = { kind: 'tmux' as const, sessions: [work] };
+    rex().remember(box, { tmux });
+    apiFetchMock.mockImplementation(async (path) =>
+      path.endsWith('/actions') ? { ok: false, output: 'refused' } : { rex: {}, tmux: { environment: tmux } },
+    );
+    const run = rexAct(box, { kind: 'tmux', action: 'end-session', session: work.id });
+    await flush();
+    dials[0]!.reach();
+    await run;
+    expect(toast()?.message).toBe('refused');
+    expect(dials[0]!.closed).toBe(true);
+    expect(link(box)?.state).toBe('offline');
+    expect(rex().hosts[box.key]?.sessions).toEqual([work]);
+  });
+
+  it('monitors only the selected host, preserving the choice across readings', async () => {
+    const box = host('box');
+    const other = host('other');
+    listed(box);
+    listed(other);
+    setRexMonitoring(box, true);
+    const dial = dials[0]!;
+    readings.set(dial.connId, { environment: rexOf([session('latest')]) });
+    dial.reach();
+    await flush();
+    await tendRexHost(other);
+    expect(dials).toHaveLength(1);
+    expect(rex().hosts[box.key]?.monitorSessions).toBe(true);
+    expect(link(box)?.state).toBe('live');
+    expect(dial.closed).toBe(false);
+    setRexMonitoring(box, false);
+    expect(dial.closed).toBe(true);
+    await tendRexHost(box);
+    expect(dials).toHaveLength(1);
+    expect(link(box)?.state).toBe('offline');
+  });
+
+  it('releases a background login that finishes after opting out', async () => {
+    const box = host('box');
+    listed(box);
+    setRexMonitoring(box, true);
+    setRexMonitoring(box, false);
+    dials[0]!.reach();
+    await flush();
+    expect(dials[0]!.closed).toBe(true);
+    expect(rexConnectionKept(box.key)).toBe(false);
   });
 });
 
@@ -861,7 +990,6 @@ describe('disconnecting', () => {
     await other;
 
     usePrefsStore.setState({ rexStayConnected: false });
-    releaseRexConnections();
     expect([first.closed, second.closed, dials[2]!.closed]).toEqual([true, true, false]);
     expect(link(one)).toEqual({ state: 'offline' });
     expect(link(two)).toEqual({ state: 'offline' });

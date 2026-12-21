@@ -26,6 +26,7 @@ import {
   hostConnected,
   keepConnection,
   keptConnectionKeys,
+  keepsRexCurrent,
   liveConnectionFor,
   releaseKeptConnection,
 } from './environments.js';
@@ -835,13 +836,8 @@ export async function refreshRex(host: EnvironmentHost, options: { fresh?: boole
 // Staying connected for the list
 // ---------------------------------------------------------------------------
 //
-// A Rex session runs on whether or not anything is connected to its host, so
-// the list goes on showing it. To show it as it is now, Muxus keeps a
-// connection of its own to the host: one a tab or the panel made and the
-// person logged in to, held on to after the tab closes, or one made in the
-// background where the login asks nothing. Nothing is ever asked in the
-// background. A host whose login needs a person waits for the person, and a
-// host the network does not lead to is tried again later.
+// The sidebar can display cached sessions with no SSH connection. Only hosts
+// selected for monitoring keep a separate login beyond a tab or a user action.
 
 /** What the background has tried for a host in this run. */
 interface QuietTries {
@@ -898,6 +894,63 @@ const asking = new Map<string, { abort: AbortController; done: Promise<boolean> 
 /** The tab connection last tried to hold on to, by host key, so one that cannot be shared is tried once. */
 const adoptionTried = new Map<string, string>();
 
+function monitoring(host: EnvironmentHost): boolean {
+  return !host.systemOpenSsh && !released.has(host.key) && keepsRexCurrent(host.key);
+}
+
+/** A read, attach or command may share a single login with another action. */
+const activeRequests = new Map<string, number>();
+const handoffs = new Map<string, () => void>();
+
+function releaseAfterUse(host: EnvironmentHost): void {
+  const { key } = host;
+  if (activeRequests.has(key) || !connectionKept(key) || monitoring(host)) return;
+  // A newly opened tab acquires its own SSH lease asynchronously. Keep the
+  // login until it attaches, fails or closes so it needn't authenticate twice.
+  const attaching = () =>
+    !liveConnectionFor(host) &&
+    rexTabs(useTabsStore.getState().tabs, host).some((tab) => tab.connectOnMount && tab.status === 'connecting');
+  if (attaching()) {
+    if (!handoffs.has(key)) {
+      handoffs.set(key, useTabsStore.subscribe((state, previous) => {
+        if (state.tabs === previous.tabs || attaching()) return;
+        clearHandoff(key);
+        releaseAfterUse(host);
+      }));
+    }
+    return;
+  }
+  stopKeepingRex(key);
+  if (!hostConnected(host)) useRexHostsStore.getState().setLink(key, { state: 'offline' });
+}
+
+function clearHandoff(key: string): void {
+  handoffs.get(key)?.();
+  handoffs.delete(key);
+}
+
+async function withRexAccess<T>(host: EnvironmentHost, run: () => Promise<T>): Promise<T> {
+  if (!host.profile) return run();
+  const { key } = host;
+  activeRequests.set(key, (activeRequests.get(key) ?? 0) + 1);
+  try {
+    return await run();
+  } finally {
+    const remaining = activeRequests.get(key)! - 1;
+    if (remaining) activeRequests.set(key, remaining);
+    else {
+      activeRequests.delete(key);
+      releaseAfterUse(host);
+    }
+  }
+}
+
+export function setRexMonitoring(host: EnvironmentHost, enabled: boolean): void {
+  if (enabled) released.delete(host.key);
+  useRexHostsStore.getState().setMonitoring(host.key, enabled);
+  if (enabled) void tendRexHost(host);
+}
+
 /** What happens when a connection kept for a host goes away by itself. */
 function keptClosed(host: EnvironmentHost): () => void {
   return () => {
@@ -919,6 +972,10 @@ async function connectQuietly(host: EnvironmentHost): Promise<boolean> {
     result = await keepConnection(host, 'quiet', { onClosed: keptClosed(host) });
   } finally {
     quietRunning -= 1;
+  }
+  if (result.reached && !monitoring(host)) {
+    releaseAfterUse(host);
+    return false;
   }
   if (result.reached) {
     quietTries.set(host.key, { reached: true, triedAt: Date.now(), failures: 0 });
@@ -947,12 +1004,12 @@ async function connectQuietly(host: EnvironmentHost): Promise<boolean> {
   return false;
 }
 
-/**
- * Connect to a Rex host because the person asked: the login puts its
- * questions to them in the window, and a failure is told to them. Resolves to
- * whether the host can be read now.
- */
+/** Read the list on demand. A successful read does not require staying connected. */
 export function connectRexHost(host: EnvironmentHost): Promise<boolean> {
+  return withRexAccess(host, () => ensureRexConnection(host));
+}
+
+function ensureRexConnection(host: EnvironmentHost): Promise<boolean> {
   // Asking for the host takes back an earlier "disconnect".
   released.delete(host.key);
   if (hostConnected(host)) return Promise.resolve(true);
@@ -1036,6 +1093,7 @@ export function cancelRexConnect(key: string): void {
 
 /** Let go of the connection kept for a host's sessions. Tabs keep theirs. */
 export function stopKeepingRex(key: string): void {
+  clearHandoff(key);
   if (connectionKept(key)) releaseKeptConnection(key);
   quietTries.delete(key);
   adoptionTried.delete(key);
@@ -1058,18 +1116,14 @@ export function disconnectRexHost(host: EnvironmentHost): void {
   if (!hostConnected(host)) useRexHostsStore.getState().setLink(host.key, { state: 'offline' });
 }
 
-/**
- * Close every connection kept for the list: the setting that keeps the
- * sessions current was turned off. Connections the person asks for from then
- * on stay until they disconnect.
- */
-export function releaseRexConnections(): void {
+// A settings window can disable monitoring even with the sidebar unmounted.
+usePrefsStore.subscribe((prefs, previous) => {
+  if (!previous.rexStayConnected || prefs.rexStayConnected) return;
   for (const key of keptConnectionKeys()) {
-    if (!(key in useRexHostsStore.getState().hosts)) continue;
-    stopKeepingRex(key);
-    useRexHostsStore.getState().setLink(key, { state: 'offline' });
+    const record = useRexHostsStore.getState().hosts[key];
+    if (record) releaseAfterUse(rexRecordHost(record));
   }
-}
+});
 
 /**
  * One look at a host the list shows. A host that can be read is read, and a
@@ -1080,15 +1134,15 @@ export function releaseRexConnections(): void {
  */
 export async function tendRexHost(host: EnvironmentHost): Promise<void> {
   const key = host.key;
-  const background = usePrefsStore.getState().rexStayConnected && !released.has(key) && !host.systemOpenSsh;
+  const background = monitoring(host);
   if (hostConnected(host)) {
     await refreshRex(host);
-    if (!background || !host.profile || connectionKept(key)) return;
+    if (!background || !monitoring(host) || !host.profile || connectionKept(key)) return;
     const tab = liveConnectionFor(host);
     if (!tab || adoptionTried.get(key) === tab) return;
     adoptionTried.set(key, tab);
     // Joins the tab's transport: no login, and none is attempted behind it.
-    void keepConnection(host, 'quiet', { onClosed: keptClosed(host) });
+    void keepConnection(host, 'quiet', { onClosed: keptClosed(host) }).then(() => releaseAfterUse(host));
     return;
   }
   const rex = useRexHostsStore.getState();
@@ -1132,7 +1186,11 @@ export async function openListedRexSession(
   // Its tabs are on screen: showing them needs no reading.
   if (rexTabs(useTabsStore.getState().tabs, host, session).length > 0) return open();
   if (hostConnected(host) && useRexHostsStore.getState().links[host.key]?.state === 'live') return open();
-  if (!(await connectRexHost(host))) return;
+  return withRexAccess(host, () => attachListedSession(host, session, terminal));
+}
+
+async function attachListedSession(host: EnvironmentHost, session: RexSession, terminal?: RexTerminal): Promise<void> {
+  if (!(await ensureRexConnection(host))) return;
   await refreshRex(host);
   const record = useRexHostsStore.getState().hosts[host.key];
   const current = record?.sessions.find((candidate) => candidate.id === session.id);
@@ -1172,11 +1230,15 @@ export type RexHostAdded =
  * connected to, which asks what its login needs, and its Rex server is read.
  * A host without Rex is said to have none and is not listed.
  */
-export async function addRexHost(host: EnvironmentHost): Promise<RexHostAdded> {
+export function addRexHost(host: EnvironmentHost): Promise<RexHostAdded> {
+  return withRexAccess(host, () => readNewHost(host));
+}
+
+async function readNewHost(host: EnvironmentHost): Promise<RexHostAdded> {
   const connected = hostConnected(host);
   lastReadings.delete(host.key);
   // A failed connection has been told to the person where they asked for it.
-  if (!(await connectRexHost(host))) return { added: false };
+  if (!(await ensureRexConnection(host))) return { added: false };
   // Connecting reads the host; a host that was connected already is read now.
   if (connected || !lastReadings.has(host.key)) await refreshRex(host);
   const rex = useRexHostsStore.getState();
@@ -1215,12 +1277,20 @@ async function rexSource(host: EnvironmentHost): Promise<EnvironmentSource | und
   if (host.wsl) return { kind: 'wsl', distribution: host.wsl };
   const ready = await environmentSource(host, false);
   if (ready) return ready;
-  return (await connectRexHost(host)) ? environmentSource(host, false) : undefined;
+  return (await ensureRexConnection(host)) ? environmentSource(host, false) : undefined;
 }
 
 /** Ask a host's Rex server or its tmux for something and read it again. Failures are shown, not thrown. */
-export function rexAct(host: EnvironmentHost, action: KeptAction): Promise<EnvironmentActionResponse | undefined> {
-  return performKeptAction(host, action, rexSource(host));
+export function rexAct(
+  host: EnvironmentHost,
+  action: KeptAction,
+  onSuccess?: (result: EnvironmentActionResponse) => void,
+): Promise<EnvironmentActionResponse | undefined> {
+  return withRexAccess(host, async () => {
+    const result = await performKeptAction(host, action, rexSource(host));
+    if (result) onSuccess?.(result);
+    return result;
+  });
 }
 
 async function performKeptAction(
@@ -1243,7 +1313,12 @@ async function performKeptAction(
   } finally {
     // What was asked may have started the distribution: it is read as running from here on.
     if (host?.wsl && !wslRunning(host.wsl)) await refreshWslDistributions().catch(() => undefined);
-    if (host) void refreshRex(host);
+    if (host) {
+      // Finish the read before returning a temporary login. An existing
+      // terminal or monitor can refresh without delaying the action.
+      const refresh = refreshRex(host);
+      if (connectionKept(host.key) && !monitoring(host)) await refresh;
+    }
   }
 }
 
@@ -1320,13 +1395,15 @@ function openMade(
 
 /** Start a session with one shell and attach to it. An empty name lets the server pick one. */
 export async function newRexSession(host: EnvironmentHost, name?: string, server: SessionServer = 'rex'): Promise<void> {
-  openMade(host, await rexAct(host, { kind: server, action: 'new-session', ...(name ? { name } : {}) }), server);
+  await rexAct(host, { kind: server, action: 'new-session', ...(name ? { name } : {}) },
+    (made) => openMade(host, made, server));
 }
 
 /** A new terminal in a window of its own in a session, attached in a new tab. */
 export async function newRexTerminal(host: EnvironmentHost, session: RexSession): Promise<void> {
   const server = sessionServer(session);
-  openMade(host, await rexAct(host, { kind: server, action: 'new-window', session: session.id }), server, session);
+  await rexAct(host, { kind: server, action: 'new-window', session: session.id },
+    (made) => openMade(host, made, server, session));
 }
 
 /**
@@ -1341,21 +1418,16 @@ export async function splitRexTerminal(
   direction: 'right' | 'down',
 ): Promise<void> {
   const server = sessionServer(session);
-  const made = await rexAct(host, {
-    kind: server,
-    action: 'split',
-    session: session.id,
-    block: terminal.id,
-    direction,
+  await rexAct(host, { kind: server, action: 'split', session: session.id, block: terminal.id, direction }, (made) => {
+    if (!made.made) return;
+    const beside = attachedTab(host, session, terminal.id);
+    const pane = beside ? useTabsStore.getState().tabs.find((tab) => tab.id === beside)?.paneId : undefined;
+    if (pane) {
+      const added = useTabsStore.getState().split(pane, direction);
+      if (added) useTabsStore.getState().focusPane(added);
+    }
+    openMade(host, made, server, session, beside ? { source: beside, direction } : undefined);
   });
-  if (!made?.made) return;
-  const beside = attachedTab(host, session, terminal.id);
-  const pane = beside ? useTabsStore.getState().tabs.find((tab) => tab.id === beside)?.paneId : undefined;
-  if (pane) {
-    const added = useTabsStore.getState().split(pane, direction);
-    if (added) useTabsStore.getState().focusPane(added);
-  }
-  openMade(host, made, server, session, beside ? { source: beside, direction } : undefined);
 }
 
 // ---------------------------------------------------------------------------
@@ -1388,6 +1460,11 @@ export function followRexReading(record: RexHostRecord): void {
 
 useRexHostsStore.subscribe((state, earlier) => {
   if (state.hosts === earlier.hosts) return;
+  // A second window can turn off monitoring, hide the host or forget it.
+  for (const key of keptConnectionKeys()) {
+    const before = earlier.hosts[key];
+    if (before && before !== state.hosts[key] && !keepsRexCurrent(key)) releaseAfterUse(rexRecordHost(before));
+  }
   for (const [key, record] of Object.entries(state.hosts)) {
     const previous = earlier.hosts[key];
     if (previous && previous !== record && previous.sessions !== record.sessions) followRexReading(record);
