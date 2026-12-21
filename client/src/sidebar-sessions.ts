@@ -447,7 +447,7 @@ export function shareSidebarSessions(previous: SidebarSessions | undefined, next
     if (before && sessionsSignature(before) === sessionsSignature(sessions)) {
       byKey.set(key, before);
     } else {
-      byKey.set(key, sessions);
+      byKey.set(key, before ? { ...sessions, rows: shareRows(before.rows, sessions.rows) } : sessions);
       same = false;
     }
   }
@@ -457,6 +457,15 @@ export function shareSidebarSessions(previous: SidebarSessions | undefined, next
   const active = sameSet(previous.active, next.active) ? previous.active : next.active;
   if (same && unsaved === previous.unsaved && active === previous.active) return previous;
   return { byKey: same ? previous.byKey : byKey, unsaved, active };
+}
+
+/** Where one tab of a host changed, or came to the front, the rows of the others stay the ones they were. */
+function shareRows(previous: readonly SessionNode[], next: readonly SessionNode[]): SessionNode[] {
+  const before = new Map(previous.map((row) => [row.key, row]));
+  return next.map((row) => {
+    const old = before.get(row.key);
+    return old && JSON.stringify(old) === JSON.stringify(row) ? old : row;
+  });
 }
 
 const signatures = new WeakMap<HostSessions, string>();

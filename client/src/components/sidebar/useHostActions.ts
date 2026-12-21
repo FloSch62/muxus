@@ -39,6 +39,10 @@ export function useHostActions(
   const deleteHosts = useDeleteManagedHosts();
   const reorder = useReorderManagedHosts();
   const applyFolderMoves = useApplyFolderMoves();
+  // The mutations are new objects on every render, these functions are not:
+  // the rows' drag and move handlers hang on them.
+  const { mutate: writeOrder } = reorder;
+  const { mutateAsync: writeFolderMoves } = applyFolderMoves;
 
   /** One host opens its own editor; several open the bulk editor. A distribution has no record to edit. */
   const editHosts = (listed: readonly ManagedHost[]) => {
@@ -123,9 +127,9 @@ export function useHostActions(
         ),
       );
       const saved = hosts.filter(isSavedManagedHost);
-      if (saved.length > 0) reorder.mutate(saved.map(managedHostRef));
+      if (saved.length > 0) writeOrder(saved.map(managedHostRef));
     },
-    [reorder, hostByKey],
+    [writeOrder, hostByKey],
   );
 
   /**
@@ -150,14 +154,13 @@ export function useHostActions(
         return;
       }
       // Order is only meaningful once the hosts actually belong to the folder.
-      void applyFolderMoves
-        .mutateAsync({ moves })
+      void writeFolderMoves({ moves })
         .then(({ failed }) => {
           if (failed === 0) commitOrder(order);
         })
         .catch(() => undefined);
     },
-    [hostByKey, commitOrder, applyFolderMoves],
+    [hostByKey, commitOrder, writeFolderMoves],
   );
 
   return {

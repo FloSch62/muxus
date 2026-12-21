@@ -1,4 +1,5 @@
 import {
+  memo,
   Suspense,
   useCallback,
   useEffect,
@@ -65,7 +66,7 @@ const RemoteEditorWorkspace = lazyReady(loadRemoteEditorWorkspace, (module) => m
  * pane, sending a tab to another pane — only moves boxes, so terminals are
  * never unmounted and live sessions survive every layout change.
  */
-export function PaneCanvas({ hideChrome }: { hideChrome: boolean }) {
+export const PaneCanvas = memo(function PaneCanvas({ hideChrome }: { hideChrome: boolean }) {
   const tabs = useTabsStore((state) => state.tabs);
   const root = useTabsStore((state) => state.root);
   const activePaneId = useTabsStore((state) => state.activePaneId);
@@ -528,7 +529,7 @@ export function PaneCanvas({ hideChrome }: { hideChrome: boolean }) {
       </Box>
     </Box>
   );
-}
+});
 
 function registerBox<T extends HTMLElement>(
   registry: Map<string, T>,

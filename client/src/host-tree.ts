@@ -457,6 +457,51 @@ export function flattenVisibleTree(
 }
 
 /**
+ * The flattened rows, with the object a row had wherever it still says the
+ * same. The list is made again for every search, every fold and every step of
+ * a session, and a memoized row that is handed the same object does not draw
+ * again.
+ */
+export function shareVisibleRows(
+  previous: readonly VisibleNode[],
+  next: VisibleNode[],
+): VisibleNode[] {
+  if (previous.length === 0) return next;
+  const before = new Map(previous.map((row) => [row.key, row]));
+  return next.map((row) => {
+    const old = before.get(row.key);
+    return old && sameRow(old, row) ? old : row;
+  });
+}
+
+function sameRow(a: VisibleNode, b: VisibleNode): boolean {
+  return (
+    (a.node === b.node || sameHostNode(a.node, b.node)) &&
+    a.host === b.host &&
+    a.depth === b.depth &&
+    a.level === b.level &&
+    a.posInSet === b.posInSet &&
+    a.setSize === b.setSize &&
+    a.expanded === b.expanded &&
+    a.railColor === b.railColor &&
+    a.ancestors.length === b.ancestors.length &&
+    a.ancestors.every((key, index) => key === b.ancestors[index])
+  );
+}
+
+/** The same host at the same place: a search makes the nodes anew around the same records. */
+function sameHostNode(a: VisibleNode['node'], b: VisibleNode['node']): boolean {
+  return (
+    a.kind === 'host' &&
+    b.kind === 'host' &&
+    a.host.kind === b.host.kind &&
+    a.host.entry === b.host.entry &&
+    a.depth === b.depth &&
+    a.parentKey === b.parentKey
+  );
+}
+
+/**
  * The rows beneath one host as they show: each of them, and the terminals of
  * a session that is unfolded. The tree uses it for its hosts, and so do the
  * rows above the tree that are no part of it, such as this computer's.

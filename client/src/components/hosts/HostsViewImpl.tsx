@@ -1,4 +1,5 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { flushSync } from 'react-dom';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import InputAdornment from '@mui/material/InputAdornment';
@@ -66,9 +67,10 @@ import { useLiveHostCounts } from '../sidebar/useLiveHostCounts.js';
 import { useSaveRexHost } from '../sidebar/useSaveRexHost.js';
 import { useSessionFolds } from '../sidebar/useSessionFolds.js';
 import { useSidebarSessions } from '../sidebar/useSidebarSessions.js';
-import { HostCard, RunCard, type CardRunning } from './HostCard.js';
+import { RunCard, type CardRunning } from './HostCard.js';
 import { useHostsDnd } from './useHostsDnd.js';
-import { TableHeader, RunTableRow, UnsavedRexHost, HostTableRow } from './HostTable.js';
+import { TableHeader, RunTableRow, UnsavedRexHost } from './HostTable.js';
+import { HostCardItem, HostTableItem, firstScreenful, outlinesSx, useWatchNear } from './HostListItem.js';
 import { KindChip, LayoutToggle, SectionHeading, Heading, DropHint, EmptyState } from './HostListControls.js';
 import { rangeOf, neighbourKey } from './host-navigation.js';
 
@@ -425,10 +427,16 @@ export function HostsViewImpl({ visible }: { visible: boolean }) {
     return callback;
   }, []);
 
+  const watchNear = useWatchNear(scrollRef);
+  const firstKeys = useMemo(
+    () => new Set(orderedKeys.slice(0, firstScreenful(mode))),
+    [orderedKeys, mode],
+  );
   const tabStop = focusedKey && orderedKeys.includes(focusedKey) ? focusedKey : orderedKeys[0];
   const focusKey = (key: string | undefined) => {
     if (!key) return;
-    setFocusedKey(key);
+    // A host that was not drawn yet is, as the tab stop: only then can it take the focus.
+    flushSync(() => setFocusedKey(key));
     itemRefs.current.get(key)?.focus();
   };
 
@@ -506,6 +514,8 @@ export function HostsViewImpl({ visible }: { visible: boolean }) {
     onDragEnd: dnd.onDragEnd,
     registerRef: registerRef(key),
     running: running.get(key),
+    first: firstKeys.has(key),
+    watchNear,
   });
   const cards = mode === 'cards';
   const sectionSx = { pt: cards ? 1 : 0, pb: cards ? 0.5 : 0 };
@@ -529,7 +539,7 @@ export function HostsViewImpl({ visible }: { visible: boolean }) {
           <Box sx={{ ...gridSx, minHeight: list.length === 0 ? 36 : undefined }}>
             {list.map((host) => {
               const key = managedHostKey(host);
-              return <HostCard key={key} {...itemProps(host, key)} />;
+              return <HostCardItem key={key} {...itemProps(host, key)} />;
             })}
             {list.length === 0 ? <DropHint accepting={accepting} /> : null}
           </Box>
@@ -539,7 +549,7 @@ export function HostsViewImpl({ visible }: { visible: boolean }) {
               const key = managedHostKey(host);
               const row = tableRows?.get(key);
               return row ? (
-                <HostTableRow key={key} {...itemProps(host, key)} row={row} now={now} onToggleSelected={toggleSelected} />
+                <HostTableItem key={key} {...itemProps(host, key)} row={row} now={now} onToggleSelected={toggleSelected} />
               ) : null;
             })}
             {list.length === 0 ? <DropHint accepting={accepting} /> : null}
@@ -639,8 +649,11 @@ export function HostsViewImpl({ visible }: { visible: boolean }) {
         ref={scrollRef}
         onKeyDown={onListKeyDown}
         onFocus={(event) => {
-          const key = (event.target as HTMLElement).closest<HTMLElement>('[data-host-key]')?.dataset.hostKey;
-          if (key) setFocusedKey(key);
+          const target = event.target as HTMLElement;
+          const key = target.closest<HTMLElement>('[data-host-key]')?.dataset.hostKey;
+          // Something other than the keys here put the focus on a host that is not drawn yet.
+          if (target.hasAttribute('data-host-outline')) focusKey(key);
+          else if (key) setFocusedKey(key);
         }}
         onClick={(event) => {
           // A click beside the hosts lets go of a selection, as in a file manager.
@@ -649,7 +662,7 @@ export function HostsViewImpl({ visible }: { visible: boolean }) {
         {...dnd.containerProps}
         sx={{ flex: 1, minHeight: 0, overflow: 'auto', px: 2.5, pb: 2.5 }}
       >
-        <Box ref={contentRef} sx={{ position: 'relative', minWidth: mode === 'table' ? 860 : undefined }}>
+        <Box ref={contentRef} sx={[{ position: 'relative', minWidth: mode === 'table' ? 860 : undefined }, outlinesSx]}>
           {mode === 'table' ? (
             <TableHeader
               sort={sort}
@@ -717,7 +730,7 @@ export function HostsViewImpl({ visible }: { visible: boolean }) {
           {arranged
             ? renderedSections.filter(({ section }) => !section.headless).map(renderSection)
             : sortedRows.map((row) => (
-                <HostTableRow
+                <HostTableItem
                   key={row.key}
                   {...itemProps(row.host, row.key)}
                   row={row}

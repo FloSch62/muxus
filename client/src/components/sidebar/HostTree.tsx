@@ -14,6 +14,7 @@ import {
 import Box from '@mui/material/Box';
 import {
   flattenVisibleTree,
+  shareVisibleRows,
   type ContainerNode,
   type HostTree as HostTreeModel,
   type SessionRows,
@@ -226,11 +227,15 @@ export function HostTree({
     [sessionsByKey, sessionsExpanded],
   );
 
+  const nodesRef = useRef<VisibleNode[]>([]);
   const nodes = useMemo(
-    () => flattenVisibleTree(tree, expandedFor, folderColor, sessionRows),
+    () =>
+      shareVisibleRows(
+        nodesRef.current,
+        flattenVisibleTree(tree, expandedFor, folderColor, sessionRows),
+      ),
     [tree, expandedFor, folderColor, sessionRows],
   );
-  const nodesRef = useRef(nodes);
   nodesRef.current = nodes;
   const labels = useMemo(
     () =>

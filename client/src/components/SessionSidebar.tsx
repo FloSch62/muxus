@@ -29,6 +29,7 @@ import {
   flattenSessionRows,
   folderKey,
   folderParentPath,
+  shareVisibleRows,
   type ContainerNode,
   type VisibleNode,
 } from '../host-tree.js';
@@ -268,13 +269,18 @@ export const SessionSidebar = memo(function SessionSidebar() {
     : LOCAL_ENVIRONMENT_KEY;
   const shellMenuRexHidden = useRexHostsStore((state) => !!state.hosts[shellMenuKey]?.hidden);
   const localExpanded = sessionsExpanded(LOCAL_ENVIRONMENT_KEY);
+  const localRowsRef = useRef<readonly VisibleNode[]>(NO_ROWS);
   const localRows = useMemo(
     () =>
       localSessions && localExpanded
-        ? flattenSessionRows(localSessions.rows, sessionsExpanded, { depth: 1 })
+        ? shareVisibleRows(
+            localRowsRef.current,
+            flattenSessionRows(localSessions.rows, sessionsExpanded, { depth: 1 }),
+          )
         : NO_ROWS,
     [localSessions, localExpanded, sessionsExpanded],
   );
+  localRowsRef.current = localRows;
   const toggleLocal = useCallback(
     () => setSessionsExpanded(LOCAL_ENVIRONMENT_KEY, !localExpanded),
     [setSessionsExpanded, localExpanded],

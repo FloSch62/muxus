@@ -69,7 +69,8 @@ function CardShell({
         bgcolor: selected ? alpha(theme.palette.primary.main, 0.1) : 'background.paper',
         opacity: dragging ? 0.4 : 1,
         contentVisibility: 'auto',
-        containIntrinsicSize: `auto ${HOST_CARD_HEIGHT}px`,
+        // What is inside the border: a card that was never on screen is as tall as the others.
+        containIntrinsicSize: `auto ${HOST_CARD_HEIGHT - 2}px`,
         transition: 'border-color 120ms ease, background-color 120ms ease, opacity 120ms ease',
         '&:hover': { borderColor: selected ? 'primary.main' : alpha(theme.palette.primary.main, 0.6) },
         '&:has(> .host-card-head.Mui-focusVisible)': {

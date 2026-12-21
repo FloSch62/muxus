@@ -32,7 +32,7 @@ import { RunCard, RunningActions, RunningLine, type CardRunning, type RunItemPro
 export const TABLE_ROW_HEIGHT = 32;
 /** Where a table lists what runs on a host: a step in from the host's icon, as the sidebar's tree does. */
 const TABLE_RUNNING_INSET = 26;
-const TABLE_COLUMNS =
+export const TABLE_COLUMNS =
   '36px minmax(160px, 1.3fr) minmax(200px, 2fr) minmax(120px, 1fr) minmax(90px, 0.8fr) 84px 112px';
 const COLUMN_LABELS: Record<HostsTableColumn, string> = {
   name: 'Name',
@@ -160,7 +160,7 @@ const cellSx = {
   whiteSpace: 'nowrap',
 } as const;
 
-interface HostTableRowProps {
+export interface HostTableRowProps {
   hostKey: string;
   host: ManagedHost;
   row: HostsTableRow;
@@ -375,6 +375,11 @@ export const UnsavedRexHost = memo(function UnsavedRexHost({
   );
 });
 
+/** What the last column says of a host: that it is open, or when it was used. */
+export function lastUsedLabel(row: HostsTableRow, live: LiveCounts | undefined, now: number): string {
+  return live && live.connected + live.connecting > 0 ? 'Open' : formatLastUsed(row.lastUsed, now);
+}
+
 /** One host as a table row; the same clicks, menu and drag as a card. */
 export const HostTableRow = memo(function HostTableRow({
   hostKey,
@@ -466,7 +471,7 @@ export const HostTableRow = memo(function HostTableRow({
                 : {}),
             })}
           >
-            {open ? 'Open' : formatLastUsed(row.lastUsed, now)}
+            {lastUsedLabel(row, live, now)}
           </Box>
           <RunningActions
             running={running}
