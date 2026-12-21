@@ -1,12 +1,4 @@
-import {
-  lazy,
-  Suspense,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useState,
-} from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import CssBaseline from '@mui/material/CssBaseline';
 import { ThemeProvider } from '@mui/material/styles';
 import { useQueryClient } from '@tanstack/react-query';
@@ -47,84 +39,53 @@ import {
   loadQuickLauncherDialog,
   loadWorkspaceDialog,
 } from './lazy-features.js';
+import { lazyReady, remembering } from './lazy-ready.js';
 
-const HostEditorDialog = lazy(() =>
-  loadHostEditorDialog().then((module) => ({ default: module.HostEditorDialog })),
+const HostEditorDialog = lazyReady(loadHostEditorDialog, (module) => module.HostEditorDialog);
+const HostOrganizationDialog = lazyReady(loadHostOrganizationDialog, (module) => module.HostOrganizationDialog);
+const HostBulkEditDialog = lazyReady(loadHostBulkEditDialog, (module) => module.HostBulkEditDialog);
+const FolderDialog = lazyReady(loadFolderDialog, (module) => module.FolderDialog);
+const SettingsDialog = lazyReady(loadSettingsDialog, (module) => module.SettingsDialog);
+const DialogHost = lazyReady(
+  remembering(() => import('./components/DialogHost.js')),
+  (module) => module.DialogHost,
 );
-const HostOrganizationDialog = lazy(() =>
-  loadHostOrganizationDialog().then((module) => ({ default: module.HostOrganizationDialog })),
+const ToastHost = lazyReady(
+  remembering(() => import('./components/ToastHost.js')),
+  (module) => module.ToastHost,
 );
-const HostBulkEditDialog = lazy(() =>
-  loadHostBulkEditDialog().then((module) => ({ default: module.HostBulkEditDialog })),
+const SharedSessionsWindowDialog = lazyReady(
+  remembering(() => import('./components/SharedSessionsWindowDialog.js')),
+  (module) => module.SharedSessionsWindowDialog,
 );
-const FolderDialog = lazy(() =>
-  loadFolderDialog().then((module) => ({ default: module.FolderDialog })),
+const SharedSessionsSync = lazyReady(
+  remembering(() => import('./components/SharedSessionsSync.js')),
+  (module) => module.SharedSessionsSync,
 );
-const SettingsDialog = lazy(() =>
-  loadSettingsDialog().then((module) => ({ default: module.SettingsDialog })),
+const LocalCopySync = lazyReady(
+  remembering(() => import('./components/LocalCopySync.js')),
+  (module) => module.LocalCopySync,
 );
-const DialogHost = lazy(() =>
-  import('./components/DialogHost.js').then((module) => ({
-    default: module.DialogHost,
-  })),
+const BackgroundTransferProgress = lazyReady(
+  remembering(() => import('./components/BackgroundTransferProgress.js')),
+  (module) => module.BackgroundTransferProgress,
 );
-const ToastHost = lazy(() =>
-  import('./components/ToastHost.js').then((module) => ({
-    default: module.ToastHost,
-  })),
+const CommandButtonMenu = lazyReady(loadCommandButtonMenu, (module) => module.CommandButtonMenu);
+const CommandButtonsDialog = lazyReady(loadCommandButtonsDialog, (module) => module.CommandButtonsDialog);
+const SendSecretMenu = lazyReady(loadSendSecretMenu, (module) => module.SendSecretMenu);
+const ShortcutsDialog = lazyReady(loadShortcutsDialog, (module) => module.ShortcutsDialog);
+const SessionHistoryDialog = lazyReady(loadSessionHistoryDialog, (module) => module.SessionHistoryDialog);
+const LogViewerDialog = lazyReady(loadLogViewerDialog, (module) => module.LogViewerDialog);
+const CompareDialog = lazyReady(loadCompareDialog, (module) => module.CompareDialog);
+const QuickLauncherDialog = lazyReady(loadQuickLauncherDialog, (module) => module.QuickLauncherDialog);
+const WorkspaceDialog = lazyReady(loadWorkspaceDialog, (module) => module.WorkspaceDialog);
+const SftpWindow = lazyReady(
+  remembering(() => import('./layout/SftpWindow.js')),
+  (module) => module.SftpWindow,
 );
-const SharedSessionsWindowDialog = lazy(() =>
-  import('./components/SharedSessionsWindowDialog.js').then((module) => ({
-    default: module.SharedSessionsWindowDialog,
-  })),
-);
-const SharedSessionsSync = lazy(() =>
-  import('./components/SharedSessionsSync.js').then((module) => ({
-    default: module.SharedSessionsSync,
-  })),
-);
-const LocalCopySync = lazy(() =>
-  import('./components/LocalCopySync.js').then((module) => ({
-    default: module.LocalCopySync,
-  })),
-);
-const BackgroundTransferProgress = lazy(() =>
-  import('./components/BackgroundTransferProgress.js').then((module) => ({
-    default: module.BackgroundTransferProgress,
-  })),
-);
-const CommandButtonMenu = lazy(() =>
-  loadCommandButtonMenu().then((module) => ({ default: module.CommandButtonMenu })),
-);
-const CommandButtonsDialog = lazy(() =>
-  loadCommandButtonsDialog().then((module) => ({ default: module.CommandButtonsDialog })),
-);
-const SendSecretMenu = lazy(() =>
-  loadSendSecretMenu().then((module) => ({ default: module.SendSecretMenu })),
-);
-const ShortcutsDialog = lazy(() =>
-  loadShortcutsDialog().then((module) => ({ default: module.ShortcutsDialog })),
-);
-const SessionHistoryDialog = lazy(() =>
-  loadSessionHistoryDialog().then((module) => ({ default: module.SessionHistoryDialog })),
-);
-const LogViewerDialog = lazy(() =>
-  loadLogViewerDialog().then((module) => ({ default: module.LogViewerDialog })),
-);
-const CompareDialog = lazy(() =>
-  loadCompareDialog().then((module) => ({ default: module.CompareDialog })),
-);
-const QuickLauncherDialog = lazy(() =>
-  loadQuickLauncherDialog().then((module) => ({ default: module.QuickLauncherDialog })),
-);
-const WorkspaceDialog = lazy(() =>
-  loadWorkspaceDialog().then((module) => ({ default: module.WorkspaceDialog })),
-);
-const SftpWindow = lazy(() =>
-  import('./layout/SftpWindow.js').then((module) => ({ default: module.SftpWindow })),
-);
-const SettingsWindow = lazy(() =>
-  import('./layout/SettingsWindow.js').then((module) => ({ default: module.SettingsWindow })),
+const SettingsWindow = lazyReady(
+  remembering(() => import('./layout/SettingsWindow.js')),
+  (module) => module.SettingsWindow,
 );
 
 export default function App({ launch }: { launch?: AppWindowLaunch }) {
@@ -200,52 +161,36 @@ export default function App({ launch }: { launch?: AppWindowLaunch }) {
       <CssBaseline />
       <ErrorBoundary label="Muxus">
         {launch?.kind === 'sftp' ? (
-          <Suspense fallback={null}>
-            <SftpWindow launch={launch} />
-          </Suspense>
+          <SftpWindow launch={launch} />
         ) : launch?.kind === 'settings' ? (
-          <Suspense fallback={null}>
-            <SettingsWindow launch={launch} />
-          </Suspense>
+          <SettingsWindow launch={launch} />
         ) : (
           <AppShell persistWorkspace={startupReady} initialWorkspace={initialWorkspace} />
         )}
       </ErrorBoundary>
-      <Suspense fallback={null}>
-        {hostEditorOpen ? <HostEditorDialog /> : null}
-        <WindowDialPrompts />
-        {hostOrganizerOpen ? <HostOrganizationDialog /> : null}
-        {hostBulkEditorOpen ? <HostBulkEditDialog /> : null}
-        {folderDialogOpen ? <FolderDialog /> : null}
-        {sharedSessionsDialogOpen ? <SharedSessionsWindowDialog /> : null}
-        {settingsOpen ? <SettingsDialog /> : null}
-        {commandButtonMenuOpen ? <CommandButtonMenu /> : null}
-        {commandButtonsOpen ? <CommandButtonsDialog /> : null}
-        {scriptsDialog ? <ScriptsDialog /> : null}
-        {sendSecretMenuOpen ? <SendSecretMenu /> : null}
-        {shortcutsOpen ? <ShortcutsDialog /> : null}
-        {historyOpen ? <SessionHistoryDialog /> : null}
-        {logViewerOpen ? <LogViewerDialog /> : null}
-        {/* Its own boundary: loading Monaco must not hide the dialog it opens from. */}
-        {compareSource ? (
-          <Suspense fallback={null}>
-            <CompareDialog key={compareId} source={compareSource} />
-          </Suspense>
-        ) : null}
-        {quickLauncherOpen ? <QuickLauncherDialog /> : null}
-        {workspacesOpen ? <WorkspaceDialog /> : null}
-        {dialogOpen ? <DialogHost /> : null}
-        {toastOpen ? <ToastHost /> : null}
-        {localCopiesOpened ? <LocalCopySync /> : null}
-        {!launch || launch.kind === 'workspace' ? <SharedSessionsSync /> : null}
-      </Suspense>
+      {hostEditorOpen ? <HostEditorDialog /> : null}
+      <WindowDialPrompts />
+      {hostOrganizerOpen ? <HostOrganizationDialog /> : null}
+      {hostBulkEditorOpen ? <HostBulkEditDialog /> : null}
+      {folderDialogOpen ? <FolderDialog /> : null}
+      {sharedSessionsDialogOpen ? <SharedSessionsWindowDialog /> : null}
+      {settingsOpen ? <SettingsDialog /> : null}
+      {commandButtonMenuOpen ? <CommandButtonMenu /> : null}
+      {commandButtonsOpen ? <CommandButtonsDialog /> : null}
+      {scriptsDialog ? <ScriptsDialog /> : null}
+      {sendSecretMenuOpen ? <SendSecretMenu /> : null}
+      {shortcutsOpen ? <ShortcutsDialog /> : null}
+      {historyOpen ? <SessionHistoryDialog /> : null}
+      {logViewerOpen ? <LogViewerDialog /> : null}
+      {compareSource ? <CompareDialog key={compareId} source={compareSource} /> : null}
+      {quickLauncherOpen ? <QuickLauncherDialog /> : null}
+      {workspacesOpen ? <WorkspaceDialog /> : null}
+      {dialogOpen ? <DialogHost /> : null}
+      {toastOpen ? <ToastHost /> : null}
+      {localCopiesOpened ? <LocalCopySync /> : null}
+      {!launch || launch.kind === 'workspace' ? <SharedSessionsSync /> : null}
       {!launch || launch.kind === 'workspace' ? <PasswordVaultStartup onReady={finishStartup} /> : null}
-      {/* Its own boundary: a dialog or toast loading must not hide transfer progress. */}
-      {transferring ? (
-        <Suspense fallback={null}>
-          <BackgroundTransferProgress />
-        </Suspense>
-      ) : null}
+      {transferring ? <BackgroundTransferProgress /> : null}
       <BackendStatusBanner />
       {!launch ? <UpdateNotification /> : null}
     </ThemeProvider>

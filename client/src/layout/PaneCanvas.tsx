@@ -1,6 +1,5 @@
 import {
   memo,
-  Suspense,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -421,25 +420,23 @@ export const PaneCanvas = memo(function PaneCanvas({ hideChrome }: { hideChrome:
                         is stable, so opening one never remounts the terminal. */}
                     {tab.editorPaths.length > 0 && (
                       <Box sx={{ flex: editorShown ? 1 : 'none', minHeight: 0 }}>
-                        <Suspense fallback={null}>
-                          <RemoteEditorWorkspace
-                            tabId={tab.id}
-                            sourceKind={tab.profile.kind === 'local' ? 'local' : 'sftp'}
-                            connId={tab.connId}
-                            hostLabel={tab.tool ? tab.title : tabTitle(tab)}
-                            paneLabel={tab.tool && tabTitle(tab)}
-                            paths={tab.editorPaths}
-                            activePath={tab.activeEditorPath}
-                            position={tab.editorPosition}
-                            previewPath={tab.previewEditorPath}
-                            onKeep={(path) => keepEditor(tab.id, path)}
-                            active={visible && tab.paneId === activePaneId && editorShown}
-                            terminalShown={!editorShown}
-                            onActivate={(path) => activateEditor(tab.id, path)}
-                            onClose={(path) => closeEditor(tab.id, path)}
-                            onShowTerminal={() => showTerminal(tab.id)}
-                          />
-                        </Suspense>
+                        <RemoteEditorWorkspace
+                          tabId={tab.id}
+                          sourceKind={tab.profile.kind === 'local' ? 'local' : 'sftp'}
+                          connId={tab.connId}
+                          hostLabel={tab.tool ? tab.title : tabTitle(tab)}
+                          paneLabel={tab.tool && tabTitle(tab)}
+                          paths={tab.editorPaths}
+                          activePath={tab.activeEditorPath}
+                          position={tab.editorPosition}
+                          previewPath={tab.previewEditorPath}
+                          onKeep={(path) => keepEditor(tab.id, path)}
+                          active={visible && tab.paneId === activePaneId && editorShown}
+                          terminalShown={!editorShown}
+                          onActivate={(path) => activateEditor(tab.id, path)}
+                          onClose={(path) => closeEditor(tab.id, path)}
+                          onShowTerminal={() => showTerminal(tab.id)}
+                        />
                       </Box>
                     )}
                     <Box sx={{ flex: 1, minHeight: 0, display: editorShown ? 'none' : 'block' }}>

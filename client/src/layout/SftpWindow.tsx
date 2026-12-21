@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import AppBar from '@mui/material/AppBar';
 import Box from '@mui/material/Box';
 import Stack from '@mui/material/Stack';
@@ -19,9 +19,7 @@ import {
 import { holdConnection } from '../sftp-lease.js';
 import { layout } from '../theme.js';
 
-const SftpPanel = lazy(() =>
-  loadSftpPanel().then((module) => ({ default: module.SftpPanel })),
-);
+const SftpPanel = lazyReady(loadSftpPanel, (module) => module.SftpPanel);
 const RemoteEditorWorkspace = lazyReady(loadRemoteEditorWorkspace, (module) => module.RemoteEditorWorkspace);
 
 type SftpLaunch = Extract<AppWindowLaunch, { kind: 'sftp' }>;
@@ -83,56 +81,54 @@ export function SftpWindow({ launch }: { launch: SftpLaunch }) {
         </Toolbar>
       </AppBar>
       <Box sx={{ flex: 1, display: 'flex', minHeight: 0 }}>
-        <Suspense fallback={null}>
-          {/* The files take the window until one is opened; then they keep a
-              column beside the editor, as wide as it was last dragged. */}
-          <Box
-            ref={listRef}
-            sx={{
-              position: 'relative',
-              flexShrink: 0,
-              width: editorPaths.length === 0 ? '100%' : listWidth,
-              maxWidth: editorPaths.length === 0 ? 'none' : '70%',
-              ...(editorPaths.length === 0 ? {} : { borderRight: 1, borderColor: 'divider' }),
-            }}
-          >
-            <SftpPanel
+        {/* The files take the window until one is opened; then they keep a
+            column beside the editor, as wide as it was last dragged. */}
+        <Box
+          ref={listRef}
+          sx={{
+            position: 'relative',
+            flexShrink: 0,
+            width: editorPaths.length === 0 ? '100%' : listWidth,
+            maxWidth: editorPaths.length === 0 ? 'none' : '70%',
+            ...(editorPaths.length === 0 ? {} : { borderRight: 1, borderColor: 'divider' }),
+          }}
+        >
+          <SftpPanel
+            connId={launch.connId}
+            hostLabel={launch.title}
+            initialPath={launch.path}
+            onOpenFile={openFile}
+          />
+          {editorPaths.length > 0 ? (
+            <PanelResizeHandle
+              panelRef={listRef}
+              edge="right"
+              width={listWidth}
+              defaultWidth={DEFAULT_SFTP_PANEL_WIDTH}
+              minWidth={MIN_SFTP_PANEL_WIDTH}
+              maxWidth={maxSftpPanelWidth}
+              clampWidth={clampSftpPanelWidth}
+              onWidthChange={setListWidth}
+              label="Resize file browser"
+            />
+          ) : null}
+        </Box>
+        {editorPaths.length > 0 && (
+          <Box sx={{ flex: 1, minWidth: 0 }}>
+            <RemoteEditorWorkspace
+              tabId={editorId.current}
+              sourceKind="sftp"
               connId={launch.connId}
               hostLabel={launch.title}
-              initialPath={launch.path}
-              onOpenFile={openFile}
+              paths={editorPaths}
+              activePath={editorTabs.active}
+              previewPath={editorTabs.preview}
+              onActivate={(path) => setEditorTabs((current) => ({ ...current, active: path }))}
+              onKeep={(path) => setEditorTabs((current) => keepEditorTab(current, path))}
+              onClose={closeFile}
             />
-            {editorPaths.length > 0 ? (
-              <PanelResizeHandle
-                panelRef={listRef}
-                edge="right"
-                width={listWidth}
-                defaultWidth={DEFAULT_SFTP_PANEL_WIDTH}
-                minWidth={MIN_SFTP_PANEL_WIDTH}
-                maxWidth={maxSftpPanelWidth}
-                clampWidth={clampSftpPanelWidth}
-                onWidthChange={setListWidth}
-                label="Resize file browser"
-              />
-            ) : null}
           </Box>
-          {editorPaths.length > 0 && (
-            <Box sx={{ flex: 1, minWidth: 0 }}>
-              <RemoteEditorWorkspace
-                tabId={editorId.current}
-                sourceKind="sftp"
-                connId={launch.connId}
-                hostLabel={launch.title}
-                paths={editorPaths}
-                activePath={editorTabs.active}
-                previewPath={editorTabs.preview}
-                onActivate={(path) => setEditorTabs((current) => ({ ...current, active: path }))}
-                onKeep={(path) => setEditorTabs((current) => keepEditorTab(current, path))}
-                onClose={closeFile}
-              />
-            </Box>
-          )}
-        </Suspense>
+        )}
       </Box>
     </Box>
   );

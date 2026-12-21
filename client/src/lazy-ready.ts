@@ -1,4 +1,4 @@
-import { createElement, lazy, useState, type ComponentType, type LazyExoticComponent } from 'react';
+import { createElement, useLayoutEffect, useState, type ComponentType, type ReactNode } from 'react';
 
 /** A loader that can say, without waiting, what it has loaded. */
 export interface RememberingLoader<Module> {
@@ -18,25 +18,40 @@ export function remembering<Module>(load: () => Promise<Module>): RememberingLoa
 }
 
 /**
- * `lazy` for code that is fetched ahead of its first use.
+ * A component whose code is fetched when it is first shown, if nothing asked
+ * for it before. It shows its `fallback` until the code is there.
  *
- * On its first render React asks a lazy component for its code and is handed
- * a promise. It then shows the fallback of the boundary around the component
- * and holds the content back for a third of a second so that fallbacks do not
- * flicker, even when the code arrived long before. Where the code is there,
- * this renders the component itself, in the same pass.
+ * Used in place of React's `lazy`, which leaves the waiting to the `Suspense`
+ * boundary around it. Once a boundary shows its fallback, React holds the
+ * content back for 300 ms so that fallbacks do not flicker, however soon the
+ * code arrives. Here it comes from this computer within a few milliseconds, so
+ * every menu, dialog and panel opened a third of a second late the first time,
+ * and whatever shared its boundary was gone for as long.
  */
 export function lazyReady<Module, Props extends object>(
   load: RememberingLoader<Module>,
   component: (module: Module) => ComponentType<Props>,
-): ComponentType<Props> {
-  const Lazy = lazy(() => load().then((loaded) => ({ default: component(loaded) })));
-  return function Ready(props: Props) {
-    // Decided when it is first shown: another component under one that is shown would start it over.
-    const [Component] = useState<ComponentType<Props> | LazyExoticComponent<ComponentType<Props>>>(() => {
-      const module = load.loaded();
-      return module === undefined ? Lazy : component(module);
-    });
-    return createElement(Component, props);
+): ComponentType<Props & { fallback?: ReactNode }> {
+  return function Ready({ fallback = null, ...props }: Props & { fallback?: ReactNode }) {
+    const [module, setModule] = useState(() => load.loaded());
+    const [failure, setFailure] = useState<{ error: unknown }>();
+    useLayoutEffect(() => {
+      if (module !== undefined) return undefined;
+      let shown = true;
+      load().then(
+        (loaded) => {
+          if (shown) setModule(() => loaded);
+        },
+        (error: unknown) => {
+          if (shown) setFailure({ error });
+        },
+      );
+      return () => {
+        shown = false;
+      };
+    }, [module]);
+    // The error boundary around it reports it, and its "Try again" loads again.
+    if (failure) throw failure.error;
+    return module === undefined ? fallback : createElement(component(module), props as unknown as Props);
   };
 }

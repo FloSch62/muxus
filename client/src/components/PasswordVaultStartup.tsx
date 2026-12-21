@@ -1,12 +1,12 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { usePasswordVaultStatus } from '../api/password-vault-queries.js';
+import { lazyReady, remembering } from '../lazy-ready.js';
 import { shouldDelayWorkspaceRestoreForVault } from '../password-vault-startup.js';
 import { dropPreloadedWorkspace } from '../workspace-persistence.js';
 
-const PasswordVaultStartupUnlock = lazy(() =>
-  import('./PasswordVaultStartupUnlock.js').then((module) => ({
-    default: module.PasswordVaultStartupUnlock,
-  })),
+const PasswordVaultStartupUnlock = lazyReady(
+  remembering(() => import('./PasswordVaultStartupUnlock.js')),
+  (module) => module.PasswordVaultStartupUnlock,
 );
 
 /** Resolve the startup vault policy before persisted sessions are restored. */
@@ -29,8 +29,6 @@ export function PasswordVaultStartup({ onReady }: { onReady: () => void }) {
   const dismiss = useCallback(() => setDismissed(true), []);
   if (!prompting) return null;
   return (
-    <Suspense fallback={null}>
-      <PasswordVaultStartupUnlock onDismiss={dismiss} />
-    </Suspense>
+    <PasswordVaultStartupUnlock onDismiss={dismiss} />
   );
 }

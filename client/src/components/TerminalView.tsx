@@ -1,4 +1,4 @@
-import { Suspense } from 'react';
+import { memo } from 'react';
 import Box from '@mui/material/Box';
 import { useTheme } from '@mui/material/styles';
 import type { SessionTab } from '../state/tabs.js';
@@ -29,12 +29,13 @@ export function useDefaultTerminalBackground(): string | undefined {
   ).background;
 }
 
-/** Thin Suspense wrapper so xterm and its terminal addons stay off the first paint. */
-export function TerminalView({ tab, active }: { tab: SessionTab; active: boolean }) {
+/**
+ * Keeps xterm and its terminal addons off the first paint. Memoized: showing
+ * one terminal is no reason to render all the others.
+ */
+export const TerminalView = memo(function TerminalView({ tab, active }: { tab: SessionTab; active: boolean }) {
   const background = useDefaultTerminalBackground();
   return (
-    <Suspense fallback={<Box sx={{ height: '100%', bgcolor: background }} />}>
-      <TerminalViewImpl tab={tab} active={active} />
-    </Suspense>
+    <TerminalViewImpl fallback={<Box sx={{ height: '100%', bgcolor: background }} />} tab={tab} active={active} />
   );
-}
+});
