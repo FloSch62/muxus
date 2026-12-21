@@ -6,6 +6,8 @@ directories:
   buildResources: build
 files:
   - dist/**
+  # Nothing reads the source maps in the installed app.
+  - "!dist/**/*.map"
   - package.json
 asar: true
 asarUnpack:
