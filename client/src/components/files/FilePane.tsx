@@ -128,18 +128,12 @@ import {
   type FileRow,
 } from '../../sftp-view.js';
 import { confirmAction, promptForText } from '../../state/dialogs.js';
+import { startFileTransfer, terminalSlot, useFileTransfersStore } from '../../state/file-transfers.js';
 import { useLocalCopiesStore } from '../../state/local-copies.js';
 import { usePrefsStore } from '../../state/prefs.js';
-import { useSftpUploadsStore } from '../../state/sftp-uploads.js';
-import { tabLostConnection, useTabsStore } from '../../state/tabs.js';
 import { showErrorToast, showToast } from '../../state/toast.js';
 import { SYSTEM_OPENSSH_UNAVAILABLE } from '../../system-openssh.js';
-import {
-  CONNECTION_LOST,
-  reportStoppedTransfer,
-  TRANSFER_CANCELLED,
-  type TransferProgressState,
-} from '../../transfer-progress.js';
+import { reportStoppedTransfer, type TransferProgressState } from '../../transfer-progress.js';
 import { useOpenWith } from '../OpenWithDialog.js';
 import { TransferProgress } from '../TransferProgress.js';
 import { FileListing } from './FileListing.js';
@@ -170,8 +164,6 @@ export interface FilePanePeer {
   /** Hand entries of this pane to it. */
   send: (targets: readonly FileTarget[]) => void;
 }
-
-type TransferState = TransferProgressState & { id: number };
 
 function parentPath(dir: string): string {
   if (dir === '/') return '/';
@@ -294,7 +286,7 @@ export function FilePane({
   ref,
   connId,
   label,
-  tabId,
+  transferSlot,
   initialPath = '.',
   placeId,
   place,
@@ -316,8 +308,8 @@ export function FilePane({
   connId: string;
   /** Whose files these are: the session's name, or "This computer". */
   label: string;
-  /** The tab whose session the pane serves, so a transfer cut by its lost connection says so. */
-  tabId?: string;
+  /** Where the pane's transfers show, so one that outlasts the pane is found by the next pane on these files. */
+  transferSlot: string;
   initialPath?: string;
   /** Who the place belongs to: when it changes, the pane goes where the new owner left it. */
   placeId?: string;
@@ -362,10 +354,11 @@ export function FilePane({
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set(opening.expanded));
   const [filter, setFilter] = useState('');
   const [menu, setMenu] = useState<{ x: number; y: number; key: string } | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [transfer, setTransfer] = useState<TransferState>();
-  const nextTransferIdRef = useRef(1);
-  const transferControllerRef = useRef<AbortController | undefined>(undefined);
+  const [working, setWorking] = useState(false);
+  // A transfer goes on without the pane, as when another tab's files take its place.
+  const transfer = useFileTransfersStore((state) => state.transfers[transferSlot]);
+  // A finished transfer only lingers on screen.
+  const busy = working || (transfer !== undefined && transfer.phase !== 'complete');
   const homePathRef = useRef<string | undefined>(undefined);
   const dragDepthRef = useRef(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -416,19 +409,16 @@ export function FilePane({
     const input = pathInputRef.current;
     if (input && document.activeElement !== input) input.scrollLeft = input.scrollWidth;
   }, [pathInput]);
-  useEffect(() => () => transferControllerRef.current?.abort(), []);
-  // A lost connection also closes the browser: abort before that, so the transfer reports the loss.
-  useEffect(() => {
-    if (!tabId) return undefined;
-    return useTabsStore.subscribe((state) => {
-      if (tabLostConnection(state.tabs, tabId)) transferControllerRef.current?.abort(CONNECTION_LOST);
-    });
-  }, [tabId]);
-  const reportsUploads = terminalUploads && !local;
-  const terminalUpload = useSftpUploadsStore((state) => (reportsUploads ? state.uploads[connId] : undefined));
+  // On screen the pane shows its transfers; otherwise a corner of the window does.
   useEffect(
-    () => (shown && reportsUploads ? useSftpUploadsStore.getState().attachBrowser(connId) : undefined),
-    [connId, shown, reportsUploads],
+    () => (shown ? useFileTransfersStore.getState().attach(transferSlot) : undefined),
+    [shown, transferSlot],
+  );
+  const droppedSlot = terminalUploads && !local ? terminalSlot(connId) : undefined;
+  const terminalUpload = useFileTransfersStore((state) => (droppedSlot ? state.transfers[droppedSlot] : undefined));
+  useEffect(
+    () => (shown && droppedSlot ? useFileTransfersStore.getState().attach(droppedSlot) : undefined),
+    [shown, droppedSlot],
   );
 
   const currentPath = data?.path ?? path;
@@ -564,20 +554,9 @@ export function FilePane({
   const desktop = local ? window.muxusDesktop : undefined;
   const reveal = desktop ? (file: string) => desktop.showItemInFolder(file) : undefined;
 
-  const begin = (state: Omit<TransferState, 'id'>) => {
-    const id = nextTransferIdRef.current++;
-    const controller = new AbortController();
-    transferControllerRef.current = controller;
-    setBusy(true);
-    setTransfer({ id, ...state });
-    return { id, controller };
-  };
-  const finish = (id: number, controller: AbortController, done: boolean) => {
-    if (transferControllerRef.current === controller) transferControllerRef.current = undefined;
-    setBusy(false);
-    if (done) setTimeout(() => setTransfer((current) => (current?.id === id ? undefined : current)), 1_200);
-    else setTransfer(undefined);
-  };
+  /** Start a transfer of these files, which also uses the connections of `others` where it reads another side's. */
+  const begin = (first: TransferProgressState, others: readonly string[] = []) =>
+    startFileTransfer(transferSlot, { ...first, host: where }, [connId, ...others]);
   const waitYourTurn = () => showToast('warning', 'Wait for the current file operation to finish.');
 
   /** Track a download to a picked file or to a local program's working copy. */
@@ -591,37 +570,37 @@ export function FilePane({
     }
     void (async () => {
       const shape = { direction: 'download' as const, name: entry.name, fileIndex: 1, fileCount: 1 };
-      const { id, controller } = begin({
+      const task = begin({
         ...shape,
         loaded: 0,
         total: entry.size,
         bytesPerSecond: 0,
         phase: 'preparing',
       });
-      const resume = downloadResume(file, controller.signal);
+      const resume = downloadResume(file, task.signal);
       let done = false;
       try {
         let loaded = 0;
         done = await transferFile(`/api/sftp/${connId}/download?path=${encodeURIComponent(file)}`, {
-          signal: controller.signal,
+          signal: task.signal,
           resume,
           onProgress: (progress) => {
             loaded = progress.loaded;
-            setTransfer({ id, ...shape, ...progress, phase: 'transferring' });
+            task.show({ ...shape, ...progress, phase: 'transferring' });
           },
-          onFinalizing: () => setTransfer({ id, ...shape, loaded, total: loaded, bytesPerSecond: 0, phase: 'finalizing' }),
+          onFinalizing: () => task.show({ ...shape, loaded, total: loaded, bytesPerSecond: 0, phase: 'finalizing' }),
         });
         if (!done) return;
         forgetInterruptedDownload(file);
-        setTransfer({ id, ...shape, loaded, total: loaded, bytesPerSecond: 0, phase: 'complete' });
+        task.show({ ...shape, loaded, total: loaded, bytesPerSecond: 0, phase: 'complete' });
       } catch (downloadError) {
-        reportStoppedTransfer(downloadError, controller.signal, {
+        reportStoppedTransfer(downloadError, task.signal, {
           cancelled: `Cancelled download of ${entry.name}`,
           connectionLost: `Download of ${entry.name} stopped: connection lost`,
         });
       } finally {
         resume.release();
-        finish(id, controller, done);
+        task.end(done);
       }
     })();
   };
@@ -659,7 +638,7 @@ export function FilePane({
         return;
       }
       if (folder === null) return;
-      const { id, controller } = begin({
+      const task = begin({
         direction: 'download',
         name: first.entry.name,
         loaded: 0,
@@ -669,8 +648,8 @@ export function FilePane({
       let done = false;
       try {
         const result = await downloadFromRemote(connId, targets, folder, {
-          signal: controller.signal,
-          onProgress: (progress) => setTransfer({ id, ...progress }),
+          signal: task.signal,
+          onProgress: task.show,
         });
         if (!result || result.cancelled) {
           if (result) showToast('info', downloadSummary(result, folder?.name));
@@ -683,12 +662,12 @@ export function FilePane({
         );
         done = true;
       } catch (downloadError) {
-        reportStoppedTransfer(downloadError, controller.signal, {
+        reportStoppedTransfer(downloadError, task.signal, {
           cancelled: 'Download cancelled',
           connectionLost: 'Download stopped: connection lost',
         });
       } finally {
-        finish(id, controller, done);
+        task.end(done);
       }
     })();
   };
@@ -727,7 +706,7 @@ export function FilePane({
   const upload = (payload: DropPayload, directory: string) => {
     if (busy || isEmptyPayload(payload)) return;
     void (async () => {
-      const { id, controller } = begin({
+      const task = begin({
         direction: local ? 'copy' : 'upload',
         name: payload.files[0]?.relativePath ?? payload.directories[0] ?? 'Upload',
         loaded: 0,
@@ -737,21 +716,20 @@ export function FilePane({
       let done = false;
       try {
         const result = await uploadToRemote(connId, directory, payload, {
-          signal: controller.signal,
-          onProgress: (progress) =>
-            setTransfer({ id, ...progress, direction: local ? 'copy' : 'upload' }),
+          signal: task.signal,
+          onProgress: (progress) => task.show({ ...progress, direction: local ? 'copy' : 'upload' }),
           where,
         });
         showToast('success', local ? uploadSummary(result).replace(/^Uploaded/, 'Copied') : uploadSummary(result));
         refresh();
         done = true;
       } catch (uploadError) {
-        reportStoppedTransfer(uploadError, controller.signal, {
+        reportStoppedTransfer(uploadError, task.signal, {
           cancelled: local ? 'Copy cancelled' : 'Upload cancelled',
           connectionLost: 'Upload stopped: connection lost',
         });
       } finally {
-        finish(id, controller, done);
+        task.end(done);
       }
     })();
   };
@@ -771,18 +749,21 @@ export function FilePane({
       return;
     }
     void (async () => {
-      const { id, controller } = begin({
-        direction: 'copy',
-        name: first.entry.name,
-        loaded: 0,
-        bytesPerSecond: 0,
-        phase: 'preparing',
-      });
+      const task = begin(
+        {
+          direction: 'copy',
+          name: first.entry.name,
+          loaded: 0,
+          bytesPerSecond: 0,
+          phase: 'preparing',
+        },
+        [from.connId],
+      );
       let done = false;
       try {
         const result = await copyBetween(from, targets, to, directory, {
-          signal: controller.signal,
-          onProgress: (progress) => setTransfer({ id, ...progress }),
+          signal: task.signal,
+          onProgress: task.show,
         });
         refresh();
         showToast(
@@ -793,12 +774,12 @@ export function FilePane({
         done = !result.cancelled;
       } catch (copyError) {
         refresh();
-        reportStoppedTransfer(copyError, controller.signal, {
+        reportStoppedTransfer(copyError, task.signal, {
           cancelled: 'Copy cancelled',
           connectionLost: 'Copy stopped: connection lost',
         });
       } finally {
-        finish(id, controller, done);
+        task.end(done);
       }
     })();
   };
@@ -806,14 +787,14 @@ export function FilePane({
 
   const run = (operation: () => Promise<unknown>) => {
     void (async () => {
-      setBusy(true);
+      setWorking(true);
       try {
         await operation();
         refresh();
       } catch (operationError) {
         showErrorToast(operationError);
       } finally {
-        setBusy(false);
+        setWorking(false);
       }
     })();
   };
@@ -1295,13 +1276,8 @@ export function FilePane({
       {transfer && (
         <TransferProgress
           transfer={transfer}
-          host={transfer.direction === 'download' ? undefined : where}
-          onCancel={() => {
-            setTransfer((current) =>
-              current ? { ...current, phase: 'cancelling', bytesPerSecond: 0 } : current,
-            );
-            transferControllerRef.current?.abort(TRANSFER_CANCELLED);
-          }}
+          host={transfer.host}
+          onCancel={transfer.cancel}
           sx={{ mx: 0.75, mb: 0.75 }}
         />
       )}

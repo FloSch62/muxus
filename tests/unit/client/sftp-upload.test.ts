@@ -11,7 +11,7 @@ import {
   type UploadProgress,
 } from '../../../client/src/sftp-upload.js';
 import type { ConfirmOptions } from '../../../client/src/state/dialogs.js';
-import { useSftpUploadsStore } from '../../../client/src/state/sftp-uploads.js';
+import { terminalSlot, useFileTransfersStore } from '../../../client/src/state/file-transfers.js';
 import { startTerminalUpload } from '../../../client/src/terminal-upload.js';
 
 declare global {
@@ -311,8 +311,11 @@ describe('reading a drop', () => {
 });
 
 describe('uploads started from a terminal', () => {
+  const slot = terminalSlot('conn-1');
+  const shown = () => useFileTransfersStore.getState().transfers;
+
   beforeEach(() => {
-    useSftpUploadsStore.setState({ uploads: {}, browsers: {} });
+    useFileTransfersStore.setState({ transfers: {}, shown: {} });
   });
 
   it('shows progress for the connection, then reports where the files went', async () => {
@@ -320,8 +323,8 @@ describe('uploads started from a terminal', () => {
     const notify = vi.fn();
     const refresh = vi.fn();
     const seen: string[] = [];
-    const unsubscribe = useSftpUploadsStore.subscribe((state) => {
-      const upload = state.uploads['conn-1'];
+    const unsubscribe = useFileTransfersStore.subscribe((state) => {
+      const upload = state.transfers[slot];
       if (upload && seen.at(-1) !== upload.phase) seen.push(upload.phase);
     });
 
@@ -338,11 +341,11 @@ describe('uploads started from a terminal', () => {
 
     expect(calls).toEqual(['upload /home/admin/a.txt a']);
     expect(seen).toEqual(['preparing', 'transferring', 'finalizing', 'complete']);
-    expect(useSftpUploadsStore.getState().uploads['conn-1']).toMatchObject({ host: 'web-01', phase: 'complete' });
+    expect(shown()[slot]).toMatchObject({ host: 'web-01', phase: 'complete' });
     expect(refresh).toHaveBeenCalledWith('conn-1');
     expect(notify).toHaveBeenCalledWith('success', 'Uploaded 1 file to /home/admin');
     await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(useSftpUploadsStore.getState().uploads).toEqual({});
+    expect(shown()).toEqual({});
   });
 
   it('runs one upload per connection at a time', async () => {
@@ -387,7 +390,7 @@ describe('uploads started from a terminal', () => {
       settleMs: 60_000,
     });
     await startTerminalUpload(request('a.txt'));
-    expect(useSftpUploadsStore.getState().uploads['conn-1']?.phase).toBe('complete');
+    expect(shown()[slot]?.phase).toBe('complete');
     await startTerminalUpload(request('b.txt'));
     expect(calls).toEqual(['upload /srv/a.txt a.txt', 'upload /srv/b.txt b.txt']);
     expect(notify).not.toHaveBeenCalledWith('warning', expect.anything());
@@ -405,11 +408,11 @@ describe('uploads started from a terminal', () => {
       deps: harness().deps,
       notify,
     });
-    useSftpUploadsStore.getState().uploads['conn-1']!.cancel();
-    expect(useSftpUploadsStore.getState().uploads['conn-1']?.phase).toBe('cancelling');
+    shown()[slot]!.cancel();
+    expect(shown()[slot]?.phase).toBe('cancelling');
     await upload;
     expect(notify).toHaveBeenCalledWith('info', 'Upload cancelled');
-    expect(useSftpUploadsStore.getState().uploads).toEqual({});
+    expect(shown()).toEqual({});
   });
 
   it('reports a failed upload as an error and clears its progress', async () => {
@@ -426,18 +429,6 @@ describe('uploads started from a terminal', () => {
       notify,
     });
     expect(notify).toHaveBeenCalledWith('error', 'connection not found', expect.stringContaining('HTTP 404'));
-    expect(useSftpUploadsStore.getState().uploads).toEqual({});
-  });
-
-  it('counts the file browsers showing a connection', () => {
-    const { attachBrowser } = useSftpUploadsStore.getState();
-    const first = attachBrowser('conn-1');
-    const second = attachBrowser('conn-1');
-    expect(useSftpUploadsStore.getState().browsers).toEqual({ 'conn-1': 2 });
-    first();
-    first();
-    expect(useSftpUploadsStore.getState().browsers).toEqual({ 'conn-1': 1 });
-    second();
-    expect(useSftpUploadsStore.getState().browsers).toEqual({});
+    expect(shown()).toEqual({});
   });
 });

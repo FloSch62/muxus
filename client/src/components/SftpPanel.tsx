@@ -8,6 +8,7 @@ import VerticalSplitOutlinedIcon from '@mui/icons-material/VerticalSplitOutlined
 import { fileBrowserConnection } from '../file-browser.js';
 import { isLocalSide } from '../sftp-copy.js';
 import type { SftpPlace } from '../sftp-panel-state.js';
+import { paneSlot } from '../state/file-transfers.js';
 import {
   fileSideSessionKey,
   reconnectFileSide,
@@ -87,7 +88,7 @@ export function SftpPanel({
   hostLabel?: string;
   /** False while kept mounted out of sight, as in the sidebar behind the hosts. */
   shown?: boolean;
-  /** The tab whose session the browser shows, so a transfer cut by its lost connection says so. */
+  /** The tab whose session the browser shows: the folder on show is kept for it. */
   tabId?: string;
 }) {
   const local = isLocalSide(connId);
@@ -248,7 +249,7 @@ export function SftpPanel({
                 ref={sideRef}
                 connId={sideConnId}
                 label={side.label}
-                tabId={tabId}
+                transferSlot={paneSlot(sideConnId, 'beside')}
                 place={sidePlaces.get(side.key)}
                 onPlaceChange={keepSidePlace}
                 inSidebar={inSidebar}
@@ -273,13 +274,12 @@ export function SftpPanel({
           </>
         ) : null}
         <FilePane
-          // Other files start with nothing selected, and tabs that share a connection
-          // share the pane, so a transfer outlasts a switch between them.
+          // Other files start with nothing selected; tabs that share a connection share the pane.
           key={connId}
           ref={sessionRef}
           connId={connId}
           label={sessionLabel}
-          tabId={tabId}
+          transferSlot={paneSlot(connId, 'session')}
           initialPath={initialPath}
           placeId={tabId}
           place={place}

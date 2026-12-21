@@ -30,8 +30,12 @@ the host's files over the same connection. A local terminal shows this computer'
   and Chromium browsers, choose where to save before the transfer starts. Muxus
   writes to disk as the data arrives. For several files or a folder, choose the
   destination once. Existing names get a number, such as `report (1).txt`.
-- **Cancel** stops a transfer. Closing or moving the browser, switching tabs or
-  losing the connection also stops it. [Some interrupted transfers can resume](#transfer-safety).
+- **Cancel** stops a transfer. Losing the connection or closing the window also
+  stops it. [Some interrupted transfers can resume](#transfer-safety).
+- A transfer keeps running when you switch tabs or sidebar panels. While its
+  file browser is not on screen, the progress and **Cancel** are at the bottom
+  left of the window. A transfer started in the file browser also outlasts the
+  session's tab: the connection stays open until the transfer is done.
 
 You can keep typing in the terminal during a transfer. If the bar reaches 100%
 and still says **Saving**, wait for **Downloaded** before closing the window.
@@ -202,7 +206,8 @@ make room for the **Modified** column and drag hint.
 
 Each SSH or local tab remembers its folder and expanded tree, even after reconnecting.
 By default **Follow terminal folder** changes that folder when the shell changes directory.
-Switching sidebar panels keeps the current folder and upload in progress.
+Switching sidebar panels keeps the current folder, and a
+[transfer](#transferring) keeps running.
 
 ## Full size
 
