@@ -109,7 +109,7 @@ export const SETTINGS_SEARCH_INDEX: readonly SettingsSearchEntry[] = [
   { section: 'ssh', group: 'Links', label: 'Telnet links', keywords: ['telnet://', 'url handler', 'default app', 'protocol'], only: 'desktop' },
 
   // Rex & tmux
-  { section: 'rex', group: 'Sessions', label: 'Keep Rex and tmux sessions up to date', keywords: ['rex', 'tmux', 'background', 'connect', 'sidebar', 'stay connected', 'multiplexer'] },
+  { section: 'rex', group: 'Sessions', label: 'Monitor Rex and tmux on all listed hosts', keywords: ['rex', 'tmux', 'background', 'connect', 'sidebar', 'stay connected', 'multiplexer'] },
   { section: 'rex', group: 'Sessions', label: 'New terminals', keywords: ['rex', 'tmux', 'default', 'normal', 'ask', 'plus', 'new session', 'new terminal', 'local terminal', 'persistent', 'multiplexer'] },
   { section: 'rex', group: 'Sessions', label: 'Close button on tabs and panes', keywords: ['rex', 'tmux', 'detach', 'end terminal', 'close tab', 'close pane', 'ask every time', '×'] },
   { section: 'rex', group: 'Sessions', label: 'Confirm before ending a Rex or tmux session or terminal', keywords: ['rex', 'tmux', 'confirm', 'ask', 'end session', 'close terminal', 'don’t ask again', 'warning'] },

@@ -176,8 +176,10 @@ connection is replaced. **Forward X11 by default** covers hosts without a
 
 ## Rex & tmux
 
-**Keep Rex and tmux sessions up to date** is on by default. Background connections
-wait for **Sign in** if they need input. See [session refresh](rex.md#staying-up-to-date).
+**Monitor Rex and tmux on all listed hosts** is off by default. Muxus remembers
+sessions locally and refreshes them through open connections. To enable background
+SSH for just one host, use its [sidebar menu](rex.md#staying-up-to-date).
+This setting is independent of **Automatically reconnect remote sessions**.
 
 | Setting | Choices |
 | --- | --- |

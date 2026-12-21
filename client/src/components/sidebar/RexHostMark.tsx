@@ -216,7 +216,7 @@ export const RexHostMark = memo(function RexHostMark({
         warning
         joined={terse}
         label={`Try ${host.label} again`}
-        tooltip={`${host.label} cannot be reached${said ? `: ${said}` : ''}. ${read} Muxus tries again by itself; click to try now.`}
+        tooltip={`${host.label} cannot be reached${said ? `: ${said}` : ''}. ${read} Click to try again.`}
         onClick={() => void connectRexHost(host)}
       >
         {terse ? 'retry' : 'Unreachable · retry'}
@@ -224,7 +224,7 @@ export const RexHostMark = memo(function RexHostMark({
     );
   }
   return (
-    <Tooltip title={`Not connected. ${read} Click to connect.`} disableInteractive>
+    <Tooltip title={`Not connected. ${read} Click to refresh.`} disableInteractive>
       <IconButton
         size="small"
         tabIndex={-1}

@@ -626,7 +626,8 @@ export function migratePrefsState(persisted: unknown, version: number): unknown 
     delete state.sourceControlRefreshSeconds;
   }
   if (!isSourceControlHostList(state.sourceControlOffHosts)) delete state.sourceControlOffHosts;
-  if (typeof state.rexStayConnected !== 'boolean') delete state.rexStayConnected;
+  // Earlier versions wrote true by default, even when nobody chose background SSH.
+  if (version < 22 || typeof state.rexStayConnected !== 'boolean') delete state.rexStayConnected;
   if (typeof state.confirmRexEnd !== 'boolean') delete state.confirmRexEnd;
   if (!isKeptTabCloseAction(state.keptTabCloseAction)) delete state.keptTabCloseAction;
   if (!isNewTerminalKind(state.newTerminals)) delete state.newTerminals;
@@ -906,7 +907,7 @@ export const usePrefsStore = create<PrefsState>()(
       sourceControlRemote: true,
       sourceControlRefreshSeconds: 10,
       sourceControlOffHosts: [],
-      rexStayConnected: true,
+      rexStayConnected: false,
       confirmRexEnd: true,
       keptTabCloseAction: 'ask',
       newTerminals: 'ask',
@@ -968,8 +969,8 @@ export const usePrefsStore = create<PrefsState>()(
     }),
     {
       name: PREFS_STORAGE_NAME,
-      // 21: restore Light and Dark as the default theme pair.
-      version: 21,
+      // 22: require an explicit choice to monitor session lists over SSH.
+      version: 22,
       migrate: migratePrefsState,
       merge: mergePersistedPrefs,
       storage: createJSONStorage(() => muxusStateStorage),

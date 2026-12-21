@@ -120,15 +120,15 @@ export function setEnvironmentDialHandlers(handlers: DialHandlers | undefined): 
 }
 
 /** Whether the sidebar lists the host's Rex or tmux sessions and is to keep them current. */
-function keepsRexCurrent(key: string): boolean {
-  return recordListed(useRexHostsStore.getState().hosts[key]) && usePrefsStore.getState().rexStayConnected;
+export function keepsRexCurrent(key: string): boolean {
+  const record = useRexHostsStore.getState().hosts[key];
+  if (!record || record.systemOpenSsh || !recordListed(record)) return false;
+  return record.monitorSessions === true || usePrefsStore.getState().rexStayConnected;
 }
 
 export function releaseEnvironmentDials(): void {
   for (const [key, dial] of dials) {
-    // The sidebar goes on listing the Rex sessions of a host the panel
-    // connected to, so that connection is handed on instead of closed: the
-    // person has logged in once and is not asked again for a session's tab.
+    // Only a monitored host needs the panel's login after the panel closes.
     if (keepsRexCurrent(key) && !kept.has(key)) kept.set(key, dial);
     else dial.close();
   }

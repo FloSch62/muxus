@@ -312,7 +312,9 @@ export function registerTerminalSocket(
       const transferable = new TransferableTerminalSocket(
         terminalId,
         socket,
-        options.reattachGraceMs,
+        // Only terminal tabs reattach after a window reload. A shell-less
+        // login belongs to its socket and a new window opens its own.
+        first.op === 'dial' ? 0 : options.reattachGraceMs,
       );
       sessions.set(terminalId, transferable);
       transferable.once('close', () => sessions.delete(terminalId));
@@ -738,7 +740,7 @@ async function handleSession(
     const release = () => {
       if (!lease || !conn) return;
       lease.release();
-      if (ctx.connections.leaseCount(conn.id, ['terminal', 'dial']) === 0) {
+      if (ctx.connections.leaseCount(conn.id, ['terminal']) === 0) {
         ctx.forwards.stopSessionForConnection(conn.id);
       }
     };
@@ -1163,15 +1165,14 @@ async function handleSession(
     },
   );
   const conn = terminalLease.connection;
-  // Session forwards belong to the terminal sessions using this transport;
-  // stop them when the last terminal/dial lease leaves. Saved/manual tunnels
-  // are marked independent and keep their own leases.
+  // The last terminal closes its session forwards even if a background
+  // login shares the transport. Independent tunnels keep their own leases.
   const releaseSession = () => {
     // On a shared transport the connection (and the remote shell with it)
     // outlives this tab, so the channel must be closed explicitly.
     stream.close();
     terminalLease.release();
-    if (ctx.connections.leaseCount(conn.id, ['terminal', 'dial']) === 0) {
+    if (ctx.connections.leaseCount(conn.id, ['terminal']) === 0) {
       ctx.forwards.stopSessionForConnection(conn.id);
     }
   };
@@ -1211,7 +1212,7 @@ async function handleSession(
     // The tab disappeared before setup reached `ready`; do not leave
     // half-created config forwards running with no visible owning session.
     // releaseSession already ran via the close handler.
-    if (ctx.connections.leaseCount(conn.id, ['terminal', 'dial']) === 0) {
+    if (ctx.connections.leaseCount(conn.id, ['terminal']) === 0) {
       for (const id of configForwardIds) ctx.forwards.stop(id);
     }
     return;

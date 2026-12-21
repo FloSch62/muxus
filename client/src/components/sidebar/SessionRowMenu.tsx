@@ -3,6 +3,8 @@ import Divider from '@mui/material/Divider';
 import ListItemIcon from '@mui/material/ListItemIcon';
 import Menu from '@mui/material/Menu';
 import MenuItem from '@mui/material/MenuItem';
+import CheckBoxOutlinedIcon from '@mui/icons-material/CheckBoxOutlined';
+import CheckBoxOutlineBlankIcon from '@mui/icons-material/CheckBoxOutlineBlank';
 import AddIcon from '@mui/icons-material/Add';
 import KeyOutlinedIcon from '@mui/icons-material/KeyOutlined';
 import LinkOffOutlinedIcon from '@mui/icons-material/LinkOffOutlined';
@@ -31,6 +33,7 @@ import {
   rexAct,
   rexConnectionKept,
   serverName,
+  setRexMonitoring,
   sessionServersOf,
   startableServersOf,
   stopKeepingRex,
@@ -116,6 +119,21 @@ export function rexHostMenuItems({
       <MenuItem key="rex-refresh" onClick={run(() => refreshRex(host, { fresh: true }))}>
         {icon(<RefreshOutlinedIcon fontSize="small" />)}
         Refresh its {kept} sessions
+      </MenuItem>,
+    );
+  }
+  if (host.profile && !host.systemOpenSsh && !usePrefsStore.getState().rexStayConnected) {
+    const enabled = record.monitorSessions === true;
+    const Check = enabled ? CheckBoxOutlinedIcon : CheckBoxOutlineBlankIcon;
+    items.push(
+      <MenuItem
+        key="rex-monitor"
+        role="menuitemcheckbox"
+        aria-checked={enabled}
+        onClick={run(() => setRexMonitoring(host, !enabled))}
+      >
+        <ListItemIcon><Check fontSize="small" /></ListItemIcon>
+        Monitor {kept} in the background
       </MenuItem>,
     );
   }

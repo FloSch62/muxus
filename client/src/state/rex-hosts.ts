@@ -55,6 +55,8 @@ export interface RexHostRecord {
   seenAt: number;
   /** Taken out of the sidebar by hand; finding Rex there again does not bring it back. */
   hidden?: boolean;
+  /** Explicitly monitor this host even when no terminal is open. */
+  monitorSessions?: boolean;
   /**
    * The host's login asks for something only a person can give: a password, a
    * code, a passphrase, its host key, a security key to touch. Muxus does not
@@ -107,6 +109,7 @@ interface RexHostsState {
    */
   adopt: (from: string, host: EnvironmentHost) => void;
   setHidden: (key: string, hidden: boolean) => void;
+  setMonitoring: (key: string, enabled: boolean) => void;
   setAsks: (key: string, asks: boolean) => void;
   setCollapsed: (key: string, collapsed: boolean) => void;
   setLink: (key: string, link: RexLink) => void;
@@ -190,6 +193,7 @@ function recordAfter(
       ...(tmux ? tmux.sessions : tmuxKnown ? before('tmux') : []),
     ],
     seenAt: previous?.seenAt ?? 0,
+    ...(previous?.monitorSessions === true ? { monitorSessions: true } : {}),
     ...(previous?.hidden ? { hidden: true } : {}),
     ...(previous?.asks ? { asks: true } : {}),
   };
@@ -314,6 +318,7 @@ export const useRexHostsStore = create<RexHostsState>()(
             sessions: record.sessions,
             ...(record.sessionOrder ? { sessionOrder: record.sessionOrder } : {}),
             seenAt: record.seenAt,
+            ...(record.monitorSessions === true ? { monitorSessions: true } : {}),
             ...(record.asks ? { asks: true } : {}),
           };
           return {
@@ -322,6 +327,13 @@ export const useRexHostsStore = create<RexHostsState>()(
             collapsed,
             order: state.order.map((candidate) => (candidate === from ? host.key : candidate)),
           };
+        }),
+      setMonitoring: (key, enabled) =>
+        set((state) => {
+          const record = state.hosts[key];
+          if (!record || !!record.monitorSessions === enabled) return state;
+          const { monitorSessions: _was, ...rest } = record;
+          return { hosts: { ...state.hosts, [key]: enabled ? { ...rest, monitorSessions: true } : rest } };
         }),
       setHidden: (key, hidden) =>
         set((state) => {

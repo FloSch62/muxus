@@ -95,6 +95,17 @@ describe('command button groups preference', () => {
   });
 });
 
+describe('SSH session preferences', () => {
+  it('reconnects open tabs by default and leaves remembered Rex and tmux hosts offline', () => {
+    const defaults = usePrefsStore.getInitialState();
+    expect(defaults.autoReconnectRemote).toBe(true);
+    expect(defaults.rexStayConnected).toBe(false);
+    const old = migratePrefsState({ rexStayConnected: true, autoReconnectRemote: false }, 21);
+    expect(mergePersistedPrefs(old, defaults)).toMatchObject({ rexStayConnected: false, autoReconnectRemote: false });
+    expect(migratePrefsState({ rexStayConnected: true }, 22)).toMatchObject({ rexStayConnected: true });
+  });
+});
+
 describe('SSH keepalive preference', () => {
   it('defaults to a 30-second fallback', () => {
     expect(usePrefsStore.getInitialState().sshKeepaliveIntervalSeconds).toBe(

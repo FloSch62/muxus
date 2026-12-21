@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import { useSavedHostProfiles, useSshConfig } from '../../api/queries.js';
 import { environmentHostForManaged, LOCAL_ENVIRONMENT_HOST } from '../../environments.js';
 import { managedHostKey, type ManagedHost } from '../../managed-hosts.js';
-import { releaseRexConnections, retryUnreachableRexHosts, tendRexHost } from '../../rex-sessions.js';
+import { retryUnreachableRexHosts, tendRexHost } from '../../rex-sessions.js';
 import {
   buildSidebarSessions,
   listRexHosts,
@@ -13,7 +13,6 @@ import {
   type SidebarSessions,
 } from '../../sidebar-sessions.js';
 import type { EnvironmentHost } from '../../state/environments.js';
-import { usePrefsStore } from '../../state/prefs.js';
 import { useRexHostsStore } from '../../state/rex-hosts.js';
 import { useTabsStore } from '../../state/tabs.js';
 
@@ -81,10 +80,8 @@ function watch(listings: { current: readonly RexListing[] }): () => void {
  * What runs on the saved hosts, for the sidebar and for the hosts tab: the Rex
  * sessions their servers keep, and the tabs of this window open to them.
  *
- * A Rex session goes on whether or not anything is connected to its host, so
- * it is listed whether or not anything is: from what was last read, and from
- * the server itself as soon as the host can be reached, which is seen to in
- * the background where the login asks nothing.
+ * Show the last reading even when disconnected. Refresh it through open
+ * terminals and the hosts selected for background monitoring.
  *
  * The tabs change with every step of every session, and the servers are read
  * every few seconds. Both are cut down to what the sidebar shows, and a host
@@ -125,7 +122,6 @@ export function useSidebarSessions({
     }
     return lastSignature.current;
   });
-  const stayConnected = usePrefsStore((state) => state.rexStayConnected);
 
   const hostKeys = useMemo(() => new Set(managed.map(managedHostKey)), [managed]);
   // A distribution listed among the hosts has a row as well: its tabs go beneath it.
@@ -161,13 +157,6 @@ export function useSidebarSessions({
   listingsRef.current = listings;
   const listed = listings.length > 0;
   useEffect(() => (listed && !paused ? watch(listingsRef) : undefined), [listed, paused]);
-
-  // Turning the setting off lets go of the connections it kept.
-  const stayedConnected = useRef(stayConnected);
-  useEffect(() => {
-    if (stayedConnected.current && !stayConnected) releaseRexConnections();
-    stayedConnected.current = stayConnected;
-  }, [stayConnected]);
 
   return sessions;
 }
