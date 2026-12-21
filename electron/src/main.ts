@@ -803,6 +803,9 @@ if (!app.requestSingleInstanceLock(initialCommandLineLaunch ?? {})) {
         port: 0,
         openBrowser: false,
         prettyLogs: false,
+        // The windows ask for something about once a second, and on Linux each
+        // line of an installed app is written to the system journal.
+        logRequests: !app.isPackaged,
         databasePath: path.join(userDataPath, 'muxus.sqlite3'),
         historyPath: isDevelopment ? path.join(userDataPath, 'history') : undefined,
         staticRoot: app.isPackaged
