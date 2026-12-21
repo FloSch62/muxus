@@ -1,7 +1,7 @@
 import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   beginDownload,
   commitDownload,
@@ -26,6 +26,24 @@ async function scratch(): Promise<string> {
 const bytes = (text: string) => new TextEncoder().encode(text);
 
 describe('a download to a picked file', () => {
+  it('resumes after a short write without duplicating any bytes', async () => {
+    const target = path.join(await scratch(), 'short.bin');
+    const download = await beginDownload(target);
+    const write = download.handle.write.bind(download.handle);
+    vi.spyOn(download.handle, 'write').mockImplementationOnce(() => write('abc'));
+
+    await writeDownload(download, bytes('abcdef'));
+    await commitDownload(download);
+    expect(await readFile(target, 'utf8')).toBe('abcdef');
+  });
+
+  it('stops if the file system makes no progress', async () => {
+    const download = await beginDownload(path.join(await scratch(), 'stalled.bin'));
+    vi.spyOn(download.handle, 'write').mockResolvedValueOnce({ bytesWritten: 0, buffer: '' });
+    await expect(writeDownload(download, bytes('data'))).rejects.toThrow('could not be written');
+    await discardDownload(download);
+  });
+
   it('leaves a file of that name alone until every byte is on disk', async () => {
     const directory = await scratch();
     const target = path.join(directory, 'router.cfg');

@@ -1,4 +1,5 @@
 import { useRef, useState, type ChangeEvent } from 'react';
+import { ColorWell } from './SettingsControls.js';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import ListSubheader from '@mui/material/ListSubheader';
@@ -452,36 +453,5 @@ function SchemePreview({ colors, fontFamily }: { colors: CustomSchemeColors; fon
         </Box>
       </div>
     </Box>
-  );
-}
-
-/** A native color well with the swatch framed like the other controls. */
-function ColorWell({
-  label,
-  value,
-  onChange,
-}: {
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-}) {
-  return (
-    <Box
-      component="input"
-      type="color"
-      aria-label={label}
-      value={value}
-      onChange={(event: ChangeEvent<HTMLInputElement>) => onChange(event.target.value)}
-      sx={{
-        width: 34,
-        height: 28,
-        p: 0.25,
-        border: 1,
-        borderColor: 'divider',
-        borderRadius: 0.75,
-        bgcolor: 'transparent',
-        cursor: 'pointer',
-      }}
-    />
   );
 }

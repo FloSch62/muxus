@@ -1,4 +1,4 @@
-import { useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { useState } from 'react';
 import Box from '@mui/material/Box';
 import FormControlLabel from '@mui/material/FormControlLabel';
 import Stack from '@mui/material/Stack';
@@ -7,15 +7,8 @@ import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import AltRouteIcon from '@mui/icons-material/AltRoute';
 import PublicOutlinedIcon from '@mui/icons-material/PublicOutlined';
-import { useDeleteHostProfile, useSaveHostProfile, useUpdateHostProfileMetadata } from '../api/profiles.js';
-import { useSharedHostCaption } from '../api/shared-sessions.js';
-import { confirmDeleteHost } from '../host-actions.js';
-import { connectSavedHost } from '../session-actions.js';
-import type { HostEditorState } from '../state/ui.js';
-import { useUiStore } from '../state/ui.js';
-import { FolderPathField } from './FolderPathField.js';
-import { HostColorPicker } from './HostColorPicker.js';
-import { HostIconPicker } from './HostIconPicker.js';
+import { useProfileEditor, type ProfileEditorProps } from './host-editor/useProfileEditor.js';
+import { ProfileMetadataFields } from './host-editor/ProfileMetadataFields.js';
 import { EditorShell, type EditorSectionDef } from './host-editor/EditorShell.js';
 import { SshGatewayRouteField } from './host-editor/SshGatewayRouteField.js';
 import { useWebBrowsers, webBrowserOffer, webTabsAvailable } from '../web-hosts.js';
@@ -26,8 +19,6 @@ import {
   webDraftToInput,
   type WebHostDraft,
 } from './host-editor/web-draft.js';
-
-type EditorState = Exclude<HostEditorState, false>;
 
 /** "Open in Chrome" → "Chrome"; a browser that is not a known one is "your browser". */
 function browserName(label: string | undefined): string {
@@ -41,44 +32,22 @@ export function WebHostEditorContent({
   state,
   draft,
   setDraft,
-}: {
-  state: EditorState;
-  draft: WebHostDraft;
-  setDraft: Dispatch<SetStateAction<WebHostDraft>>;
-}) {
-  const setState = useUiStore((s) => s.setHostEditor);
-  const existing =
-    state.mode === 'edit-profile' || state.mode === 'duplicate-profile' ? state.entry : undefined;
-  const sharedCaption = useSharedHostCaption(state.mode === 'edit-profile' ? existing : undefined);
+}: ProfileEditorProps<WebHostDraft>) {
   const [section, setSection] = useState<Section>('general');
-  const connectAfter = useRef(false);
-  const close = () => setState(false);
-  const updateMetadata = useUpdateHostProfileMetadata((profile) => {
-    close();
-    if (connectAfter.current) connectSavedHost(profile);
+  const { existing, shell, set } = useProfileEditor({
+    state,
+    kind: 'web',
+    draft,
+    setDraft,
+    problem: webDraftProblem(draft),
+    toInput: (id) => webDraftToInput(draft, id),
+    metadata: webDraftMetadataPatch,
   });
-  const saveProfile = useSaveHostProfile((saved) => {
-    updateMetadata.mutate({ id: saved.id, patch: webDraftMetadataPatch(draft) });
-  });
-  const deleteProfile = useDeleteHostProfile(close);
-  const problem = webDraftProblem(draft);
+
   // Only the desktop app has a choice: elsewhere every page opens in the browser.
   const tabs = webTabsAvailable();
   const browsers = useWebBrowsers(tabs ? (existing?.id ?? 'new-page') : undefined);
   const browser = webBrowserOffer(draft, browsers);
-  const set = (patch: Partial<WebHostDraft>) => setDraft((current) => ({ ...current, ...patch }));
-  const save = (connect: boolean) => {
-    if (problem) return;
-    connectAfter.current = connect;
-    saveProfile.mutate(webDraftToInput(draft, state.mode === 'edit-profile' ? existing?.id : undefined));
-  };
-
-  const title =
-    state.mode === 'edit-profile'
-      ? `Edit ${existing?.name ?? 'page'}`
-      : state.mode === 'duplicate-profile'
-        ? `Duplicate ${existing?.name ?? 'page'}`
-        : 'Add host';
   const sections: EditorSectionDef<Section>[] = [
     { value: 'general', label: 'General', icon: <PublicOutlinedIcon fontSize="small" /> },
     {
@@ -91,27 +60,10 @@ export function WebHostEditorContent({
 
   return (
     <EditorShell
-      title={title}
-      storage={sharedCaption ?? 'Saved in Muxus app data'}
-      typeKind={state.mode === 'new' ? 'web' : undefined}
-      onTypeChange={state.mode === 'new' ? (next) => setState({ ...state, kind: next }) : undefined}
+      {...shell}
       sections={sections}
       section={section}
       onSection={setSection}
-      problem={problem}
-      busy={saveProfile.isPending || updateMetadata.isPending}
-      onDelete={
-        state.mode === 'edit-profile' && existing
-          ? () => {
-              void confirmDeleteHost({ name: existing.name }).then((confirmed) => {
-                if (confirmed) deleteProfile.mutate(existing.id);
-              });
-            }
-          : undefined
-      }
-      deletePending={deleteProfile.isPending}
-      onClose={close}
-      onSave={save}
     >
       {section === 'general' && (
         <Stack spacing={2}>
@@ -158,18 +110,7 @@ export function WebHostEditorContent({
               }
             />
           ) : null}
-          <FolderPathField
-            value={draft.group}
-            onChange={(group: string) => set({ group })}
-            helperText="Optional — use / to nest, e.g. Monitoring/EU."
-          />
-          <HostColorPicker value={draft.color} onChange={(color) => set({ color })} />
-          <HostIconPicker
-            value={draft.icon}
-            onChange={(icon) => set({ icon })}
-            kind="web"
-            color={draft.color}
-          />
+          <ProfileMetadataFields kind="web" draft={draft} set={set} example="Monitoring/EU" />
         </Stack>
       )}
       {section === 'route' && (

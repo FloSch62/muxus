@@ -1,15 +1,11 @@
 import { useMemo, useState, type ReactElement } from 'react';
-import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
-import Checkbox from '@mui/material/Checkbox';
 import Dialog from '@mui/material/Dialog';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 import DialogTitle from '@mui/material/DialogTitle';
 import Divider from '@mui/material/Divider';
-import FormControlLabel from '@mui/material/FormControlLabel';
-import MenuItem from '@mui/material/MenuItem';
 import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
@@ -21,7 +17,6 @@ import LoginOutlinedIcon from '@mui/icons-material/LoginOutlined';
 import PaletteOutlinedIcon from '@mui/icons-material/PaletteOutlined';
 import { useApplyBulkHostEdit } from '../api/host-bulk-edit.js';
 import { useSessionLoggingPolicies, useSessionLoggingPolicy } from '../api/queries.js';
-import { antiIdleDraft } from '../anti-idle.js';
 import {
   bulkChangesProblem,
   bulkEditPlan,
@@ -34,30 +29,30 @@ import {
   type BulkHostField,
   type BulkHostValues,
 } from '../host-bulk-edit.js';
-import { newLoginStep } from '../login-sequence.js';
 import { managedHostDisplayName, managedHostKey } from '../managed-hosts.js';
 import { hostSessionLoggingDraft } from '../session-logging-policy.js';
-import { useCustomTerminalSchemes, usePrefsStore } from '../state/prefs.js';
 import { useUiStore } from '../state/ui.js';
-import { BACKSPACE_KEY_OPTIONS, ENTER_KEY_OPTIONS } from '../terminal/input-modes.js';
-import { isTerminalSchemeId } from '../terminal/palette.js';
-import { pastePromptWaitDraft } from '../terminal/paste-prompt.js';
 import { FolderPathField } from './FolderPathField.js';
 import { HostColorPicker } from './HostColorPicker.js';
 import { HostIconPicker } from './HostIconPicker.js';
-import { AntiIdleFields, AntiIdleIntro } from './host-editor/AntiIdleFields.js';
 import { EditorShell, type EditorSectionDef } from './host-editor/EditorShell.js';
-import { LoggingSection } from './host-editor/LoggingSection.js';
-import { PasteDelayField } from './host-editor/PasteDelayField.js';
-import { PastePromptFields } from './host-editor/PastePromptFields.js';
-import { LoginSequenceEditor } from './LoginSequenceEditor.js';
-import {
-  ColorOverride,
-  commandButtonGroupOptions,
-  useTerminalColorDefaults,
-} from './host-editor/TerminalAppearanceSection.js';
-import { TerminalSchemeSelect } from './TerminalSchemeSelect.js';
 import { useAllManagedHosts } from './sidebar/useAllManagedHosts.js';
+import {
+  MULTIPLE_VALUES,
+  SectionIntro,
+  type BulkField,
+  BulkSelect,
+  FieldStatus,
+  BulkCheckbox,
+  applicableCount,
+  describe,
+} from './host-editor/BulkFields.js';
+import {
+  BulkAppearanceSection,
+  BulkHighlightingSection,
+  BulkLoggingSection,
+  BulkLoginSequenceSection,
+} from './host-editor/BulkTerminalSections.js';
 
 type Section = 'organize' | 'connection' | 'appearance' | 'highlighting' | 'logging' | 'login';
 
@@ -111,11 +106,6 @@ const SECTIONS: ReadonlyArray<{
   { value: 'logging', label: 'Session logging', icon: <HistoryOutlinedIcon fontSize="small" />, fields: ['sessionLogging'] },
   { value: 'login', label: 'Login sequence', icon: <LoginOutlinedIcon fontSize="small" />, fields: ['loginSequence'] },
 ];
-
-/** Selected while hosts disagree: a hidden option, so any real choice is a change. */
-const MIXED = '__mixed__';
-const MULTIPLE_VALUES = 'Multiple values';
-
 /**
  * Change settings on many hosts at once. Each field starts from what the
  * hosts share, or reads "Multiple values" where they differ, and only the
@@ -184,7 +174,7 @@ function BulkEditBody({ hostKeys, onClose }: { hostKeys: readonly string[]; onCl
     );
   }
 
-  const field = <F extends BulkHostField>(name: F): BulkFieldState<BulkHostValues[F]> => {
+  const field: BulkField = <F extends BulkHostField>(name: F) => {
     const fieldSummary = summary[name] as BulkFieldSummary<BulkHostValues[F]>;
     const changed = name in changes;
     return {
@@ -252,45 +242,20 @@ function BulkEditBody({ hostKeys, onClose }: { hostKeys: readonly string[]; onCl
       connectAction={false}
     >
       {section === 'organize' && (
-        <OrganizeSection group={field('group')} color={field('color')} icon={field('icon')} />
+        <OrganizeSection field={field} />
       )}
       {section === 'connection' && (
         <ConnectionSection
           total={hosts.length}
           openSshCount={hosts.filter((host) => host.kind === 'ssh').length}
-          user={field('user')}
-          port={field('port')}
-          strictHostKeyChecking={field('strictHostKeyChecking')}
-          forwardAgent={field('forwardAgent')}
-          forwardX11={field('forwardX11')}
-          consoleCompatibility={field('consoleCompatibility')}
-          systemOpenSsh={field('systemOpenSsh')}
-          disableSftp={field('disableSftp')}
+          field={field}
         />
       )}
       {section === 'appearance' && (
-        <AppearanceSection
-          total={hosts.length}
-          scheme={field('terminalScheme')}
-          fontColor={field('terminalFontColor')}
-          backgroundColor={field('terminalBackgroundColor')}
-          commandButtonGroup={field('commandButtonGroup')}
-          pasteLineDelayMs={field('pasteLineDelayMs')}
-          pasteCharDelayMs={field('pasteCharDelayMs')}
-          pastePromptWait={field('pastePromptWait')}
-          antiIdle={field('antiIdle')}
-          backspaceKey={field('backspaceKey')}
-          enterKey={field('enterKey')}
-          implicitCr={field('implicitCr')}
-          localEcho={field('localEcho')}
-        />
+        <BulkAppearanceSection total={hosts.length} field={field} />
       )}
       {section === 'highlighting' && (
-        <BulkHighlightingSection
-          total={hosts.length}
-          profile={field('highlightProfileId')}
-          inheritGlobal={field('highlightInheritGlobal')}
-        />
+        <BulkHighlightingSection total={hosts.length} field={field} />
       )}
       {section === 'logging' && (
         <BulkLoggingSection
@@ -311,30 +276,10 @@ function withoutField(changes: BulkHostChanges, name: BulkHostField): BulkHostCh
   delete next[name];
   return next;
 }
-
-/** Everything a control needs to show and change one field across the selection. */
-interface BulkFieldState<T> {
-  /** The change, or the value every host shares; undefined while they disagree. */
-  value: T | undefined;
-  /** The hosts disagree and the user has not picked a value for all of them. */
-  mixed: boolean;
-  changed: boolean;
-  /** Hosts the change actually alters. */
-  count: number;
-  summary: BulkFieldSummary<T>;
-  set: (value: T) => void;
-  reset: () => void;
-}
-
-function OrganizeSection({
-  group,
-  color,
-  icon,
-}: {
-  group: BulkFieldState<string>;
-  color: BulkFieldState<string | undefined>;
-  icon: BulkFieldState<string | undefined>;
-}) {
+function OrganizeSection({ field }: { field: BulkField }) {
+  const group = field('group');
+  const color = field('color');
+  const icon = field('icon');
   return (
     <Stack spacing={2.5}>
       <SectionIntro
@@ -370,26 +315,20 @@ function OrganizeSection({
 function ConnectionSection({
   total,
   openSshCount,
-  user,
-  port,
-  strictHostKeyChecking,
-  forwardAgent,
-  forwardX11,
-  consoleCompatibility,
-  systemOpenSsh,
-  disableSftp,
+  field,
 }: {
   total: number;
   openSshCount: number;
-  user: BulkFieldState<string>;
-  port: BulkFieldState<string>;
-  strictHostKeyChecking: BulkFieldState<BulkHostValues['strictHostKeyChecking']>;
-  forwardAgent: BulkFieldState<BulkHostValues['forwardAgent']>;
-  forwardX11: BulkFieldState<BulkHostValues['forwardX11']>;
-  consoleCompatibility: BulkFieldState<boolean>;
-  systemOpenSsh: BulkFieldState<boolean>;
-  disableSftp: BulkFieldState<boolean>;
+  field: BulkField;
 }) {
+  const user = field('user');
+  const port = field('port');
+  const strictHostKeyChecking = field('strictHostKeyChecking');
+  const forwardAgent = field('forwardAgent');
+  const forwardX11 = field('forwardX11');
+  const consoleCompatibility = field('consoleCompatibility');
+  const systemOpenSsh = field('systemOpenSsh');
+  const disableSftp = field('disableSftp');
   const sshCount = applicableCount(user.summary);
   const muxusCount = sshCount - openSshCount;
   const storage = [
@@ -499,527 +438,4 @@ function ConnectionSection({
       </Box>
     </Stack>
   );
-}
-
-function AppearanceSection({
-  total,
-  scheme,
-  fontColor,
-  backgroundColor,
-  commandButtonGroup,
-  pasteLineDelayMs,
-  pasteCharDelayMs,
-  pastePromptWait,
-  antiIdle,
-  backspaceKey,
-  enterKey,
-  implicitCr,
-  localEcho,
-}: {
-  total: number;
-  scheme: BulkFieldState<string | undefined>;
-  fontColor: BulkFieldState<string | undefined>;
-  backgroundColor: BulkFieldState<string | undefined>;
-  commandButtonGroup: BulkFieldState<string | undefined>;
-  pasteLineDelayMs: BulkFieldState<number | undefined>;
-  pasteCharDelayMs: BulkFieldState<number | undefined>;
-  pastePromptWait: BulkFieldState<BulkHostValues['pastePromptWait']>;
-  antiIdle: BulkFieldState<BulkHostValues['antiIdle']>;
-  backspaceKey: BulkFieldState<BulkHostValues['backspaceKey']>;
-  enterKey: BulkFieldState<BulkHostValues['enterKey']>;
-  implicitCr: BulkFieldState<boolean>;
-  localEcho: BulkFieldState<boolean>;
-}) {
-  const customSchemes = useCustomTerminalSchemes();
-  const commandGroups = usePrefsStore((state) => state.commandButtonGroups);
-  const defaultLineDelay = usePrefsStore((state) => state.pasteLineDelayMs);
-  const defaultCharDelay = usePrefsStore((state) => state.pasteCharDelayMs);
-  // With mixed schemes the color pickers start from the application's own.
-  const defaults = useTerminalColorDefaults(scheme.mixed ? undefined : scheme.value);
-
-  return (
-    <Stack spacing={2.5}>
-      <SectionIntro
-        title="Terminal appearance"
-        description={describe(
-          applicableCount(scheme.summary),
-          total,
-          'terminal host',
-          'Unset values follow the application settings.',
-        )}
-      />
-      <Box>
-        <TerminalSchemeSelect
-          id="bulk-terminal-scheme"
-          label="Color scheme"
-          value={isTerminalSchemeId(scheme.value, customSchemes) ? (scheme.value ?? '') : ''}
-          mixed={scheme.mixed}
-          inheritLabel="Use application default"
-          onChange={(value) => scheme.set(value || undefined)}
-        />
-        <FieldStatus state={scheme} />
-      </Box>
-      <Box>
-        <ColorOverride
-          label="Text color"
-          value={fontColor.value}
-          mixed={fontColor.mixed}
-          defaultValue={defaults.fontColor}
-          onChange={fontColor.set}
-        />
-        <FieldStatus state={fontColor} />
-      </Box>
-      <Box>
-        <ColorOverride
-          label="Background color"
-          value={backgroundColor.value}
-          mixed={backgroundColor.mixed}
-          defaultValue={defaults.backgroundColor}
-          onChange={backgroundColor.set}
-        />
-        <FieldStatus state={backgroundColor} />
-      </Box>
-      <Box>
-        <BulkSelect
-          label="Command button group"
-          state={{
-            mixed: commandButtonGroup.mixed,
-            value: commandButtonGroup.value ?? '',
-            set: (value: string) => commandButtonGroup.set(value || undefined),
-          }}
-          options={commandButtonGroupOptions(commandGroups, commandButtonGroup.value)}
-        />
-        <FieldStatus state={commandButtonGroup} inset />
-      </Box>
-      <Stack direction="row" spacing={1.5}>
-        <Box sx={{ flex: 1 }}>
-          <PasteDelayField
-            kind="line"
-            value={pasteLineDelayMs.value}
-            mixed={pasteLineDelayMs.mixed}
-            defaultValue={defaultLineDelay}
-            onChange={pasteLineDelayMs.set}
-          />
-          <FieldStatus state={pasteLineDelayMs} inset />
-        </Box>
-        <Box sx={{ flex: 1 }}>
-          <PasteDelayField
-            kind="char"
-            value={pasteCharDelayMs.value}
-            mixed={pasteCharDelayMs.mixed}
-            defaultValue={defaultCharDelay}
-            onChange={pasteCharDelayMs.set}
-          />
-          <FieldStatus state={pasteCharDelayMs} inset />
-        </Box>
-      </Stack>
-      <Box>
-        {pastePromptWait.value ? (
-          <PastePromptFields value={pastePromptWait.value} onChange={pastePromptWait.set} />
-        ) : (
-          <Alert
-            severity="info"
-            variant="outlined"
-            action={
-              <Button
-                color="inherit"
-                size="small"
-                onClick={() => pastePromptWait.set(pastePromptWaitDraft(undefined))}
-                sx={{ whiteSpace: 'nowrap' }}
-              >
-                Set one for all
-              </Button>
-            }
-          >
-            These hosts wait for the prompt differently when pasting. Each keeps its own setting
-            until you set one for all of them.
-          </Alert>
-        )}
-        <FieldStatus state={pastePromptWait} />
-      </Box>
-
-      <Box>
-        <AntiIdleIntro sx={{ mb: 1 }} />
-        {antiIdle.value ? (
-          <AntiIdleFields value={antiIdle.value} onChange={antiIdle.set} />
-        ) : (
-          <Alert
-            severity="info"
-            variant="outlined"
-            action={
-              <Button
-                color="inherit"
-                size="small"
-                onClick={() => antiIdle.set(antiIdleDraft(undefined))}
-                sx={{ whiteSpace: 'nowrap' }}
-              >
-                Set one for all
-              </Button>
-            }
-          >
-            These hosts handle idle sessions differently. Each keeps its own setting until you set
-            one for all of them.
-          </Alert>
-        )}
-        <FieldStatus state={antiIdle} />
-      </Box>
-      <Stack direction="row" spacing={1.5}>
-        <Box sx={{ flex: 1, minWidth: 0 }}>
-          <BulkSelect label="Backspace sends" state={backspaceKey} options={BACKSPACE_KEY_OPTIONS} />
-          <FieldStatus state={backspaceKey} inset />
-        </Box>
-        <Box sx={{ flex: 1, minWidth: 0 }}>
-          <BulkSelect label="Enter sends" state={enterKey} options={ENTER_KEY_OPTIONS} />
-          <FieldStatus state={enterKey} inset />
-        </Box>
-      </Stack>
-      <Box>
-        <BulkCheckbox
-          state={implicitCr}
-          label="Implicit CR in every received LF"
-          description="For devices that end output lines with LF alone."
-        />
-        <FieldStatus state={implicitCr} />
-      </Box>
-      <Box>
-        <BulkCheckbox
-          state={localEcho}
-          label="Local echo"
-          description="Shows what is typed, pasted or sent with a button, for devices that do not echo it."
-        />
-        <FieldStatus state={localEcho} />
-      </Box>
-    </Stack>
-  );
-}
-
-function BulkHighlightingSection({
-  total,
-  profile,
-  inheritGlobal,
-}: {
-  total: number;
-  profile: BulkFieldState<string | undefined>;
-  inheritGlobal: BulkFieldState<boolean>;
-}) {
-  const profiles = usePrefsStore((state) => state.keywordHighlightProfiles);
-  const missing =
-    profile.value && !profiles.some((candidate) => candidate.id === profile.value)
-      ? profile.value
-      : undefined;
-  return (
-    <Stack spacing={2.5}>
-      <SectionIntro
-        title="Keyword highlighting"
-        description={describe(
-          applicableCount(profile.summary),
-          total,
-          'terminal host',
-          'Each host keeps its own keyword rules; only the profile and the global rules switch change.',
-        )}
-      />
-      <Box>
-        <BulkSelect
-          label="Highlighting profile"
-          state={{
-            mixed: profile.mixed,
-            value: profile.value ?? '',
-            set: (value: string) => profile.set(value || undefined),
-          }}
-          options={[
-            { value: '', label: 'No reusable profile' },
-            ...(missing ? [{ value: missing, label: `Missing profile (${missing})` }] : []),
-            ...profiles.map((candidate) => ({ value: candidate.id, label: candidate.name })),
-          ]}
-        />
-        <FieldStatus state={profile} />
-      </Box>
-      <Box>
-        <BulkCheckbox
-          state={inheritGlobal}
-          label="Include global highlighting rules"
-          description="Turn this off when these hosts should use only their profile and host rules."
-        />
-        <FieldStatus state={inheritGlobal} />
-      </Box>
-    </Stack>
-  );
-}
-
-function BulkLoggingSection({
-  total,
-  logging,
-  startingPoint,
-}: {
-  total: number;
-  logging: BulkFieldState<BulkHostValues['sessionLogging']>;
-  /** Where "one policy for all" starts: the application default, inherited. */
-  startingPoint: BulkHostValues['sessionLogging'] | undefined;
-}) {
-  const description = describe(
-    applicableCount(logging.summary),
-    total,
-    'terminal host',
-    'New sessions use the chosen policy; existing logs are kept.',
-  );
-  const intro = <SectionIntro title="Session logging" description={description} />;
-
-  if (logging.summary.state === 'loading' && !logging.changed) {
-    return (
-      <Stack spacing={2}>
-        {intro}
-        <Typography variant="body2" color="textSecondary">
-          Loading session logging settings…
-        </Typography>
-      </Stack>
-    );
-  }
-  if (!logging.value) {
-    return (
-      <Stack spacing={2}>
-        {intro}
-        <Alert
-          severity="info"
-          variant="outlined"
-          action={
-            <Button
-              color="inherit"
-              size="small"
-              disabled={!startingPoint}
-              onClick={() => startingPoint && logging.set(startingPoint)}
-            >
-              Set one policy
-            </Button>
-          }
-        >
-          These hosts log sessions differently. Each keeps its own policy until you set one
-          for all of them.
-        </Alert>
-      </Stack>
-    );
-  }
-
-  const value = logging.value;
-  return (
-    <Stack spacing={2}>
-      <LoggingSection
-        value={value}
-        onChange={(patch) => logging.set({ ...value, ...patch })}
-        description={description}
-      />
-      <FieldStatus state={logging} />
-    </Stack>
-  );
-}
-
-function BulkLoginSequenceSection({
-  total,
-  sequence,
-}: {
-  total: number;
-  sequence: BulkFieldState<BulkHostValues['loginSequence']>;
-}) {
-  const intro = (
-    <SectionIntro
-      title="Login sequence"
-      description={describe(
-        applicableCount(sequence.summary),
-        total,
-        'terminal host',
-        'Steps each session runs after it connects. Hosts that use their folder’s sequence follow the folder they are in.',
-      )}
-    />
-  );
-
-  if (!sequence.value) {
-    return (
-      <Stack spacing={2}>
-        {intro}
-        <Alert
-          severity="info"
-          variant="outlined"
-          action={
-            <Stack direction="row" spacing={0.5} sx={{ whiteSpace: 'nowrap' }}>
-              <Button color="inherit" size="small" onClick={() => sequence.set({ mode: 'inherit', steps: [] })}>
-                Use folders
-              </Button>
-              <Button
-                color="inherit"
-                size="small"
-                onClick={() => sequence.set({ mode: 'custom', steps: [newLoginStep('wait')] })}
-              >
-                Set one sequence
-              </Button>
-            </Stack>
-          }
-        >
-          These hosts log in differently. Each keeps its own login sequence until you set one for
-          all of them.
-        </Alert>
-      </Stack>
-    );
-  }
-
-  return (
-    <Stack spacing={2}>
-      {intro}
-      <LoginSequenceEditor
-        value={sequence.value}
-        onChange={sequence.set}
-        inheritLabel="Use the folder's login sequence"
-        inheritEmptyText="Each host runs the sequence of the folder it is in, if that folder sets one."
-      />
-      <FieldStatus state={sequence} />
-    </Stack>
-  );
-}
-
-function SectionIntro({ title, description }: { title: string; description: string }) {
-  return (
-    <Box>
-      <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
-        {title}
-      </Typography>
-      <Typography variant="body2" color="textSecondary">
-        {description}
-      </Typography>
-    </Box>
-  );
-}
-
-/**
- * The line under a field saying what applying would do with it: nothing yet
- * while the hosts disagree, or how many hosts the change reaches.
- */
-function FieldStatus<T>({
-  state,
-  empty,
-  inset = false,
-}: {
-  state: BulkFieldState<T>;
-  /** Said when the change empties a text field, which removes the setting. */
-  empty?: string;
-  /** Line up with a text field's helper text. */
-  inset?: boolean;
-}) {
-  const ml = inset ? 1.75 : 0;
-  if (state.changed) {
-    const cleared = empty && state.value === '';
-    return (
-      <Stack
-        direction="row"
-        sx={{ alignItems: 'center', flexWrap: 'wrap', columnGap: 1, mt: 0.5, ml, minHeight: 26 }}
-      >
-        <Typography variant="caption" color="primary">
-          {cleared ? `${empty} ` : ''}
-          {state.count === 0
-            ? 'Every host already has this.'
-            : `Changes ${state.count} host${state.count === 1 ? '' : 's'}.`}
-        </Typography>
-        <Button size="small" onClick={state.reset} sx={{ minWidth: 0, py: 0 }}>
-          Undo
-        </Button>
-      </Stack>
-    );
-  }
-  if (state.mixed) {
-    return (
-      <Typography variant="caption" color="textSecondary" sx={{ display: 'block', mt: 0.5, ml }}>
-        Multiple values — each host keeps its own.
-      </Typography>
-    );
-  }
-  return null;
-}
-
-/** The parts of a field a control reads and writes. */
-type BulkControlState<T> = Pick<BulkFieldState<T>, 'value' | 'mixed' | 'set'>;
-
-function BulkSelect<T extends string>({
-  label,
-  state,
-  options,
-}: {
-  label: string;
-  state: BulkControlState<T>;
-  options: ReadonlyArray<{ value: T; label: string }>;
-}) {
-  return (
-    <TextField
-      select
-      fullWidth
-      label={label}
-      value={state.mixed ? MIXED : (state.value ?? '')}
-      onChange={(event) => state.set(event.target.value as T)}
-      slotProps={{
-        inputLabel: { shrink: true },
-        select: {
-          displayEmpty: true,
-          renderValue: (value) =>
-            value === MIXED ? (
-              <Box component="span" sx={{ color: 'text.secondary' }}>
-                {MULTIPLE_VALUES}
-              </Box>
-            ) : (
-              (options.find((option) => option.value === value)?.label ?? String(value))
-            ),
-        },
-      }}
-    >
-      {state.mixed ? (
-        <MenuItem value={MIXED} sx={{ display: 'none' }}>
-          {MULTIPLE_VALUES}
-        </MenuItem>
-      ) : null}
-      {options.map((option) => (
-        <MenuItem key={option.value} value={option.value}>
-          {option.label}
-        </MenuItem>
-      ))}
-    </TextField>
-  );
-}
-
-/** A switch with a third, mixed state — which is why it is a checkbox here. */
-function BulkCheckbox({
-  state,
-  label,
-  description,
-}: {
-  state: BulkControlState<boolean>;
-  label: string;
-  description: string;
-}) {
-  return (
-    <FormControlLabel
-      control={
-        <Checkbox
-          checked={!state.mixed && !!state.value}
-          indeterminate={state.mixed}
-          onChange={(event) => state.set(event.target.checked)}
-        />
-      }
-      label={
-        <Box sx={{ py: 0.25 }}>
-          <Typography variant="body2">{label}</Typography>
-          <Typography variant="caption" color="textSecondary">
-            {description}
-          </Typography>
-        </Box>
-      }
-    />
-  );
-}
-
-function applicableCount(summary: BulkFieldSummary<unknown>): number {
-  return summary.state === 'none' ? 0 : summary.count;
-}
-
-/**
- * A section's explanation, opened with "Applies to the 4 SSH hosts in the
- * selection." unless the section applies to every selected host.
- */
-function describe(count: number, total: number, noun: string, text: string): string {
-  if (count === total) return text;
-  return `Applies to the ${count} ${noun}${count === 1 ? '' : 's'} in the selection. ${text}`;
 }

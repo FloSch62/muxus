@@ -15,13 +15,16 @@ afterEach(() => {
   for (const close of closers.splice(0)) close();
 });
 
-/** An sshd stand-in that lets everyone in; `onSession` plays the server side of each session. */
-async function startServer(onSession: (session: Session, connection: Connection) => void) {
+/** Accept logins immediately unless the test needs to hold one open. */
+async function startServer(
+  onSession: (session: Session, connection: Connection) => void,
+  holdLogin?: () => void,
+) {
   const connections = new Set<Connection>();
   const server = new Server({ hostKeys: [HOST_KEY] }, (connection) => {
     connections.add(connection);
     connection.on('error', () => undefined);
-    connection.on('authentication', (ctx) => ctx.accept());
+    connection.on('authentication', (ctx) => holdLogin ? holdLogin() : ctx.accept());
     connection.on('ready', () => {
       connection.on('session', (accept) => onSession(accept(), connection));
     });
@@ -34,10 +37,15 @@ async function startServer(onSession: (session: Session, connection: Connection)
   return (server.address() as AddressInfo).port;
 }
 
-async function connect(port: number): Promise<SshTransport> {
+async function handshake(port: number): Promise<SshTransport> {
   const transport = new SshTransport({ host: '127.0.0.1', port, verifyHostKey: async () => true });
   closers.push(() => transport.close());
   await transport.connect();
+  return transport;
+}
+
+async function connect(port: number): Promise<SshTransport> {
+  const transport = await handshake(port);
   expect((await transport.authNone('tester')).success).toBe(true);
   return transport;
 }
@@ -59,6 +67,21 @@ function finished(channel: SshChannel): Promise<{ events: string[]; stdout: stri
 }
 
 describe('the SSH engine', () => {
+  it('cancels both a login waiting for a reply and one waiting for the transport', async () => {
+    const login = Promise.withResolvers<void>();
+    const port = await startServer(() => undefined, login.resolve);
+    const transport = await handshake(port);
+    const pending = transport.authNone('tester');
+    await login.promise;
+    const queued = transport.authPassword('tester', 'unused');
+    const results = Promise.allSettled([pending, queued]);
+    transport.close();
+    expect(await results).toMatchObject([
+      { status: 'rejected', reason: { code: 'ABORTED' } },
+      { status: 'rejected', reason: { code: 'ABORTED' } },
+    ]);
+  });
+
   it('delivers output, error output and the exit status, then ends and closes the channel', async () => {
     const port = await startServer((session) => {
       session.on('exec', (accept, _reject, info) => {

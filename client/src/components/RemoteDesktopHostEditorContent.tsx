@@ -1,4 +1,4 @@
-import { useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { useState } from 'react';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import FormControlLabel from '@mui/material/FormControlLabel';
@@ -11,15 +11,8 @@ import DesktopWindowsOutlinedIcon from '@mui/icons-material/DesktopWindowsOutlin
 import KeyOutlinedIcon from '@mui/icons-material/KeyOutlined';
 import ScreenShareOutlinedIcon from '@mui/icons-material/ScreenShareOutlined';
 import TuneOutlinedIcon from '@mui/icons-material/TuneOutlined';
-import { useDeleteHostProfile, useSaveHostProfile, useUpdateHostProfileMetadata } from '../api/profiles.js';
-import { useSharedHostCaption } from '../api/shared-sessions.js';
-import { confirmDeleteHost } from '../host-actions.js';
-import { connectSavedHost } from '../session-actions.js';
-import type { HostEditorState } from '../state/ui.js';
-import { useUiStore } from '../state/ui.js';
-import { FolderPathField } from './FolderPathField.js';
-import { HostColorPicker } from './HostColorPicker.js';
-import { HostIconPicker } from './HostIconPicker.js';
+import { useProfileEditor, type ProfileEditorProps } from './host-editor/useProfileEditor.js';
+import { ProfileMetadataFields } from './host-editor/ProfileMetadataFields.js';
 import { EditorShell, type EditorSectionDef } from './host-editor/EditorShell.js';
 import { SshGatewayRouteField } from './host-editor/SshGatewayRouteField.js';
 import { PasswordEntryField } from './password-managers/PasswordEntryField.js';
@@ -32,7 +25,6 @@ import {
   type DesktopKind,
 } from './host-editor/desktop-draft.js';
 
-type EditorState = Exclude<HostEditorState, false>;
 type Section = 'general' | 'logon' | 'route' | 'options';
 
 /**
@@ -45,43 +37,18 @@ export function RemoteDesktopHostEditorContent({
   kind,
   draft,
   setDraft,
-}: {
-  state: EditorState;
-  kind: DesktopKind;
-  draft: DesktopHostDraft;
-  setDraft: Dispatch<SetStateAction<DesktopHostDraft>>;
-}) {
-  const setState = useUiStore((s) => s.setHostEditor);
-  const existing =
-    state.mode === 'edit-profile' || state.mode === 'duplicate-profile' ? state.entry : undefined;
-  const sharedCaption = useSharedHostCaption(state.mode === 'edit-profile' ? existing : undefined);
+}: ProfileEditorProps<DesktopHostDraft> & { kind: DesktopKind }) {
   const [section, setSection] = useState<Section>('general');
-  const connectAfter = useRef(false);
-  const close = () => setState(false);
-  const updateMetadata = useUpdateHostProfileMetadata((profile) => {
-    close();
-    if (connectAfter.current) connectSavedHost(profile);
+  const { shell, set } = useProfileEditor({
+    state,
+    kind,
+    draft,
+    setDraft,
+    problem: desktopDraftProblem(draft, kind),
+    toInput: (id) => desktopDraftToInput(draft, kind, id),
+    metadata: desktopDraftMetadataPatch,
   });
-  const saveProfile = useSaveHostProfile((saved) => {
-    updateMetadata.mutate({ id: saved.id, patch: desktopDraftMetadataPatch(draft) });
-  });
-  const deleteProfile = useDeleteHostProfile(close);
-  const problem = desktopDraftProblem(draft, kind);
-  const set = (patch: Partial<DesktopHostDraft>) => setDraft((current) => ({ ...current, ...patch }));
-  const save = (connect: boolean) => {
-    if (problem) return;
-    connectAfter.current = connect;
-    saveProfile.mutate(
-      desktopDraftToInput(draft, kind, state.mode === 'edit-profile' ? existing?.id : undefined),
-    );
-  };
 
-  const title =
-    state.mode === 'edit-profile'
-      ? `Edit ${existing?.name ?? 'host'}`
-      : state.mode === 'duplicate-profile'
-        ? `Duplicate ${existing?.name ?? 'host'}`
-        : 'Add host';
   const sections: EditorSectionDef<Section>[] = [
     {
       value: 'general',
@@ -105,27 +72,10 @@ export function RemoteDesktopHostEditorContent({
 
   return (
     <EditorShell
-      title={title}
-      storage={sharedCaption ?? 'Saved in Muxus app data'}
-      typeKind={state.mode === 'new' ? kind : undefined}
-      onTypeChange={state.mode === 'new' ? (next) => setState({ ...state, kind: next }) : undefined}
+      {...shell}
       sections={sections}
       section={section}
       onSection={setSection}
-      problem={problem}
-      busy={saveProfile.isPending || updateMetadata.isPending}
-      onDelete={
-        state.mode === 'edit-profile' && existing
-          ? () => {
-              void confirmDeleteHost({ name: existing.name }).then((confirmed) => {
-                if (confirmed) deleteProfile.mutate(existing.id);
-              });
-            }
-          : undefined
-      }
-      deletePending={deleteProfile.isPending}
-      onClose={close}
-      onSave={save}
     >
       {section === 'general' && <GeneralSection kind={kind} draft={draft} set={set} />}
       {section === 'logon' && <LogonSection kind={kind} draft={draft} set={set} />}
@@ -171,18 +121,7 @@ function GeneralSection({ kind, draft, set }: SectionProps) {
           sx={{ width: { sm: 130 } }}
         />
       </Stack>
-      <FolderPathField
-        value={draft.group}
-        onChange={(group: string) => set({ group })}
-        helperText="Optional — use / to nest, e.g. Lab/Windows."
-      />
-      <HostColorPicker value={draft.color} onChange={(color) => set({ color })} />
-      <HostIconPicker
-        value={draft.icon}
-        onChange={(icon) => set({ icon })}
-        kind={kind}
-        color={draft.color}
-      />
+      <ProfileMetadataFields kind={kind} draft={draft} set={set} example="Lab/Windows" />
       {kind === 'vnc' && !draft.sshGateway && (
         <Alert severity="warning">
           Most VNC servers do not encrypt their traffic. Outside a trusted network, reach the host through an SSH

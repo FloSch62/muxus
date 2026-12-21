@@ -1,11 +1,4 @@
-import {
-  createCipheriv,
-  createDecipheriv,
-  createHmac,
-  randomBytes,
-  scrypt,
-  timingSafeEqual,
-} from 'node:crypto';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { open as openFile, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import {
@@ -26,11 +19,64 @@ import {
   type VaultKeyStore,
   VaultKeyStoreUnavailableError,
 } from './vault-key-store.js';
+import {
+  VaultNotConfiguredError,
+  VaultAlreadyConfiguredError,
+  VaultPolicyMismatchError,
+  VaultUnlockRequiredError,
+  VaultAutomaticAccessError,
+  InvalidSavedPasswordFormatError,
+  InvalidVaultSecretError,
+  VaultSecretNameTakenError,
+  CredentialVaultCorruptError,
+} from './vault-errors.js';
+import {
+  KEY_BYTES,
+  SALT_BYTES,
+  MASTER_KEY_AAD,
+  type PasswordVaultKdf,
+  DEFAULT_KDF,
+  validateMasterPassword,
+  credentialAad,
+  seal,
+  open,
+  deriveKey,
+  unwrapMasterKey,
+  vaultKeyCheck,
+  sealCredential,
+} from './vault-crypto.js';
+
+export {
+  sshPasswordAccount,
+  sshPasswordLabel,
+  folderPasswordAccount,
+  folderPasswordLabel,
+  type DesktopPasswordTarget,
+  desktopPasswordAccount,
+  desktopPasswordLabel,
+} from './vault-accounts.js';
+export {
+  VaultNotConfiguredError,
+  VaultAlreadyConfiguredError,
+  VaultPolicyMismatchError,
+  VaultUnlockRequiredError,
+  VaultAutomaticAccessError,
+  InvalidMasterPasswordError,
+  InvalidMasterPasswordFormatError,
+  InvalidSavedPasswordFormatError,
+  InvalidVaultSecretError,
+  VaultSecretNameTakenError,
+  CredentialVaultCorruptError,
+} from './vault-errors.js';
+export {
+  MASTER_PASSWORD_MIN_LENGTH,
+  MASTER_PASSWORD_MAX_BYTES,
+  type PasswordVaultKdf,
+  validateMasterPassword,
+} from './vault-crypto.js';
 
 export const PASSWORD_VAULT_PROVIDER = 'muxus-master-vault';
 export const SSH_PASSWORD_SERVICE = 'muxus/ssh-password/v1';
-export const MASTER_PASSWORD_MIN_LENGTH = 8;
-export const MASTER_PASSWORD_MAX_BYTES = 1024;
 export const SSH_PASSWORD_MAX_BYTES = 8192;
 /** Named secrets that are not tied to a login, such as an `enable` password. */
 export const NAMED_SECRET_SERVICE = 'muxus/named-secret/v1';
@@ -38,116 +84,11 @@ export const VAULT_SECRET_NAME_MAX_LENGTH = 80;
 export const VAULT_SECRET_USERNAME_MAX_LENGTH = 256;
 
 const FORMAT_VERSION = 3 as const;
-const CREDENTIAL_FORMAT_VERSION = 1 as const;
-const KEY_BYTES = 32;
-const SALT_BYTES = 16;
-const NONCE_BYTES = 12;
-const TAG_BYTES = 16;
-const LEGACY_MASTER_PASSWORD_MIN_LENGTH = 8;
 const LEGACY_DEVICE_KEY_FILENAME = 'muxus-vault-device.key';
-const LEGACY_MASTER_KEY_AAD = Buffer.from(
-  'muxus:password-vault:master-key:v2',
-  'utf8',
-);
-const MASTER_KEY_AAD = Buffer.from(
-  'muxus:password-vault:master-key:v3',
-  'utf8',
-);
-const KEY_CHECK_CONTEXT = Buffer.from(
-  'muxus:password-vault:key-check:v1',
-  'utf8',
-);
-
-export interface PasswordVaultKdf {
-  cost: number;
-  blockSize: number;
-  parallelism: number;
-}
-
-const DEFAULT_KDF: PasswordVaultKdf = {
-  cost: 128 * 1024,
-  blockSize: 8,
-  parallelism: 1,
-};
-
-interface SealedValue {
-  nonce: Buffer;
-  ciphertext: Buffer;
-  authTag: Buffer;
-}
 
 interface CredentialKey {
   key: Buffer;
   ephemeral: boolean;
-}
-
-export class VaultNotConfiguredError extends Error {
-  constructor() {
-    super('Password vault is not configured.');
-  }
-}
-
-export class VaultAlreadyConfiguredError extends Error {
-  constructor() {
-    super('Password vault is already configured.');
-  }
-}
-
-export class VaultPolicyMismatchError extends Error {
-  constructor(message: string) {
-    super(message);
-  }
-}
-
-export class VaultUnlockRequiredError extends Error {
-  constructor(readonly policy: PasswordVaultUnlockPolicy) {
-    super('Enter the master password to unlock the saved credential.');
-  }
-}
-
-/** Kept as an alias for callers that still distinguish automatic access. */
-export class VaultAutomaticAccessError extends VaultUnlockRequiredError {
-  constructor() {
-    super('never');
-    this.message =
-      'The OS credential-store copy is unavailable. Enter the master password to restore it.';
-  }
-}
-
-export class InvalidMasterPasswordError extends Error {
-  constructor() {
-    super('The master password is incorrect.');
-  }
-}
-
-export class InvalidMasterPasswordFormatError extends Error {
-  constructor(message: string) {
-    super(message);
-  }
-}
-
-export class InvalidSavedPasswordFormatError extends Error {
-  constructor() {
-    super('The SSH password is too long to save.');
-  }
-}
-
-export class InvalidVaultSecretError extends Error {
-  constructor(message: string) {
-    super(message);
-  }
-}
-
-export class VaultSecretNameTakenError extends Error {
-  constructor(name: string) {
-    super(`A secret named “${name}” already exists.`);
-  }
-}
-
-export class CredentialVaultCorruptError extends Error {
-  constructor() {
-    super('A saved password could not be decrypted.');
-  }
 }
 
 /**
@@ -440,12 +381,7 @@ export class PasswordVault {
       account,
     );
     if (!record) return undefined;
-    const access = await this.credentialKey(masterPassword);
-    try {
-      return this.decryptRecord(record, access.key);
-    } finally {
-      if (access.ephemeral) access.key.fill(0);
-    }
+    return this.readCredential(record, masterPassword);
   }
 
   async rememberSshPassword(
@@ -465,19 +401,7 @@ export class PasswordVault {
           account,
           label,
         },
-        (ref) => {
-          const encrypted = seal(
-            plaintext,
-            access.key,
-            credentialAad(ref.id),
-          );
-          return {
-            formatVersion: CREDENTIAL_FORMAT_VERSION,
-            nonce: encrypted.nonce,
-            ciphertext: encrypted.ciphertext,
-            authTag: encrypted.authTag,
-          };
-        },
+        (ref) => sealCredential(plaintext, access.key, ref.id),
       );
     } finally {
       plaintext.fill(0);
@@ -520,21 +444,13 @@ export class PasswordVault {
     const plaintext = Buffer.from(password, 'utf8');
     try {
       this.ensureKeyCheck(config, managementKey);
-      const encrypted = seal(
-        plaintext,
-        managementKey,
-        credentialAad(record.id),
-      );
       this.database.upsertEncryptedCredential({
         provider: record.provider,
         service: record.service,
         account: record.account,
         label: record.label,
         username: record.username,
-        formatVersion: CREDENTIAL_FORMAT_VERSION,
-        nonce: encrypted.nonce,
-        ciphertext: encrypted.ciphertext,
-        authTag: encrypted.authTag,
+        ...sealCredential(plaintext, managementKey, record.id),
       });
       return true;
     } finally {
@@ -558,6 +474,13 @@ export class PasswordVault {
   ): Promise<string | undefined> {
     const record = this.secretRecord(id);
     if (!record) return undefined;
+    return this.readCredential(record, masterPassword);
+  }
+
+  private async readCredential(
+    record: EncryptedCredentialRecord,
+    masterPassword?: string,
+  ): Promise<string> {
     const access = await this.credentialKey(masterPassword);
     try {
       return this.decryptRecord(record, access.key);
@@ -586,15 +509,7 @@ export class PasswordVault {
           label: details.name,
           username: details.username,
         },
-        (ref) => {
-          const encrypted = seal(plaintext, managementKey, credentialAad(ref.id));
-          return {
-            formatVersion: CREDENTIAL_FORMAT_VERSION,
-            nonce: encrypted.nonce,
-            ciphertext: encrypted.ciphertext,
-            authTag: encrypted.authTag,
-          };
-        },
+        (ref) => sealCredential(plaintext, managementKey, ref.id),
       );
       return this.secrets().find((secret) => secret.id === record.id)!;
     } finally {
@@ -619,17 +534,13 @@ export class PasswordVault {
     try {
       this.ensureKeyCheck(config, managementKey);
       if (plaintext) {
-        const encrypted = seal(plaintext, managementKey, credentialAad(record.id));
         this.database.upsertEncryptedCredential({
           provider: record.provider,
           service: record.service,
           account: record.account,
           label: details.name,
           username: details.username,
-          formatVersion: CREDENTIAL_FORMAT_VERSION,
-          nonce: encrypted.nonce,
-          ciphertext: encrypted.ciphertext,
-          authTag: encrypted.authTag,
+          ...sealCredential(plaintext, managementKey, record.id),
         });
       } else {
         this.database.updateCredentialRefDetails(record.id, PASSWORD_VAULT_PROVIDER, {
@@ -755,15 +666,7 @@ export class PasswordVault {
   ): string {
     let plaintext: Buffer;
     try {
-      plaintext = open(
-        {
-          nonce: record.nonce,
-          ciphertext: record.ciphertext,
-          authTag: record.authTag,
-        },
-        key,
-        credentialAad(record.id),
-      );
+      plaintext = open(record, key, credentialAad(record.id));
     } catch {
       throw new CredentialVaultCorruptError();
     }
@@ -887,101 +790,6 @@ export class PasswordVault {
   }
 }
 
-export function sshPasswordAccount(input: {
-  user: string;
-  host: string;
-  port: number;
-}): string {
-  return Buffer.from(
-    JSON.stringify([input.user, input.host.toLowerCase(), input.port]),
-    'utf8',
-  ).toString('base64url');
-}
-
-export function sshPasswordLabel(input: {
-  user: string;
-  host: string;
-  port: number;
-}): string {
-  return `${input.user}@${input.host}:${input.port}`;
-}
-
-/**
- * A folder's shared password, keyed by the folder-settings row ID rather than
- * its path so renaming the folder keeps the credential. The JSON-array shape
- * can never collide with sshPasswordAccount's [user, host, port] triples.
- */
-export function folderPasswordAccount(folderSettingsId: string): string {
-  return Buffer.from(
-    JSON.stringify(['folder', folderSettingsId]),
-    'utf8',
-  ).toString('base64url');
-}
-
-export function folderPasswordLabel(path: string): string {
-  return `Folder ${path}`;
-}
-
-/**
- * Identifies one RDP or VNC login. The protocol leads the JSON array, so it
- * can never collide with an SSH [user, host, port] triple or a folder password.
- * `localhost:5900` behind two gateways is two machines, and an RDP user name
- * means a different account in each domain, so both are part of the key.
- */
-export interface DesktopPasswordTarget {
-  protocol: 'rdp' | 'vnc' | 'gnmi';
-  user: string;
-  host: string;
-  port: number;
-  /** Stable gateway identity ('' for a direct connection), as certificates are pinned. */
-  gateway: string;
-  /** How the gateway is shown to people; only the label uses it. */
-  gatewayLabel?: string;
-  /** RDP logon domain; '' when none is set. */
-  domain: string;
-}
-
-export function desktopPasswordAccount(input: DesktopPasswordTarget): string {
-  return Buffer.from(
-    JSON.stringify([
-      input.protocol,
-      input.user,
-      input.host.toLowerCase(),
-      input.port,
-      input.gateway,
-      input.domain.toLowerCase(),
-    ]),
-    'utf8',
-  ).toString('base64url');
-}
-
-export function desktopPasswordLabel(input: DesktopPasswordTarget): string {
-  const user = input.domain && input.user ? `${input.domain}\\${input.user}` : input.user;
-  const name = user ? `${user}@${input.host}` : input.host;
-  const route = input.gateway ? ` via ${input.gatewayLabel || input.gateway}` : '';
-  const protocol = input.protocol === 'gnmi' ? 'gNMI' : input.protocol.toUpperCase();
-  return `${protocol} ${name}:${input.port}${route}`;
-}
-
-export function validateMasterPassword(password: string): void {
-  validateMasterPasswordLength(password, MASTER_PASSWORD_MIN_LENGTH);
-}
-
-function validateMasterPasswordLength(
-  password: string,
-  minimumLength: number,
-): void {
-  const bytes = Buffer.byteLength(password, 'utf8');
-  if (Array.from(password).length < minimumLength) {
-    throw new InvalidMasterPasswordFormatError(
-      `Master password must contain at least ${minimumLength} characters.`,
-    );
-  }
-  if (bytes > MASTER_PASSWORD_MAX_BYTES) {
-    throw new InvalidMasterPasswordFormatError('Master password is too long.');
-  }
-}
-
 function validateSavedPassword(password: string): void {
   if (Buffer.byteLength(password, 'utf8') > SSH_PASSWORD_MAX_BYTES) {
     throw new InvalidSavedPasswordFormatError();
@@ -993,110 +801,6 @@ function validateSecretValue(value: string): void {
   if (Buffer.byteLength(value, 'utf8') > SSH_PASSWORD_MAX_BYTES) {
     throw new InvalidVaultSecretError('The secret is too long to save.');
   }
-}
-
-function credentialAad(id: string): Buffer {
-  return Buffer.from(`muxus:ssh-password:${id}:v1`, 'utf8');
-}
-
-function seal(plaintext: Buffer, key: Buffer, aad: Buffer): SealedValue {
-  const nonce = randomBytes(NONCE_BYTES);
-  const cipher = createCipheriv('aes-256-gcm', key, nonce, {
-    authTagLength: TAG_BYTES,
-  });
-  cipher.setAAD(aad);
-  const ciphertext = Buffer.concat([cipher.update(plaintext), cipher.final()]);
-  return { nonce, ciphertext, authTag: cipher.getAuthTag() };
-}
-
-function open(value: SealedValue, key: Buffer, aad: Buffer): Buffer {
-  const decipher = createDecipheriv('aes-256-gcm', key, value.nonce, {
-    authTagLength: TAG_BYTES,
-  });
-  decipher.setAAD(aad);
-  decipher.setAuthTag(value.authTag);
-  return Buffer.concat([
-    decipher.update(value.ciphertext),
-    decipher.final(),
-  ]);
-}
-
-function deriveKey(
-  password: string,
-  salt: Buffer,
-  kdf: PasswordVaultKdf,
-): Promise<Buffer> {
-  const message = Buffer.from(password, 'utf8');
-  const requiredMemory = 128 * kdf.cost * kdf.blockSize;
-  const maxmem = Math.max(
-    32 * 1024 * 1024,
-    requiredMemory + 8 * 1024 * 1024,
-  );
-  return new Promise((resolve, reject) => {
-    scrypt(
-      message,
-      salt,
-      KEY_BYTES,
-      {
-        N: kdf.cost,
-        r: kdf.blockSize,
-        p: kdf.parallelism,
-        maxmem,
-      },
-      (err, key) => {
-        message.fill(0);
-        if (err) reject(err);
-        else resolve(key);
-      },
-    );
-  });
-}
-
-async function unwrapMasterKey(
-  masterPassword: string,
-  config: PasswordVaultConfigRecord,
-): Promise<Buffer> {
-  validateMasterPasswordLength(
-    masterPassword,
-    config.formatVersion === 2
-      ? LEGACY_MASTER_PASSWORD_MIN_LENGTH
-      : MASTER_PASSWORD_MIN_LENGTH,
-  );
-  let masterKey: Buffer | undefined;
-  try {
-    masterKey = await deriveKey(masterPassword, config.kdfSalt, {
-      cost: config.kdfCost,
-      blockSize: config.kdfBlockSize,
-      parallelism: config.kdfParallelism,
-    });
-  } catch (err) {
-    masterKey?.fill(0);
-    throw err;
-  }
-  try {
-    const key = open(
-      {
-        nonce: config.masterKeyNonce,
-        ciphertext: config.masterKeyCiphertext,
-        authTag: config.masterKeyTag,
-      },
-      masterKey,
-      config.formatVersion === 2 ? LEGACY_MASTER_KEY_AAD : MASTER_KEY_AAD,
-    );
-    if (key.length !== KEY_BYTES) {
-      key.fill(0);
-      throw new InvalidMasterPasswordError();
-    }
-    return key;
-  } catch {
-    throw new InvalidMasterPasswordError();
-  } finally {
-    masterKey?.fill(0);
-  }
-}
-
-function vaultKeyCheck(key: Buffer): Buffer {
-  return createHmac('sha256', key).update(KEY_CHECK_CONTEXT).digest();
 }
 
 async function removeLegacyDeviceKey(databaseFilename: string): Promise<void> {

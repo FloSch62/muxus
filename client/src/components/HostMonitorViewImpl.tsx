@@ -67,12 +67,11 @@ import type { EnvironmentHost } from '../state/environments.js';
 import { usePrefsStore } from '../state/prefs.js';
 import { useTabsStore } from '../state/tabs.js';
 import { layout, statusTextColor } from '../theme.js';
-import { AuthPromptDialog, type AuthPromptRequest, type AuthPromptResult } from './AuthPromptDialog.js';
+import { useDialPrompts } from './WindowDialPrompts.js';
 import { LineAction, LineMenu, MONO, type MenuEntry } from './environments/EnvironmentTree.js';
 import { ENVIRONMENTS_PANEL_LABEL } from '../panel-names.js';
 import { useSessionHostIcon } from './host-icon.js';
 import { meterColor } from './usage-meter.js';
-import { HostKeyDialog, type HostKeyRequest } from './HostKeyDialog.js';
 
 const ROW_HEIGHT = 30;
 /** An ad-hoc target on the keep-connected list, which no sidebar host stands for. */
@@ -112,14 +111,7 @@ export function HostMonitorViewImpl({ visible }: { visible: boolean }) {
   const [asked, setAsked] = useState<ReadonlySet<string>>(new Set());
   const [columnsAnchor, setColumnsAnchor] = useState<HTMLElement | null>(null);
   const [keepAnchor, setKeepAnchor] = useState<HTMLElement | null>(null);
-  const [dialAuth, setDialAuth] = useState<{
-    request: AuthPromptRequest;
-    resolve: (result: AuthPromptResult | null) => void;
-  } | null>(null);
-  const [dialHostKey, setDialHostKey] = useState<{
-    request: HostKeyRequest;
-    resolve: (accept: boolean) => void;
-  } | null>(null);
+  const dialPrompts = useDialPrompts();
 
   const sshHosts = config?.hosts;
   const savedProfiles = saved?.profiles;
@@ -199,14 +191,7 @@ export function HostMonitorViewImpl({ visible }: { visible: boolean }) {
     const others = prefs.monitorKeptHosts.filter((entry) => entry !== key);
     prefs.set({ monitorKeptHosts: keep ? [...others, key] : others });
   }, []);
-  const connect = useCallback(
-    (key: string) =>
-      void connectKeptHost(key, {
-        onAuthPrompt: (request) => new Promise((resolve) => setDialAuth({ request, resolve })),
-        onHostKey: (request) => new Promise((resolve) => setDialHostKey({ request, resolve })),
-      }),
-    [],
-  );
+  const connect = useCallback((key: string) => void connectKeptHost(key, dialPrompts()), [dialPrompts]);
   const readAnyway = useCallback((id: string) => setAsked((current) => new Set(current).add(id)), []);
   const sortBy = (key: MonitorSortKey) => setPrefs({ monitorSort: nextMonitorSort(sort, key) });
 
@@ -386,21 +371,6 @@ export function HostMonitorViewImpl({ visible }: { visible: boolean }) {
         groups={groups}
         keptKeys={keptKeys}
         onToggle={setKept}
-      />
-
-      <AuthPromptDialog
-        request={dialAuth?.request ?? null}
-        onSubmit={(result) => {
-          dialAuth?.resolve(result);
-          setDialAuth(null);
-        }}
-      />
-      <HostKeyDialog
-        request={dialHostKey?.request ?? null}
-        onAnswer={(accept) => {
-          dialHostKey?.resolve(accept);
-          setDialHostKey(null);
-        }}
       />
     </Box>
   );

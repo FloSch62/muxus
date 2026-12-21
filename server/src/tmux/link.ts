@@ -1,4 +1,5 @@
 import type { TerminalColors } from '@muxus/shared';
+import { BufferedTerminal } from '../transports/buffered-terminal.js';
 import type { TerminalEnding, TerminalTransport } from '../transports/terminal-transport.js';
 import { TmuxControl, TmuxError, isTmuxError, tmuxCommand, type TmuxOpen } from './control.js';
 import { fitLayout, layoutPanes, parseTmuxLayout, type TmuxLayout } from './layout.js';
@@ -600,19 +601,13 @@ function describeOpenFailure(error: unknown): Error {
  * the pane as keys, and what the pane prints comes back from the control
  * client its session's tabs share.
  */
-export class TmuxTerminal implements TerminalTransport {
-  private readonly dataListeners = new Set<(data: Buffer) => void>();
-  private readonly closeListeners = new Set<() => void>();
-  private readonly errorListeners = new Set<(error: Error) => void>();
+export class TmuxTerminal extends BufferedTerminal implements TerminalTransport {
   private readonly noticeListeners = new Set<(notice: TmuxTerminalNotice) => void>();
-  /** Output and notices from before anybody listened. */
-  private outbox: Buffer[] = [];
+  /** Notices from before anybody listened. */
   private notices: TmuxTerminalNotice[] = [];
   /** Until the screen has been drawn, what the pane prints is part of the screen that will be. */
   private live = false;
-  private closed = false;
   private paused = false;
-  private end: TerminalEnding | undefined;
   private size: { cols: number; rows: number } | undefined;
   private path: string | undefined;
 
@@ -623,7 +618,9 @@ export class TmuxTerminal implements TerminalTransport {
     readonly sessionId: string,
     readonly blockId: string,
     public sessionName: string | undefined,
-  ) {}
+  ) {
+    super();
+  }
 
   // --- What the link tells it ------------------------------------------------
 
@@ -698,45 +695,6 @@ export class TmuxTerminal implements TerminalTransport {
     this.link.resume();
   }
 
-  /** Detach: the pane and its program keep running on the server. */
-  close(): void {
-    this.finish(undefined);
-  }
-
-  lost(message: string): void {
-    this.finish({ reason: 'disconnected', message });
-  }
-
-  onData(listener: (data: Buffer) => void): () => void {
-    this.dataListeners.add(listener);
-    if (this.outbox.length > 0) {
-      const waiting = this.outbox;
-      this.outbox = [];
-      for (const chunk of waiting) listener(chunk);
-    }
-    return () => this.dataListeners.delete(listener);
-  }
-
-  onClose(listener: () => void): () => void {
-    if (this.closed) {
-      // Ended before anybody listened, as a program that exits while its tab attaches does.
-      let wanted = true;
-      queueMicrotask(() => {
-        if (wanted) listener();
-      });
-      return () => {
-        wanted = false;
-      };
-    }
-    this.closeListeners.add(listener);
-    return () => this.closeListeners.delete(listener);
-  }
-
-  onError(listener: (error: Error) => void): () => void {
-    this.errorListeners.add(listener);
-    return () => this.errorListeners.delete(listener);
-  }
-
   onNotice(listener: (notice: TmuxTerminalNotice) => void): () => void {
     this.noticeListeners.add(listener);
     if (this.notices.length > 0) {
@@ -747,34 +705,16 @@ export class TmuxTerminal implements TerminalTransport {
     return () => this.noticeListeners.delete(listener);
   }
 
-  ending(): TerminalEnding | undefined {
-    return this.end;
-  }
-
   finish(end: TerminalEnding | undefined): void {
     if (this.closed) return;
     this.closed = true;
     this.end = end;
-    if (this.paused) {
-      this.paused = false;
-      this.link.resume();
-    }
+    this.resume();
     this.link.detach(this);
     const listeners = [...this.closeListeners];
-    this.dataListeners.clear();
-    this.closeListeners.clear();
-    this.errorListeners.clear();
+    this.clearListeners();
     this.noticeListeners.clear();
     for (const listener of listeners) listener();
-  }
-
-  private emit(data: Buffer): void {
-    if (this.closed || data.length === 0) return;
-    if (this.dataListeners.size === 0) {
-      this.outbox.push(data);
-      return;
-    }
-    for (const listener of this.dataListeners) listener(data);
   }
 
   private notice(notice: TmuxTerminalNotice): void {

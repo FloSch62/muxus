@@ -1,25 +1,31 @@
 import { StringDecoder } from 'node:string_decoder';
 import type { TerminalColors } from '@muxus/shared';
+import { BufferedTerminal } from '../transports/buffered-terminal.js';
 import type { TerminalEnding, TerminalTransport } from '../transports/terminal-transport.js';
 import { RexControl } from './control.js';
 import { RexDataStream } from './data-stream.js';
-import { plainTitle, programName, titleByProgram, type RexProcess, type RexTitleOwner } from './names.js';
+import {
+  plainTitle,
+  programName,
+  titleByProgram,
+  type RexProcess,
+  type RexTitleOwner,
+} from './names.js';
 import { liveStatusReports, type RexStatusRecord } from './program-status.js';
 import {
   DATA_CLOSE_BLOCK_CLOSED,
   REX_DATA_PROTOCOL,
   REX_OPEN_URL_ACTION,
-  REX_SHELL_FLAVOR,
   RexError,
   isRexError,
-  viewTerminals,
-  type RexClientInfo,
   type RexClientRequest,
   type RexDial,
   type RexSessionEvent,
   type RexStreamMessage,
-  type RexView,
 } from './protocol.js';
+import { type RexTerminalOptions, RexGone, findTerminal } from './terminal-attach.js';
+
+export { type RexTerminalOptions, RexGone, focusedTerminal } from './terminal-attach.js';
 
 /** How long a terminal must stay silent after its screen was read for the reading to count as current. */
 const SETTLE_MS = 60;
@@ -60,59 +66,7 @@ const ENTERS_ALTERNATE_SCREEN = /\x1b\[\?(?:\d+;)*(?:1049|1047|47)(?:;\d+)*h/;
 /** The longest such sequence worth looking for across two chunks. */
 const SEQUENCE_CARRY = 32;
 
-export interface RexTerminalOptions {
-  dial: RexDial;
-  client: RexClientInfo;
-  /**
-   * Absent: the session named `sessionName`, or without a name the server's
-   * first session. Either is started when the server has none.
-   */
-  sessionId?: string;
-  sessionName?: string;
-  /**
-   * Without a `sessionId`: start a session for this tab instead of looking
-   * for one. The key is the tab's own, so that asking twice, as an attach
-   * that is tried again does, still makes one session.
-   */
-  startKey?: string;
-  /** Absent: the terminal the session had in focus, or a new one in a session that has none. */
-  blockId?: string;
-  /**
-   * False for a tab that comes back by itself, restored with its workspace
-   * or redialed after a drop: it attaches to what is there and starts
-   * nothing. What is gone ends the attach as a `RexGone`, and the person who
-   * then asks for the tab again gets it started.
-   */
-  create?: boolean;
-  cols: number;
-  rows: number;
-  /**
-   * Runs the search for the terminal one caller at a time per server, so
-   * that tabs opening together agree on which of them starts what is missing.
-   */
-  exclusive?: <T>(work: () => Promise<T>) => Promise<T>;
-}
-
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
-
-/**
- * What a tab was attached to is no longer on the server, and the tab came
- * back without anybody asking, so nothing is started in its place. This is
- * how the tab's session ends, not a failure of the connection.
- */
-export class RexGone extends Error {
-  constructor(
-    readonly what: 'session' | 'terminal',
-    sessionName: string | undefined,
-  ) {
-    super(
-      what === 'session'
-        ? `The Rex session${sessionName ? ` ${sessionName}` : ''} has ended. Reconnecting starts it again.`
-        : 'This terminal was closed on the Rex server. Reconnecting opens a new one.',
-    );
-    this.name = 'RexGone';
-  }
-}
 
 /** How long a terminal whose program ended waits for the server to take it out of its session. */
 const EXIT_TIDY_MS = 500;
@@ -176,17 +130,6 @@ function statusShown(record: unknown): string {
     .join('\n');
 }
 
-/** The terminal a session shows first: the focused one of its active window. */
-export function focusedTerminal(view: RexView): string | undefined {
-  const terminals = viewTerminals(view);
-  const ids = new Set(terminals.map(({ block }) => block.block_id));
-  const windows = view.windows ?? [];
-  const active = windows.find((window) => window.window_id === view.active_window_id) ?? windows[0];
-  if (active?.focused_block_id && ids.has(active.focused_block_id)) return active.focused_block_id;
-  const inActive = terminals.find(({ window }) => window.window_id === active?.window_id);
-  return (inActive ?? terminals[0])?.block.block_id;
-}
-
 /**
  * A terminal on a Rex server as a byte transport: what a window types goes
  * out as write requests, and the terminal's output comes in on a data
@@ -197,17 +140,10 @@ export function focusedTerminal(view: RexView): string | undefined {
  * escape sequences instead, once the terminal has been silent for a moment,
  * so that the rendering and the output that follows it fit together.
  */
-export class RexTerminal implements TerminalTransport {
-  private readonly dataListeners = new Set<(data: Buffer) => void>();
-  private readonly closeListeners = new Set<() => void>();
-  private readonly errorListeners = new Set<(error: Error) => void>();
-  /** Output from before anybody listened. */
-  private outbox: Buffer[] = [];
+export class RexTerminal extends BufferedTerminal implements TerminalTransport {
   private stream: RexDataStream | undefined;
-  private end: TerminalEnding | undefined;
   /** How the program ended, from when it did until the terminal is let go. */
   private exit: TerminalEnding | undefined;
-  private closed = false;
   private paused = false;
 
   // Drawing the screen: output is held back while a reading is under way.
@@ -256,6 +192,7 @@ export class RexTerminal implements TerminalTransport {
     rows: number,
     sessionName?: string,
   ) {
+    super();
     this.wanted = { cols, rows };
     this.name = sessionName;
     control.onClose((reason) => this.finish({ reason: 'disconnected', message: reason }));
@@ -362,50 +299,6 @@ export class RexTerminal implements TerminalTransport {
   resume(): void {
     this.paused = false;
     this.stream?.resume();
-  }
-
-  /** Detach: the terminal and its program keep running on the server. */
-  close(): void {
-    this.finish(undefined);
-  }
-
-  /** The connection underneath is gone, for a reason the caller knows better. */
-  lost(message: string): void {
-    this.finish({ reason: 'disconnected', message });
-  }
-
-  onData(listener: (data: Buffer) => void): () => void {
-    this.dataListeners.add(listener);
-    if (this.outbox.length > 0) {
-      const waiting = this.outbox;
-      this.outbox = [];
-      for (const chunk of waiting) listener(chunk);
-    }
-    return () => this.dataListeners.delete(listener);
-  }
-
-  onClose(listener: () => void): () => void {
-    if (this.closed) {
-      // Ended before anybody listened, as a program that exits while its tab attaches does.
-      let wanted = true;
-      queueMicrotask(() => {
-        if (wanted) listener();
-      });
-      return () => {
-        wanted = false;
-      };
-    }
-    this.closeListeners.add(listener);
-    return () => this.closeListeners.delete(listener);
-  }
-
-  onError(listener: (error: Error) => void): () => void {
-    this.errorListeners.add(listener);
-    return () => this.errorListeners.delete(listener);
-  }
-
-  ending(): TerminalEnding | undefined {
-    return this.end;
   }
 
   // --- What the server says meanwhile --------------------------------------
@@ -597,7 +490,7 @@ export class RexTerminal implements TerminalTransport {
       } catch (error) {
         this.input = '';
         if (isRexError(error, 'not_found', 'session_not_found')) {
-          this.finish({ reason: 'completed', message: 'The terminal was closed on the Rex server.' });
+          this.finish(TERMINAL_GONE);
         } else if (!isRexError(error, 'connection')) {
           this.fail(describeFailure(error));
         }
@@ -643,15 +536,6 @@ export class RexTerminal implements TerminalTransport {
     }
     this.emit(data);
     if (this.behindAlternate) this.watchAlternateScreen(data);
-  }
-
-  private emit(data: Buffer): void {
-    if (this.closed || data.length === 0) return;
-    if (this.dataListeners.size === 0) {
-      this.outbox.push(data);
-      return;
-    }
-    for (const listener of this.dataListeners) listener(data);
   }
 
   private message(message: RexStreamMessage): void {
@@ -825,7 +709,7 @@ export class RexTerminal implements TerminalTransport {
       await this.draw();
     } catch (error) {
       if (isRexError(error, 'not_found', 'session_not_found')) {
-        this.finish({ reason: 'completed', message: 'The terminal was closed on the Rex server.' });
+        this.finish(TERMINAL_GONE);
       } else {
         this.finish({ reason: 'disconnected', message: describeFailure(error).message });
       }
@@ -841,7 +725,7 @@ export class RexTerminal implements TerminalTransport {
     for (const listener of listeners) listener(error);
   }
 
-  private finish(end: TerminalEnding | undefined): void {
+  protected finish(end: TerminalEnding | undefined): void {
     if (this.closed) return;
     this.end = end;
     const listeners = [...this.closeListeners];
@@ -862,135 +746,9 @@ export class RexTerminal implements TerminalTransport {
     for (const timer of this.opening.values()) clearTimeout(timer);
     this.opening.clear();
     this.shown.clear();
-    this.dataListeners.clear();
-    this.closeListeners.clear();
-    this.errorListeners.clear();
+    this.clearListeners();
     this.noticeListeners.clear();
   }
-}
-
-/**
- * The terminal a tab asks for, on a server where it may be gone by now. A
- * tab keeps asking for the terminal it showed last. When that terminal's
- * program has exited, a new shell in the same session takes its place,
- * whether the server took the old terminal away or left it there; when
- * the whole session has ended, the session of the same name does, started
- * anew if need be. So a tab that reconnects or is restored always comes back
- * with a shell.
- */
-async function findTerminal(
-  control: RexControl,
-  options: RexTerminalOptions,
-): Promise<{ sessionId: string; sessionName?: string; blockId: string }> {
-  const create = options.create !== false;
-  const attach = (id: string) => control.request<{ view: RexView }>('session.attach', { session_id: id });
-  let sessionId = options.sessionId;
-  let view: RexView | undefined;
-  if (sessionId) {
-    try {
-      ({ view } = await attach(sessionId));
-    } catch (error) {
-      if (!isRexError(error, 'session_not_found')) throw error;
-    }
-  }
-  /** The first terminal of a session started just now. */
-  let started: string | undefined;
-  if (!sessionId || !view) {
-    // Known by an id alone that is gone: the server's first session is not this tab's.
-    if (!create && sessionId && !options.sessionName) throw new RexGone('session', undefined);
-    // A tab that asked for a session of its own has none to come back to until it made one.
-    const own = !sessionId && options.startKey ? options.startKey : undefined;
-    const named = own
-      ? create
-        ? await startSession(control, options.sessionName, `muxus-new-${own}`)
-        : undefined
-      : await sessionNamed(control, options.sessionName, create);
-    if (!named) throw new RexGone('session', options.sessionName);
-    sessionId = named.sessionId;
-    started = named.blockId;
-    ({ view } = await attach(sessionId));
-  }
-  const terminals = new Set(viewTerminals(view).map(({ block }) => block.block_id));
-  const session = sessionId;
-  const sessionName = view.label || options.sessionName;
-  const found = (blockId: string) => ({ sessionId: session, ...(sessionName ? { sessionName } : {}), blockId });
-  /** Take a terminal nothing runs in any more out of the session; whether it is one says the answer. */
-  const ended = async (id: string): Promise<boolean> => {
-    if (!(await programEnded(control, session, id))) return false;
-    await control.request('block.close', { session_id: session, block_id: id }).catch(() => undefined);
-    return true;
-  };
-  if (options.blockId && terminals.has(options.blockId) && !(await ended(options.blockId))) {
-    return found(options.blockId);
-  }
-  // Without a terminal asked for, the one in focus. In place of one that is
-  // gone, never a terminal another tab may show: a new one.
-  let blockId = options.blockId ? (started && terminals.has(started) ? started : undefined) : focusedTerminal(view);
-  if (blockId && !options.blockId && (await ended(blockId))) blockId = undefined;
-  if (!blockId && !create) throw new RexGone('terminal', sessionName);
-  if (!blockId) {
-    const created = await control.request<{ block_ids?: string[] }>('session.new_window', {
-      session_id: sessionId,
-      layout: { block: { flavor: REX_SHELL_FLAVOR } },
-    });
-    blockId = created.block_ids?.[0];
-  }
-  if (!blockId) throw new RexError('The Rex session has no terminal to attach to.', 'not_found');
-  return found(blockId);
-}
-
-/**
- * Whether a terminal is one the server kept after its program ended. It is
- * listed like the others, and attaching to it shows a screen nothing will
- * ever be typed into again. A server that does not say counts as running.
- */
-async function programEnded(control: RexControl, sessionId: string, blockId: string): Promise<boolean> {
-  const process = await control
-    .terminal<{ last_exit?: unknown; child?: unknown }>(sessionId, blockId, 'process')
-    .catch(() => undefined);
-  return !!process && !!process.last_exit && !process.child;
-}
-
-/**
- * The session with this name, or without a name the first the server lists,
- * started with one shell when there is none and `create` allows it. Callers
- * that ask at once still get one session: the server answers a repeated
- * request with what the first one made.
- */
-async function sessionNamed(
-  control: RexControl,
-  name: string | undefined,
-  create: boolean,
-): Promise<{ sessionId: string; blockId?: string } | undefined> {
-  const { sessions } = await control.request<{ sessions?: Array<{ session_id: string; label?: string }> | null }>(
-    'session.list',
-  );
-  const existing = name ? (sessions ?? []).find((session) => session.label === name) : sessions?.[0];
-  if (existing) return { sessionId: existing.session_id };
-  if (!create) return undefined;
-  return startSession(control, name, `muxus-session-${name ?? ''}`);
-}
-
-/**
- * Start a session with one shell. The server answers a request it has seen,
- * by its key, with what the first one made.
- */
-async function startSession(
-  control: RexControl,
-  name: string | undefined,
-  key: string,
-): Promise<{ sessionId: string; blockId?: string }> {
-  const created = await control.request<{
-    session_id: string;
-    initial_windows?: Array<{ block_ids?: string[] }> | null;
-  }>('session.create', {
-    // Without a name the server picks one.
-    ...(name ? { label: name } : {}),
-    initial_windows: [{ layout: { block: { flavor: REX_SHELL_FLAVOR } } }],
-    idempotency_key: key.slice(0, 128),
-  });
-  const blockId = created.initial_windows?.[0]?.block_ids?.[0];
-  return { sessionId: created.session_id, ...(blockId ? { blockId } : {}) };
 }
 
 function isHighSurrogate(code: number): boolean {

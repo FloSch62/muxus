@@ -4,6 +4,8 @@
 //! what the user is asked are decided there, through the callbacks and the one-step login
 //! methods below.
 
+mod handler;
+
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -12,24 +14,21 @@ use std::time::Duration;
 use napi::bindgen_prelude::*;
 use napi::threadsafe_function::{ThreadsafeFunction, ThreadsafeFunctionCallMode};
 use napi_derive::napi;
-use russh::client::{
-    AuthResult, Config, DisconnectReason, GexParams, Handle, KeyboardInteractiveAuthResponse, Msg,
-    Session,
-};
+use russh::client::{AuthResult, Config, GexParams, Handle, KeyboardInteractiveAuthResponse, Msg};
 use russh::keys::agent::AgentIdentity;
-use russh::keys::{Certificate, HashAlg, PrivateKeyWithHashAlg, PublicKey, PublicKeyOrCertificate};
-use russh::{Channel, ChannelMsg, ChannelOpenFailure, Disconnect, MethodSet};
+use russh::keys::{Certificate, HashAlg, PrivateKeyWithHashAlg, PublicKey};
+use russh::{Channel, ChannelMsg, Disconnect, MethodSet};
 use tokio::sync::{RwLock, watch};
 
+use handler::ClientHandler;
+
 use crate::algorithms::{Requested, preferred};
-use crate::channel::{ChannelCore, SshChannel, lock, tunnel};
+use crate::channel::{ChannelCore, SshChannel, lock};
 use crate::error::{coded, disconnected, from_russh, io_code};
 use crate::keys::{SshPrivateKey, hash_from_name, sign};
 use crate::proxy::{ProxyCommand, ProxyStatus};
 use crate::sftp::SftpSession;
-use crate::stream::{
-    Activity, BoxedStream, Observed, connect_local, connect_tcp, is_name_not_resolved,
-};
+use crate::stream::{Activity, BoxedStream, Observed, connect_tcp, is_name_not_resolved};
 
 type HostKeyFn = ThreadsafeFunction<Buffer, Promise<bool>, Buffer, Status, false, true>;
 type EventFn = ThreadsafeFunction<ClientEvent, (), ClientEvent, Status, false, true>;
@@ -209,208 +208,6 @@ impl Shared {
     }
 }
 
-pub(crate) struct ClientHandler {
-    shared: Arc<Shared>,
-}
-
-impl Drop for ClientHandler {
-    fn drop(&mut self) {
-        // The session task owns the handler, so this runs exactly when the session ends.
-        self.shared.finish();
-    }
-}
-
-impl russh::client::Handler for ClientHandler {
-    type Error = russh::Error;
-
-    async fn auth_banner(
-        &mut self,
-        banner: &str,
-        _session: &mut Session,
-    ) -> std::result::Result<(), Self::Error> {
-        self.shared.emit(ClientEvent {
-            message: Some(banner.to_string()),
-            ..ClientEvent::new("banner")
-        });
-        Ok(())
-    }
-
-    async fn check_server_key(
-        &mut self,
-        server_public_key: &PublicKeyOrCertificate,
-    ) -> std::result::Result<bool, Self::Error> {
-        let blob = match server_public_key {
-            PublicKeyOrCertificate::PublicKey { key, .. } => key.to_bytes()?,
-            // No certificate host key algorithm is offered, so none can be chosen.
-            PublicKeyOrCertificate::Certificate(_) => return Ok(false),
-        };
-        if let Some(accepted) = lock(&self.shared.accepted_key).clone() {
-            // A later key exchange must present the key that was accepted at the start.
-            return Ok(accepted == blob);
-        }
-        let Some(callbacks) = self.shared.callbacks() else {
-            return Ok(false);
-        };
-        let verdict = match callbacks
-            .host_key
-            .call_async_catch(Buffer::from(blob.clone()))
-            .await
-        {
-            Ok(promise) => promise.await.unwrap_or(false),
-            Err(_) => false,
-        };
-        if verdict {
-            *lock(&self.shared.accepted_key) = Some(blob);
-        }
-        Ok(verdict)
-    }
-
-    async fn kex_done(
-        &mut self,
-        _shared_secret: Option<&[u8]>,
-        names: &russh::Names,
-        session: &mut Session,
-    ) -> std::result::Result<(), Self::Error> {
-        let identification = String::from_utf8_lossy(session.remote_sshid()).into_owned();
-        // "SSH-2.0-OpenSSH_9.6p1 Ubuntu" names the software after the second dash.
-        let server_software = identification
-            .splitn(3, '-')
-            .nth(2)
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty());
-        *lock(&self.shared.handshake) = Some(Handshake {
-            server_software,
-            kex: Some(names.kex.as_ref().to_string()),
-            cipher: Some(names.client_cipher.as_ref().to_string()),
-            compression: Some(
-                match names.client_compression {
-                    russh::compression::Compression::None => "none",
-                    russh::compression::Compression::Zlib => "zlib",
-                    russh::compression::Compression::ZlibOpenSSH => "zlib@openssh.com",
-                }
-                .to_string(),
-            ),
-        });
-        Ok(())
-    }
-
-    async fn server_channel_open_x11(
-        &mut self,
-        channel: Channel<Msg>,
-        originator_address: &str,
-        originator_port: u32,
-        reply: russh::client::ChannelOpenHandle,
-        _session: &mut Session,
-    ) -> std::result::Result<(), Self::Error> {
-        let handler = lock(&self.shared.x11).clone();
-        match handler {
-            // The answer comes from JavaScript, which first has to reach the local X server.
-            Some(handler) => {
-                handler.call(
-                    IncomingChannel {
-                        pending: Mutex::new(Some((channel, reply))),
-                        origin_address: originator_address.to_string(),
-                        origin_port: originator_port,
-                    },
-                    ThreadsafeFunctionCallMode::NonBlocking,
-                );
-            }
-            None => {
-                reply
-                    .reject(ChannelOpenFailure::AdministrativelyProhibited)
-                    .await
-            }
-        }
-        Ok(())
-    }
-
-    async fn server_channel_open_forwarded_tcpip(
-        &mut self,
-        channel: Channel<Msg>,
-        _connected_address: &str,
-        connected_port: u32,
-        _originator_address: &str,
-        _originator_port: u32,
-        reply: russh::client::ChannelOpenHandle,
-        _session: &mut Session,
-    ) -> std::result::Result<(), Self::Error> {
-        let target = lock(&self.shared.remote_forwards)
-            .get(&connected_port)
-            .cloned();
-        let Some((host, port)) = target else {
-            reply
-                .reject(ChannelOpenFailure::AdministrativelyProhibited)
-                .await;
-            return Ok(());
-        };
-        // Connecting must not hold up the session, which carries every other channel.
-        tokio::spawn(async move {
-            match connect_tcp(&host, port).await {
-                Ok(socket) => {
-                    reply.accept().await;
-                    tunnel(channel, socket, None).await;
-                }
-                Err(_) => reply.reject(ChannelOpenFailure::ConnectFailed).await,
-            }
-        });
-        Ok(())
-    }
-
-    async fn server_channel_open_agent_forward(
-        &mut self,
-        channel: Channel<Msg>,
-        reply: russh::client::ChannelOpenHandle,
-        _session: &mut Session,
-    ) -> std::result::Result<(), Self::Error> {
-        let Some(endpoint) = self.shared.agent_forward.clone() else {
-            reply
-                .reject(ChannelOpenFailure::AdministrativelyProhibited)
-                .await;
-            return Ok(());
-        };
-        tokio::spawn(async move {
-            match connect_local(&endpoint).await {
-                Ok(agent) => {
-                    reply.accept().await;
-                    tunnel(channel, agent, None).await;
-                }
-                Err(_) => reply.reject(ChannelOpenFailure::ConnectFailed).await,
-            }
-        });
-        Ok(())
-    }
-
-    async fn disconnected(
-        &mut self,
-        reason: DisconnectReason<Self::Error>,
-    ) -> std::result::Result<(), Self::Error> {
-        match reason {
-            DisconnectReason::ReceivedDisconnect(info) => {
-                self.shared.set_close_reason(info.message);
-                Ok(())
-            }
-            DisconnectReason::Error(err) => {
-                self.shared.set_close_reason(close_reason(&err));
-                Err(err)
-            }
-        }
-    }
-}
-
-/// Why a live connection ended, in words for the user.
-fn close_reason(err: &russh::Error) -> String {
-    match err {
-        russh::Error::IO(io) => match io_code(io) {
-            "EIO" => io.to_string(),
-            code => format!("{code}: {io}"),
-        },
-        russh::Error::KeepaliveTimeout => "Keepalive timeout".to_string(),
-        // The peer simply went away; there is nothing to add to "disconnected".
-        russh::Error::HUP | russh::Error::Disconnect | russh::Error::SendError => String::new(),
-        other => other.to_string(),
-    }
-}
-
 /// A connection the server asks to open towards us; answer it once.
 #[napi]
 pub struct IncomingChannel {
@@ -476,6 +273,19 @@ impl ClientInner {
             result = work => result,
             _ = self.aborted() => Err(coded("ABORTED", "the connection attempt was cancelled")),
         }
+    }
+
+    /// Each login step has exclusive access to the transport. Cancellation covers
+    /// waiting for the lock as well as waiting for the server's reply.
+    async fn login_step<T>(
+        &self,
+        attempt: impl AsyncFnOnce(&mut Handle<ClientHandler>) -> Result<T>,
+    ) -> Result<T> {
+        self.or_abort(async {
+            let mut guard = self.handle.write().await;
+            attempt(guard.as_mut().ok_or_else(disconnected)?).await
+        })
+        .await
     }
 
     pub(crate) async fn open_direct_tcpip(
@@ -844,11 +654,8 @@ impl SshClient {
 
     #[napi]
     pub async fn auth_none(&self, user: String) -> Result<AuthOutcome> {
-        let inner = &self.inner;
-        inner
-            .or_abort(async {
-                let mut guard = inner.handle.write().await;
-                let handle = guard.as_mut().ok_or_else(disconnected)?;
+        self.inner
+            .login_step(async |handle| {
                 handle
                     .authenticate_none(user)
                     .await
@@ -860,11 +667,8 @@ impl SshClient {
 
     #[napi]
     pub async fn auth_password(&self, user: String, password: String) -> Result<AuthOutcome> {
-        let inner = &self.inner;
-        inner
-            .or_abort(async {
-                let mut guard = inner.handle.write().await;
-                let handle = guard.as_mut().ok_or_else(disconnected)?;
+        self.inner
+            .login_step(async |handle| {
                 handle
                     .authenticate_password(user, password)
                     .await
@@ -904,9 +708,7 @@ impl SshClient {
         let hash = hash_from_name(rsa_hash.as_deref())?;
         env.spawn_future(async move {
             inner
-                .or_abort(async {
-                    let mut guard = inner.handle.write().await;
-                    let handle = guard.as_mut().ok_or_else(disconnected)?;
+                .login_step(async |handle| {
                     handle
                         .authenticate_publickey(user, PrivateKeyWithHashAlg::new(key, hash))
                         .await
@@ -934,9 +736,7 @@ impl SshClient {
             .map_err(|err| coded("KEY_INVALID", format!("malformed certificate: {err}")))?;
         env.spawn_future(async move {
             inner
-                .or_abort(async {
-                    let mut guard = inner.handle.write().await;
-                    let handle = guard.as_mut().ok_or_else(disconnected)?;
+                .login_step(async |handle| {
                     let mut signer = KeySigner(key);
                     handle
                         .authenticate_certificate_with(user, certificate, hash, &mut signer)
@@ -969,9 +769,7 @@ impl SshClient {
         };
         let mut signer = CallbackSigner(sign);
         inner
-            .or_abort(async {
-                let mut guard = inner.handle.write().await;
-                let handle = guard.as_mut().ok_or_else(disconnected)?;
+            .login_step(async |handle| {
                 let result = if is_certificate(&identity) {
                     let certificate =
                         Certificate::from_bytes(&identity).map_err(|err| invalid(&err))?;
@@ -993,11 +791,8 @@ impl SshClient {
 
     #[napi]
     pub async fn auth_keyboard_start(&self, user: String) -> Result<KeyboardStep> {
-        let inner = &self.inner;
-        inner
-            .or_abort(async {
-                let mut guard = inner.handle.write().await;
-                let handle = guard.as_mut().ok_or_else(disconnected)?;
+        self.inner
+            .login_step(async |handle| {
                 handle
                     .authenticate_keyboard_interactive_start(user, None::<String>)
                     .await
@@ -1009,11 +804,8 @@ impl SshClient {
 
     #[napi]
     pub async fn auth_keyboard_respond(&self, answers: Vec<String>) -> Result<KeyboardStep> {
-        let inner = &self.inner;
-        inner
-            .or_abort(async {
-                let mut guard = inner.handle.write().await;
-                let handle = guard.as_mut().ok_or_else(disconnected)?;
+        self.inner
+            .login_step(async |handle| {
                 handle
                     .authenticate_keyboard_interactive_respond(answers)
                     .await

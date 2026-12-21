@@ -1,12 +1,5 @@
-import {
-  useDeferredValue,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import Alert from '@mui/material/Alert';
-import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Chip from '@mui/material/Chip';
 import CircularProgress from '@mui/material/CircularProgress';
@@ -22,142 +15,48 @@ import ListItemText from '@mui/material/ListItemText';
 import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
-import BoltOutlinedIcon from '@mui/icons-material/BoltOutlined';
-import CodeOutlinedIcon from '@mui/icons-material/CodeOutlined';
-import DnsOutlinedIcon from '@mui/icons-material/DnsOutlined';
-import FolderSharedOutlinedIcon from '@mui/icons-material/FolderSharedOutlined';
-import FolderOutlinedIcon from '@mui/icons-material/FolderOutlined';
-import HistoryOutlinedIcon from '@mui/icons-material/HistoryOutlined';
-import KeyboardOutlinedIcon from '@mui/icons-material/KeyboardOutlined';
-import KeyOutlinedIcon from '@mui/icons-material/KeyOutlined';
-import PlayArrowOutlinedIcon from '@mui/icons-material/PlayArrowOutlined';
 import SearchIcon from '@mui/icons-material/Search';
-import SettingsOutlinedIcon from '@mui/icons-material/SettingsOutlined';
-import StopOutlinedIcon from '@mui/icons-material/StopOutlined';
-import SwapHorizOutlinedIcon from '@mui/icons-material/SwapHorizOutlined';
-import TerminalOutlinedIcon from '@mui/icons-material/TerminalOutlined';
-import ViewInArOutlinedIcon from '@mui/icons-material/ViewInArOutlined';
-import WorkspacesOutlinedIcon from '@mui/icons-material/WorkspacesOutlined';
-import {
-  sessionLogName,
-  SNIPPET_MATCH_END,
-  SNIPPET_MATCH_START,
-  type ForwardInfo,
-  type PasswordVaultStatus,
-  type SavedHostProfile,
-  type SessionLogSummary,
-  type SessionProfile,
-  type SshHostEntry,
-  type TunnelRecord,
-  type WorkspaceSummary,
+import type {
+  ForwardInfo,
+  SavedHostProfile,
+  SessionLogSummary,
+  SshHostEntry,
+  TunnelRecord,
+  WorkspaceSummary,
 } from '@muxus/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { usePasswordVaultStatus } from '../api/password-vault-queries.js';
 import { useForwards, useSavedHostProfiles, useSessionHistory, useSshConfig, useTunnels } from '../api/queries.js';
 import { startTunnel, stopForward } from '../api/tunnels.js';
-import { SYSTEM_OPENSSH_UNAVAILABLE, tunnelUsesSystemOpenSsh } from '../system-openssh.js';
 import { useActiveCommandButtonGroup } from '../command-button-groups.js';
-import {
-  commandButtonGroupOf,
-  commandButtonInk,
-  commandButtonLabel,
-} from '../command-buttons.js';
 import { confirmDiscardRemoteEditors } from '../editor/remote-editor-registry.js';
 import { fileBrowserConnection, toggleFileBrowser } from '../file-browser.js';
-import { folderSegments } from '../host-tree.js';
-import {
-  managedHostAddress,
-  managedHostDisplayName,
-  type ManagedHost,
-} from '../managed-hosts.js';
-import type { KeybindingOverrides } from '../keymap/bindings.js';
-import {
-  COMMAND_CATEGORY_LABELS,
-  KEY_COMMANDS,
-  type KeyCommand,
-} from '../keymap/commands.js';
-import { chordLabels } from '../keymap/hints.js';
 import { useWslShellProfiles } from '../local-shell-launchers.js';
-import { managedHostIcon } from './host-icon.js';
-import { LocalShellIcon } from './LocalShellIcon.js';
 import { HOTKEY_MOD_LABEL } from '../platform.js';
-import {
-  selectQuickLauncherItems,
-  type QuickLauncherItem,
-} from '../quick-launcher.js';
-import {
-  connectManagedHost,
-  connectTarget,
-  isQuickConnectTarget,
-  openLocalShellProfile,
-  openLocalTerminal,
-} from '../session-actions.js';
-import type {
-  CommandButton,
-  CommandButtonGroup,
-  LocalShellProfileConfig,
-} from '../state/prefs.js';
+import { selectQuickLauncherItems } from '../quick-launcher.js';
+import { connectManagedHost, connectTarget, openLocalShellProfile, openLocalTerminal } from '../session-actions.js';
 import { usePrefsStore } from '../state/prefs.js';
-import { useTabsStore, type TabStatus } from '../state/tabs.js';
-import { diffTabFile, parseDiffTabPath } from '../source-control.js';
-import { tabTitle } from '../tab-titles.js';
+import { useTabsStore } from '../state/tabs.js';
 import { showErrorToast, showToast } from '../state/toast.js';
 import { useUiStore } from '../state/ui.js';
 import { useEnvironmentsStore } from '../state/environments.js';
 import { useRexHostsStore } from '../state/rex-hosts.js';
-import {
-  environmentLaunchItems,
-  rememberedRexLaunchItems,
-  type EnvironmentLaunchItem,
-} from '../environment-launcher.js';
-import { ENVIRONMENT_KINDS, EnvironmentLogo } from './environments/environment-icons.js';
+import { environmentLaunchItems, rememberedRexLaunchItems } from '../environment-launcher.js';
 import { useWorkspacesStore } from '../state/workspaces.js';
 import { isLineSession, sessionAttached, supportsBreak } from '../terminal/send-break.js';
-import { canSendSpecialKey, isLibvirtConsole, specialKeyDescription } from '../terminal/special-keys.js';
-import { formatTimestamp } from '../time-format.js';
-import { findVaultSecret, runCommandButton, vaultSecretMissing } from '../vault-secrets.js';
+import { canSendSpecialKey, isLibvirtConsole } from '../terminal/special-keys.js';
+import { findVaultSecret, runCommandButton } from '../vault-secrets.js';
 import { focusOpenWorkspace, openWorkspace } from '../workspace-persistence.js';
-import {
-  AuthPromptDialog,
-  type AuthPromptRequest,
-  type AuthPromptResult,
-} from './AuthPromptDialog.js';
+import { useDialPrompts } from './WindowDialPrompts.js';
 import { chordSx } from './chord-style.js';
-import { HostKeyDialog, type HostKeyRequest } from './HostKeyDialog.js';
-
-type ResultBase = Omit<QuickLauncherItem, 'kind'> & {
-  disabledReason?: string;
-};
-
-type LauncherResult = ResultBase &
-  (
-    | { kind: 'tab'; tabId: string; reconnect: boolean }
-    | { kind: 'editor'; tabId: string; path: string }
-    | { kind: 'host'; host: ManagedHost; protocol: SavedHostProfile['kind'] }
-    | { kind: 'quick-connect'; target: string }
-    | { kind: 'workspace'; workspace: WorkspaceSummary }
-    | { kind: 'command'; command: CommandButton }
-    | { kind: 'tunnel'; tunnel: TunnelRecord; running?: ForwardInfo }
-    | { kind: 'history'; session: SessionLogSummary; historyQuery: string }
-    | { kind: 'local-shell'; profile: LocalShellProfileConfig }
-    | { kind: 'environment'; environment: EnvironmentLaunchItem }
-    | { kind: 'action'; action: LauncherAction }
-    | { kind: 'keymap'; command: KeyCommand; chord?: string }
-  );
-
-type LauncherAction =
-  | 'new-local'
-  | 'new-host'
-  | 'shared-sessions'
-  | 'settings'
-  | 'workspaces'
-  | 'history'
-  | 'commands'
-  | 'scripts'
-  | 'tunnels'
-  | 'environments'
-  | 'sftp'
-  | 'find-terminal';
+import {
+  type LauncherResult,
+  type LauncherAction,
+  buildCatalogResults,
+  buildQueryResults,
+  buildActionResults,
+} from './quick-launcher-results.js';
+import { ResultIcon, ResultKindLabel, KeyHint } from './QuickLauncherLabels.js';
 
 const EMPTY_SSH_HOSTS: SshHostEntry[] = [];
 const EMPTY_SAVED_HOSTS: SavedHostProfile[] = [];
@@ -199,14 +98,7 @@ export function QuickLauncherDialog() {
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [pendingWorkspace, setPendingWorkspace] = useState<WorkspaceSummary>();
   const [busyResultId, setBusyResultId] = useState<string>();
-  const [dialAuth, setDialAuth] = useState<{
-    request: AuthPromptRequest;
-    resolve: (result: AuthPromptResult | null) => void;
-  } | null>(null);
-  const [dialHostKey, setDialHostKey] = useState<{
-    request: HostKeyRequest;
-    resolve: (accept: boolean) => void;
-  } | null>(null);
+  const dialPrompts = useDialPrompts();
   const inputRef = useRef<HTMLInputElement>(null);
   const resultRefs = useRef(new Map<string, HTMLDivElement>());
 
@@ -234,11 +126,11 @@ export function QuickLauncherDialog() {
     ? isLibvirtConsole(activeTab) ? 'libvirt' : 'terminal'
     : undefined;
   const activeSystemOpenSsh = activeTab?.systemOpenSsh === true;
-  const liveCount = tabs.filter(
+  const liveCount = useMemo(() => tabs.filter(
     (tab) =>
       tab.profile &&
       (tab.status === 'connected' || tab.status === 'connecting'),
-  ).length;
+  ).length, [tabs]);
 
   // The catalog is the expensive half and does not depend on the query, so it
   // is built once per data change instead of on every keystroke. Only the
@@ -372,13 +264,7 @@ export function QuickLauncherDialog() {
     resultRefs.current.get(selected.id)?.scrollIntoView({ block: 'nearest' });
   }, [selected]);
 
-  const close = () => {
-    dialAuth?.resolve(null);
-    dialHostKey?.resolve(false);
-    setDialAuth(null);
-    setDialHostKey(null);
-    setOpen(false);
-  };
+  const close = () => setOpen(false);
 
   const refreshForwarding = () => {
     void Promise.all([
@@ -414,13 +300,7 @@ export function QuickLauncherDialog() {
         await stopForward(running.id);
         showToast('success', `Stopped tunnel “${tunnel.name ?? tunnel.target}”.`);
       } else {
-        await startTunnel(tunnel, {
-          onStatus: () => undefined,
-          onAuthPrompt: (request) =>
-            new Promise((resolve) => setDialAuth({ request, resolve })),
-          onHostKey: (request) =>
-            new Promise((resolve) => setDialHostKey({ request, resolve })),
-        });
+        await startTunnel(tunnel, dialPrompts());
         showToast('success', `Started tunnel “${tunnel.name ?? tunnel.target}”.`);
       }
       refreshForwarding();
@@ -817,665 +697,8 @@ export function QuickLauncherDialog() {
           </Typography>
         </Stack>
       </Dialog>
-
-      <AuthPromptDialog
-        request={dialAuth?.request ?? null}
-        onSubmit={(result) => {
-          const pending = dialAuth;
-          setDialAuth(null);
-          pending?.resolve(result);
-        }}
-      />
-      <HostKeyDialog
-        request={dialHostKey?.request ?? null}
-        onAnswer={(accept) => {
-          const pending = dialHostKey;
-          setDialHostKey(null);
-          pending?.resolve(accept);
-        }}
-      />
     </>
   );
-}
-
-/** Everything the launcher can offer that does not depend on the query. */
-function buildCatalogResults({
-  tabs,
-  activeId,
-  sshHosts,
-  savedHosts,
-  workspaces,
-  activeWorkspaceId,
-  openWorkspaceWindowCounts,
-  commands,
-  commandGroups,
-  shownCommandGroup,
-  vault,
-  localShellProfiles,
-  wslShellProfiles,
-  tunnels,
-  forwards,
-  activeConnected,
-}: {
-  tabs: ReturnType<typeof useTabsStore.getState>['tabs'];
-  activeId: string | null;
-  sshHosts: readonly SshHostEntry[];
-  savedHosts: readonly SavedHostProfile[];
-  workspaces: readonly WorkspaceSummary[];
-  activeWorkspaceId?: string;
-  openWorkspaceWindowCounts: Readonly<Record<string, number>>;
-  commands: readonly CommandButton[];
-  commandGroups: readonly CommandButtonGroup[];
-  /** The group the command bar shows; its commands lead the empty launcher. */
-  shownCommandGroup: string;
-  /** Names of the secrets saved commands type; never their values. */
-  vault: PasswordVaultStatus | undefined;
-  localShellProfiles: readonly LocalShellProfileConfig[];
-  wslShellProfiles: readonly LocalShellProfileConfig[];
-  tunnels: readonly TunnelRecord[];
-  forwards: readonly ForwardInfo[];
-  activeConnected: boolean;
-}): LauncherResult[] {
-  const results: LauncherResult[] = [];
-
-  for (const tab of tabs) {
-    if (!tab.profile) continue;
-    const reconnect = tab.status === 'closed';
-    results.push({
-      id: `tab:${tab.id}`,
-      kind: 'tab',
-      tabId: tab.id,
-      reconnect,
-      label: tabTitle(tab),
-      detail: `${tabStatusLabel(tab.status)} · ${profileSummary(tab.profile)}`,
-      keywords: [tab.profile.kind, ...tab.editorPaths],
-      priority:
-        (tab.id === activeId ? 500 : 0) +
-        (tab.status === 'connected' ? 350 : tab.status === 'connecting' ? 250 : 120),
-      showWhenEmpty: tab.id === activeId || tab.status !== 'closed',
-    });
-    for (const path of tab.editorPaths) {
-      const diff = parseDiffTabPath(path);
-      const shown = diff ? `${diff.root}/${diffTabFile(diff)}` : path;
-      results.push({
-        id: `editor:${tab.id}:${path}`,
-        kind: 'editor',
-        tabId: tab.id,
-        path,
-        label: diff ? diff.request.title : basename(path),
-        detail: `${tabTitle(tab)} · ${shown}`,
-        keywords: [
-          'editor',
-          diff ? 'changes' : tab.profile.kind === 'local' ? 'local file' : 'remote file',
-          shown,
-        ],
-        priority: tab.id === activeId ? 420 : 300,
-        showWhenEmpty: path === tab.activeEditorPath,
-      });
-    }
-  }
-
-  for (const entry of sshHosts) {
-    const host: ManagedHost = { kind: 'ssh', entry };
-    const metadata = entry.metadata;
-    results.push({
-      id: `host:ssh:${entry.alias}`,
-      kind: 'host',
-      host,
-      protocol: 'ssh',
-      label: managedHostDisplayName(host),
-      detail: `${folderDetail(metadata?.group)}${managedHostAddress(host)}`,
-      keywords: [
-        'ssh',
-        ...entry.aliases,
-        // Each folder level is its own keyword, so typing "EU" finds the hosts
-        // in Production/EU without having to type the whole path.
-        ...folderSegments(metadata?.group),
-        entry.description ?? '',
-        entry.file,
-        entry.resolved.hostname,
-        entry.resolved.user ?? '',
-      ],
-      priority:
-        Math.min(metadata?.connectCount ?? 0, 80) +
-        (metadata?.lastConnectedAt ? 60 : 0),
-      showWhenEmpty: (metadata?.connectCount ?? 0) > 0,
-    });
-  }
-
-  for (const entry of savedHosts) {
-    const host: ManagedHost = { kind: 'profile', entry };
-    results.push({
-      id: `host:profile:${entry.id}`,
-      kind: 'host',
-      host,
-      protocol: entry.kind,
-      label: managedHostDisplayName(host),
-      detail: `${folderDetail(entry.metadata.group)}${managedHostAddress(host)}`,
-      keywords: [
-        entry.kind,
-        entry.name,
-        ...folderSegments(entry.metadata.group),
-        managedHostAddress(host),
-      ],
-      priority:
-        Math.min(entry.metadata.connectCount, 80) +
-        (entry.metadata.lastConnectedAt ? 60 : 0),
-      showWhenEmpty: entry.metadata.connectCount > 0,
-    });
-  }
-
-  for (const [index, workspace] of workspaces.entries()) {
-    const otherWindowCount = openWorkspaceWindowCounts[workspace.id] ?? 0;
-    results.push({
-      id: `workspace:${workspace.id}`,
-      kind: 'workspace',
-      workspace,
-      label: workspace.name,
-      detail:
-        workspace.id === activeWorkspaceId
-          ? 'Current workspace'
-          : otherWindowCount > 0
-            ? otherWindowCount === 1
-              ? 'Open in another window'
-              : `Open in ${otherWindowCount} other windows`
-          : `Workspace · ${formatTimestamp(workspace.lastOpenedAt ?? workspace.updatedAt)}`,
-      keywords: ['workspace', workspace.isStartup ? 'startup' : ''],
-      priority: workspace.id === activeWorkspaceId ? 360 : 150,
-      showWhenEmpty: workspace.id === activeWorkspaceId || index < 5,
-    });
-  }
-
-  let shownCommands = 0;
-  for (const command of commands) {
-    const groupId = commandButtonGroupOf(command, commandGroups);
-    const shown = groupId === shownCommandGroup;
-    // Group names only mean something once there is more than one group.
-    const group =
-      commandGroups.length > 1
-        ? commandGroups.find((candidate) => candidate.id === groupId)?.name
-        : undefined;
-    if (command.secretId !== undefined) {
-      const secret = command.secretId ? findVaultSecret(vault, command.secretId) : undefined;
-      const missing = !command.secretId || vaultSecretMissing(vault, command.secretId) === true;
-      results.push({
-        id: `command:${command.id}`,
-        kind: 'command',
-        command,
-        label: commandButtonLabel(command),
-        detail: `${group ? `${group} · ` : ''}${
-          missing ? 'Secret missing' : `Types secret ${secret ? `“${secret.name}”` : ''}`.trim()
-        }`,
-        keywords: [
-          'command',
-          'saved command',
-          'secret',
-          'password',
-          ...(secret ? [secret.name] : []),
-          ...(group ? [group] : []),
-        ],
-        priority: shown ? 130 : 120,
-        showWhenEmpty: activeConnected && shown && !missing && shownCommands++ < 5,
-        disabledReason: !activeConnected
-          ? 'Connect a terminal to use this command'
-          : missing
-            ? 'Its secret is no longer in the password vault'
-            : undefined,
-      });
-      continue;
-    }
-    results.push({
-      id: `command:${command.id}`,
-      kind: 'command',
-      command,
-      label: commandButtonLabel(command),
-      detail: `${group ? `${group} · ` : ''}${command.sendEnter ? 'Run' : 'Insert'} · ${oneLine(command.command)}`,
-      keywords: ['command', 'saved command', command.command, ...(group ? [group] : [])],
-      priority: shown ? 130 : 120,
-      showWhenEmpty: activeConnected && shown && shownCommands++ < 5,
-      disabledReason: activeConnected ? undefined : 'Connect a terminal to use this command',
-    });
-  }
-
-  const shellProfiles = [
-    ...localShellProfiles.map((profile) => ({ profile, wsl: false })),
-    ...wslShellProfiles.map((profile) => ({ profile, wsl: true })),
-  ];
-  for (const [index, { profile, wsl }] of shellProfiles.entries()) {
-    const commandLine = [profile.shell || 'automatic shell', ...profile.args]
-      .filter(Boolean)
-      .join(' ');
-    results.push({
-      id: `local-shell:${profile.id}`,
-      kind: 'local-shell',
-      profile,
-      label: profile.name.trim() || 'Unnamed shell',
-      detail: `${wsl ? 'WSL distribution' : 'Local shell'} · ${commandLine}`,
-      keywords: [
-        'local',
-        'terminal',
-        'shell',
-        ...(wsl ? ['wsl', 'linux'] : []),
-        profile.shell,
-        ...profile.args,
-        profile.cwd,
-        profile.startupCommand,
-      ],
-      priority: 190,
-      showWhenEmpty: index < 5,
-    });
-  }
-
-  const runningByTunnel = new Map(
-    forwards
-      .filter((forward) => forward.tunnelId)
-      .map((forward) => [forward.tunnelId!, forward]),
-  );
-  for (const tunnel of tunnels) {
-    const running = runningByTunnel.get(tunnel.id);
-    results.push({
-      id: `tunnel:${tunnel.id}`,
-      kind: 'tunnel',
-      tunnel,
-      running,
-      label: tunnel.name ?? tunnel.target,
-      detail: `${tunnelState(running)} · ${describeTunnel(tunnel)}`,
-      keywords: ['tunnel', 'forward', tunnel.target, tunnel.type],
-      priority: running ? 280 : 100,
-      showWhenEmpty: !!running,
-      // A running tunnel can always be stopped.
-      disabledReason:
-        !running && tunnelUsesSystemOpenSsh(tunnel, sshHosts) ? SYSTEM_OPENSSH_UNAVAILABLE : undefined,
-    });
-  }
-
-  return results;
-}
-
-/** Session history and ad-hoc connect: the entries the query itself produces. */
-function buildQueryResults({
-  sshHosts,
-  savedHosts,
-  environmentNames,
-  history,
-  historyQuery,
-  directTarget,
-}: {
-  sshHosts: readonly SshHostEntry[];
-  savedHosts: readonly SavedHostProfile[];
-  /** Containers, nodes and VMs by lower-cased name: a query naming one is not an SSH target. */
-  environmentNames: ReadonlySet<string>;
-  history: readonly SessionLogSummary[];
-  historyQuery: string;
-  directTarget: string;
-}): LauncherResult[] {
-  const results: LauncherResult[] = [];
-
-  for (const session of history.slice(0, 12)) {
-    results.push({
-      id: `history:${session.id}`,
-      kind: 'history',
-      session,
-      historyQuery,
-      label: sessionLogName(session),
-      detail: `${session.label && session.title !== session.host ? `${session.title} · ` : ''}${session.host} · ${formatTimestamp(session.startedAt)}${session.snippet ? ` · ${stripMarkup(session.snippet)}` : ''}`,
-      keywords: ['history', 'session log', session.kind, session.host, session.snippet ?? ''],
-      priority: session.status === 'active' ? 180 : 40,
-      showWhenEmpty: false,
-    });
-  }
-
-  // The shape check is cheap and rejects most of what gets typed, so the host
-  // scans only run for text that could actually be connected to.
-  const target = directTarget.trim();
-  if (isQuickConnectTarget(target)) {
-    const normalized = target.toLocaleLowerCase();
-    const known =
-      sshHosts.some((entry) =>
-        entry.aliases.some((alias) => alias.toLocaleLowerCase() === normalized),
-      ) ||
-      savedHosts.some(
-        (entry) =>
-          entry.name.toLocaleLowerCase() === normalized ||
-          entry.metadata.displayName?.toLocaleLowerCase() === normalized,
-      ) ||
-      environmentNames.has(normalized);
-    if (!known) {
-      results.push({
-        id: `quick-connect:${target}`,
-        kind: 'quick-connect',
-        target,
-        label: `Connect to ${target}`,
-        detail: 'Ad-hoc SSH connection',
-        keywords: ['ssh', 'connect', target],
-        priority: 720,
-        showWhenEmpty: false,
-      });
-    }
-  }
-
-  return results;
-}
-
-/** App actions and the searchable keymap, both independent of the query. */
-function buildActionResults({
-  activeConnected,
-  activeFiles,
-  activeLine,
-  activeBreak,
-  activeSpecialKeys,
-  activeSystemOpenSsh,
-  keybindings,
-}: {
-  activeConnected: boolean;
-  /** The active tab has files to browse: a connected SSH session's, or a local session's. */
-  activeFiles: boolean;
-  /** Send text file only exists for serial, Telnet and SSH tabs. */
-  activeLine: 'none' | 'waiting' | 'ready';
-  /** Send BREAK only exists for serial and Telnet tabs. */
-  activeBreak: boolean;
-  activeSpecialKeys: 'terminal' | 'libvirt' | undefined;
-  activeSystemOpenSsh: boolean;
-  keybindings: KeybindingOverrides;
-}): LauncherResult[] {
-  const results: LauncherResult[] = [];
-
-  results.push(
-    actionResult('new-local', 'New local terminal', 'Open a fresh local shell', [
-      'terminal',
-      'shell',
-      'local',
-    ]),
-    actionResult('new-host', 'Add host', 'Create an SSH, Telnet, serial, RDP, VNC, gNMI, or NETCONF host', [
-      'new',
-      'connection',
-      'profile',
-    ]),
-    actionResult(
-      'shared-sessions',
-      'Follow shared sessions',
-      'Keep a folder of hosts up to date from a link or a shared file',
-      ['link', 'url', 'subscribe', 'team', 'lab', 'mobaxterm', 'mxtsessions', 'sync'],
-    ),
-    actionResult('settings', 'Open settings', 'Appearance, terminal, behavior, and shortcuts', [
-      'preferences',
-      'configure',
-    ]),
-    actionResult('workspaces', 'Manage workspaces', 'Save or open terminal layouts', [
-      'layout',
-      'sessions',
-    ]),
-    actionResult('history', 'Open session history', 'Search retained terminal output', [
-      'logs',
-      'transcript',
-      'replay',
-    ]),
-    actionResult('commands', 'Manage saved commands', 'Create and edit command buttons', [
-      'buttons',
-      'snippets',
-    ]),
-    actionResult('scripts', 'Run a script on hosts', 'All at once, in batches or one by one, with each host\'s output', [
-      'script',
-      'batch',
-      'bulk',
-      'many hosts',
-    ]),
-    actionResult('tunnels', 'Open port forwarding', 'Manage saved tunnels and live forwards', [
-      'ssh',
-      'forward',
-      'proxy',
-    ]),
-    actionResult('environments', 'Show containers & VMs', 'Docker, Podman, Containerlab, Kubernetes, Proxmox and libvirt on your hosts', [
-      'docker',
-      'podman',
-      'kubernetes',
-      'containerlab',
-      'proxmox',
-      'libvirt',
-      'virtual machines',
-    ]),
-    {
-      ...actionResult('sftp', 'Toggle file browser', 'Browse the files of the active SSH or local session', [
-        'files',
-        'sftp',
-        'local',
-        'upload',
-        'download',
-      ]),
-      disabledReason: activeFiles
-        ? undefined
-        : activeSystemOpenSsh
-          ? 'Not available for this system OpenSSH session'
-          : 'Select a connected SSH session or a local one first',
-    },
-    {
-      ...actionResult('find-terminal', 'Find in active terminal', 'Search the current terminal buffer', [
-        'search',
-        'scrollback',
-      ]),
-      disabledReason: activeConnected ? undefined : 'Select a connected terminal first',
-    },
-  );
-
-  // Every keyboard command is searchable here, with the chord that runs it —
-  // the palette doubles as the discovery path for the keymap.
-  for (const command of KEY_COMMANDS) {
-    if (command.palette === false) continue;
-    const forLine =
-      command.id === 'terminal.send-break' || command.id === 'terminal.send-text-file';
-    if (forLine && activeLine === 'none') continue;
-    if (command.id === 'terminal.send-break' && !activeBreak) continue;
-    if (command.specialKey && !activeSpecialKeys) continue;
-    const chords = chordLabels(command.id, keybindings);
-    const category = COMMAND_CATEGORY_LABELS[command.category];
-    results.push({
-      id: `keymap:${command.id}`,
-      kind: 'keymap',
-      command,
-      chord: chords[0],
-      label: command.title,
-      detail: command.specialKey
-        ? `${category} · ${specialKeyDescription(command.specialKey, activeSpecialKeys === 'libvirt')}`
-        : category,
-      keywords: [...(command.keywords ?? []), ...chords, command.category, 'shortcut'],
-      priority: 60,
-      showWhenEmpty: false,
-      disabledReason:
-        forLine && activeLine === 'waiting' ? 'Wait for the session to connect first' : undefined,
-    });
-  }
-
-  return results;
-}
-
-function actionResult(
-  action: LauncherAction,
-  label: string,
-  detail: string,
-  keywords: readonly string[],
-): LauncherResult {
-  return {
-    id: `action:${action}`,
-    kind: 'action',
-    action,
-    label,
-    detail,
-    keywords,
-    priority: 70,
-    showWhenEmpty: false,
-  };
-}
-
-function ResultIcon({ result }: { result: LauncherResult }) {
-  const props = { fontSize: 'small' as const };
-  if (result.kind === 'tab') {
-    return result.reconnect ? (
-      <PlayArrowOutlinedIcon {...props} color="warning" />
-    ) : (
-      <TerminalOutlinedIcon
-        {...props}
-        color={result.detail.startsWith('Connected') ? 'success' : 'primary'}
-      />
-    );
-  }
-  if (result.kind === 'editor') return <CodeOutlinedIcon {...props} color="primary" />;
-  if (result.kind === 'host') {
-    const HostIcon = managedHostIcon(result.host);
-    return <HostIcon {...props} color="primary" />;
-  }
-  if (result.kind === 'quick-connect') return <DnsOutlinedIcon {...props} color="primary" />;
-  if (result.kind === 'workspace') return <WorkspacesOutlinedIcon {...props} />;
-  if (result.kind === 'command') {
-    const color = result.command.color;
-    if (result.command.secretId !== undefined) {
-      return color ? (
-        <KeyOutlinedIcon
-          {...props}
-          sx={(theme) => ({ color: commandButtonInk(color, theme.palette.mode) })}
-        />
-      ) : (
-        <KeyOutlinedIcon {...props} color="warning" />
-      );
-    }
-    return color ? (
-      <BoltOutlinedIcon
-        {...props}
-        sx={(theme) => ({ color: commandButtonInk(color, theme.palette.mode) })}
-      />
-    ) : (
-      <BoltOutlinedIcon {...props} color="warning" />
-    );
-  }
-  if (result.kind === 'tunnel') {
-    return result.running && result.running.status !== 'error' ? (
-      <StopOutlinedIcon {...props} color="success" />
-    ) : (
-      <SwapHorizOutlinedIcon {...props} />
-    );
-  }
-  if (result.kind === 'history') return <HistoryOutlinedIcon {...props} />;
-  if (result.kind === 'local-shell') {
-    return (
-      <LocalShellIcon
-        launch={result.profile}
-        size={20}
-        fallback={<TerminalOutlinedIcon {...props} color="primary" />}
-      />
-    );
-  }
-  if (result.kind === 'environment') {
-    return <EnvironmentLogo kind={result.environment.kind} size={20} />;
-  }
-  if (result.kind === 'keymap') return <KeyboardOutlinedIcon {...props} />;
-  if (result.action === 'environments') return <ViewInArOutlinedIcon {...props} />;
-  if (result.action === 'settings') return <SettingsOutlinedIcon {...props} />;
-  if (result.action === 'workspaces') return <WorkspacesOutlinedIcon {...props} />;
-  if (result.action === 'history') return <HistoryOutlinedIcon {...props} />;
-  if (result.action === 'commands') return <BoltOutlinedIcon {...props} />;
-  if (result.action === 'scripts') return <TerminalOutlinedIcon {...props} />;
-  if (result.action === 'tunnels') return <SwapHorizOutlinedIcon {...props} />;
-  if (result.action === 'sftp') return <FolderOutlinedIcon {...props} />;
-  if (result.action === 'new-host') return <DnsOutlinedIcon {...props} />;
-  if (result.action === 'shared-sessions') return <FolderSharedOutlinedIcon {...props} />;
-  return <TerminalOutlinedIcon {...props} />;
-}
-
-function ResultKindLabel({
-  result,
-  busy,
-}: {
-  result: LauncherResult;
-  busy: boolean;
-}) {
-  if (busy) return <CircularProgress size={16} sx={{ ml: 1 }} />;
-  if (result.kind === 'keymap') {
-    return result.chord ? (
-      <Typography variant="caption" color="textSecondary" sx={{ ml: 1.5, ...chordSx() }}>
-        {result.chord}
-      </Typography>
-    ) : null;
-  }
-  const label =
-    result.kind === 'quick-connect'
-      ? 'CONNECT'
-      : result.kind === 'local-shell'
-        ? 'LOCAL'
-        : result.kind === 'environment'
-          ? ENVIRONMENT_KINDS[result.environment.kind].label.toUpperCase()
-        : result.kind === 'editor'
-          ? 'FILE'
-          : result.kind.toUpperCase();
-  return (
-    <Typography
-      variant="caption"
-      color="textDisabled"
-      sx={{ ml: 1.5, fontSize: 9.5, letterSpacing: 0.5 }}
-    >
-      {label}
-    </Typography>
-  );
-}
-
-function KeyHint({ keys, label }: { keys: string; label: string }) {
-  return (
-    <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
-      <Box component="kbd" sx={{ ...chordSx(10), color: 'text.primary' }}>
-        {keys}
-      </Box>
-      <Typography variant="caption">{label}</Typography>
-    </Stack>
-  );
-}
-
-function profileSummary(profile: SessionProfile): string {
-  if (profile.kind === 'ssh') return `SSH · ${profile.target}`;
-  if (profile.kind === 'telnet') return `Telnet · ${profile.host}:${profile.port}`;
-  if (profile.kind === 'serial') return `Serial · ${profile.path}`;
-  if (profile.kind === 'rdp') return `RDP · ${profile.host}:${profile.port}`;
-  if (profile.kind === 'vnc') return `VNC · ${profile.host}:${profile.port}`;
-  if (profile.kind === 'gnmi') return `gNMI · ${profile.host}:${profile.port}`;
-  if (profile.kind === 'netconf') return `NETCONF · ${profile.host}:${profile.port}`;
-  if (profile.kind === 'web') return `Web · ${profile.url}`;
-  return `Local${profile.cwd ? ` · ${profile.cwd}` : ''}`;
-}
-
-function tabStatusLabel(status: TabStatus): string {
-  if (status === 'connected') return 'Connected';
-  if (status === 'connecting') return 'Connecting';
-  if (status === 'interrupted') return 'Connection interrupted';
-  return 'Disconnected — reconnect';
-}
-
-function tunnelState(running: ForwardInfo | undefined): string {
-  if (!running) return 'Stopped';
-  if (running.status === 'starting') return 'Starting';
-  if (running.status === 'reconnecting') return 'Reconnecting';
-  if (running.status === 'error') return 'Needs sign-in';
-  return 'Running';
-}
-
-function describeTunnel(tunnel: TunnelRecord): string {
-  if (tunnel.type === 'dynamic') {
-    return `SOCKS localhost:${tunnel.bindPort} via ${tunnel.target}`;
-  }
-  return `${tunnel.type === 'local' ? 'Local' : 'Remote'} ${tunnel.bindPort} → ${tunnel.targetHost}:${tunnel.targetPort} via ${tunnel.target}`;
-}
-
-function oneLine(value: string): string {
-  return value.replace(/\s*\r?\n\s*/g, ' ↵ ').trim();
-}
-
-function basename(path: string): string {
-  return path.split('/').filter(Boolean).at(-1) ?? path;
-}
-
-function stripMarkup(value: string): string {
-  return value
-    .replaceAll(SNIPPET_MATCH_START, '')
-    .replaceAll(SNIPPET_MATCH_END, '')
-    .replace(/<[^>]*>/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
 }
 
 function useDebouncedValue<T>(value: T, delayMs: number): T {
@@ -1485,10 +708,4 @@ function useDebouncedValue<T>(value: T, delayMs: number): T {
     return () => window.clearTimeout(timer);
   }, [delayMs, value]);
   return debounced;
-}
-
-/** `Production / EU · ` — spaced so a folder path does not read like a URL. */
-function folderDetail(group: string | undefined): string {
-  const segments = folderSegments(group);
-  return segments.length > 0 ? `${segments.join(' / ')} · ` : '';
 }

@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { setWindowPromptHost, type WindowPrompt } from '../dial-prompts.js';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { setWindowPromptHost, windowDialHandlers, type WindowPrompt } from '../dial-prompts.js';
 import { AuthPromptDialog } from './AuthPromptDialog.js';
 import { HostKeyDialog } from './HostKeyDialog.js';
 
@@ -40,4 +40,15 @@ export function WindowDialPrompts() {
       />
     </>
   );
+}
+
+/** Prompts started by a panel share the window queue and leave it when the panel closes. */
+export function useDialPrompts() {
+  const signal = useRef<AbortSignal | undefined>(undefined);
+  useEffect(() => {
+    const controller = new AbortController();
+    signal.current = controller.signal;
+    return () => controller.abort();
+  }, []);
+  return useCallback(() => windowDialHandlers(signal.current), []);
 }

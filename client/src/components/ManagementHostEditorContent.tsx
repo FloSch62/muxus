@@ -1,4 +1,4 @@
-import { useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
+import { useState, type ReactNode } from 'react';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -18,15 +18,8 @@ import ShieldOutlinedIcon from '@mui/icons-material/ShieldOutlined';
 import TuneOutlinedIcon from '@mui/icons-material/TuneOutlined';
 import VerifiedUserOutlinedIcon from '@mui/icons-material/VerifiedUserOutlined';
 import type { GnmiTlsMode } from '@muxus/shared';
-import { useDeleteHostProfile, useSaveHostProfile, useUpdateHostProfileMetadata } from '../api/profiles.js';
-import { useSharedHostCaption } from '../api/shared-sessions.js';
-import { confirmDeleteHost } from '../host-actions.js';
-import { connectSavedHost } from '../session-actions.js';
-import type { HostEditorState } from '../state/ui.js';
-import { useUiStore } from '../state/ui.js';
-import { FolderPathField } from './FolderPathField.js';
-import { HostColorPicker } from './HostColorPicker.js';
-import { HostIconPicker } from './HostIconPicker.js';
+import { useProfileEditor, type ProfileEditorProps } from './host-editor/useProfileEditor.js';
+import { ProfileMetadataFields } from './host-editor/ProfileMetadataFields.js';
 import { EditorShell, type EditorSectionDef } from './host-editor/EditorShell.js';
 import {
   DEFAULT_MANAGEMENT_PORTS,
@@ -38,7 +31,6 @@ import {
 } from './host-editor/management-draft.js';
 import { SshGatewayRouteField } from './host-editor/SshGatewayRouteField.js';
 
-type EditorState = Exclude<HostEditorState, false>;
 type Section = 'general' | 'login' | 'security' | 'route' | 'options';
 
 const MONO = '"JetBrains Mono", monospace';
@@ -52,43 +44,18 @@ export function ManagementHostEditorContent({
   kind,
   draft,
   setDraft,
-}: {
-  state: EditorState;
-  kind: ManagementKind;
-  draft: ManagementHostDraft;
-  setDraft: Dispatch<SetStateAction<ManagementHostDraft>>;
-}) {
-  const setState = useUiStore((s) => s.setHostEditor);
-  const existing =
-    state.mode === 'edit-profile' || state.mode === 'duplicate-profile' ? state.entry : undefined;
-  const sharedCaption = useSharedHostCaption(state.mode === 'edit-profile' ? existing : undefined);
+}: ProfileEditorProps<ManagementHostDraft> & { kind: ManagementKind }) {
   const [section, setSection] = useState<Section>('general');
-  const connectAfter = useRef(false);
-  const close = () => setState(false);
-  const updateMetadata = useUpdateHostProfileMetadata((profile) => {
-    close();
-    if (connectAfter.current) connectSavedHost(profile);
+  const { shell, set } = useProfileEditor({
+    state,
+    kind,
+    draft,
+    setDraft,
+    problem: managementDraftProblem(draft, kind),
+    toInput: (id) => managementDraftToInput(draft, kind, id),
+    metadata: managementDraftMetadataPatch,
   });
-  const saveProfile = useSaveHostProfile((saved) => {
-    updateMetadata.mutate({ id: saved.id, patch: managementDraftMetadataPatch(draft) });
-  });
-  const deleteProfile = useDeleteHostProfile(close);
-  const problem = managementDraftProblem(draft, kind);
-  const set = (patch: Partial<ManagementHostDraft>) => setDraft((current) => ({ ...current, ...patch }));
-  const save = (connect: boolean) => {
-    if (problem) return;
-    connectAfter.current = connect;
-    saveProfile.mutate(
-      managementDraftToInput(draft, kind, state.mode === 'edit-profile' ? existing?.id : undefined),
-    );
-  };
 
-  const title =
-    state.mode === 'edit-profile'
-      ? `Edit ${existing?.name ?? 'host'}`
-      : state.mode === 'duplicate-profile'
-        ? `Duplicate ${existing?.name ?? 'host'}`
-        : 'Add host';
   const sections: EditorSectionDef<Section>[] = [
     {
       value: 'general',
@@ -113,27 +80,10 @@ export function ManagementHostEditorContent({
 
   return (
     <EditorShell
-      title={title}
-      storage={sharedCaption ?? 'Saved in Muxus app data'}
-      typeKind={state.mode === 'new' ? kind : undefined}
-      onTypeChange={state.mode === 'new' ? (next) => setState({ ...state, kind: next }) : undefined}
+      {...shell}
       sections={sections}
       section={visible}
       onSection={setSection}
-      problem={problem}
-      busy={saveProfile.isPending || updateMetadata.isPending}
-      onDelete={
-        state.mode === 'edit-profile' && existing
-          ? () => {
-              void confirmDeleteHost({ name: existing.name }).then((confirmed) => {
-                if (confirmed) deleteProfile.mutate(existing.id);
-              });
-            }
-          : undefined
-      }
-      deletePending={deleteProfile.isPending}
-      onClose={close}
-      onSave={save}
     >
       {visible === 'general' && <GeneralSection kind={kind} draft={draft} set={set} />}
       {visible === 'login' && <LoginSection kind={kind} draft={draft} set={set} />}
@@ -186,18 +136,7 @@ function GeneralSection({ kind, draft, set }: SectionProps) {
           sx={{ width: { sm: 130 } }}
         />
       </Stack>
-      <FolderPathField
-        value={draft.group}
-        onChange={(group: string) => set({ group })}
-        helperText="Optional — use / to nest, e.g. Lab/Fabric."
-      />
-      <HostColorPicker value={draft.color} onChange={(color) => set({ color })} />
-      <HostIconPicker
-        value={draft.icon}
-        onChange={(icon) => set({ icon })}
-        kind={kind}
-        color={draft.color}
-      />
+      <ProfileMetadataFields kind={kind} draft={draft} set={set} example="Lab/Fabric" />
       <Typography variant="body2" color="textSecondary">
         {kind === 'gnmi'
           ? 'gNMI runs over gRPC, usually on port 57400 (SR Linux, Arista EOS) or 9339 (the IANA port). The session opens a workbench to browse, get, set and stream telemetry.'

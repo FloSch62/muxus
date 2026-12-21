@@ -2,7 +2,8 @@ import { isDesktopProfile, isManagementProfile, SESSION_SERVERS, type PaneTool, 
 import {
   isEmptyTab, isOnScreen, tabViewOf, useTabsStore, type PaneDirection, type TerminalTab,
 } from './state/tabs.js';
-import { canAddTabView } from './state/tab-views.js';
+import { panesInOrder } from './state/workspace-layout.js';
+import { canAddTabView, type TabView } from './state/tab-views.js';
 import { groupKey, groupMates, keptSession, targetKey } from './state/tab-groups.js';
 import { canEndTabTerminal, rexSiblingProfile, sessionServersOf } from './rex-sessions.js';
 import { HOST_KIND_LABELS } from './hosts-table.js';
@@ -166,6 +167,30 @@ export function toolsOf(profile: SessionProfile, noFiles = false): Exclude<PaneT
   if (profile.kind === 'ssh') list.push('ports');
   if (!noFiles) list.push('git', 'workloads', 'stats');
   return list;
+}
+
+/**
+ * Index tabs once for the new pane's host list. Prefer the first hidden tab
+ * over an already visible one. A busy serial port always wins, even for
+ * another saved profile on the same device or with independent strips.
+ */
+export function openPaneTargets(tabs: readonly TerminalTab[], views: readonly TabView[], grouped: boolean) {
+  const busyPorts = new Map<string, string>();
+  const byGroup = new Map<string, string>();
+  const visible = new Set(views.flatMap((view) => panesInOrder(view.stage).map((pane) => pane.id)));
+  for (const tab of tabs) {
+    const profile = tab.profile;
+    if (!profile) continue;
+    if (profile.kind === 'serial' && tab.status !== 'closed' && !busyPorts.has(profile.path)) {
+      busyPorts.set(profile.path, tab.id);
+    }
+    if (!grouped) continue;
+    const key = groupKey(tab);
+    const first = byGroup.get(key);
+    if (first === undefined || (visible.has(first) && !visible.has(tab.id))) byGroup.set(key, tab.id);
+  }
+  return (profile: SessionProfile): string | undefined =>
+    (profile.kind === 'serial' ? busyPorts.get(profile.path) : undefined) ?? byGroup.get(targetKey(profile));
 }
 
 /** A serial console holds its port exclusively. Other profiles can open a second connection. */

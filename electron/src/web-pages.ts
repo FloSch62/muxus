@@ -16,6 +16,9 @@ import {
 } from 'electron';
 import { eventSignature, type WebPageKey, type WebPageRoute, type WebPageSession } from '@muxus/shared';
 import { forwardWindowChord } from './window-keys.js';
+import { isWebUrl } from './web-url.js';
+
+export { isWebUrl };
 
 /**
  * Saved web pages shown inside Muxus tabs. A page is an embedded view
@@ -65,20 +68,19 @@ export function webPagePartition(key: string): string {
   return `${PARTITION_PREFIX}${key}`;
 }
 
-export function isWebUrl(value: string): boolean {
-  try {
-    const { protocol } = new URL(value);
-    return protocol === 'http:' || protocol === 'https:';
-  } catch {
-    return false;
-  }
+export function isPageKey(value: unknown): value is string {
+  return typeof value === 'string' && KEY.test(value);
+}
+
+export function isPageProxy(value: unknown): value is string {
+  return typeof value === 'string' && PROXY.test(value);
 }
 
 export function parseWebPageRoute(value: unknown): WebPageRoute | undefined {
   if (!value || typeof value !== 'object') return undefined;
   const { key, proxy, forwardId, gateway } = value as Record<string, unknown>;
-  if (typeof key !== 'string' || !KEY.test(key)) return undefined;
-  if (proxy !== undefined && (typeof proxy !== 'string' || !PROXY.test(proxy))) return undefined;
+  if (!isPageKey(key)) return undefined;
+  if (proxy !== undefined && !isPageProxy(proxy)) return undefined;
   if (forwardId !== undefined && (typeof forwardId !== 'string' || !FORWARD_ID.test(forwardId))) return undefined;
   if (gateway !== undefined && (typeof gateway !== 'string' || gateway.length === 0 || gateway.length > 500)) {
     return undefined;
@@ -459,7 +461,7 @@ export function registerWebPages(
     return setWebPageRoute(route);
   });
   ipcMain.handle('muxus:web:session', (event, key: unknown): WebPageSession | undefined =>
-    allowed(event) && typeof key === 'string' && KEY.test(key) ? webPageSession(key) : undefined,
+    allowed(event) && isPageKey(key) ? webPageSession(key) : undefined,
   );
   ipcMain.handle('muxus:web:shortcuts', (event, value: unknown): void => {
     if (!allowed(event) || !Array.isArray(value)) return;

@@ -43,10 +43,11 @@ export async function beginDownload(picked: string): Promise<PendingDownload> {
   return { target, partial, handle };
 }
 
-export async function writeDownload({ handle }: PendingDownload, chunk: Uint8Array): Promise<void> {
+export async function writeDownload({ handle }: Pick<PendingDownload, 'handle'>, chunk: Uint8Array): Promise<void> {
   let offset = 0;
   while (offset < chunk.byteLength) {
     const { bytesWritten } = await handle.write(chunk, offset, chunk.byteLength - offset);
+    if (!bytesWritten) throw new Error('The download could not be written.');
     offset += bytesWritten;
   }
 }
