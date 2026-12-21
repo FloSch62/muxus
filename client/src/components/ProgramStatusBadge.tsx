@@ -1,13 +1,14 @@
 import Box from '@mui/material/Box';
 import type { SxProps, Theme } from '@mui/material/styles';
-import CircularProgress from '@mui/material/CircularProgress';
 import Tooltip from '@mui/material/Tooltip';
 import CancelRoundedIcon from '@mui/icons-material/CancelRounded';
 import CheckCircleRoundedIcon from '@mui/icons-material/CheckCircleRounded';
 import HelpRoundedIcon from '@mui/icons-material/HelpRounded';
 import { useTabProgramStatus } from '../state/program-status.js';
 import { usePrefsStore } from '../state/prefs.js';
+import { inStep, inSteps } from '../lasting-animation.js';
 import { programStatusLabel } from '../terminal/program-status.js';
+import { WorkingRing } from './WorkingRing.js';
 
 const iconSx = { fontSize: 14, flexShrink: 0 } as const;
 
@@ -43,10 +44,9 @@ export function ProgramStatusBadge({ tabId, sx }: { tabId: string; sx?: SxProps<
   switch (record.state) {
     case 'working':
       icon = (
-        <CircularProgress
+        <WorkingRing
           aria-label={ariaLabel}
-          variant={record.progress === undefined ? 'indeterminate' : 'determinate'}
-          value={record.progress}
+          progress={record.progress}
           size={12}
           thickness={6}
           color="info"
@@ -57,11 +57,12 @@ export function ProgramStatusBadge({ tabId, sx }: { tabId: string; sx?: SxProps<
     case 'blocked':
       icon = (
         <HelpRoundedIcon
+          ref={inStep}
           aria-label={ariaLabel}
           color="warning"
           sx={{
             ...iconSx,
-            animation: 'muxus-pulse 1.2s ease-in-out infinite',
+            animation: `muxus-pulse 1.2s ${inSteps(600)} infinite`,
             '@keyframes muxus-pulse': { '50%': { opacity: 0.35 } },
           }}
         />

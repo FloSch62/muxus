@@ -16,7 +16,7 @@ import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
-import { alpha, type Theme } from '@mui/material/styles';
+import type { Theme } from '@mui/material/styles';
 import ArrowDropDownIcon from '@mui/icons-material/ArrowDropDown';
 import ArrowDropUpIcon from '@mui/icons-material/ArrowDropUp';
 import ComputerOutlinedIcon from '@mui/icons-material/ComputerOutlined';
@@ -71,7 +71,7 @@ import { useDialPrompts } from './WindowDialPrompts.js';
 import { LineAction, LineMenu, MONO, type MenuEntry } from './environments/EnvironmentTree.js';
 import { ENVIRONMENTS_PANEL_LABEL } from '../panel-names.js';
 import { useSessionHostIcon } from './host-icon.js';
-import { meterColor } from './usage-meter.js';
+import { UsageMeter } from './usage-meter.js';
 
 const ROW_HEIGHT = 30;
 /** An ad-hoc target on the keep-connected list, which no sidebar host stands for. */
@@ -493,26 +493,7 @@ function Cell({ column, row, stale }: { column: MonitorColumn; row: MonitorRow; 
     const { fraction, text } = cell.meter;
     content = (
       <>
-        <Box
-          aria-hidden
-          sx={{
-            width: 44,
-            height: 4,
-            borderRadius: 2,
-            overflow: 'hidden',
-            flexShrink: 0,
-            bgcolor: (theme) => alpha(theme.palette.text.secondary, 0.2),
-          }}
-        >
-          <Box
-            sx={{
-              width: `${fraction * 100}%`,
-              height: '100%',
-              bgcolor: meterColor(fraction),
-              transition: 'width 300ms ease-out',
-            }}
-          />
-        </Box>
+        <UsageMeter fraction={fraction} sx={{ width: 44 }} />
         <Box component="span" sx={{ ...numberSx, width: '4ch', textAlign: 'right' }}>
           {text}
         </Box>

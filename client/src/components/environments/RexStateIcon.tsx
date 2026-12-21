@@ -1,7 +1,7 @@
 import Box from '@mui/material/Box';
-import CircularProgress from '@mui/material/CircularProgress';
 import type { RexTerminal } from '@muxus/shared';
 import { rexMostUrgent } from '../../rex-sessions.js';
+import { WorkingRing } from '../WorkingRing.js';
 
 /**
  * What the programs of some terminals report, as one mark: a ring while one
@@ -24,13 +24,12 @@ export function RexStateIcon({
   if (status?.state === 'working') {
     // The margin keeps the ring in the dot's place, so the names stay in one column.
     return (
-      <CircularProgress
+      <WorkingRing
+        progress={status.progress}
         size={10}
         thickness={6}
         aria-hidden
-        {...(status.progress === undefined
-          ? {}
-          : { variant: 'determinate' as const, value: status.progress, enableTrackSlot: true })}
+        enableTrackSlot={status.progress !== undefined}
         sx={{ display: 'block', flexShrink: 0, m: '-1px' }}
       />
     );

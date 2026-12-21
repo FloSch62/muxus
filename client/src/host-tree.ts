@@ -566,11 +566,6 @@ export function folderSiblings(
     : undefined;
 }
 
-/** The order key a folder's children are stored under. */
-export function orderKeyForParent(parent: FolderNode | undefined): string {
-  return parent ? parent.key : TREE_ROOT_KEY;
-}
-
 /**
  * Every folder path in use plus each of its ancestors, for pickers.
  *

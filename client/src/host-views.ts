@@ -1,8 +1,6 @@
 import {
   folderKey,
   folderSegments,
-  isDescendantPath,
-  isSamePath,
   type ContainerNode,
   type FileGroupNode,
   type FolderNode,
@@ -17,7 +15,7 @@ import {
   managedHostKind,
   type HostKind,
 } from './hosts-table.js';
-import { managedHostDisplayName, managedHostKey, type ManagedHost } from './managed-hosts.js';
+import { managedHostDisplayName, type ManagedHost } from './managed-hosts.js';
 import type { SidebarHostGrouping } from './state/prefs.js';
 
 /**
@@ -210,15 +208,4 @@ export function scopeCrumbs(path: string): { label: string; path: string }[] {
     label,
     path: segments.slice(0, index + 1).join('/'),
   }));
-}
-
-/** Whether a host is filed in `path` or anywhere below it. */
-export function isHostInScope(host: ManagedHost, path: string): boolean {
-  const group = host.entry.metadata?.group ?? '';
-  return isSamePath(group, path) || isDescendantPath(group, path);
-}
-
-/** The managed host keys of every host in a tree, for quick membership tests. */
-export function treeHostKeys(tree: HostTree): Set<string> {
-  return new Set(tree.hosts.map(managedHostKey));
 }

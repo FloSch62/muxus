@@ -495,14 +495,6 @@ export function environmentBadges(environments: readonly HostEnvironment[]): Env
   return badges;
 }
 
-/** Hosts a launcher search may open things on, with what they run. */
-export function readyEntries(): HostEnvironmentsEntry[] {
-  const { entries, order } = useEnvironmentsStore.getState();
-  return order
-    .map((key) => entries[key])
-    .filter((entry): entry is HostEnvironmentsEntry => !!entry && listableEnvironments(entry.environments).length > 0);
-}
-
 /**
  * What a host runs that is worth listing it for. tmux is installed nearly
  * everywhere, and one that keeps no session is nothing a host runs.

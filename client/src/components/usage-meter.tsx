@@ -5,7 +5,7 @@ import { meterLevel } from '../host-stats.js';
 import { statusTextColor } from '../theme.js';
 
 /** A meter is neutral until usage gets high: then amber, then red. */
-export function meterColor(fraction: number) {
+function meterColor(fraction: number) {
   const level = meterLevel(fraction);
   return (theme: Theme) =>
     level === 'critical'
@@ -34,11 +34,13 @@ export function UsageMeter({ fraction, sx }: { fraction: number; sx?: SxProps<Th
       ]}
     >
       <Box
+        // Not in sx: each value would leave a CSS rule behind for as long as the window is open.
+        style={{ transform: `scaleX(${clamped})` }}
         sx={{
-          width: `${clamped * 100}%`,
           height: '100%',
+          transformOrigin: 'left',
           bgcolor: meterColor(clamped),
-          transition: 'width 300ms ease-out',
+          transition: 'transform 300ms ease-out',
         }}
       />
     </Box>

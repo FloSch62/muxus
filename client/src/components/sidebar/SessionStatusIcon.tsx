@@ -1,5 +1,4 @@
 import Box from '@mui/material/Box';
-import CircularProgress from '@mui/material/CircularProgress';
 import AccessTimeOutlinedIcon from '@mui/icons-material/AccessTimeOutlined';
 import CheckIcon from '@mui/icons-material/Check';
 import CloudOffOutlinedIcon from '@mui/icons-material/CloudOffOutlined';
@@ -12,6 +11,7 @@ import ShieldOutlinedIcon from '@mui/icons-material/ShieldOutlined';
 import SyncIcon from '@mui/icons-material/Sync';
 import TerminalIcon from '@mui/icons-material/Terminal';
 import { statusTextColor } from '../../theme.js';
+import { WorkingRing } from '../WorkingRing.js';
 import type { SessionStatus } from './session-row-status.js';
 
 const icons = {
@@ -58,12 +58,11 @@ export function SessionStatusIcon({ status }: { status: SessionStatus }) {
       {Icon ? (
         <Icon sx={{ fontSize: 14 }} />
       ) : (
-        <CircularProgress
+        <WorkingRing
           size={12}
           thickness={6}
           color="inherit"
-          variant={progress === undefined ? 'indeterminate' : 'determinate'}
-          value={progress}
+          progress={progress}
           enableTrackSlot={progress !== undefined}
         />
       )}

@@ -219,18 +219,6 @@ export function xpathFor(chain: readonly DataNode[]): string {
   );
 }
 
-/** Serialize the config subtree of a node back to XML, wrapped in its ancestors, for edit-config. */
-export function configSkeletonFor(chain: readonly DataNode[], leafValue?: string): string {
-  const target = chain[chain.length - 1];
-  if (!target) return '';
-  const inner = leafValue !== undefined ? escapeXml(leafValue) : '';
-  if (target.kind === 'leaf') {
-    const name = target.name;
-    return subtreeFilterFor(chain.slice(0, -1), `<${name}>${inner}</${name}>`);
-  }
-  return subtreeFilterFor(chain);
-}
-
 function scalarText(value: unknown): string {
   if (typeof value === 'string') return value;
   if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint') return value.toString();

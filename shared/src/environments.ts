@@ -117,14 +117,6 @@ export type KeptTarget = RexTarget | TmuxTarget;
 export type CommandEnvironmentTarget = Exclude<EnvironmentTarget, KeptTarget>;
 
 /**
- * Whether a target is a terminal on a Rex server. It is attached over the
- * server's own protocol, where every other target runs a command.
- */
-export function isRexTarget(target: EnvironmentTarget | undefined): target is RexTarget {
-  return target?.kind === 'rex';
-}
-
-/**
  * Whether a target is a terminal a server keeps running, Rex's or tmux's. A
  * tab attaches to it and closing the tab leaves it running, where every other
  * target is a command that ends with its tab.
@@ -255,11 +247,6 @@ export function shellQuote(value: string): string {
 /** {@link environmentArgv} as one POSIX command line, for SSH and for copying. */
 export function environmentCommandLine(target: EnvironmentTarget): string {
   return environmentArgv(target).map(shellQuote).join(' ');
-}
-
-/** Read-only targets: what they show is output, not a shell to type into. */
-export function isLogEnvironment(target: EnvironmentTarget): boolean {
-  return target.kind === 'container-logs' || target.kind === 'pod-logs';
 }
 
 /** Tab title for a session into a target. */

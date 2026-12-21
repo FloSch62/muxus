@@ -16,6 +16,7 @@ import SearchIcon from '@mui/icons-material/Search';
 import StopRoundedIcon from '@mui/icons-material/StopRounded';
 import SyncIcon from '@mui/icons-material/Sync';
 import { stripModulePrefix, tryParseGnmiPath, type GnmiPath } from '@muxus/shared';
+import { inSteps } from '../../lasting-animation.js';
 import { formatRate, formatSi, type LiveRow, type LiveTable } from '../../management/live-table.js';
 import { nonEmptyPaths, type GnmiDraft } from '../../management/requests.js';
 import type { RunRecord } from '../../management/workbench-store.js';
@@ -217,7 +218,7 @@ export function LiveView({ run }: { run: RunRecord }) {
             borderRadius: '50%',
             bgcolor: streaming ? (paused ? 'warning.main' : 'success.main') : 'text.disabled',
             boxShadow: streaming && !paused ? `0 0 0 3px ${alpha(theme.palette.success.main, 0.2)}` : 'none',
-            animation: streaming && !paused ? 'muxus-pulse 1.6s ease-in-out infinite' : 'none',
+            animation: streaming && !paused ? `muxus-pulse 1.6s ${inSteps(800)} infinite` : 'none',
             '@keyframes muxus-pulse': { '50%': { boxShadow: `0 0 0 5px ${alpha(theme.palette.success.main, 0.05)}` } },
           }}
         />
@@ -313,7 +314,7 @@ export function LiveView({ run }: { run: RunRecord }) {
           </Stack>
         ) : (
           <Box sx={{ height: rows.length * ROW_HEIGHT, position: 'relative' }}>
-            <Box sx={{ position: 'absolute', top: start * ROW_HEIGHT, left: 0, right: 0 }}>
+            <Box style={{ top: start * ROW_HEIGHT }} sx={{ position: 'absolute', left: 0, right: 0 }}>
               {rows.slice(start, end).map((row) => (
                 <LiveRowView
                   key={row.path}

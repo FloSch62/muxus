@@ -271,12 +271,3 @@ export function DiffViewer({
     </Box>
   );
 }
-
-/** Keep a stable callback identity while always calling the latest function. */
-export function useLatest<T>(value: T): { readonly current: T } {
-  const ref = useRef(value);
-  useEffect(() => {
-    ref.current = value;
-  });
-  return ref;
-}
