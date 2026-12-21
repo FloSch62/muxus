@@ -102,9 +102,6 @@ export function TunnelRoute({
   const remote = type === 'remote';
   const socks = type === 'dynamic';
   const missingTarget = showErrors && !targetHost.trim();
-  // A single space makes MUI reserve the helper line without showing an
-  // unrelated destination error while the user is configuring SOCKS.
-  const socksHelper = missingTarget || portError(targetPort, showErrors) ? ' ' : undefined;
   const sshHost = server || 'SSH server';
   const address = portOk(bindPort) ? `127.0.0.1:${bindPort}` : null;
   const destination = targetHost.trim();
@@ -204,44 +201,50 @@ export function TunnelRoute({
           to={socks ? 'Any host' : 'Destination'}
           destination
         />
-        <Box sx={{ gridColumn: { xs: '1 / -1', sm: '7 / -1' }, gridRow: { xs: 5, sm: 2 }, mt: 2.25, minWidth: 0 }}>
-          {socks ? (
+        <Box
+          sx={{
+            display: 'grid',
+            gridColumn: { xs: '1 / -1', sm: '7 / -1' },
+            gridRow: { xs: 5, sm: 2 },
+            mt: 2.25,
+            minWidth: 0,
+          }}
+        >
+          {/* Keep the same row height, including validation, when switching to SOCKS. */}
+          <Box
+            inert={socks}
+            sx={{
+              gridArea: '1 / 1',
+              visibility: socks ? 'hidden' : 'visible',
+              display: 'grid',
+              gridTemplateColumns: 'minmax(0, 1fr) 92px',
+              gap: 1.25,
+              '@media (max-width: 350px)': { gridTemplateColumns: 'minmax(0, 1fr) 78px', gap: 1 },
+            }}
+          >
             <TextField
-              fullWidth
-              label="Destination"
-              value="Chosen by the app"
-              helperText={socksHelper}
-              slotProps={{ input: { readOnly: true }, htmlInput: { tabIndex: -1 } }}
-              sx={{ '& .MuiOutlinedInput-root': { bgcolor: 'transparent', color: 'text.secondary' } }}
+              label="Destination host"
+              value={targetHost}
+              onChange={(event) => setTargetHost(event.target.value)}
+              placeholder="localhost"
+              slotProps={{ inputLabel: { shrink: true } }}
+              error={missingTarget}
+              helperText={missingTarget ? 'Enter a host' : undefined}
+              sx={{ '& input': { fontFamily: mono } }}
             />
-          ) : (
-            <Box
-              sx={{
-                display: 'grid',
-                gridTemplateColumns: 'minmax(0, 1fr) 92px',
-                gap: 1.25,
-                '@media (max-width: 350px)': { gridTemplateColumns: 'minmax(0, 1fr) 78px', gap: 1 },
-              }}
-            >
-              <TextField
-                label="Destination host"
-                value={targetHost}
-                onChange={(event) => setTargetHost(event.target.value)}
-                placeholder="localhost"
-                slotProps={{ inputLabel: { shrink: true } }}
-                error={missingTarget}
-                helperText={missingTarget ? 'Enter a host' : undefined}
-                sx={{ '& input': { fontFamily: mono } }}
-              />
-              <PortField
-                label="Port"
-                accessibleLabel="Destination port"
-                placeholder="3000"
-                value={targetPort}
-                onChange={setTargetPort}
-                showRequired={showErrors}
-              />
-            </Box>
+            <PortField
+              label="Port"
+              accessibleLabel="Destination port"
+              placeholder="3000"
+              value={targetPort}
+              onChange={setTargetPort}
+              showRequired={showErrors}
+            />
+          </Box>
+          {socks && (
+            <Typography variant="body2" color="textSecondary" sx={{ gridArea: '1 / 1', alignSelf: 'center' }}>
+              Your app chooses the host and port.
+            </Typography>
           )}
         </Box>
         {/* Let the longest explanation size the row, even when a host name wraps. */}
