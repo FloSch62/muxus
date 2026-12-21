@@ -1,11 +1,10 @@
-import { afterEach, beforeEach, expect, it } from 'vitest';
-import { useTabsStore, type SessionTab } from '../../../client/src/state/tabs.js';
+import { assert, expect, it } from 'vitest';
+import { host, state } from './group-fixtures.js';
+import type { SessionTab } from '../../../client/src/state/tabs.js';
 import { workspaceGroupFocus, workspaceRoot } from '../../../client/src/state/tab-groups.js';
 import { panesInOrder, serializeWorkspace, type PaneDirection } from '../../../client/src/state/workspace-layout.js';
 import { choosePane } from '../../../client/src/pane-actions.js';
 
-const state = useTabsStore.getState;
-const host = (title: string) => ({ profile: { kind: 'ssh' as const, target: title }, title });
 const saved = () => {
   const { groups, stage, tabs, activePaneId, root } = state();
   const sessions = tabs.filter((tab): tab is SessionTab => tab.profile !== null && tab.tool !== 'new');
@@ -21,38 +20,33 @@ const random = (seed: number) => () => {
 };
 const directions: PaneDirection[] = ['left', 'right', 'up', 'down'];
 
-beforeEach(() => {
-  state().restore({ version: 1, root: null });
-  state().setGrouped(true);
-});
-afterEach(() => {
-  state().setGrouped(false);
-  state().restore({ version: 1, root: null });
-});
-
-function check(log: string[]) {
+// This runs after each of 20,000 actions. Only build a trace if a check fails.
+function check() {
   const { tabs, groups, stage, root, activeId, activePaneId, zoomedPaneId } = state();
-  const where = () => `\n${log.slice(-12).join('\n')}`;
   if (!tabs.length) return;
-  expect(groups!.length, `one pane per tab${where()}`).toBe(tabs.length);
-  expect(new Set(tabs.map((tab) => tab.paneId)).size, `pane ids are unique${where()}`).toBe(tabs.length);
+  assert.equal(groups?.length, tabs.length, 'one pane per tab');
+  assert.equal(new Set(tabs.map((tab) => tab.paneId)).size, tabs.length, 'pane ids are unique');
   for (const tab of tabs) {
-    const group = groups!.find((item) => item.key === tab.id);
-    expect(group && group.focused === tab.id && group.root.id === tab.paneId && group.root.activeTabId === tab.id,
-      `tab ${tab.id} has its pane${where()}`).toBe(true);
+    const group = groups?.find((item) => item.key === tab.id);
+    assert(
+      group && group.focused === tab.id && group.root.id === tab.paneId && group.root.activeTabId === tab.id,
+      `tab ${tab.id} has its pane`,
+    );
   }
-  expect(stage, `something is on screen${where()}`).toBeTruthy();
-  const slots = panesInOrder(stage!).map((leaf) => leaf.id);
-  expect(new Set(slots).size, `no tab is on screen twice${where()}`).toBe(slots.length);
-  for (const id of slots) expect(tabs.some((tab) => tab.id === id), `slot ${id} is an open tab${where()}`).toBe(true);
-  expect(panesInOrder(root).map((leaf) => leaf.activeTabId), `the canvas shows the stage${where()}`).toEqual(slots);
-  expect(slots.includes(activeId!), `the tab in focus is on screen${where()}`).toBe(true);
-  expect(tabs.find((tab) => tab.id === activeId)?.paneId, `the pane in focus is that tab's${where()}`).toBe(activePaneId);
-  if (zoomedPaneId) expect(zoomedPaneId, `a pane that fills the window is the one in focus${where()}`).toBe(activePaneId);
+  assert(stage, 'something is on screen');
+  const slots = panesInOrder(stage).map((leaf) => leaf.id);
+  assert.equal(new Set(slots).size, slots.length, 'no tab is on screen twice');
+  for (const id of slots) assert(tabs.some((tab) => tab.id === id), `slot ${id} is an open tab`);
+  assert.deepEqual(panesInOrder(root).map((leaf) => leaf.activeTabId), slots, 'the canvas shows the stage');
+  assert(slots.includes(activeId!), 'the tab in focus is on screen');
+  assert.equal(tabs.find((tab) => tab.id === activeId)?.paneId, activePaneId, 'the pane in focus is that tab’s');
+  if (zoomedPaneId) assert.equal(zoomedPaneId, activePaneId, 'a pane that fills the window is the one in focus');
 }
 
 it('keeps every tab placeable through any sequence of actions', () => {
-  let drops = 0; let most = 0; let zoomedDrops = 0;
+  let drops = 0;
+  let most = 0;
+  let zoomedDrops = 0;
   for (let seed = 1; seed <= 400; seed++) {
     state().restore({ version: 1, root: null });
     state().setGrouped(true);
@@ -77,7 +71,9 @@ it('keeps every tab placeable through any sequence of actions', () => {
           const beside = tabs.find((item) => item.id === besideId)!;
           if (besideId === tab!.id) break;
           log.push(`drop ${tab!.id} ${direction} of ${besideId}`);
-          drops++; if (state().zoomedPaneId) zoomedDrops++; most = Math.max(most, tabs.length);
+          drops++;
+          if (state().zoomedPaneId) zoomedDrops++;
+          most = Math.max(most, tabs.length);
           expect(state().placeTabBeside(tab!.id, beside.paneId, direction), `the drop lands\n${log.slice(-12).join('\n')}`).toBe(true);
           const now = panesInOrder(state().stage!).map((leaf) => leaf.id);
           expect(now.includes(tab!.id) && now.includes(besideId), `both are on screen\n${log.slice(-12).join('\n')}`).toBe(true);
@@ -96,7 +92,11 @@ it('keeps every tab placeable through any sequence of actions', () => {
         }
         default: log.push(`close pane in focus`); state().closePane(state().activePaneId); break;
       }
-      check(log);
+      try {
+        check();
+      } catch (cause) {
+        throw new Error(`Layout failed at seed ${seed}, step ${step}\n${log.slice(-12).join('\n')}`, { cause });
+      }
     }
   }
   expect(drops).toBeGreaterThan(1000);

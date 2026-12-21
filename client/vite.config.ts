@@ -26,6 +26,9 @@ export default defineConfig({
             // addon-webgl stays out: it is lazy-loaded by the terminal so it
             // must land in its own async chunk, not the eager xterm chunk.
             { name: 'xterm', test: /node_modules[\\/]@xterm[\\/](?!addon-webgl)/ },
+            // Bundle the static entry graph together so sharing a helper with
+            // a lazy screen doesn't add another request on every startup.
+            { name: 'app', test: /[\\/]client[\\/]src[\\/]main\.tsx$/, includeDependenciesRecursively: true },
           ],
         },
       },

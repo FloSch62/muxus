@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { useEffect, useState } from 'react';
 import Alert from '@mui/material/Alert';
 import Autocomplete from '@mui/material/Autocomplete';
 import Box from '@mui/material/Box';
@@ -16,24 +16,17 @@ import RefreshIcon from '@mui/icons-material/Refresh';
 import TuneOutlinedIcon from '@mui/icons-material/TuneOutlined';
 import UsbOutlinedIcon from '@mui/icons-material/UsbOutlined';
 import PaletteOutlinedIcon from '@mui/icons-material/PaletteOutlined';
-import type { SavedHostProfile, SerialPortInfo, SerialProfile } from '@muxus/shared';
+import type { SerialPortInfo, SerialProfile } from '@muxus/shared';
 import { MAX_BREAK_DURATION_MS } from '@muxus/shared';
-import { useDeleteHostProfile, useSaveHostProfile, useUpdateHostProfileMetadata } from '../api/profiles.js';
-import { useSharedHostCaption } from '../api/shared-sessions.js';
 import { useSaveSessionLoggingPolicy } from '../api/session-history.js';
 import { useSerialPorts, useSessionLoggingPolicy } from '../api/queries.js';
-import { confirmDeleteHost } from '../host-actions.js';
-import { FolderPathField } from './FolderPathField.js';
-import { connectSavedHost } from '../session-actions.js';
 import {
   hostSessionLoggingDraft,
   sessionLoggingPolicyInput,
 } from '../session-logging-policy.js';
-import type { HostEditorState } from '../state/ui.js';
-import { useUiStore } from '../state/ui.js';
 import { customTerminalInputModes } from '../terminal/input-modes.js';
-import { HostColorPicker } from './HostColorPicker.js';
-import { HostIconPicker } from './HostIconPicker.js';
+import { useProfileEditor, type ProfileEditorProps } from './host-editor/useProfileEditor.js';
+import { ProfileMetadataFields } from './host-editor/ProfileMetadataFields.js';
 import { EditorShell, type EditorSectionDef } from './host-editor/EditorShell.js';
 import { HighlightingSection } from './host-editor/HighlightingSection.js';
 import { LoggingSection } from './host-editor/LoggingSection.js';
@@ -51,7 +44,6 @@ const COMMON_BAUD_RATES = [
   230_400, 460_800, 921_600,
 ];
 
-type NativeEditorState = Exclude<HostEditorState, false>;
 type NativeSection = 'general' | 'appearance' | 'line' | 'login' | 'logging' | 'highlighting';
 
 /**
@@ -64,59 +56,31 @@ export function NativeHostEditorContent({
   kind,
   draft,
   setDraft,
-}: {
-  state: NativeEditorState;
-  kind: 'telnet' | 'serial';
-  draft: NativeHostDraft;
-  setDraft: Dispatch<SetStateAction<NativeHostDraft>>;
-}) {
-  const setState = useUiStore((s) => s.setHostEditor);
-  const existing =
-    state.mode === 'edit-profile' || state.mode === 'duplicate-profile'
-      ? state.entry
-      : undefined;
-  const sharedCaption = useSharedHostCaption(state.mode === 'edit-profile' ? existing : undefined);
+}: ProfileEditorProps<NativeHostDraft> & { kind: 'telnet' | 'serial' }) {
   const [section, setSection] = useState<NativeSection>('general');
   // The line-settings section only exists for serial; snap back if the
   // connection type flips underneath it.
   const activeSection = kind === 'telnet' && section === 'line' ? 'general' : section;
-  const connectAfter = useRef(false);
-  const savedProfile = useRef<SavedHostProfile | undefined>(undefined);
   const loggingPolicyKey =
     state.mode === 'edit-profile' ? `profile:${state.entry.id}` : '*';
   const { data: loggingPolicy } = useSessionLoggingPolicy(loggingPolicyKey);
 
-  const close = () => setState(false);
-  const saveLoggingPolicy = useSaveSessionLoggingPolicy(() => {
-    const profile = savedProfile.current;
-    close();
-    if (connectAfter.current && profile) connectSavedHost(profile);
-  });
-  const updateMetadata = useUpdateHostProfileMetadata((profile) => {
-    savedProfile.current = profile;
-    saveLoggingPolicy.mutate({
-      profileKey: `profile:${profile.id}`,
-      policy: draft.sessionLogging.inherit
-        ? null
-        : sessionLoggingPolicyInput(draft.sessionLogging),
-    });
-  });
-  const saveProfile = useSaveHostProfile((saved) => {
-    savedProfile.current = saved;
-    updateMetadata.mutate({ id: saved.id, patch: nativeDraftMetadataPatch(draft) });
-  });
-  const deleteProfile = useDeleteHostProfile(close);
-
+  const logging = useSaveSessionLoggingPolicy();
   const loading = draft.sessionLogging.loaded ? null : 'Loading session logging settings…';
-  const problem = loading ? null : nativeDraftProblem(draft, kind);
-  const set = (patch: Partial<NativeHostDraft>) => setDraft((d) => ({ ...d, ...patch }));
-  const save = (connect: boolean) => {
-    if (problem) return;
-    connectAfter.current = connect;
-    saveProfile.mutate(
-      nativeDraftToInput(draft, kind, state.mode === 'edit-profile' ? existing?.id : undefined),
-    );
-  };
+  const { shell, set } = useProfileEditor({
+    state,
+    kind,
+    draft,
+    setDraft,
+    problem: loading ? null : nativeDraftProblem(draft, kind),
+    toInput: (id) => nativeDraftToInput(draft, kind, id),
+    metadata: nativeDraftMetadataPatch,
+    savingPolicy: logging.isPending,
+    savePolicy: (id) => logging.mutateAsync({
+      profileKey: `profile:${id}`,
+      policy: draft.sessionLogging.inherit ? null : sessionLoggingPolicyInput(draft.sessionLogging),
+    }),
+  });
 
   useEffect(() => {
     if (!loggingPolicy || draft.sessionLogging.loaded) return;
@@ -131,13 +95,6 @@ export function NativeHostEditorContent({
       };
     });
   }, [draft.sessionLogging.loaded, loggingPolicy, setDraft, state.mode]);
-
-  const title =
-    state.mode === 'edit-profile'
-      ? `Edit ${existing?.name ?? 'host'}`
-      : state.mode === 'duplicate-profile'
-        ? `Duplicate ${existing?.name ?? 'host'}`
-        : 'Add host';
 
   const sections: EditorSectionDef<NativeSection>[] = [
     {
@@ -186,36 +143,11 @@ export function NativeHostEditorContent({
 
   return (
     <EditorShell
-      title={title}
-      storage={sharedCaption ?? 'Saved in Muxus app data'}
-      typeKind={state.mode === 'new' ? kind : undefined}
-      onTypeChange={
-        state.mode === 'new'
-          ? (next) => setState({ ...state, kind: next })
-          : undefined
-      }
+      {...shell}
       sections={sections}
       section={activeSection}
       onSection={setSection}
-      problem={problem}
       loading={loading}
-      busy={
-        saveProfile.isPending ||
-        updateMetadata.isPending ||
-        saveLoggingPolicy.isPending
-      }
-      onDelete={
-        state.mode === 'edit-profile' && existing
-          ? () => {
-              void confirmDeleteHost({ name: existing.name }).then((confirmed) => {
-                if (confirmed) deleteProfile.mutate(existing.id);
-              });
-            }
-          : undefined
-      }
-      deletePending={deleteProfile.isPending}
-      onClose={close}
-      onSave={save}
     >
       {activeSection === 'general' && (
         <GeneralSection kind={kind} draft={draft} set={set} />
@@ -292,18 +224,7 @@ function GeneralSection({
       ) : (
         <SerialPortField draft={draft} set={set} />
       )}
-      <FolderPathField
-        value={draft.group}
-        onChange={(group: string) => set({ group })}
-        helperText="Optional — use / to nest, e.g. Lab/Bench 3."
-      />
-      <HostColorPicker value={draft.color} onChange={(color) => set({ color })} />
-      <HostIconPicker
-        value={draft.icon}
-        onChange={(icon) => set({ icon })}
-        kind={kind}
-        color={draft.color}
-      />
+      <ProfileMetadataFields kind={kind} draft={draft} set={set} example="Lab/Bench 3" />
       {kind === 'telnet' && (
         <Alert severity="warning">
           Telnet is unencrypted. Credentials and terminal traffic are sent in plaintext.

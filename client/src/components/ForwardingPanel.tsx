@@ -43,12 +43,7 @@ import { confirmAction } from '../state/dialogs.js';
 import { SYSTEM_OPENSSH_UNAVAILABLE, tunnelUsesSystemOpenSsh } from '../system-openssh.js';
 import { showErrorToast, showToast } from '../state/toast.js';
 import { statusTextColor } from '../theme.js';
-import {
-  AuthPromptDialog,
-  type AuthPromptRequest,
-  type AuthPromptResult,
-} from './AuthPromptDialog.js';
-import { HostKeyDialog, type HostKeyRequest } from './HostKeyDialog.js';
+import { useDialPrompts } from './WindowDialPrompts.js';
 import { FORWARD_FLAG, describeForward } from '../forward-rule.js';
 import { ForwardDialog } from './ForwardDialog.js';
 import { ForwardRuleForm, useForwardRule } from './ForwardRuleForm.js';
@@ -84,11 +79,7 @@ export function ForwardingPanel({ connId }: { connId?: string } = {}) {
   const [tunnelMenu, setTunnelMenu] = useState<{ anchor: HTMLElement; tunnel: TunnelRecord } | null>(null);
   /** tunnelId → progress message while a start (dial + forward) is in flight. */
   const [starting, setStarting] = useState<Record<string, string>>({});
-  const [dialAuth, setDialAuth] = useState<{
-    request: AuthPromptRequest;
-    resolve: (result: AuthPromptResult | null) => void;
-  } | null>(null);
-  const [dialHostKey, setDialHostKey] = useState<{ request: HostKeyRequest; resolve: (accept: boolean) => void } | null>(null);
+  const dialPrompts = useDialPrompts();
 
   const anyStarting = Object.keys(starting).length > 0;
   const runningByTunnel = new Map(forwards.filter((f) => f.tunnelId).map((f) => [f.tunnelId!, f]));
@@ -112,9 +103,8 @@ export function ForwardingPanel({ connId }: { connId?: string } = {}) {
     setStarting((s) => ({ ...s, [tunnel.id]: 'Starting…' }));
     try {
       await startTunnel(tunnel, {
+        ...dialPrompts(),
         onStatus: (message) => setStarting((s) => (tunnel.id in s ? { ...s, [tunnel.id]: message } : s)),
-        onAuthPrompt: (request) => new Promise((resolve) => setDialAuth({ request, resolve })),
-        onHostKey: (request) => new Promise((resolve) => setDialHostKey({ request, resolve })),
       });
       showToast('success', `Tunnel up — ${describeForward(tunnel)}`);
     } catch (err) {
@@ -486,21 +476,6 @@ export function ForwardingPanel({ connId }: { connId?: string } = {}) {
           onStart={(rule) => adhocStart.mutate({ connId: adhocConn.id, rule })}
         />
       )}
-
-      <AuthPromptDialog
-        request={dialAuth?.request ?? null}
-        onSubmit={(result) => {
-          dialAuth?.resolve(result);
-          setDialAuth(null);
-        }}
-      />
-      <HostKeyDialog
-        request={dialHostKey?.request ?? null}
-        onAnswer={(accept) => {
-          dialHostKey?.resolve(accept);
-          setDialHostKey(null);
-        }}
-      />
     </Box>
   );
 }

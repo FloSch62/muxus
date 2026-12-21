@@ -3,7 +3,6 @@ import {
   useEffect,
   useId,
   useImperativeHandle,
-  useMemo,
   useRef,
   useState,
   type DragEvent,
@@ -13,13 +12,11 @@ import {
 } from 'react';
 import Box from '@mui/material/Box';
 import Checkbox from '@mui/material/Checkbox';
-import Divider from '@mui/material/Divider';
 import FormControlLabel from '@mui/material/FormControlLabel';
 import IconButton from '@mui/material/IconButton';
 import InputAdornment from '@mui/material/InputAdornment';
 import ListItemIcon from '@mui/material/ListItemIcon';
 import ListItemText from '@mui/material/ListItemText';
-import ListSubheader from '@mui/material/ListSubheader';
 import Menu from '@mui/material/Menu';
 import MenuItem from '@mui/material/MenuItem';
 import Stack from '@mui/material/Stack';
@@ -27,14 +24,10 @@ import TextField from '@mui/material/TextField';
 import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
 import { alpha } from '@mui/material/styles';
-import AccountTreeOutlinedIcon from '@mui/icons-material/AccountTreeOutlined';
 import AppsOutlinedIcon from '@mui/icons-material/AppsOutlined';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
-import ArrowDownwardRoundedIcon from '@mui/icons-material/ArrowDownwardRounded';
 import ArrowForwardIcon from '@mui/icons-material/ArrowForward';
 import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
-import ArrowUpwardRoundedIcon from '@mui/icons-material/ArrowUpwardRounded';
-import CheckRoundedIcon from '@mui/icons-material/CheckRounded';
 import CompareArrowsIcon from '@mui/icons-material/CompareArrows';
 import CreateNewFolderOutlinedIcon from '@mui/icons-material/CreateNewFolderOutlined';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlined';
@@ -42,111 +35,42 @@ import DownloadOutlinedIcon from '@mui/icons-material/DownloadOutlined';
 import DriveFileRenameOutlineIcon from '@mui/icons-material/DriveFileRenameOutline';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import FolderOpenOutlinedIcon from '@mui/icons-material/FolderOpenOutlined';
-import GridViewOutlinedIcon from '@mui/icons-material/GridViewOutlined';
 import HomeOutlinedIcon from '@mui/icons-material/HomeOutlined';
 import LaunchOutlinedIcon from '@mui/icons-material/LaunchOutlined';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import SearchIcon from '@mui/icons-material/Search';
 import UploadFileOutlinedIcon from '@mui/icons-material/UploadFileOutlined';
-import ViewListOutlinedIcon from '@mui/icons-material/ViewListOutlined';
-import ViewModuleOutlinedIcon from '@mui/icons-material/ViewModuleOutlined';
 import VisibilityOffOutlinedIcon from '@mui/icons-material/VisibilityOffOutlined';
 import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
-import { useQueries, useQueryClient } from '@tanstack/react-query';
-import {
-  localNativePath,
-  type LocalOpenTarget,
-  type SftpEntry,
-  type SftpListResponse,
-} from '@muxus/shared';
-import { apiFetch } from '../../api/http.js';
-import { useAppInfo, useSftpList } from '../../api/queries.js';
-import { downloadMtimeMs, type DownloadOptions } from '../../api/transfers.js';
+import { localNativePath } from '@muxus/shared';
 import { openCompare, remoteFileCompareText } from '../../compare-sources.js';
 import { editorFileUrl, READ_AHEAD_MAX_BYTES, readEditorFileAhead } from '../../editor-files.js';
 import { filePreviewFormat } from '../../file-preview.js';
 import { beginFilesDrag, endFilesDrag, FILES_DRAG_TYPE, filesDragOver } from '../../files-drag.js';
 import { loadCompareDialog, loadMonacoTextEditor, loadRemoteEditorWorkspace } from '../../lazy-features.js';
-import {
-  canOpenLocalFiles,
-  canOpenLocally,
-  openDownloadedFile,
-  openLocalFile,
-} from '../../local-open.js';
+import { canOpenLocalFiles, canOpenLocally } from '../../local-open.js';
 import { IS_MAC } from '../../platform.js';
-import {
-  copyBetween,
-  copyRefusal,
-  copySummary,
-  isLocalSide,
-  type CopySide,
-} from '../../sftp-copy.js';
-import {
-  canPickDownloadFolder,
-  downloadFromRemote,
-  downloadResume,
-  downloadSingleFile,
-  downloadSummary,
-  forgetInterruptedDownload,
-  pickDownloadFolder,
-} from '../../sftp-download.js';
-import {
-  emptySftpListingLabel,
-  filesListLabel,
-  isFileEntry,
-  isFolderEntry,
-  startingSftpPlace,
-  type SftpPlace,
-} from '../../sftp-panel-state.js';
-import {
-  EMPTY_SFTP_SELECTION,
-  selectAllSftpEntries,
-  selectSftpEntry,
-  sftpContextSelection,
-  sftpEntryCount,
-  visibleSftpSelection,
-  type SftpSelectGesture,
-  type SftpSelection,
-} from '../../sftp-selection.js';
-import { DEFAULT_SFTP_SORT, nextSftpSort, type SftpSort, type SftpSortKey } from '../../sftp-sort.js';
-import {
-  cleanRelativePath,
-  collectDrop,
-  isEmptyPayload,
-  joinRemotePath as joinPath,
-  uploadSummary,
-  uploadToRemote,
-  type DropPayload,
-} from '../../sftp-upload.js';
-import {
-  expandedFolderPaths,
-  FILE_BROWSER_VIEW_LABELS,
-  FILE_BROWSER_VIEWS,
-  fileRows,
-  rowParentPath,
-  type FileBrowserView,
-  type FileRow,
-} from '../../sftp-view.js';
-import { confirmAction, promptForText } from '../../state/dialogs.js';
-import { startFileTransfer, terminalSlot, useFileTransfersStore } from '../../state/file-transfers.js';
-import { useLocalCopiesStore } from '../../state/local-copies.js';
+import { isLocalSide, type CopySide } from '../../sftp-copy.js';
+import { canPickDownloadFolder } from '../../sftp-download.js';
+import { filesListLabel, isFileEntry, isFolderEntry, type SftpPlace } from '../../sftp-panel-state.js';
+import { EMPTY_SFTP_SELECTION, selectAllSftpEntries, sftpContextSelection } from '../../sftp-selection.js';
+import { collectDrop } from '../../sftp-upload.js';
+import { rowParentPath, type FileRow } from '../../sftp-view.js';
 import { usePrefsStore } from '../../state/prefs.js';
-import { showErrorToast, showToast } from '../../state/toast.js';
+import { showErrorToast } from '../../state/toast.js';
 import { SYSTEM_OPENSSH_UNAVAILABLE } from '../../system-openssh.js';
-import { reportStoppedTransfer, type TransferProgressState } from '../../transfer-progress.js';
-import { useOpenWith } from '../OpenWithDialog.js';
 import { TransferProgress } from '../TransferProgress.js';
 import { FileListing } from './FileListing.js';
 import { FilePaneTitle } from './FilePaneTitle.js';
+import type { FileTarget } from './file-targets.js';
+import { FileViewMenu } from './FileViewMenu.js';
+import { useFileListing } from './useFileListing.js';
+import { useFileOperations } from './useFileOperations.js';
 
-/** One entry and where it is, as transfers take them. */
+export type { FileTarget } from './file-targets.js';
+
 /** How long the editor's code waits for a quiet moment where the page cannot name one itself. */
 const EDITOR_PRELOAD_DELAY_MS = 500;
-
-export interface FileTarget {
-  entry: SftpEntry;
-  path: string;
-}
 
 /** What the browser's frame asks of a pane. */
 export interface FilePaneHandle {
@@ -165,12 +89,6 @@ export interface FilePanePeer {
   send: (targets: readonly FileTarget[]) => void;
 }
 
-function parentPath(dir: string): string {
-  if (dir === '/') return '/';
-  const idx = dir.lastIndexOf('/');
-  return idx <= 0 ? '/' : dir.slice(0, idx);
-}
-
 const FOLDER_DOWNLOADS_UNAVAILABLE =
   'This browser cannot download folders. The desktop app and Chromium browsers can.';
 
@@ -183,99 +101,6 @@ const NARROW_PANE = '@container (max-width: 359px)';
 const COMPACT_PANE = '@container (max-width: 479px)';
 /** The two sides are stacked instead of side by side; see FileBrowser. */
 export const STACKED_SIDES = '@container file-browser (max-width: 639px)';
-
-const NO_ENTRIES: readonly SftpEntry[] = [];
-const NOTHING_EXPANDED: ReadonlySet<string> = new Set();
-
-const VIEW_ICONS: Readonly<Record<FileBrowserView, typeof ViewListOutlinedIcon>> = {
-  details: ViewListOutlinedIcon,
-  tree: AccountTreeOutlinedIcon,
-  icons: ViewModuleOutlinedIcon,
-  'large-icons': GridViewOutlinedIcon,
-};
-
-const SORT_LABELS: ReadonlyArray<[SftpSortKey, string]> = [
-  ['name', 'Name'],
-  ['size', 'Size'],
-  ['modified', 'Modified'],
-];
-
-/** The view of every file browser, and the order of this pane, behind one button. */
-function ViewMenu({
-  view,
-  sort,
-  onSortChange,
-}: {
-  view: FileBrowserView;
-  sort: SftpSort;
-  onSortChange: (sort: SftpSort) => void;
-}) {
-  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
-  const setPrefs = usePrefsStore((state) => state.set);
-  const Current = VIEW_ICONS[view];
-  const SortArrow = sort.descending ? ArrowDownwardRoundedIcon : ArrowUpwardRoundedIcon;
-  return (
-    <>
-      <Tooltip title={`View: ${FILE_BROWSER_VIEW_LABELS[view]}`}>
-        <IconButton
-          size="small"
-          aria-label="Change view"
-          aria-haspopup="menu"
-          aria-expanded={anchor !== null}
-          onClick={(event) => setAnchor(event.currentTarget)}
-        >
-          <Current fontSize="small" />
-        </IconButton>
-      </Tooltip>
-      <Menu
-        open={anchor !== null}
-        anchorEl={anchor}
-        onClose={() => setAnchor(null)}
-        slotProps={{ list: { dense: true, 'aria-label': 'View' } }}
-      >
-        <ListSubheader sx={{ lineHeight: '28px', bgcolor: 'transparent' }}>View</ListSubheader>
-        {FILE_BROWSER_VIEWS.map((option) => {
-          const Icon = VIEW_ICONS[option];
-          return (
-            <MenuItem
-              key={option}
-              role="menuitemradio"
-              aria-checked={option === view}
-              selected={option === view}
-              onClick={() => {
-                setPrefs({ fileBrowserView: option });
-                setAnchor(null);
-              }}
-            >
-              <ListItemIcon>
-                <Icon fontSize="small" />
-              </ListItemIcon>
-              <ListItemText>{FILE_BROWSER_VIEW_LABELS[option]}</ListItemText>
-              {option === view ? <CheckRoundedIcon sx={{ fontSize: 16, ml: 2, color: 'primary.main' }} /> : null}
-            </MenuItem>
-          );
-        })}
-        <Divider />
-        <ListSubheader sx={{ lineHeight: '28px', bgcolor: 'transparent' }}>Sort by</ListSubheader>
-        {SORT_LABELS.map(([key, label]) => (
-          <MenuItem
-            key={key}
-            role="menuitemradio"
-            aria-checked={sort.key === key}
-            // The sorted column reverses, as its header does.
-            onClick={() => onSortChange(nextSftpSort(sort, key))}
-          >
-            <ListItemIcon>
-              {sort.key === key ? <SortArrow fontSize="small" sx={{ color: 'primary.main' }} /> : null}
-            </ListItemIcon>
-            <ListItemText>{label}</ListItemText>
-          </MenuItem>
-        ))}
-      </Menu>
-    </>
-  );
-}
-
 /**
  * One side of the file browser: the files of a live SSH connection, or of this
  * computer. Files open in the editor, or as the pictures, sound, video, PDFs
@@ -342,159 +167,23 @@ export function FilePane({
   /** How messages name this side. */
   const where = local ? 'this computer' : label;
   const paneId = useId();
-  const startingPlace = () => startingSftpPlace(initialPath, terminalPath, followTerminalFolder, place);
-  const [opening] = useState(startingPlace);
-  const [placeOwner, setPlaceOwner] = useState(placeId);
-  const [followedPath, setFollowedPath] = useState(opening.followedPath);
-  const [path, setPath] = useState(opening.path);
-  const [pathInput, setPathInput] = useState(opening.path);
   const [dragOver, setDragOver] = useState<{ kind: 'files' | 'entries'; from?: string; dropKey?: string }>();
-  const [sort, setSort] = useState<SftpSort>(DEFAULT_SFTP_SORT);
-  const [selection, setSelection] = useState<SftpSelection>(EMPTY_SFTP_SELECTION);
-  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set(opening.expanded));
-  const [filter, setFilter] = useState('');
-  const [menu, setMenu] = useState<{ x: number; y: number; key: string } | null>(null);
-  const [working, setWorking] = useState(false);
-  // A transfer goes on without the pane, as when another tab's files take its place.
-  const transfer = useFileTransfersStore((state) => state.transfers[transferSlot]);
-  // A finished transfer only lingers on screen.
-  const busy = working || (transfer !== undefined && transfer.phase !== 'complete');
-  const homePathRef = useRef<string | undefined>(undefined);
   const dragDepthRef = useRef(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const pathInputRef = useRef<HTMLInputElement>(null);
-  const queryClient = useQueryClient();
-  const showHiddenFiles = usePrefsStore((state) => state.showHiddenFiles);
-  const view = usePrefsStore((state) => state.fileBrowserView);
   const openGesture = usePrefsStore((state) => state.fileBrowserOpenGesture);
   const setPrefs = usePrefsStore((state) => state.set);
-  const windowsFiles = useAppInfo().data?.platform === 'win32';
+  const {
+    pathInputRef, pathInput, setPathInput, currentPath, homePath, navigate,
+    showHiddenFiles, view, filter, setFilter, sort, setSort,
+    isFetching, error, emptyLabel, rows, rowKeys, rowsByKey, toggleFolder,
+    selection, setSelection, selectedRows, select, clearSelection, menu, setMenu, openContextMenu,
+  } = useFileListing({ connId, initialPath, terminalPath, followTerminalFolder, place, placeId, onPlaceChange });
+  const {
+    busy, transfer, terminalUpload, refresh, openWith, openLocally, downloadFiles,
+    upload, receive, waitYourTurn, mkdir, rename, remove, reveal, windowsFiles,
+  } = useFileOperations({ connId, label, transferSlot, currentPath, shown, terminalUploads, clearSelection });
+  useImperativeHandle(ref, () => ({ receive, path: () => currentPath }));
 
-  const goTo = useCallback((next: string, open: ReadonlySet<string> = NOTHING_EXPANDED) => {
-    setPath(next);
-    setPathInput(next);
-    setSelection(EMPTY_SFTP_SELECTION);
-    setExpanded(open);
-    setFilter('');
-  }, []);
-  // Both while rendering, so neither the last owner's folder nor the terminal's last one is shown or kept.
-  if (placeOwner !== placeId) {
-    const next = startingPlace();
-    setPlaceOwner(placeId);
-    setFollowedPath(next.followedPath);
-    goTo(next.path, new Set(next.expanded));
-  } else if (!followTerminalFolder) {
-    // Following again goes to the terminal's folder, also when that is still the same.
-    if (followedPath !== undefined) setFollowedPath(undefined);
-  } else if (terminalPath && terminalPath !== followedPath) {
-    setFollowedPath(terminalPath);
-    goTo(terminalPath);
-  }
-  useEffect(() => {
-    onPlaceChange?.({
-      path,
-      expanded: [...expanded],
-      ...(followedPath === undefined ? {} : { followedPath }),
-    });
-  }, [path, expanded, followedPath, onPlaceChange]);
-
-  const { data, isFetching, error } = useSftpList(connId, path);
-  useEffect(() => {
-    if (!data?.path) return;
-    if (path === '.') homePathRef.current = data.path;
-    setPathInput(data.path);
-  }, [data?.path, path, placeId]);
-  // A path longer than its field shows where it ends, which is where folders differ.
-  useEffect(() => {
-    const input = pathInputRef.current;
-    if (input && document.activeElement !== input) input.scrollLeft = input.scrollWidth;
-  }, [pathInput]);
-  // On screen the pane shows its transfers; otherwise a corner of the window does.
-  useEffect(
-    () => (shown ? useFileTransfersStore.getState().attach(transferSlot) : undefined),
-    [shown, transferSlot],
-  );
-  const droppedSlot = terminalUploads && !local ? terminalSlot(connId) : undefined;
-  const terminalUpload = useFileTransfersStore((state) => (droppedSlot ? state.transfers[droppedSlot] : undefined));
-  useEffect(
-    () => (shown && droppedSlot ? useFileTransfersStore.getState().attach(droppedSlot) : undefined),
-    [shown, droppedSlot],
-  );
-
-  const currentPath = data?.path ?? path;
-  const homePath = homePathRef.current ?? (path === '.' ? data?.path : undefined) ?? '.';
-  const entries = data?.entries ?? NO_ENTRIES;
-
-  // The tree lists every opened folder beside the one on show.
-  const opened = useMemo(
-    () => (view === 'tree' && data ? expandedFolderPaths(currentPath, expanded) : []),
-    [view, data, currentPath, expanded],
-  );
-  const openedListings = useQueries({
-    queries: opened.map((folder) => ({
-      queryKey: ['sftp-list', connId, folder.path],
-      queryFn: () =>
-        apiFetch<SftpListResponse>(`/api/sftp/${connId}/list?path=${encodeURIComponent(folder.path)}`),
-    })),
-    combine: useCallback(
-      (results: ReadonlyArray<{ data?: SftpListResponse; error: unknown }>) =>
-        results.map((result) => ({
-          entries: result.data?.entries,
-          error: result.error
-            ? result.error instanceof Error
-              ? result.error.message
-              : 'it could not be listed'
-            : undefined,
-        })),
-      [],
-    ),
-  });
-  const openedEntries = useMemo(() => {
-    const byKey = new Map<string, readonly SftpEntry[]>();
-    for (const [index, folder] of opened.entries()) {
-      const listed = openedListings[index]?.entries;
-      if (listed) byKey.set(folder.key, listed);
-    }
-    return byKey;
-  }, [opened, openedListings]);
-  // A folder that cannot be listed closes again and says why.
-  useEffect(() => {
-    const failed = opened.filter((_, index) => openedListings[index]?.error !== undefined);
-    if (failed.length === 0) return;
-    const [first] = failed;
-    showToast('error', `Could not open ${first!.key}: ${openedListings[opened.indexOf(first!)]!.error}`);
-    setExpanded((current) => {
-      const next = new Set(current);
-      for (const folder of failed) next.delete(folder.key);
-      return next;
-    });
-  }, [opened, openedListings]);
-
-  const rows = useMemo(
-    () =>
-      fileRows(currentPath, entries, {
-        sort,
-        showHidden: showHiddenFiles,
-        filter,
-        ...(view === 'tree' ? { expanded, children: (key: string) => openedEntries.get(key) } : {}),
-      }),
-    [currentPath, entries, sort, showHiddenFiles, filter, view, expanded, openedEntries],
-  );
-  const emptyLabel = useMemo(
-    () => (isFetching || !data ? undefined : emptySftpListingLabel(entries, filter)),
-    [isFetching, data, entries, filter],
-  );
-  const rowKeys = useMemo(() => rows.map((row) => row.key), [rows]);
-  const rowsByKey = useMemo(() => new Map(rows.map((row) => [row.key, row])), [rows]);
-  // Rows the filter, the hidden-files button or a closed folder hides drop out of the selection and close their menu.
-  useEffect(() => {
-    setSelection((current) => visibleSftpSelection(current, rowKeys));
-    setMenu((current) => (current && rowsByKey.has(current.key) ? current : null));
-  }, [rowKeys, rowsByKey]);
-  const selectedRows = useMemo(
-    () => rows.filter((row) => selection.names.has(row.key)),
-    [rows, selection],
-  );
   // A folder is downloaded into a picked folder, which Firefox and Safari cannot pick.
   const folderDownloads = canPickDownloadFolder();
   const downloadable = (row: FileRow) =>
@@ -503,34 +192,6 @@ export function FilePane({
   const selectedDownloads = selectedRows.filter(downloadable);
   const selectedCopies = selectedRows.filter(copyable);
   const single = selectedRows.length === 1 ? selectedRows[0] : undefined;
-
-  const navigate = useCallback((next: string) => goTo(next), [goTo]);
-  const select = useCallback(
-    (key: string, gesture: SftpSelectGesture) =>
-      setSelection((current) => selectSftpEntry(current, key, gesture, rowKeys)),
-    [rowKeys],
-  );
-  const clearSelection = useCallback(() => setSelection(EMPTY_SFTP_SELECTION), []);
-  const refresh = useCallback(
-    () => void queryClient.invalidateQueries({ queryKey: ['sftp-list', connId] }),
-    [connId, queryClient],
-  );
-  const openContextMenu = useCallback((row: FileRow, x: number, y: number) => {
-    setSelection((current) => sftpContextSelection(current, row.key));
-    setMenu({ x, y, key: row.key });
-  }, []);
-  const toggleFolder = useCallback((row: FileRow) => {
-    setExpanded((current) => {
-      const next = new Set(current);
-      if (next.has(row.key)) {
-        // What it showed closes with it, so opening it again starts tidy.
-        for (const key of next) if (key === row.key || key.startsWith(`${row.key}/`)) next.delete(key);
-      } else {
-        next.add(row.key);
-      }
-      return next;
-    });
-  }, []);
 
   const localOpen = local ? canOpenLocalFiles() : canOpenLocally();
 
@@ -551,332 +212,6 @@ export function FilePane({
     const idle = window.requestIdleCallback(load, { timeout: 4 * EDITOR_PRELOAD_DELAY_MS });
     return () => window.cancelIdleCallback(idle);
   }, [shown, editorInReach]);
-  const desktop = local ? window.muxusDesktop : undefined;
-  const reveal = desktop ? (file: string) => desktop.showItemInFolder(file) : undefined;
-
-  /** Start a transfer of these files, which also uses the connections of `others` where it reads another side's. */
-  const begin = (first: TransferProgressState, others: readonly string[] = []) =>
-    startFileTransfer(transferSlot, { ...first, host: where }, [connId, ...others]);
-  const waitYourTurn = () => showToast('warning', 'Wait for the current file operation to finish.');
-
-  /** Track a download to a picked file or to a local program's working copy. */
-  const fetchFile = (
-    { entry, path: file }: FileTarget,
-    transferFile: (url: string, options: DownloadOptions) => Promise<boolean>,
-  ) => {
-    if (busy) {
-      waitYourTurn();
-      return;
-    }
-    void (async () => {
-      const shape = { direction: 'download' as const, name: entry.name, fileIndex: 1, fileCount: 1 };
-      const task = begin({
-        ...shape,
-        loaded: 0,
-        total: entry.size,
-        bytesPerSecond: 0,
-        phase: 'preparing',
-      });
-      const resume = downloadResume(file, task.signal);
-      let done = false;
-      try {
-        let loaded = 0;
-        done = await transferFile(`/api/sftp/${connId}/download?path=${encodeURIComponent(file)}`, {
-          signal: task.signal,
-          resume,
-          onProgress: (progress) => {
-            loaded = progress.loaded;
-            task.show({ ...shape, ...progress, phase: 'transferring' });
-          },
-          onFinalizing: () => task.show({ ...shape, loaded, total: loaded, bytesPerSecond: 0, phase: 'finalizing' }),
-        });
-        if (!done) return;
-        forgetInterruptedDownload(file);
-        task.show({ ...shape, loaded, total: loaded, bytesPerSecond: 0, phase: 'complete' });
-      } catch (downloadError) {
-        reportStoppedTransfer(downloadError, task.signal, {
-          cancelled: `Cancelled download of ${entry.name}`,
-          connectionLost: `Download of ${entry.name} stopped: connection lost`,
-        });
-      } finally {
-        resume.release();
-        task.end(done);
-      }
-    })();
-  };
-
-  const download = (target: FileTarget) =>
-    fetchFile(target, async (url, options) => {
-      const saved = await downloadSingleFile(url, target.entry.name, options);
-      if (saved) showToast('success', `Downloaded ${target.entry.name}`);
-      return saved;
-    });
-
-  /**
-   * Several files, or folders with everything in them: into one folder picked
-   * up front where the page can write to one, so the desktop app does not ask
-   * where to save each file, and otherwise one by one to the browser's
-   * downloads.
-   */
-  const downloadFiles = (targets: readonly FileTarget[]) => {
-    const [first] = targets;
-    if (!first) return;
-    if (targets.length === 1 && first.entry.type === 'file') {
-      download(first);
-      return;
-    }
-    if (busy) {
-      waitYourTurn();
-      return;
-    }
-    void (async () => {
-      let folder: FileSystemDirectoryHandle | null | undefined;
-      try {
-        folder = await pickDownloadFolder();
-      } catch (pickError) {
-        showErrorToast(pickError);
-        return;
-      }
-      if (folder === null) return;
-      const task = begin({
-        direction: 'download',
-        name: first.entry.name,
-        loaded: 0,
-        bytesPerSecond: 0,
-        phase: 'preparing',
-      });
-      let done = false;
-      try {
-        const result = await downloadFromRemote(connId, targets, folder, {
-          signal: task.signal,
-          onProgress: task.show,
-        });
-        if (!result || result.cancelled) {
-          if (result) showToast('info', downloadSummary(result, folder?.name));
-          return;
-        }
-        showToast(
-          result.skipped.length > 0 ? 'warning' : 'success',
-          downloadSummary(result, folder?.name),
-          result.skipped.join('\n') || undefined,
-        );
-        done = true;
-      } catch (downloadError) {
-        reportStoppedTransfer(downloadError, task.signal, {
-          cancelled: 'Download cancelled',
-          connectionLost: 'Download stopped: connection lost',
-        });
-      } finally {
-        task.end(done);
-      }
-    })();
-  };
-
-  // This computer's files open where they are. A remote file is copied here
-  // first, and saves in the program are offered for upload back to the file
-  // (LocalCopySync).
-  const openLocally = (target: FileTarget, program: LocalOpenTarget) => {
-    if (local) {
-      const native = localNativePath(target.path, windowsFiles);
-      if (native) void openLocalFile(native, program).catch(showErrorToast);
-      return;
-    }
-    fetchFile(target, async (url, options) => {
-      let remoteMtimeMs: number | undefined;
-      const onHeaders = (headers: Headers) => {
-        remoteMtimeMs = downloadMtimeMs(headers);
-      };
-      const id = await openDownloadedFile(target.entry.name, { url, options: { ...options, onHeaders } }, program);
-      useLocalCopiesStore.getState().track({
-        id,
-        connId,
-        remotePath: target.path,
-        name: target.entry.name,
-        host: label,
-        ...(remoteMtimeMs === undefined ? {} : { remoteMtimeMs }),
-        autoUpload: false,
-      });
-      return true;
-    });
-  };
-
-  const openWith = useOpenWith<FileTarget>(local ? 'local' : 'remote', openLocally);
-
-  /** Files from outside the window, into `directory`. */
-  const upload = (payload: DropPayload, directory: string) => {
-    if (busy || isEmptyPayload(payload)) return;
-    void (async () => {
-      const task = begin({
-        direction: local ? 'copy' : 'upload',
-        name: payload.files[0]?.relativePath ?? payload.directories[0] ?? 'Upload',
-        loaded: 0,
-        bytesPerSecond: 0,
-        phase: 'preparing',
-      });
-      let done = false;
-      try {
-        const result = await uploadToRemote(connId, directory, payload, {
-          signal: task.signal,
-          onProgress: (progress) => task.show({ ...progress, direction: local ? 'copy' : 'upload' }),
-          where,
-        });
-        showToast('success', local ? uploadSummary(result).replace(/^Uploaded/, 'Copied') : uploadSummary(result));
-        refresh();
-        done = true;
-      } catch (uploadError) {
-        reportStoppedTransfer(uploadError, task.signal, {
-          cancelled: local ? 'Copy cancelled' : 'Upload cancelled',
-          connectionLost: 'Upload stopped: connection lost',
-        });
-      } finally {
-        task.end(done);
-      }
-    })();
-  };
-
-  /** Entries of the other side, into `directory`. */
-  const receive = (from: CopySide, targets: readonly FileTarget[], directory = currentPath) => {
-    const [first] = targets;
-    if (!first) return;
-    if (busy) {
-      waitYourTurn();
-      return;
-    }
-    const to: CopySide = { connId, label: where };
-    const refusal = copyRefusal(from, targets, to, directory);
-    if (refusal) {
-      showToast('warning', refusal);
-      return;
-    }
-    void (async () => {
-      const task = begin(
-        {
-          direction: 'copy',
-          name: first.entry.name,
-          loaded: 0,
-          bytesPerSecond: 0,
-          phase: 'preparing',
-        },
-        [from.connId],
-      );
-      let done = false;
-      try {
-        const result = await copyBetween(from, targets, to, directory, {
-          signal: task.signal,
-          onProgress: task.show,
-        });
-        refresh();
-        showToast(
-          result.cancelled ? 'info' : result.skipped.length > 0 ? 'warning' : 'success',
-          copySummary(result, where),
-          result.skipped.join('\n') || undefined,
-        );
-        done = !result.cancelled;
-      } catch (copyError) {
-        refresh();
-        reportStoppedTransfer(copyError, task.signal, {
-          cancelled: 'Copy cancelled',
-          connectionLost: 'Copy stopped: connection lost',
-        });
-      } finally {
-        task.end(done);
-      }
-    })();
-  };
-  useImperativeHandle(ref, () => ({ receive, path: () => currentPath }));
-
-  const run = (operation: () => Promise<unknown>) => {
-    void (async () => {
-      setWorking(true);
-      try {
-        await operation();
-        refresh();
-      } catch (operationError) {
-        showErrorToast(operationError);
-      } finally {
-        setWorking(false);
-      }
-    })();
-  };
-
-  const validName = (value: string) =>
-    cleanRelativePath(value) ? null : 'Enter a name without path separators.';
-
-  const mkdir = () => {
-    void promptForText({
-      title: 'New folder',
-      description: `Created in ${currentPath}`,
-      label: 'Folder name',
-      confirmLabel: 'Create',
-      validate: validName,
-    }).then((name) => {
-      if (!name) return;
-      run(() =>
-        apiFetch(`/api/sftp/${connId}/mkdir`, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ path: joinPath(currentPath, cleanRelativePath(name)) }),
-        }),
-      );
-    });
-  };
-
-  const rename = (row: FileRow) => {
-    void promptForText({
-      title: `Rename ${row.entry.name}`,
-      label: 'New name',
-      initialValue: row.entry.name,
-      confirmLabel: 'Rename',
-      validate: validName,
-    }).then((name) => {
-      if (!name || name === row.entry.name) return;
-      run(() =>
-        apiFetch(`/api/sftp/${connId}/rename`, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ from: row.path, to: joinPath(rowParentPath(row), cleanRelativePath(name)) }),
-        }),
-      );
-    });
-  };
-
-  const remove = (targets: readonly FileRow[]) => {
-    const [first] = targets;
-    if (!first) return;
-    // A folder takes what is in it along, so what it holds is not deleted twice.
-    const tops = targets.filter(
-      (row) => !targets.some((other) => other !== row && isFolderEntry(other.entry) && row.key.startsWith(`${other.key}/`)),
-    );
-    const files = tops.map((row) => row.path);
-    const folders = tops.some((row) => row.entry.type === 'dir');
-    const from = local ? 'this computer, not moved to its trash' : 'the remote host';
-    void confirmAction({
-      title: tops.length === 1 ? `Delete ${tops[0]!.entry.name}?` : `Delete ${tops.length} items?`,
-      description:
-        tops.length > 1
-          ? `${sftpEntryCount(tops.map((row) => row.entry))} are removed from ${from}${
-              folders ? ', with everything inside the folders' : ''
-            }. This cannot be undone.`
-          : tops[0]!.entry.type === 'dir'
-            ? `The folder and everything inside it is removed from ${from}. This cannot be undone.`
-            : `The file is removed from ${from}. This cannot be undone.`,
-      confirmLabel: 'Delete',
-      destructive: true,
-    }).then((confirmed) => {
-      if (!confirmed) return;
-      setSelection(EMPTY_SFTP_SELECTION);
-      // One at a time: the SFTP channel is shared, and a failure stops the rest.
-      run(async () => {
-        for (const file of files) {
-          await apiFetch(`/api/sftp/${connId}/delete`, {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ path: file }),
-          });
-        }
-      });
-    });
-  };
 
   const sendToPeer = (targets: readonly FileRow[]) => {
     const copies = targets.filter(copyable);
@@ -914,7 +249,7 @@ export function FilePane({
     ) {
       remove(selectedRows);
     } else if (event.key === 'Backspace' && !mod && !event.altKey && currentPath !== '/') {
-      navigate(parentPath(currentPath));
+      navigate(rowParentPath({ path: currentPath }));
     } else if (event.key === 'F2' && single) {
       rename(single);
     } else {
@@ -949,7 +284,7 @@ export function FilePane({
     }
     event.dataTransfer.effectAllowed = 'copy';
     // Dragging a row outside the selection drags that row alone, and selects it.
-    const dragged = selection.names.has(row.key) ? selectedRows.filter(copyable) : [row];
+    const dragged = selection.names.has(row.key) ? selectedCopies : [row];
     if (!selection.names.has(row.key)) setSelection(sftpContextSelection(selection, row.key));
     if (peer) {
       beginFilesDrag({
@@ -1075,7 +410,7 @@ export function FilePane({
               size="small"
               aria-label="Parent directory"
               disabled={currentPath === '/'}
-              onClick={() => navigate(parentPath(currentPath))}
+              onClick={() => navigate(rowParentPath({ path: currentPath }))}
             >
               <ArrowUpwardIcon fontSize="small" />
             </IconButton>
@@ -1256,7 +591,7 @@ export function FilePane({
               },
             }}
           />
-          <ViewMenu view={view} sort={sort} onSortChange={setSort} />
+          <FileViewMenu view={view} sort={sort} onSortChange={setSort} />
           <Tooltip title={showHiddenFiles ? 'Hide hidden files' : 'Show hidden files'}>
             <IconButton
               size="small"

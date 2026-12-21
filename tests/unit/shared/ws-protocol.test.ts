@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   sessionProfileSchema,
+  desktopClientMessageSchema,
+  managementClientMessageSchema,
   TERMINAL_WS_PROTOCOL,
   terminalClientMessageSchema,
   terminalWebSocketProtocols,
@@ -378,5 +380,25 @@ describe('terminalClientMessageSchema', () => {
 
   it('rejects unknown ops', () => {
     expect(terminalClientMessageSchema.safeParse({ op: 'exec', cmd: 'rm -rf /' }).success).toBe(false);
+  });
+});
+
+describe('authentication on all three session sockets', () => {
+  const reply = { op: 'auth-response', answers: ['one', 'two'], rememberPassword: false, skipped: true };
+
+  it('only carries explicit prompt cancellation on the terminal socket', () => {
+    const cancelled = { ...reply, cancelled: true };
+    expect(terminalClientMessageSchema.parse(cancelled)).toEqual(cancelled);
+    expect(desktopClientMessageSchema.parse(cancelled)).toEqual(reply);
+    expect(managementClientMessageSchema.parse(cancelled)).toEqual(reply);
+  });
+
+  it('enforces the same upper bounds on answers on each socket', () => {
+    for (const schema of [terminalClientMessageSchema, desktopClientMessageSchema, managementClientMessageSchema]) {
+      const answers = Array<string>(16).fill('a'.repeat(8192));
+      expect(schema.safeParse({ ...reply, answers }).success).toBe(true);
+      expect(schema.safeParse({ ...reply, answers: [...answers, ''] }).success).toBe(false);
+      expect(schema.safeParse({ ...reply, answers: ['a'.repeat(8193)] }).success).toBe(false);
+    }
   });
 });

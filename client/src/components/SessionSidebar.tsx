@@ -1,14 +1,4 @@
-import {
-  lazy,
-  memo,
-  Suspense,
-  useCallback,
-  useDeferredValue,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { lazy, memo, Suspense, useCallback, useMemo, useRef, useState } from 'react';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -25,14 +15,6 @@ import BoltIcon from '@mui/icons-material/Bolt';
 import DnsOutlinedIcon from '@mui/icons-material/DnsOutlined';
 import SearchIcon from '@mui/icons-material/Search';
 import { useQueryClient } from '@tanstack/react-query';
-import type { SavedHostProfile, SshHostEntry } from '@muxus/shared';
-import {
-  hasFolderSettingsUnder,
-  useDeleteFolderSettings,
-  useFolderSettings,
-  useMoveFolderSettings,
-} from '../api/folder-settings.js';
-import { useSavedHostProfiles, useSshConfig } from '../api/queries.js';
 import {
   confirmRemoveSharedSessions,
   refreshSharedSessionsNow,
@@ -43,48 +25,18 @@ import {
   useSharedSessionsBeingRead,
 } from '../api/shared-sessions.js';
 import { tabHostKey } from '../host-sessions.js';
-import { hostOrderAfterDrop } from '../host-organization.js';
 import {
-  buildHostTree,
-  UNPLACED_KEY,
   flattenSessionRows,
   folderKey,
   folderParentPath,
-  folderSegments,
-  folderSiblings,
-  siblingHostKeys,
   type ContainerNode,
-  type FolderNode,
   type VisibleNode,
 } from '../host-tree.js';
-import {
-  alphabetizeManagedHosts,
-  bestManagedHostMatch,
-  groupManagedHosts,
-  managedHostKey,
-  type ManagedHost,
-} from '../managed-hosts.js';
-import {
-  buildHostListTree,
-  buildHostScopeTree,
-  isSectionKey,
-} from '../host-views.js';
-import { hostFolderLabel } from '../hosts-table.js';
-import { useWslLauncherHosts, useWslShellProfiles } from '../local-shell-launchers.js';
+import { managedHostKey, type ManagedHost } from '../managed-hosts.js';
 import { canMoveSessionRow, closeSessionRow, moveSessionRow, openSessionRow } from '../session-row-actions.js';
-import {
-  connectManagedHost,
-  connectTarget,
-  isQuickConnectTarget,
-  requestCloseTabs,
-} from '../session-actions.js';
-import { narrowHostGroups, type SessionNode } from '../sidebar-sessions.js';
-import {
-  loadHostEditorDialog,
-  loadSidebarMenus,
-  loadTerminalViewImpl,
-} from '../lazy-features.js';
-import { confirmAction } from '../state/dialogs.js';
+import { connectManagedHost, connectTarget, isQuickConnectTarget, requestCloseTabs } from '../session-actions.js';
+import type { SessionNode } from '../sidebar-sessions.js';
+import { loadHostEditorDialog, loadSidebarMenus, loadTerminalViewImpl } from '../lazy-features.js';
 import { LOCAL_ENVIRONMENT_KEY, type EnvironmentHost } from '../state/environments.js';
 import { usePrefsStore, type LocalShellProfileConfig } from '../state/prefs.js';
 import { useRexHostsStore } from '../state/rex-hosts.js';
@@ -93,7 +45,6 @@ import { openScriptsFor } from '../scripts/script-jobs.js';
 import { useUiStore } from '../state/ui.js';
 import { clickOpensRow, type HostActivation } from './sidebar/row-clicks.js';
 import { treeLabelSx, treeRowSx } from './sidebar/tree-row-style.js';
-import { deleteFolderPlan, folderRewritePlan } from './sidebar/folder-mutations.js';
 import type { FolderMenuState } from './sidebar/FolderContextMenu.js';
 import type { HostMenuState } from './sidebar/HostContextMenu.js';
 import type { HostSessionsMenuState } from './sidebar/HostSessionsMenu.js';
@@ -109,57 +60,32 @@ import {
   type UnsavedRexHost,
 } from './sidebar/SidebarPinnedRows.js';
 import type { LaunchTarget } from './sidebar/LaunchGroupDialog.js';
-import { useListedHosts } from './sidebar/useAllManagedHosts.js';
-import { useFolderPrefs } from './sidebar/useFolderPrefs.js';
-import { useLiveHostCounts } from './sidebar/useLiveHostCounts.js';
-import { useHostActions } from './sidebar/useHostActions.js';
 import { useSaveRexHost } from './sidebar/useSaveRexHost.js';
 import { useSessionFolds } from './sidebar/useSessionFolds.js';
-import { useSidebarSessions } from './sidebar/useSidebarSessions.js';
-import { useTreeDnd, type FolderPlacement } from './sidebar/useTreeDnd.js';
 import { layout } from '../theme.js';
+import { useSidebarTree } from './sidebar/useSidebarTree.js';
+import { useSidebarTreeActions } from './sidebar/useSidebarTreeActions.js';
 
 const SidebarMenus = lazy(() =>
   loadSidebarMenus().then((module) => ({ default: module.SidebarMenus })),
 );
 
-const EMPTY_HOSTS: SshHostEntry[] = [];
-const EMPTY_PROFILES: SavedHostProfile[] = [];
 const EMPTY_SHELLS: LocalShellProfileConfig[] = [];
-const EMPTY_KEYS: ReadonlySet<string> = new Set();
 const NO_ROWS: readonly VisibleNode[] = [];
 
 /** The fold of the group of Rex hosts that are no sidebar hosts, kept where the hosts' folds are. */
 const UNSAVED_REX_KEY = 'section:rex-unsaved';
 
-/** How long a host that was being saved may take to show up among the hosts. */
-
 /** The fixed rows above the tree share the tree rows' exact geometry. */
 const fixedRowSx = [treeRowSx(0, undefined), { gap: 0.75 }] as const;
 
-/**
- * Saved Telnet/serial/RDP/VNC profiles and live OpenSSH hosts in one host manager.
- *
- * Memoized: it takes no props, and the app shell re-renders on every tab
- * update — each session steps through several states while it connects, and a
- * restored workspace connects many at once. The sidebar only follows the
- * stores it reads itself.
- */
+/** The host manager follows the stores it reads and ignores unrelated changes in the shell. */
 export const SessionSidebar = memo(function SessionSidebar() {
-  const { data: config, isSuccess: sshConfigReady } = useSshConfig();
-  const { data: savedData, isSuccess: savedProfilesReady } = useSavedHostProfiles();
   const setHostEditor = useUiStore((s) => s.setHostEditor);
   const setFolderDialog = useUiStore((s) => s.setFolderDialog);
   const setSharedSessionsDialog = useUiStore((s) => s.setSharedSessionsDialog);
   const sidebarPosition = usePrefsStore((state) => state.sidebarPosition);
   const openGesture = usePrefsStore((state) => state.sidebarOpenGesture);
-  const hostView = usePrefsStore((state) => state.sidebarHostView);
-  const hostGrouping = usePrefsStore((state) => state.sidebarHostGrouping);
-  const scopePath = useUiStore((state) => state.sidebarScopePath);
-  const setScopePath = useUiStore((state) => state.setSidebarScopePath);
-  const localShellProfiles = usePrefsStore((state) => state.localShellProfiles);
-  const wslShellProfiles = useWslShellProfiles();
-  const setPrefs = usePrefsStore((state) => state.set);
   const searchRef = useRef<HTMLInputElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const treeRef = useRef<HostTreeHandle>(null);
@@ -175,270 +101,19 @@ export const SessionSidebar = memo(function SessionSidebar() {
   const [launchTarget, setLaunchTarget] = useState<LaunchTarget | null>(null);
   /** Only the rows something runs on: a Rex session, or a tab of this window. */
   const [activeOnly, setActiveOnly] = useState(false);
-  /**
-   * Rows folded while the list is narrowed, by a search or to what runs;
-   * discarded when what it is narrowed to changes.
-   */
-  const [searchCollapsed, setSearchCollapsed] = useState<ReadonlySet<string>>(EMPTY_KEYS);
-  /** Sections of the flat list folded away; they start open. */
-  const [collapsedSections, setCollapsedSections] = useState<ReadonlySet<string>>(EMPTY_KEYS);
-  /** "Today" has to roll over in a window that stays open for days. */
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 10 * 60 * 1000);
-    return () => window.clearInterval(timer);
-  }, []);
-  /** Hosts picked for a bulk action. Kept while searching, so a selection can span queries. */
-  const [selection, setSelection] = useState<ReadonlySet<string>>(EMPTY_KEYS);
-  const { data: folderSettingsData } = useFolderSettings();
-  const moveFolderSettings = useMoveFolderSettings();
-  const deleteFolderSettings = useDeleteFolderSettings();
-  const liveByKey = useLiveHostCounts();
-  const folders = useFolderPrefs();
-  // Every host the list shows, the WSL distributions of this computer among them.
-  const allHosts = useListedHosts();
-  const wslManaged = useMemo(() => allHosts.filter((host) => host.kind === 'wsl'), [allHosts]);
 
-  const normalizedFilter = filter.trim().toLowerCase();
-  const needle = useDeferredValue(normalizedFilter);
-  const hosts = config?.hosts ?? EMPTY_HOSTS;
-  const profiles = savedData?.profiles ?? EMPTY_PROFILES;
-  // Installed WSL distributions follow the saved profiles, launched the same way.
-  const allLocalShellProfiles = useMemo(
-    () => [...localShellProfiles, ...wslShellProfiles],
-    [localShellProfiles, wslShellProfiles],
-  );
-  // Those of them that stand for a distribution: it is a host, listed with the hosts.
-  const wslLauncherHosts = useWslLauncherHosts(allLocalShellProfiles);
-  const matchedLocalShellProfiles = useMemo(
-    () =>
-      allLocalShellProfiles.filter((profile) => {
-        if (!needle) return true;
-        return [profile.name, profile.shell, ...profile.args, profile.cwd]
-          .join(' ')
-          .toLocaleLowerCase()
-          .includes(needle);
-      }),
-    [allLocalShellProfiles, needle],
-  );
-
-  const allGroups = useMemo(
-    () => groupManagedHosts(hosts, profiles, config?.files ?? [], config?.path, '', wslManaged),
-    [hosts, profiles, config?.files, config?.path, wslManaged],
-  );
-  const matchedGroups = useMemo(
-    () =>
-      needle
-        ? groupManagedHosts(hosts, profiles, config?.files ?? [], config?.path, needle, wslManaged)
-        : allGroups,
-    [allGroups, hosts, profiles, config?.files, config?.path, needle, wslManaged],
-  );
-  // The hosts the search finds by themselves; what runs on them is all listed.
-  const hostMatches = useMemo(
-    () =>
-      needle
-        ? new Set(matchedGroups.flatMap((group) => group.hosts.map(managedHostKey)))
-        : undefined,
-    [needle, matchedGroups],
-  );
-  const sessions = useSidebarSessions({ managed: allHosts, needle, hostMatches });
-  // The shells listed beneath the local terminal: a distribution is a host, and listed with those.
-  const visibleLocalShellProfiles = useMemo(
-    () => matchedLocalShellProfiles.filter((profile) => !wslLauncherHosts.has(profile.id)),
-    [matchedLocalShellProfiles, wslLauncherHosts],
-  );
-  /**
-   * A search also finds a host by what runs on it, a session's name or the
-   * program in one of its terminals, and the list can be narrowed to the hosts
-   * something runs on at all.
-   */
-  const groups = useMemo(() => {
-    let keep: Set<string> | undefined;
-    if (hostMatches) {
-      const found = [...sessions.byKey]
-        .filter(([key, entry]) => entry.rows.length > 0 && !hostMatches.has(key))
-        .map(([key]) => key);
-      // Nothing more than the hosts themselves: the search's own grouping stands.
-      if (found.length === 0 && !activeOnly) return matchedGroups;
-      keep = new Set([...hostMatches, ...found]);
-    }
-    if (activeOnly) {
-      keep = new Set([...sessions.active].filter((key) => !keep || keep.has(key)));
-    }
-    return keep ? narrowHostGroups(allGroups, keep) : allGroups;
-  }, [activeOnly, allGroups, hostMatches, matchedGroups, sessions]);
-  const tree = useMemo(
-    () =>
-      buildHostTree(groups, {
-        knownFolders: folders.emptyFolders,
-        folderOrder: folders.folderOrder,
-        fileGroups: 'merged',
-      }),
-    [groups, folders.emptyFolders, folders.folderOrder],
-  );
-  // The other two layouts are views over the same tree. A search looks
-  // everywhere, so it steps out of the folder the list is narrowed to.
-  const scope = useMemo(
-    () => buildHostScopeTree(tree, needle ? '' : scopePath),
-    [tree, needle, scopePath],
-  );
-  const liveKeys = useMemo(() => new Set(liveByKey.keys()), [liveByKey]);
-  const shownTree = useMemo(
-    () =>
-      hostView === 'list'
-        ? buildHostListTree(tree, { grouping: hostGrouping, liveKeys, now })
-        : hostView === 'scope'
-          ? scope.tree
-          : tree,
-    [hostView, tree, hostGrouping, liveKeys, now, scope],
-  );
-  const scopeDepth = folderSegments(scope.path).length;
-  const hostDetail = useMemo(
-    () =>
-      hostView === 'tree'
-        ? undefined
-        : (host: ManagedHost) =>
-            hostFolderLabel(host, hostView === 'scope' ? scopeDepth : 0) || undefined,
-    [hostView, scopeDepth],
-  );
-  // The list itself lags behind typing, but quick-connect must answer for the
-  // text as typed, so the winner is scored against the flat host list instead.
-  const bestMatch = useMemo(
-    () => bestManagedHostMatch(allHosts, normalizedFilter),
-    [allHosts, normalizedFilter],
-  );
-  // Highlight it in the tree, once the tree has caught up with the query.
-  const matchKey = bestMatch ? managedHostKey(bestMatch) : undefined;
-  const hostByKey = useMemo(
-    () => new Map(tree.hosts.map((host) => [managedHostKey(host), host])),
-    [tree],
-  );
-  // Resolved against every host rather than the filtered tree: a host the
-  // search hides is still selected, while a deleted one simply drops out.
-  const selectedHosts = useMemo(() => {
-    if (selection.size === 0) return [];
-    const byKey = new Map(allHosts.map((host) => [managedHostKey(host), host]));
-    return [...selection].flatMap((key) => {
-      const host = byKey.get(key);
-      return host ? [host] : [];
-    });
-  }, [allHosts, selection]);
-  const clearSelection = useCallback(() => setSelection(EMPTY_KEYS), []);
-
+  const catalog = useSidebarTree(filter, activeOnly);
   const {
-    editHosts,
-    requestDelete,
-    requestDeleteHosts,
-    moveHosts,
-    commitOrder,
-    dropHosts,
-    applyFolderMoves,
-    mutating,
-  } = useHostActions(hostByKey, clearSelection);
-
-  const filtering = !!needle;
-  // Either way the tree holds only some of the hosts.
-  const narrowed = filtering || activeOnly;
-  // Both catalogs must be complete before an order can be persisted: writing
-  // a partial list would leave the omitted source carrying conflicting ranks.
-  const hostCatalogsReady = sshConfigReady && savedProfilesReady;
-  const reorderEnabled = hostCatalogsReady && !narrowed && !mutating;
-  useEffect(() => {
-    setSearchCollapsed(EMPTY_KEYS);
-  }, [needle, activeOnly]);
-  // Folder edits rewrite paths across hosts the filter may be hiding, so they
-  // are only offered against the full list.
-  const folderEditsEnabled = hostCatalogsReady && !narrowed && !mutating;
-
-  const alphabetizeHosts = useCallback(
-    (items: readonly ManagedHost[]) => {
-      if (!reorderEnabled || items.length < 2) return;
-      commitOrder(alphabetizeManagedHosts(items).map(managedHostKey));
-    },
-    [commitOrder, reorderEnabled],
-  );
-
-  /** Reorder a host among its siblings — folders are always alphabetical. */
-  const moveHostByKey = useCallback(
-    (key: string, delta: -1 | 1) => {
-      if (!reorderEnabled) return;
-      for (const container of allContainers(tree.roots)) {
-        const keys = siblingHostKeys(container);
-        const from = keys.indexOf(key);
-        if (from < 0) continue;
-        // The distributions not placed yet have no order among themselves.
-        if (container.key === UNPLACED_KEY) return;
-        const to = from + delta;
-        if (to < 0 || to >= keys.length) return;
-        [keys[from], keys[to]] = [keys[to]!, keys[from]!];
-        commitOrder(keys);
-        return;
-      }
-    },
-    [tree, commitOrder, reorderEnabled],
-  );
-  const moveHost = useCallback(
-    (row: VisibleNode, delta: -1 | 1) => moveHostByKey(row.key, delta),
-    [moveHostByKey],
-  );
-
-  const dropFolder = useCallback(
-    (fromPath: string, toPath: string, placement?: FolderPlacement) => {
-      // The key changes with the path, so carry colour, collapse state and the
-      // sibling order across before anything is written.
-      if (fromPath !== toPath) {
-        folders.renameFolderPrefs(fromPath, toPath);
-        const moves = folderRewritePlan(allHosts, fromPath, toPath);
-        if (moves.length > 0) applyFolderMoves.mutate({ moves, label: toPath });
-        else folders.addEmptyFolder(toPath);
-        folders.removeEmptyFolder(fromPath);
-        // The endpoint is idempotent. Always call it so credentials cannot be
-        // stranded when the folder-settings query is loading or has failed.
-        moveFolderSettings.mutate({ from: fromPath, to: toPath });
-      }
-      if (placement) folders.setFolderOrder(placement.parentKey, placement.keys);
-    },
-    [allHosts, folders, applyFolderMoves, moveFolderSettings],
-  );
-
-  /** Alt+Arrow on a folder: swap it with the sibling folder next to it. */
-  const moveFolderByKey = useCallback(
-    (key: string, delta: -1 | 1) => {
-      if (!reorderEnabled) return;
-      const siblings = folderSiblings(tree, key);
-      if (!siblings) return;
-      const keys = [...siblings.keys];
-      const from = keys.indexOf(key);
-      const to = from + delta;
-      if (from < 0 || to < 0 || to >= keys.length) return;
-      [keys[from], keys[to]] = [keys[to]!, keys[from]!];
-      folders.setFolderOrder(siblings.parentKey, keys);
-    },
-    [tree, folders, reorderEnabled],
-  );
-  const moveFolder = useCallback(
-    (row: VisibleNode, delta: -1 | 1) => moveFolderByKey(row.key, delta),
-    [moveFolderByKey],
-  );
-
-  // A folder in scope that is gone — deleted, renamed, emptied — leaves the
-  // list at the top; say so, or the bar would name a folder that no longer is.
-  useEffect(() => {
-    if (!hostCatalogsReady || narrowed || hostView !== 'scope') return;
-    if (scope.path !== scopePath) setScopePath(scope.path);
-  }, [hostCatalogsReady, narrowed, hostView, scope.path, scopePath, setScopePath]);
-
-  const dnd = useTreeDnd({
-    tree,
-    enabled: reorderEnabled,
-    // Only the tree shows the hosts in their own order, so only there can a
-    // drop say where among them a host should go.
-    targets: hostView === 'tree' ? 'all' : hostView === 'scope' ? 'folders' : 'none',
-    selection,
-    onDropHosts: dropHosts,
-    onDropFolder: dropFolder,
-    hostOrderAfterDrop,
-  });
+    config, allHosts, liveByKey, wslLauncherHosts, wslShellProfiles, visibleLocalShellProfiles,
+    normalizedFilter, bestMatch, matchKey, needle, filtering, tree, shownTree, hostView, hostGrouping,
+    sessions, folders, hostDetail, scope, setScopePath, isExpandedShown, setExpandedShown,
+    collapseSubtree, empty, setPrefs,
+  } = catalog;
+  const {
+    selection, setSelection, clearSelection, selectedHosts, editHosts, requestDelete,
+    requestDeleteHosts, moveHosts, reorderEnabled, alphabetizeHosts, moveHostByKey, moveHost,
+    moveFolderByKey, moveFolder, dnd, deleteFolder, menuPosition, folderMenuPosition, folderMenuHostCount,
+  } = useSidebarTreeActions(catalog, menu, folderMenu);
 
   // Shared sessions links, by the folder each keeps its hosts in.
   const queryClient = useQueryClient();
@@ -539,46 +214,6 @@ export const SessionSidebar = memo(function SessionSidebar() {
       setFolderMenu({ anchor, position, node });
     },
     [],
-  );
-
-  /**
-   * Expansion has two layers. Normally it is the persisted one. While a filter
-   * is active every folder opens — `groupManagedHosts` has already dropped the
-   * non-matching hosts, so "expand what contains a hit" is just "expand all" —
-   * and collapses made during the search live in a scratch set. The persisted
-   * layer is never written to while filtering, so clearing the box restores
-   * exactly the shape the sidebar had before. Narrowing to what runs opens the
-   * folders the same way.
-   */
-  const isExpanded = useCallback(
-    (key: string) => (narrowed ? !searchCollapsed.has(key) : folders.isExpanded(key)),
-    [narrowed, searchCollapsed, folders],
-  );
-  const setCollapsedKeys = useCallback(
-    (keys: readonly string[], collapsed: boolean) => {
-      if (narrowed) {
-        setSearchCollapsed((current) => {
-          const next = new Set(current);
-          for (const key of keys) {
-            if (collapsed) next.add(key);
-            else next.delete(key);
-          }
-          return next;
-        });
-        return;
-      }
-      const next = new Set(usePrefsStore.getState().sidebarCollapsedFolders);
-      for (const key of keys) {
-        if (collapsed) next.add(key);
-        else next.delete(key);
-      }
-      setPrefs({ sidebarCollapsedFolders: [...next] });
-    },
-    [narrowed, setPrefs],
-  );
-  const setExpanded = useCallback(
-    (key: string, expanded: boolean) => setCollapsedKeys([key], !expanded),
-    [setCollapsedKeys],
   );
 
   // What a host lists beneath itself folds apart from the folders.
@@ -683,113 +318,7 @@ export const SessionSidebar = memo(function SessionSidebar() {
 
   const saveRexHost = useSaveRexHost(allHosts);
 
-  // Sections of the flat list fold in place and are never persisted. The
-  // folders of the scope view do not unfold at all: opening one steps into it.
-  const isExpandedShown = useCallback(
-    (key: string) => {
-      if (hostView === 'tree') return isExpanded(key);
-      return isSectionKey(key) ? !collapsedSections.has(key) : false;
-    },
-    [hostView, isExpanded, collapsedSections],
-  );
-  const setExpandedShown = useCallback(
-    (key: string, expanded: boolean) => {
-      if (hostView === 'tree') {
-        setExpanded(key, expanded);
-        return;
-      }
-      if (isSectionKey(key)) {
-        setCollapsedSections((current) => {
-          const next = new Set(current);
-          if (expanded) next.delete(key);
-          else next.add(key);
-          return next;
-        });
-        return;
-      }
-      const folder = tree.foldersByKey.get(key);
-      if (folder) setScopePath(folder.path);
-    },
-    [hostView, setExpanded, tree, setScopePath],
-  );
-
-  /** Collapse a folder and everything nested inside it, in one write. */
-  const collapseSubtree = useCallback(
-    (node: FolderNode) => {
-      const keys = [node.key];
-      const walk = (folder: FolderNode) => {
-        for (const child of folder.children) {
-          if (child.kind !== 'folder') continue;
-          keys.push(child.key);
-          walk(child);
-        }
-      };
-      walk(node);
-      setCollapsedKeys(keys, true);
-    },
-    [setCollapsedKeys],
-  );
-
-  const deleteFolder = useCallback(
-    (node: FolderNode) => {
-      const moves = deleteFolderPlan(allHosts, node.path);
-      const parent = folderParentPath(node.path);
-      const hasCredentials = folderSettingsData
-        ? hasFolderSettingsUnder(folderSettingsData.folders, node.path)
-        : undefined;
-      const hostsText =
-        moves.length === 0
-          ? 'The folder is empty.'
-          : `${moves.length} host${moves.length === 1 ? '' : 's'} move${moves.length === 1 ? 's' : ''} ${parent ? `up into “${parent}”` : 'out of every folder'}.`;
-      void confirmAction({
-        title: `Delete “${node.label}”?`,
-        description: hasCredentials === true
-          ? `${hostsText} Its shared SSH credentials are removed.`
-          : hasCredentials === undefined
-            ? `${hostsText} Any shared SSH credentials on it are removed.`
-            : moves.length === 0
-              ? 'The folder is empty, so nothing else changes.'
-              : `${hostsText} No connection settings change.`,
-        confirmLabel: 'Delete folder',
-        destructive: true,
-      }).then((confirmed) => {
-        if (!confirmed) return;
-        folders.removeEmptyFolder(node.path);
-        folders.setFolderStyle(node.key, undefined);
-        if (moves.length > 0) applyFolderMoves.mutate({ moves, label: node.label });
-        // Like move, delete is idempotent and must not depend on cached query
-        // data that may not have arrived yet.
-        deleteFolderSettings.mutate(node.path);
-      });
-    },
-    [allHosts, folders, applyFolderMoves, folderSettingsData, deleteFolderSettings],
-  );
-
-  // Where the menu's host sits among its siblings, for Move up / Move down.
-  const menuPosition = useMemo(() => {
-    if (!menu) return { index: -1, total: 0 };
-    const key = managedHostKey(menu.host);
-    for (const container of allContainers(tree.roots)) {
-      const keys = siblingHostKeys(container);
-      const index = keys.indexOf(key);
-      if (index >= 0) return { index, total: keys.length };
-    }
-    return { index: -1, total: 0 };
-  }, [menu, tree]);
-
-  /** Where the menu's folder sits among its siblings, for Move up / Move down. */
-  const folderMenuPosition = useMemo(() => {
-    const siblings = folderMenu ? folderSiblings(tree, folderMenu.node.key) : undefined;
-    return siblings
-      ? { index: siblings.keys.indexOf(folderMenu!.node.key), total: siblings.keys.length }
-      : { index: -1, total: 0 };
-  }, [folderMenu, tree]);
-  const folderMenuHostCount = folderMenu
-    ? siblingHostKeys(folderMenu.node).length
-    : 0;
-
   const toggleActiveOnly = useCallback(() => setActiveOnly((only) => !only), []);
-  const empty = hosts.length === 0 && profiles.length === 0 && wslManaged.length === 0;
   // What a search or the narrowing to what runs found above the tree.
   const pinnedFound =
     unsavedHosts.length > 0 || (localShown && (localSessions?.rows.length ?? 0) > 0);
@@ -1137,7 +666,7 @@ export const SessionSidebar = memo(function SessionSidebar() {
               onNewFolder: () => setFolderDialog({ mode: 'new' }),
               onFollowLink: () => setSharedSessionsDialog({ mode: 'link' }),
               onSortHosts: () => alphabetizeHosts(allHosts),
-              folderEditsEnabled,
+              folderEditsEnabled: reorderEnabled,
               canSortHosts: reorderEnabled && allHosts.length > 1,
               sidebarPosition,
               onMoveSidebar: () =>
@@ -1176,7 +705,7 @@ export const SessionSidebar = memo(function SessionSidebar() {
               onNewHost: () => setHostEditor({ mode: 'new' }),
               onNewFolder: () => setFolderDialog({ mode: 'new' }),
               onFollowLink: () => setSharedSessionsDialog({ mode: 'link' }),
-              folderEditsEnabled,
+              folderEditsEnabled: reorderEnabled,
             }}
           />
         </Suspense>
@@ -1188,16 +717,6 @@ export const SessionSidebar = memo(function SessionSidebar() {
 /** "13 hosts": what the bar above the tree says. */
 function hostSummary(total: number): string {
   return `${total} host${total === 1 ? '' : 's'}`;
-}
-
-/** Depth-first walk of every container, so sibling lookups can scan once. */
-function* allContainers(nodes: readonly ContainerNode[]): Generator<ContainerNode> {
-  for (const node of nodes) {
-    yield node;
-    if (node.kind === 'folder') {
-      yield* allContainers(node.children.filter((child) => child.kind === 'folder'));
-    }
-  }
 }
 
 function collectHosts(node: ContainerNode): ManagedHost[] {

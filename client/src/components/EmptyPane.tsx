@@ -8,6 +8,7 @@ import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
+import useMediaQuery from '@mui/material/useMediaQuery';
 import { alpha, type Theme } from '@mui/material/styles';
 import AddIcon from '@mui/icons-material/Add';
 import ComputerOutlinedIcon from '@mui/icons-material/ComputerOutlined';
@@ -36,12 +37,14 @@ import {
   serverName,
 } from '../rex-sessions.js';
 import { rexRecordHost, useRexHostsStore } from '../state/rex-hosts.js';
-import { isOnScreen, useTabsStore, type SessionTab } from '../state/tabs.js';
+import { useWorkspacesStore } from '../state/workspaces.js';
+import { useTabsStore, type SessionTab } from '../state/tabs.js';
 import {
   canReopen,
   connectionProtocol,
   groupName,
   hostProfile,
+  openPaneTargets,
   openTool,
   paneSessionOptions,
   splitSession,
@@ -49,7 +52,7 @@ import {
   toolName,
   toolsOf,
 } from '../pane-actions.js';
-import { groupKey, groupMates, keptSession, targetKey } from '../state/tab-groups.js';
+import { groupMates, keptSession, targetKey } from '../state/tab-groups.js';
 import { hostKindIcon } from './host-kind-icon.js';
 import { managedHostIcon } from './host-icon.js';
 import { LocalShellIcon } from './LocalShellIcon.js';
@@ -209,8 +212,52 @@ interface RowEntry extends Entry {
   actions?: RowAction[];
 }
 
-/** Rows in one rounded list, in two columns where the pane is wide enough. */
+function PickerRow({ row, chosen, hover }: { row: RowEntry; chosen: boolean; hover: boolean }) {
+  // On a pointer device most rows never show their secondary actions. Mount
+  // the buttons and tooltips on first use, then let CSS handle visibility.
+  const [visited, setVisited] = useState(false);
+  const reveal = () => setVisited(true);
+  const more = !!row.actions?.length;
+  return (
+    <div
+      data-entry={row.key}
+      className={chosen ? 'picker-selected' : more ? 'picker-actions' : undefined}
+      onMouseEnter={reveal}
+      onFocus={reveal}
+    >
+      <ButtonBase onClick={row.run} className="picker-open">
+        <span className="picker-icon">{row.icon}</span>
+        <span className="picker-label">{row.label}</span>
+        <span className="picker-detail">{row.detail}</span>
+        {row.hint && !(more && chosen) && <span className="picker-hint">{row.hint}</span>}
+        {chosen && <EnterHint />}
+      </ButtonBase>
+      {more && (
+        <div className="picker-buttons">
+          {row.actions!.map((action) => {
+            if (hover && !visited && !chosen && !action.alwaysVisible) return null;
+            return (
+              <Tooltip key={action.label} title={action.label}>
+                <IconButton
+                  className={action.alwaysVisible ? undefined : 'picker-action'}
+                  size="small"
+                  aria-label={`${action.label} on ${row.label}`}
+                  onClick={action.run}
+                >
+                  {action.icon}
+                </IconButton>
+              </Tooltip>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Share one set of styles across the list, which can contain thousands of hosts. */
 function Rows({ rows, active }: { rows: RowEntry[]; active: string | undefined }) {
+  const hover = useMediaQuery('(hover: hover)');
   return (
     <Box
       sx={(theme) => ({
@@ -221,88 +268,39 @@ function Rows({ rows, active }: { rows: RowEntry[]; active: string | undefined }
         bgcolor: surface(theme),
         columnGap: 0.5,
         '@container (min-width: 600px)': { columnCount: rows.length > 3 ? 2 : 1 },
+        '& > [data-entry]': {
+          display: 'flex',
+          alignItems: 'center',
+          height: 32,
+          breakInside: 'avoid',
+          borderRadius: '7px',
+          '&:hover': { bgcolor: 'action.hover' },
+          '&.picker-selected': { bgcolor: 'action.selected' },
+        },
+        '@media (hover: hover)': {
+          '& .picker-actions:not(:hover):not(:focus-within) .picker-action': { display: 'none' },
+          '& .picker-actions:is(:hover, :focus-within) .picker-hint': { display: 'none' },
+        },
+        '& .picker-open': {
+          flex: 1, minWidth: 0, height: '100%', pl: 1, pr: 0.75, gap: 1,
+          justifyContent: 'flex-start', textAlign: 'left', borderRadius: '7px', color: 'text.secondary',
+          '&.Mui-focusVisible': focusRing,
+        },
+        '& .picker-icon': { display: 'flex', flexShrink: 0, '& .MuiSvgIcon-root': { fontSize: 16 } },
+        '& .picker-label, & .picker-detail, & .picker-hint': {
+          ...theme.typography.body1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+        },
+        '& .picker-label': { fontSize: 13, fontWeight: 550, letterSpacing: -0.1, color: 'text.primary' },
+        '& .picker-detail': { flex: '1 1 0', minWidth: 0, fontSize: 12 },
+        '& .picker-hint': { flexShrink: 0, fontSize: 11.5 },
+        '& .picker-buttons': {
+          display: 'flex', flexShrink: 0, pr: 0.5, gap: 0.25,
+          '& .MuiIconButton-root': { p: '4px' },
+          '& .MuiSvgIcon-root': { fontSize: 15 },
+        },
       })}
     >
-      {rows.map((row) => {
-        const chosen = row.key === active;
-        const more = !!row.actions?.length;
-        return (
-          <Box
-            key={row.key}
-            data-entry={row.key}
-            sx={{
-              display: 'flex',
-              alignItems: 'center',
-              height: 32,
-              breakInside: 'avoid',
-              borderRadius: '7px',
-              bgcolor: chosen ? 'action.selected' : undefined,
-              '&:hover': { bgcolor: chosen ? 'action.selected' : 'action.hover' },
-              ...(more && !chosen && {
-                '@media (hover: hover)': {
-                  '&:not(:hover):not(:focus-within) .muxus-row-action': { display: 'none' },
-                },
-                '&:hover .muxus-row-hint, &:focus-within .muxus-row-hint': { display: 'none' },
-              }),
-            }}
-          >
-            <ButtonBase
-              onClick={row.run}
-              sx={{
-                flex: 1,
-                minWidth: 0,
-                height: '100%',
-                pl: 1,
-                pr: 0.75,
-                gap: 1,
-                justifyContent: 'flex-start',
-                textAlign: 'left',
-                borderRadius: '7px',
-                color: 'text.secondary',
-                '&.Mui-focusVisible': focusRing,
-              }}
-            >
-              <Box sx={{ display: 'flex', flexShrink: 0, '& .MuiSvgIcon-root': { fontSize: 16 } }}>{row.icon}</Box>
-              <Typography
-                noWrap
-                sx={{ flexShrink: 1, fontSize: 13, fontWeight: 550, letterSpacing: -0.1, color: 'text.primary' }}
-              >
-                {row.label}
-              </Typography>
-              <Typography noWrap sx={{ flex: '1 1 0', minWidth: 0, fontSize: 12, color: 'text.secondary' }}>
-                {row.detail}
-              </Typography>
-              {row.hint && !(more && chosen) && (
-                <Typography
-                  className="muxus-row-hint"
-                  noWrap
-                  sx={{ flexShrink: 0, fontSize: 11.5, color: 'text.secondary' }}
-                >
-                  {row.hint}
-                </Typography>
-              )}
-              {chosen && <EnterHint />}
-            </ButtonBase>
-            {more && (
-              <Box sx={{ display: 'flex', flexShrink: 0, pr: 0.5, gap: 0.25 }}>
-                {row.actions!.map((action) => (
-                  <Tooltip key={action.label} title={action.label}>
-                    <IconButton
-                      className={action.alwaysVisible ? undefined : 'muxus-row-action'}
-                      size="small"
-                      aria-label={`${action.label} on ${row.label}`}
-                      onClick={action.run}
-                      sx={{ p: '4px', '& .MuiSvgIcon-root': { fontSize: 15 } }}
-                    >
-                      {action.icon}
-                    </IconButton>
-                  </Tooltip>
-                ))}
-              </Box>
-            )}
-          </Box>
-        );
-      })}
+      {rows.map((row) => <PickerRow key={row.key} row={row} chosen={row.key === active} hover={hover} />)}
     </Box>
   );
 }
@@ -350,6 +348,7 @@ function NewPane({
   const groups = useTabsStore((s) => s.groups);
   const tabViews = useTabsStore((s) => s.tabViews);
   const tabs = useTabsStore((s) => s.tabs);
+  const workspaceReady = useWorkspacesStore((s) => s.ready);
   const preferred = usePrefsStore((s) => s.newTerminals);
   const [query, setQuery] = useState('');
   const [cursor, setCursor] = useState(0);
@@ -547,13 +546,17 @@ function NewPane({
       profile: { kind: 'local', shell: 'wsl.exe', args: ['-d', distribution.wsl] },
     });
   }
-  for (const folder of groupManagedHosts(
+  // Avoid mounting every saved host in the transient empty pane that a
+  // restored workspace replaces. Explicit searches and new panes need them immediately.
+  const listHosts = workspaceReady || tabs.length > 0 || query !== '' || cursor > 0;
+  const folders = listHosts ? groupManagedHosts(
     config?.hosts ?? [],
     profiles?.profiles ?? [],
     config?.files ?? [],
     config?.path,
     query,
-  )) {
+  ) : [];
+  for (const folder of folders) {
     for (const host of folder.hosts) {
       const ssh = environmentHostForManaged(host);
       const profile =
@@ -594,22 +597,12 @@ function NewPane({
   // What is already open leads the list: it is what a pane beside this one most often shows.
   const openHosts: RowEntry[] = [];
   const otherHosts: RowEntry[] = [];
+  const openTabFor = openPaneTargets(tabs, tabViews, !!groups);
   for (const target of targets) {
     const { profile, host } = target;
     // The pane's own host is the cards above. A distribution is none of this computer's cards.
     if (!target.launcher && profile && targetKey(profile) === ownKey) continue;
-    const busyPort =
-      profile?.kind === 'serial'
-        ? tabs.find(
-            (tab) => tab.profile?.kind === 'serial' && tab.profile.path === profile.path && tab.status !== 'closed',
-          )
-        : undefined;
-    // Of a host's open tabs, one that is out of sight is the one to bring here.
-    const openTabs =
-      profile && groups && !target.launcher
-        ? tabs.filter((tab) => tab.profile && groupKey(tab) === targetKey(profile))
-        : [];
-    const openId = busyPort?.id ?? (openTabs.find((tab) => !isOnScreen({ tabViews }, tab.id)) ?? openTabs[0])?.id;
+    const openId = profile && !target.launcher ? openTabFor(profile) : undefined;
     // An open tab and a typed address have different row keys from their host's discovery record.
     const remote =
       !host && profile?.kind === 'ssh'

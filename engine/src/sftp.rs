@@ -19,43 +19,10 @@ use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::channel::lock;
 use crate::client::EnvVar;
-use crate::error::{coded, coded_detail};
+use crate::error::coded;
 
-const INIT: u8 = 1;
-const VERSION: u8 = 2;
-const OPEN: u8 = 3;
-const CLOSE: u8 = 4;
-const READ: u8 = 5;
-const WRITE: u8 = 6;
-const LSTAT: u8 = 7;
-const FSTAT: u8 = 8;
-const SETSTAT: u8 = 9;
-const FSETSTAT: u8 = 10;
-const OPENDIR: u8 = 11;
-const READDIR: u8 = 12;
-const REMOVE: u8 = 13;
-const MKDIR: u8 = 14;
-const RMDIR: u8 = 15;
-const REALPATH: u8 = 16;
-const STAT: u8 = 17;
-const RENAME: u8 = 18;
-const READLINK: u8 = 19;
-const EXTENDED: u8 = 200;
-const STATUS: u8 = 101;
-const HANDLE: u8 = 102;
-const DATA: u8 = 103;
-const NAME: u8 = 104;
-const ATTRS: u8 = 105;
-const EXTENDED_REPLY: u8 = 201;
-
-const STATUS_OK: u32 = 0;
-const STATUS_EOF: u32 = 1;
-
-const ATTR_SIZE: u32 = 0x1;
-const ATTR_UIDGID: u32 = 0x2;
-const ATTR_PERMISSIONS: u32 = 0x4;
-const ATTR_ACMODTIME: u32 = 0x8;
-const ATTR_EXTENDED: u32 = 0x8000_0000;
+mod codec;
+use codec::*;
 
 /// Every server takes requests of this size; larger ones are a matter of negotiation.
 const CHUNK: u32 = 32 * 1024;
@@ -90,170 +57,6 @@ pub struct SftpEntry {
     pub attrs: SftpAttrs,
 }
 
-enum Reply {
-    Status { code: u32, message: String },
-    Handle(Vec<u8>),
-    Data(Vec<u8>),
-    Name(Vec<SftpEntry>),
-    Attrs(SftpAttrs),
-    Extended,
-}
-
-struct Reader<'a> {
-    rest: &'a [u8],
-}
-
-impl<'a> Reader<'a> {
-    fn u32(&mut self) -> Option<u32> {
-        let (head, rest) = self.rest.split_at_checked(4)?;
-        self.rest = rest;
-        Some(u32::from_be_bytes(head.try_into().ok()?))
-    }
-
-    fn u64(&mut self) -> Option<u64> {
-        let (head, rest) = self.rest.split_at_checked(8)?;
-        self.rest = rest;
-        Some(u64::from_be_bytes(head.try_into().ok()?))
-    }
-
-    fn string(&mut self) -> Option<&'a [u8]> {
-        let length = self.u32()? as usize;
-        let (head, rest) = self.rest.split_at_checked(length)?;
-        self.rest = rest;
-        Some(head)
-    }
-
-    fn text(&mut self) -> Option<String> {
-        Some(String::from_utf8_lossy(self.string()?).into_owned())
-    }
-
-    fn attrs(&mut self) -> Option<SftpAttrs> {
-        let flags = self.u32()?;
-        let mut attrs = SftpAttrs::default();
-        if flags & ATTR_SIZE != 0 {
-            attrs.size = Some(self.u64()? as f64);
-        }
-        if flags & ATTR_UIDGID != 0 {
-            attrs.uid = Some(self.u32()?);
-            attrs.gid = Some(self.u32()?);
-        }
-        if flags & ATTR_PERMISSIONS != 0 {
-            attrs.mode = Some(self.u32()?);
-        }
-        if flags & ATTR_ACMODTIME != 0 {
-            attrs.atime = Some(self.u32()?);
-            attrs.mtime = Some(self.u32()?);
-        }
-        if flags & ATTR_EXTENDED != 0 {
-            for _ in 0..self.u32()? {
-                self.string()?;
-                self.string()?;
-            }
-        }
-        Some(attrs)
-    }
-}
-
-fn put_u32(out: &mut Vec<u8>, value: u32) {
-    out.extend_from_slice(&value.to_be_bytes());
-}
-
-fn put_u64(out: &mut Vec<u8>, value: u64) {
-    out.extend_from_slice(&value.to_be_bytes());
-}
-
-fn put_string(out: &mut Vec<u8>, value: &[u8]) {
-    put_u32(out, value.len() as u32);
-    out.extend_from_slice(value);
-}
-
-fn put_attrs(out: &mut Vec<u8>, attrs: Option<&SftpAttrs>) {
-    let Some(attrs) = attrs else {
-        put_u32(out, 0);
-        return;
-    };
-    let mut flags = 0;
-    if attrs.size.is_some() {
-        flags |= ATTR_SIZE;
-    }
-    if attrs.uid.is_some() && attrs.gid.is_some() {
-        flags |= ATTR_UIDGID;
-    }
-    if attrs.mode.is_some() {
-        flags |= ATTR_PERMISSIONS;
-    }
-    if attrs.atime.is_some() && attrs.mtime.is_some() {
-        flags |= ATTR_ACMODTIME;
-    }
-    put_u32(out, flags);
-    if let Some(size) = attrs.size {
-        put_u64(out, size as u64);
-    }
-    if let (Some(uid), Some(gid)) = (attrs.uid, attrs.gid) {
-        put_u32(out, uid);
-        put_u32(out, gid);
-    }
-    if let Some(mode) = attrs.mode {
-        put_u32(out, mode);
-    }
-    if let (Some(atime), Some(mtime)) = (attrs.atime, attrs.mtime) {
-        put_u32(out, atime);
-        put_u32(out, mtime);
-    }
-}
-
-fn parse_reply(kind: u8, body: &[u8]) -> Option<Reply> {
-    let mut reader = Reader { rest: body };
-    Some(match kind {
-        STATUS => {
-            let code = reader.u32()?;
-            // The oldest servers send the code alone.
-            let message = reader.text().unwrap_or_default();
-            Reply::Status { code, message }
-        }
-        HANDLE => Reply::Handle(reader.string()?.to_vec()),
-        DATA => Reply::Data(reader.string()?.to_vec()),
-        NAME => {
-            let count = reader.u32()?;
-            let mut entries = Vec::with_capacity(count.min(4096) as usize);
-            for _ in 0..count {
-                entries.push(SftpEntry {
-                    name: reader.text()?,
-                    longname: reader.text()?,
-                    attrs: reader.attrs()?,
-                });
-            }
-            Reply::Name(entries)
-        }
-        ATTRS => Reply::Attrs(reader.attrs()?),
-        EXTENDED_REPLY => Reply::Extended,
-        _ => return None,
-    })
-}
-
-fn status_text(code: u32) -> &'static str {
-    match code {
-        1 => "End of file",
-        2 => "No such file",
-        3 => "Permission denied",
-        4 => "Failure",
-        5 => "Bad message",
-        6 => "No connection",
-        7 => "Connection lost",
-        8 => "Operation unsupported",
-        _ => "Unknown status",
-    }
-}
-
-fn status_error(code: u32, message: &str) -> Error {
-    let text = if message.is_empty() {
-        status_text(code)
-    } else {
-        message
-    };
-    coded_detail("SFTP_STATUS", code, text)
-}
-
 fn session_ended() -> Error {
     coded("SFTP_CLOSED", "The SFTP session has ended.")
 }
@@ -263,6 +66,18 @@ fn unexpected() -> Error {
         "SFTP_PROTOCOL",
         "the server answered with a reply that does not fit the request",
     )
+}
+
+impl Reply {
+    fn into_status(self) -> Result<()> {
+        match self {
+            Reply::Status {
+                code: STATUS_OK, ..
+            } => Ok(()),
+            Reply::Status { code, message } => Err(status_error(code, &message)),
+            _ => Err(unexpected()),
+        }
+    }
 }
 
 type Pending = Mutex<Option<HashMap<u32, oneshot::Sender<Reply>>>>;
@@ -303,13 +118,7 @@ impl SftpCore {
 
     /// A request answered by a status alone.
     async fn command(&self, kind: u8, body: impl FnOnce(&mut Vec<u8>)) -> Result<()> {
-        match self.request(kind, body).await? {
-            Reply::Status {
-                code: STATUS_OK, ..
-            } => Ok(()),
-            Reply::Status { code, message } => Err(status_error(code, &message)),
-            _ => Err(unexpected()),
-        }
+        self.request(kind, body).await?.into_status()
     }
 
     async fn attrs(&self, kind: u8, target: &[u8]) -> Result<SftpAttrs> {
@@ -328,15 +137,27 @@ impl SftpCore {
         }
     }
 
-    async fn name(&self, kind: u8, path: &str) -> Result<Vec<SftpEntry>> {
+    async fn first_name(&self, kind: u8, path: &str) -> Result<String> {
         match self
             .request(kind, |out| put_string(out, path.as_bytes()))
             .await?
         {
-            Reply::Name(entries) => Ok(entries),
+            Reply::Name(entries) => entries
+                .into_iter()
+                .next()
+                .map(|entry| entry.name)
+                .ok_or_else(unexpected),
             Reply::Status { code, message } => Err(status_error(code, &message)),
             _ => Err(unexpected()),
         }
+    }
+
+    async fn set_attrs(&self, kind: u8, target: &[u8], attrs: Option<&SftpAttrs>) -> Result<()> {
+        self.command(kind, |out| {
+            put_string(out, target);
+            put_attrs(out, attrs);
+        })
+        .await
     }
 
     fn shut(&self) {
@@ -492,24 +313,12 @@ impl SftpSession {
 
     #[napi]
     pub async fn realpath(&self, path: String) -> Result<String> {
-        self.core
-            .name(REALPATH, &path)
-            .await?
-            .into_iter()
-            .next()
-            .map(|entry| entry.name)
-            .ok_or_else(unexpected)
+        self.core.first_name(REALPATH, &path).await
     }
 
     #[napi]
     pub async fn readlink(&self, path: String) -> Result<String> {
-        self.core
-            .name(READLINK, &path)
-            .await?
-            .into_iter()
-            .next()
-            .map(|entry| entry.name)
-            .ok_or_else(unexpected)
+        self.core.first_name(READLINK, &path).await
     }
 
     #[napi]
@@ -530,21 +339,13 @@ impl SftpSession {
     #[napi]
     pub async fn setstat(&self, path: String, attrs: SftpAttrs) -> Result<()> {
         self.core
-            .command(SETSTAT, |out| {
-                put_string(out, path.as_bytes());
-                put_attrs(out, Some(&attrs));
-            })
+            .set_attrs(SETSTAT, path.as_bytes(), Some(&attrs))
             .await
     }
 
     #[napi]
     pub async fn fsetstat(&self, handle: Buffer, attrs: SftpAttrs) -> Result<()> {
-        self.core
-            .command(FSETSTAT, |out| {
-                put_string(out, &handle);
-                put_attrs(out, Some(&attrs));
-            })
-            .await
+        self.core.set_attrs(FSETSTAT, &handle, Some(&attrs)).await
     }
 
     /// Open a file. `flags` are the protocol's: 1 read, 2 write, 4 append, 8 create,
@@ -592,10 +393,7 @@ impl SftpSession {
     #[napi]
     pub async fn mkdir(&self, path: String, attrs: Option<SftpAttrs>) -> Result<()> {
         self.core
-            .command(MKDIR, |out| {
-                put_string(out, path.as_bytes());
-                put_attrs(out, attrs.as_ref());
-            })
+            .set_attrs(MKDIR, path.as_bytes(), attrs.as_ref())
             .await
     }
 
@@ -820,13 +618,7 @@ impl WriteState {
         let Some(reply) = self.waiting.pop_front() else {
             return Ok(());
         };
-        match reply.await.map_err(|_| session_ended())? {
-            Reply::Status {
-                code: STATUS_OK, ..
-            } => Ok(()),
-            Reply::Status { code, message } => Err(status_error(code, &message)),
-            _ => Err(unexpected()),
-        }
+        reply.await.map_err(|_| session_ended())?.into_status()
     }
 }
 
@@ -946,32 +738,6 @@ pub async fn spawn_sftp(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn attributes_survive_a_round_trip() {
-        let attrs = SftpAttrs {
-            size: Some(5_000_000_000.0),
-            uid: Some(1000),
-            gid: Some(100),
-            mode: Some(0o100644),
-            atime: Some(1),
-            mtime: Some(1_760_000_000),
-        };
-        let mut wire = Vec::new();
-        put_attrs(&mut wire, Some(&attrs));
-        let parsed = Reader { rest: &wire }.attrs().unwrap();
-        assert_eq!(parsed.size, attrs.size);
-        assert_eq!(parsed.mode, attrs.mode);
-        assert_eq!(parsed.mtime, attrs.mtime);
-        assert_eq!((parsed.uid, parsed.gid), (attrs.uid, attrs.gid));
-    }
-
-    #[test]
-    fn a_status_without_a_message_still_parses() {
-        let reply = parse_reply(STATUS, &2u32.to_be_bytes()).unwrap();
-        assert!(matches!(reply, Reply::Status { code: 2, message } if message.is_empty()));
-        assert!(status_error(2, "").reason.contains("No such file"));
-    }
 
     /// A server that answers every read with at most `limit` bytes of a known file.
     async fn serve_short_reads(mut stream: tokio::io::DuplexStream, file: Vec<u8>, limit: usize) {

@@ -106,6 +106,15 @@ describe('the settings search index', () => {
   /** Components that render one section, or a part of it. */
   const FILE_SECTIONS: Record<string, SettingsSection> = {
     'AboutSection.tsx': 'about',
+    'AppearanceSection.tsx': 'appearance',
+    'KeyboardSection.tsx': 'keyboard',
+    'RexSection.tsx': 'rex',
+    'SessionLoggingSection.tsx': 'logging',
+    'SidebarSection.tsx': 'sidebar',
+    'SshSection.tsx': 'ssh',
+    'TabsSection.tsx': 'tabs',
+    'TerminalSection.tsx': 'terminal',
+    'TerminalInputSection.tsx': 'input',
     'DesktopUpdateControls.tsx': 'about',
     'CustomTerminalSchemeSettings.tsx': 'terminal',
     'DataTransferSection.tsx': 'data',
@@ -118,21 +127,6 @@ describe('the settings search index', () => {
     'ShortcutEditor.tsx': 'keyboard',
     'TroubleshootingSettings.tsx': 'about',
     'X11Settings.tsx': 'ssh',
-  };
-  /** The section components inside SettingsDialog.tsx. */
-  const DIALOG_FUNCTION_SECTIONS: Record<string, SettingsSection> = {
-    AppearanceSection: 'appearance',
-    LayoutSettings: 'appearance',
-    TabsSection: 'tabs',
-    SidebarSection: 'sidebar',
-    KeyboardSection: 'keyboard',
-    TerminalSection: 'terminal',
-    TerminalInputSection: 'input',
-    SshSection: 'ssh',
-    RexSection: 'rex',
-    SessionLoggingSection: 'logging',
-    LogFileSettings: 'logging',
-    HistoryStorageSettings: 'logging',
   };
   /** Fields of the profile or scheme picked in a list, found through their group. */
   const LIST_EDITOR_ROWS = new Set(['Scheme', 'Profile', 'Name']);
@@ -172,12 +166,6 @@ describe('the settings search index', () => {
     for (const [file, section] of Object.entries(FILE_SECTIONS)) {
       settingsInSource(section, read(file), rows, groups);
     }
-    for (const part of read('SettingsDialog.tsx').split(/^(?=(?:export )?function \w+)/m)) {
-      const name = /^(?:export )?function (\w+)/.exec(part)?.[1] ?? '';
-      const section = DIALOG_FUNCTION_SECTIONS[name];
-      if (section) settingsInSource(section, part, rows, groups);
-      else expect(part, `${name} renders settings: map it to its section`).not.toMatch(/<Setting(Row|sGroup)\b/);
-    }
     return { rows, groups };
   }
 
@@ -201,7 +189,7 @@ describe('the settings search index', () => {
 
   it('knows every component that renders settings', () => {
     const rendering = readdirSync(components)
-      .filter((file) => file.endsWith('.tsx') && file !== 'SettingsDialog.tsx')
+      .filter((file) => file.endsWith('.tsx'))
       .filter((file) => /<Setting(Row|sGroup)\b/.test(read(file)));
     expect(rendering.sort()).toEqual(Object.keys(FILE_SECTIONS).sort());
   });
