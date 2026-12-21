@@ -17,6 +17,7 @@ function setup() {
   const drained: Array<() => void> = [];
   const wsRef = { current: socket as WebSocket | null };
   let ready = false;
+  let starting = false;
   let delay = 0;
   const sessionPasteRef: Options['clipboard']['sessionPasteRef'] = { current: null };
   const input = attachTerminalInput({
@@ -34,6 +35,7 @@ function setup() {
     },
     clipboard: { pasteFromClipboard: vi.fn(), sessionPasteRef },
     isReady: () => ready,
+    isStarting: () => starting,
     reconnect: () => false,
     announceLogFileRef: { current: false },
     cancelLoginSequence: () => true,
@@ -41,6 +43,7 @@ function setup() {
   return {
     input, sent, drained, sessionPasteRef, wsRef, handle: terminalHandle('live')!,
     ready: () => { ready = true; input.flushPendingInput(); },
+    setStarting: (value: boolean) => { starting = value; },
     setDelay: (value: number) => { delay = value; },
   };
 }
@@ -64,6 +67,23 @@ describe('terminal session input', () => {
       input.finishPaste();
       expect(handle.typeText('direct')).toBe(true);
       expect(sent[3]).toEqual(new TextEncoder().encode('direct'));
+    } finally {
+      input.dispose();
+    }
+  });
+
+  it('keeps what is typed before the socket has asked for its session', () => {
+    const { handle, input, sent, ready, wsRef, setStarting } = setup();
+    try {
+      const socket = wsRef.current;
+      wsRef.current = null;
+      setStarting(true);
+      expect(handle.typeText('early')).toBe(true);
+      expect(sent).toEqual([]);
+      wsRef.current = socket;
+      setStarting(false);
+      ready();
+      expect(sent).toEqual([new TextEncoder().encode('early')]);
     } finally {
       input.dispose();
     }

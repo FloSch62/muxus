@@ -1,4 +1,4 @@
-import { cpSync, readdirSync } from 'node:fs';
+import { cpSync, readdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { build } from 'esbuild';
 
@@ -32,10 +32,15 @@ const sshEngine = {
 // the asar). node-pty and serialport stay external: they include native
 // modules, are packaged as real node_modules dependencies, and are rebuilt
 // for Electron's ABI.
+//
+// What the server imports only when it is used goes into a chunk beside
+// main.js: Node reads the whole file on every start, whatever runs of it.
+rmSync('dist', { recursive: true, force: true });
 await build({
   entryPoints: ['src/main.ts'],
   bundle: true,
-  outfile: 'dist/main.js',
+  outdir: 'dist',
+  splitting: true,
   platform: 'node',
   format: 'esm',
   target: 'node22',

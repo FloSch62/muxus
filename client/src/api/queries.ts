@@ -48,17 +48,18 @@ export function useWslDistributions(enabled = true) {
   });
 }
 
+export const sshConfigQuery = queryOptions({
+  queryKey: ['ssh-config'],
+  queryFn: () => apiFetch<SshConfigResponse>('/api/ssh/config'),
+  // OpenSSH config remains the live source for connection details; pick up
+  // external edits quickly while the server overlays Muxus-owned metadata.
+  staleTime: 5_000,
+  refetchInterval: 15_000,
+  refetchOnWindowFocus: true,
+});
+
 export function useSshConfig(enabled = true) {
-  return useQuery({
-    queryKey: ['ssh-config'],
-    queryFn: () => apiFetch<SshConfigResponse>('/api/ssh/config'),
-    enabled,
-    // OpenSSH config remains the live source for connection details; pick up
-    // external edits quickly while the server overlays Muxus-owned metadata.
-    staleTime: 5_000,
-    refetchInterval: 15_000,
-    refetchOnWindowFocus: true,
-  });
+  return useQuery({ ...sshConfigQuery, enabled });
 }
 
 export function useSshKeys(enabled = true, identityAgent?: string) {
@@ -82,13 +83,14 @@ export function useSerialPorts(enabled = true) {
   });
 }
 
+export const savedHostProfilesQuery = queryOptions({
+  queryKey: ['saved-host-profiles'],
+  queryFn: () => apiFetch<SavedHostProfilesResponse>('/api/profiles'),
+  staleTime: 5_000,
+});
+
 export function useSavedHostProfiles(enabled = true) {
-  return useQuery({
-    queryKey: ['saved-host-profiles'],
-    queryFn: () => apiFetch<SavedHostProfilesResponse>('/api/profiles'),
-    enabled,
-    staleTime: 5_000,
-  });
+  return useQuery({ ...savedHostProfilesQuery, enabled });
 }
 
 export function useSftpList(connId: string | undefined, path: string | undefined) {

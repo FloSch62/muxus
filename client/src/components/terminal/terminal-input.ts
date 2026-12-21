@@ -60,6 +60,7 @@ export function attachTerminalInput({
   display,
   clipboard,
   isReady,
+  isStarting,
   reconnect,
   announceLogFileRef,
   cancelLoginSequence,
@@ -79,6 +80,8 @@ export function attachTerminalInput({
     pasteFromClipboard: (capture?: (signal: AbortSignal) => Promise<TerminalClipboardPayload>) => void;
   };
   isReady: () => boolean;
+  /** Whether a socket is open or opening that has not asked for its session yet. */
+  isStarting: () => boolean;
   reconnect: () => boolean;
   announceLogFileRef: React.RefObject<boolean>;
   cancelLoginSequence: () => boolean;
@@ -103,10 +106,15 @@ export function attachTerminalInput({
     pendingInput = [];
     pendingInputBytes = 0;
   };
-  const sendFrame = (frame: string | Uint8Array<ArrayBuffer>): boolean => {
+  /** Whether there is a session to type into, or one that still starts. */
+  const hasSession = (): boolean => {
     const socket = wsRef.current;
-    if (!socket || socket.readyState > WebSocket.OPEN) return false;
-    if (isReady() && socket.readyState === WebSocket.OPEN) {
+    return isStarting() || (!!socket && socket.readyState <= WebSocket.OPEN);
+  };
+  const sendFrame = (frame: string | Uint8Array<ArrayBuffer>): boolean => {
+    if (!hasSession()) return false;
+    const socket = wsRef.current;
+    if (isReady() && socket?.readyState === WebSocket.OPEN) {
       socket.send(frame);
       return true;
     }
@@ -154,8 +162,7 @@ export function attachTerminalInput({
       }
       // xterm's own paste, as without pacing; an ended session takes it as
       // the key that reconnects.
-      const socket = wsRef.current;
-      const live = !!socket && socket.readyState <= WebSocket.OPEN;
+      const live = hasSession();
       suppressNextInputBroadcast = true;
       term.paste(text);
       if (live) echoInput(text);

@@ -23,7 +23,9 @@ export const loadEnvironmentsPanel = () => import('./components/environments/Env
 export const loadSftpPanel = () => import('./components/SftpPanel.js');
 // The editor is loaded ahead of the first file: both remember, so that it opens without a fallback.
 export const loadRemoteEditorWorkspace = remembering(() => import('./components/RemoteEditorWorkspace.js'));
-export const loadTerminalViewImpl = () => import('./components/TerminalViewImpl.js');
+// Loaded ahead of restored terminals, for the same reason.
+export const loadTerminalViewImpl = remembering(() => import('./components/TerminalViewImpl.js'));
+export const loadWebglAddon = () => import('@xterm/addon-webgl');
 export const loadMonacoTextEditor = remembering(() => import('./components/MonacoTextEditor.js'));
 export const loadGitDiffView = () => import('./components/GitDiffView.js');
 export const loadRemoteDesktopViewImpl = () => import('./components/RemoteDesktopViewImpl.js');

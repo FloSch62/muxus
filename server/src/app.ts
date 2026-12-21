@@ -68,6 +68,7 @@ import {
 import { PasswordManagers } from './password-managers/password-managers.js';
 import { PasswordVault } from './security/password-vault.js';
 import { EarlyAnswers } from './util/early-answers.js';
+import { holdForEnvironment } from './environment-gate.js';
 
 export interface AppContext {
   config: ServerConfig;
@@ -317,6 +318,8 @@ export async function buildApp(config: ServerConfig): Promise<{ app: FastifyInst
       await reply.code(401).send({ message: 'unauthorized' });
     }
   });
+
+  if (config.environmentReady) holdForEnvironment(app, config.environmentReady);
 
   registerAppRoutes(app, ctx);
   registerSshRoutes(app, ctx);

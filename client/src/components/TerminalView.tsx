@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react';
+import { Suspense } from 'react';
 import Box from '@mui/material/Box';
 import { useTheme } from '@mui/material/styles';
 import type { SessionTab } from '../state/tabs.js';
@@ -9,8 +9,9 @@ import {
 } from '../state/prefs.js';
 import { terminalScheme, themeWithColorOverrides } from '../terminal/palette.js';
 import { loadTerminalViewImpl } from '../lazy-features.js';
+import { lazyReady } from '../lazy-ready.js';
 
-const TerminalViewImpl = lazy(loadTerminalViewImpl);
+const TerminalViewImpl = lazyReady(loadTerminalViewImpl, (module) => module.default);
 
 /**
  * The background a terminal has unless its host says otherwise: the scheme

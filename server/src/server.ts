@@ -29,7 +29,16 @@ export async function startServer(overrides: Partial<ServerConfig> = {}): Promis
   const config = resolveConfig(overrides);
   const { app, ctx } = await buildApp(config);
   await app.listen({ host: config.host, port: config.port });
-  ctx.forwards.autostart(ctx.database.listTunnels());
+  let closed = false;
+  const autostart = () => {
+    if (!closed) ctx.forwards.autostart(ctx.database.listTunnels());
+  };
+  // Tunnels may need the SSH agent the login shell names.
+  if (config.environmentReady) {
+    void config.environmentReady
+      .then(autostart)
+      .catch((err: unknown) => app.log.error({ err }, 'could not start the tunnels'));
+  } else autostart();
   // config.port may be 0 (pick any free port); read the real one back.
   const port = (app.server.address() as AddressInfo).port;
   const urls = serverUrls(config.host, port, config.token);
@@ -40,6 +49,7 @@ export async function startServer(overrides: Partial<ServerConfig> = {}): Promis
     url: urls.publicUrl,
     browserUrl: urls.browserUrl,
     close: async () => {
+      closed = true;
       // Fastify waits for every open request to end; an upload whose body is
       // no longer read can hold its connection for good, and Muxus with it.
       const force = setTimeout(() => app.server.closeAllConnections(), CLOSE_GRACE_MS);

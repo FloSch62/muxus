@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import { mkdtemp, open, readdir, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, open, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -57,9 +57,9 @@ class Renderer extends EventEmitter {
   }
 }
 
-registerFileHandlers();
 beforeEach(async () => {
   root = await mkdtemp(path.join(tmpdir(), 'muxus-file-ipc-'));
+  registerFileHandlers(Promise.resolve());
 });
 afterEach(async () => {
   vi.clearAllMocks();
@@ -101,5 +101,22 @@ describe('local copies when a window closes', () => {
     expect(open).toHaveBeenLastCalledWith(copy.file, 'r');
     const reader = await vi.mocked(open).mock.results.at(-1)!.value;
     expect(reader.fd).toBe(-1);
+  });
+});
+
+describe('opening a file while the login shell is still being read', () => {
+  it('starts the program once its environment is known', async () => {
+    let settle!: () => void;
+    registerFileHandlers(new Promise((resolve) => { settle = resolve; }));
+    const file = path.join(root, 'notes.txt');
+    await writeFile(file, 'notes');
+    const sender = new Renderer();
+    const id = await sender.invoke('begin', 'copy.txt');
+    const opened = [sender.invoke('file', file, { kind: 'default' }), sender.invoke('finish', id, { kind: 'default' })];
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(launch).not.toHaveBeenCalled();
+    settle();
+    expect(await Promise.all(opened)).toEqual([{ ok: true }, { ok: true }]);
+    expect(launch).toHaveBeenCalledTimes(2);
   });
 });

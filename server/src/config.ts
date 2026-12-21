@@ -24,6 +24,11 @@ export interface ServerConfig {
   x11ServerRunDirectory?: string;
   /** The locale of this computer, such as `de-DE`, for local terminals that would start without one. */
   systemLocale?: string;
+  /**
+   * Settles once `process.env` is final, for a server that starts while the
+   * login shell is still being read. It never rejects.
+   */
+  environmentReady?: Promise<void>;
 }
 
 export function defaultDatabasePath(): string {

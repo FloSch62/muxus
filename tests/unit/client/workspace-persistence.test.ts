@@ -1,6 +1,10 @@
 import type { WorkspaceRecord, WorkspaceSummary } from '@muxus/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { WorkspaceRuntime } from '../../../client/src/workspace-persistence.js';
+import {
+  dropPreloadedWorkspace,
+  preloadStartupWorkspace,
+  WorkspaceRuntime,
+} from '../../../client/src/workspace-persistence.js';
 import { useMultiExecStore } from '../../../client/src/state/multi-exec.js';
 import { useTabsStore } from '../../../client/src/state/tabs.js';
 import { useWorkspacesStore } from '../../../client/src/state/workspaces.js';
@@ -720,5 +724,92 @@ describe('workspace persistence', () => {
     expect(savesAfterUnlock[1]?.[1]?.body).toBe(rejectedSaves[0]?.[1]?.body);
 
     runtime.stop();
+  });
+
+  describe('read ahead of the restore', () => {
+    const startup: WorkspaceRecord = {
+      id: 'startup',
+      name: 'Startup',
+      layout: {
+        version: 1,
+        root: {
+          id: 'pane',
+          type: 'pane',
+          tabs: [{ id: 'shell', kind: 'terminal', title: 'Shell', profile: { kind: 'local' }, offerReconnect: false }],
+          activeTabId: 'shell',
+        },
+        activePaneId: 'pane',
+      },
+      multiExecGroups: [],
+      isLocked: false,
+      isStartup: true,
+      createdAt: '2026-08-11T08:00:00Z',
+      updatedAt: '2026-08-11T08:00:00Z',
+    };
+    let reads: string[];
+    let failing: boolean;
+
+    beforeEach(() => {
+      reads = [];
+      failing = false;
+      vi.stubGlobal('fetch', vi.fn(async (path: string, init?: RequestInit) => {
+        if ((init?.method ?? 'GET') !== 'GET') return json(startup);
+        reads.push(path);
+        if (failing) return json({ message: 'not now' }, 500);
+        if (path === '/api/workspaces') return json({ workspaces: [summaryOf(startup)] });
+        if (path.startsWith('/api/workspaces/')) return json({ workspace: startup });
+        throw new Error(`Unexpected request: ${path}`);
+      }));
+    });
+    afterEach(dropPreloadedWorkspace);
+
+    const restore = async (runtime = new WorkspaceRuntime()) => {
+      await runtime.start();
+      runtime.stop();
+    };
+    const READS = ['/api/workspaces', '/api/workspaces/startup', '/api/workspaces/latest'];
+
+    it('restores what was read, once what the tabs need is there', async () => {
+      const prepared = Promise.withResolvers<void>();
+      const prepare = vi.fn(() => prepared.promise);
+      preloadStartupWorkspace(undefined, prepare);
+      const restored = restore();
+      await vi.advanceTimersByTimeAsync(10);
+      expect(prepare).toHaveBeenCalledWith(startup);
+      expect(useTabsStore.getState().tabs).toEqual([]);
+
+      prepared.resolve();
+      await restored;
+      expect(useTabsStore.getState().tabs).toMatchObject([{ id: 'shell' }]);
+      expect(reads).toEqual(READS);
+    });
+
+    it('reads again after it was dropped, failed, or for another workspace', async () => {
+      preloadStartupWorkspace(undefined);
+      dropPreloadedWorkspace();
+      await restore();
+      expect(reads).toEqual([...READS, ...READS]);
+
+      reads = [];
+      failing = true;
+      preloadStartupWorkspace(undefined);
+      await vi.advanceTimersByTimeAsync(10);
+      failing = false;
+      await restore();
+      expect(reads).toEqual([...READS, ...READS]);
+      expect(useWorkspacesStore.getState().error).toBeUndefined();
+
+      reads = [];
+      preloadStartupWorkspace(undefined);
+      await restore(new WorkspaceRuntime({ kind: 'blank' }));
+      expect(reads).toEqual([...READS, '/api/workspaces']);
+    });
+
+    it('uses what was read for one restore only', async () => {
+      preloadStartupWorkspace(undefined);
+      await restore();
+      await restore();
+      expect(reads).toEqual([...READS, ...READS]);
+    });
   });
 });

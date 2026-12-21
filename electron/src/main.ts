@@ -33,7 +33,7 @@ import { developmentUserDataPath, seedDevelopmentDatabase } from './development-
 import { purgeStaleLocalCopies } from './local-open.js';
 import { allowRestrictedFolders } from './file-system-access.js';
 import { ignoreClosedConsole } from './console-output.js';
-import { importLoginShellEnvironment } from './login-shell-environment.js';
+import { importLoginShellEnvironmentInBackground } from './login-shell-environment.js';
 import { initMainLog, installCrashCapture, mainLog, mainLogPath } from './main-log.js';
 import { workspaceOwnershipUpdate } from './workspace-window-state.js';
 import { pointInsideAnyWindow } from './tab-detach.js';
@@ -76,7 +76,7 @@ mainLog(
   'info',
   `Muxus ${app.getVersion()} starting on ${process.platform}/${process.arch} (Electron ${process.versions.electron})`,
 );
-importLoginShellEnvironment(undefined, undefined, undefined, (err) =>
+const environmentReady = importLoginShellEnvironmentInBackground((err) =>
   mainLog('warn', 'could not import the login shell environment', err),
 );
 
@@ -251,7 +251,8 @@ function openAllowedExternalUrl(rawUrl: string): void {
   try {
     const parsed = new URL(rawUrl);
     if (!EXTERNAL_PROTOCOLS.has(parsed.protocol)) return;
-    void shell.openExternal(parsed.toString()).catch(() => undefined);
+    // What opens it is started with the environment of this process.
+    void environmentReady.then(() => shell.openExternal(parsed.toString())).catch(() => undefined);
   } catch {
     /* malformed or relative URLs are never handed to the OS */
   }
@@ -614,10 +615,11 @@ function stopPageForward(forwardId: string): void {
 registerClientStateHandlers();
 registerClipboardHandlers();
 registerDesktopDialogs();
-registerFileHandlers();
+registerFileHandlers(environmentReady);
 registerLinkHandlers(
   (contents) => appWindows().some((win) => win.webContents === contents),
   stopPageForward,
+  environmentReady,
 );
 const updates = registerUpdateHandlers(distributionMetadata, () => primaryWindow, () => {
   flushClientState();
@@ -826,6 +828,7 @@ if (!app.requestSingleInstanceLock(initialCommandLineLaunch ?? {})) {
         // macOS starts the app without a locale, which a shell needs to read
         // what is typed: local terminals take this one, as Terminal's do.
         systemLocale: app.getSystemLocale(),
+        environmentReady,
       });
     } catch (err) {
       mainLog('error', 'the embedded server failed to start', err);

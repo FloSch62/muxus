@@ -23,13 +23,14 @@ import { AppShell } from './layout/AppShell.js';
 import { ErrorBoundary } from './components/ErrorBoundary.js';
 import { BackendStatusBanner } from './components/BackendStatusBanner.js';
 import { UpdateNotification } from './components/UpdateNotification.js';
+import { PasswordVaultStartup } from './components/PasswordVaultStartup.js';
 import { WindowDialPrompts } from './components/WindowDialPrompts.js';
 import { ScriptsDialog } from './components/ScriptsDialog.js';
 import { useDialogStore } from './state/dialogs.js';
 import { useToastStore } from './state/toast.js';
 import { useLocalCopiesStore } from './state/local-copies.js';
 import { useFileTransfersStore } from './state/file-transfers.js';
-import type { WorkspaceInitialSelection } from './workspace-persistence.js';
+import { startupSelection } from './startup.js';
 import {
   loadHostEditorDialog,
   loadFolderDialog,
@@ -61,11 +62,6 @@ const FolderDialog = lazy(() =>
 );
 const SettingsDialog = lazy(() =>
   loadSettingsDialog().then((module) => ({ default: module.SettingsDialog })),
-);
-const PasswordVaultStartupUnlock = lazy(() =>
-  import('./components/PasswordVaultStartupUnlock.js').then((module) => ({
-    default: module.PasswordVaultStartupUnlock,
-  })),
 );
 const DialogHost = lazy(() =>
   import('./components/DialogHost.js').then((module) => ({
@@ -155,19 +151,13 @@ export default function App({ launch }: { launch?: AppWindowLaunch }) {
   const compareId = useUiStore((s) => s.compareId);
   const quickLauncherOpen = useUiStore((s) => s.quickLauncherOpen);
   const workspacesOpen = useUiStore((s) => s.workspacesOpen);
-  const commandLineLaunch = window.muxusDesktop?.commandLineLaunch;
   const dialogOpen = useDialogStore((s) => s.queue.length > 0);
   const toastOpen = useToastStore((s) => !!s.toast);
   const localCopiesOpened = useLocalCopiesStore((s) => Object.keys(s.copies).length > 0);
   const transferring = useFileTransfersStore((s) => Object.keys(s.transfers).length > 0);
   const standaloneLaunch = launch?.kind === 'session' || launch?.kind === 'tab-transfer';
   const [startupReady, setStartupReady] = useState(standaloneLaunch);
-  const [newWorkspaceId] = useState(() =>
-    launch?.kind === 'workspace' && !launch.workspaceId
-      ? (globalThis.crypto?.randomUUID?.() ??
-        `workspace-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`)
-      : undefined,
-  );
+  const [initialWorkspace] = useState(() => startupSelection(launch));
   const [osTheme, setOsTheme] = useState<'light' | 'dark'>(() =>
     window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light',
   );
@@ -176,18 +166,6 @@ export default function App({ launch }: { launch?: AppWindowLaunch }) {
     themeForMode(prefs, prefs.themeMode === 'os' ? osTheme : prefs.themeMode),
   );
   const theme = useMemo(() => buildTheme(appTheme), [appTheme]);
-  const initialWorkspace: WorkspaceInitialSelection | undefined =
-    standaloneLaunch
-      ? { kind: 'blank' }
-      : launch?.kind === 'workspace'
-        ? launch.workspaceId
-          ? { kind: 'open', id: launch.workspaceId }
-          : { kind: 'new', id: newWorkspaceId!, name: launch.title }
-        : commandLineLaunch?.kind === 'workspace'
-          ? { kind: 'open-name', name: commandLineLaunch.name }
-          : commandLineLaunch
-            ? { kind: 'blank' }
-            : undefined;
   useLayoutEffect(() => {
     // Keep the desktop app's native window controls in sync with the theme.
     setTitleBarTheme(appTheme);
@@ -256,14 +234,12 @@ export default function App({ launch }: { launch?: AppWindowLaunch }) {
         ) : null}
         {quickLauncherOpen ? <QuickLauncherDialog /> : null}
         {workspacesOpen ? <WorkspaceDialog /> : null}
-        {!launch || launch.kind === 'workspace' ? (
-          <PasswordVaultStartupUnlock onReady={finishStartup} />
-        ) : null}
         {dialogOpen ? <DialogHost /> : null}
         {toastOpen ? <ToastHost /> : null}
         {localCopiesOpened ? <LocalCopySync /> : null}
         {!launch || launch.kind === 'workspace' ? <SharedSessionsSync /> : null}
       </Suspense>
+      {!launch || launch.kind === 'workspace' ? <PasswordVaultStartup onReady={finishStartup} /> : null}
       {/* Its own boundary: a dialog or toast loading must not hide transfer progress. */}
       {transferring ? (
         <Suspense fallback={null}>
