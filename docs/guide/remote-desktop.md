@@ -116,8 +116,9 @@ which most servers leave unencrypted, then crosses the network inside SSH.
 - **Keyboard.** Keys go to the remote computer as physical key positions, so the remote
   keyboard layout decides which character a key types. Set it to match your keyboard.
   Muxus shortcuts keep working; keys Muxus does not use reach the desktop.
-- **Toolbar.** Move the pointer to the top edge of the desktop for **Ctrl+Alt+Del**, the
-  **Windows key** (RDP), **Reconnect** and **Disconnect**.
+- **Toolbar.** Touch the top edge of the pane anywhere with the pointer for
+  **Ctrl+Alt+Del**, the **Windows key** (RDP), **Reconnect** and **Disconnect**.
+  **Send Ctrl+Alt+Del** is in the tab's right-click menu as well.
 - **Clipboard.** Text copied on one side can be pasted on the other. Muxus offers your
   clipboard to the server when the desktop gets focus. VNC servers without the extended
   clipboard (x11vnc, for example) only carry Latin-1 characters.

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import CircularProgress from '@mui/material/CircularProgress';
@@ -32,6 +32,7 @@ import {
   AUTO_RECONNECT_STABLE_MS,
   autoReconnectDelayMs,
 } from '../connection-recovery.js';
+import { registerDesktop } from '../remote-desktop/desktop-handles.js';
 import { RdpConnection, RdpFailure, describeRdpError } from '../remote-desktop/rdp-client.js';
 import { VncConnection } from '../remote-desktop/vnc-client.js';
 import { usePrefsStore } from '../state/prefs.js';
@@ -65,6 +66,10 @@ function fitRect(
 }
 
 const RESIZE_SETTLE_MS = 300;
+
+/** How near to the pane's top edge the pointer brings up the toolbar, and how far below it the toolbar goes again. */
+const TOOLBAR_SHOW_PX = 8;
+const TOOLBAR_HIDE_PX = 64;
 
 /**
  * An RDP or VNC tab. A control socket to the backend handles the SSH gateway,
@@ -102,6 +107,8 @@ export function RemoteDesktopViewImpl({
   const redialAttemptsRef = useRef(0);
   const userDisconnectRef = useRef(false);
   const viewportRef = useRef<HTMLDivElement | null>(null);
+  /** The pointer brought up the toolbar at the top edge and has not left it since. */
+  const atTopEdgeRef = useRef(false);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const vncTargetRef = useRef<HTMLDivElement | null>(null);
   const controlRef = useRef<WebSocket | null>(null);
@@ -488,9 +495,39 @@ export function RemoteDesktopViewImpl({
   useEffect(() => {
     if (phase !== 'connected') return;
     setToolbarVisible(true);
-    const timer = setTimeout(() => setToolbarVisible(false), 2500);
+    const timer = setTimeout(() => setToolbarVisible(atTopEdgeRef.current), 2500);
     return () => clearTimeout(timer);
   }, [phase]);
+
+  const sendCtrlAltDel = useCallback(() => {
+    rdpRef.current?.sendCtrlAltDel();
+    vncRef.current?.sendCtrlAltDel();
+    if (activeRef.current) focusDesktop();
+  }, [focusDesktop]);
+  const viewOnly = current.kind === 'vnc' && current.viewOnly === true;
+  useEffect(() => {
+    if (phase === 'connected' && !viewOnly) return registerDesktop(tab.id, { sendCtrlAltDel });
+  }, [phase, viewOnly, tab.id, sendCtrlAltDel]);
+
+  const hideToolbar = () => {
+    atTopEdgeRef.current = false;
+    setToolbarVisible(false);
+  };
+  /**
+   * The desktop reaches up to the pane's edge, so nothing may lie over it to
+   * notice the pointer there: the pane watches the pointer on its way down.
+   */
+  const followPointer = (event: MouseEvent<HTMLDivElement>) => {
+    // A drag along the edge belongs to the desktop.
+    if (event.buttons !== 0) return;
+    const y = event.clientY - event.currentTarget.getBoundingClientRect().top;
+    if (y < TOOLBAR_SHOW_PX) {
+      atTopEdgeRef.current = true;
+      setToolbarVisible(true);
+    } else if (y > TOOLBAR_HIDE_PX && atTopEdgeRef.current) {
+      hideToolbar();
+    }
+  };
 
   const answerAuth = (response: AuthPromptResult | null) => {
     setAuthPrompt(null);
@@ -526,7 +563,8 @@ export function RemoteDesktopViewImpl({
     <Box
       ref={viewportRef}
       data-desktop-kind={profile.kind}
-      onMouseLeave={() => setToolbarVisible(false)}
+      onMouseMoveCapture={followPointer}
+      onMouseLeave={hideToolbar}
       sx={{ position: 'relative', height: '100%', overflow: 'hidden', bgcolor: '#101014' }}
     >
       {rdp ? (
@@ -578,77 +616,60 @@ export function RemoteDesktopViewImpl({
       )}
 
       {phase === 'connected' && (
-        <>
-          <Box
-            aria-hidden
-            onMouseEnter={() => setToolbarVisible(true)}
-            sx={{ position: 'absolute', top: 0, left: '30%', right: '30%', height: 6, zIndex: 2 }}
-          />
-          <Paper
-            elevation={4}
-            onMouseEnter={() => setToolbarVisible(true)}
-            onMouseLeave={() => setToolbarVisible(false)}
-            sx={{
-              position: 'absolute',
-              top: 6,
-              left: '50%',
-              transform: `translate(-50%, ${toolbarVisible ? '0' : 'calc(-100% - 8px)'})`,
-              opacity: toolbarVisible ? 1 : 0,
-              pointerEvents: toolbarVisible ? 'auto' : 'none',
-              transition: 'transform 160ms ease, opacity 160ms ease',
-              zIndex: 3,
-              px: 0.5,
-              py: 0.25,
-              borderRadius: 999,
-              display: 'flex',
-              alignItems: 'center',
-              gap: 0.25,
-            }}
-          >
-            <Typography variant="caption" color="textSecondary" sx={{ px: 1, whiteSpace: 'nowrap' }}>
-              {profile.kind.toUpperCase()} · {address}
-            </Typography>
-            {!(current.kind === 'vnc' && current.viewOnly) && (
-              <Tooltip title="Send Ctrl+Alt+Del">
-                <IconButton
-                  size="small"
-                  aria-label="Send Ctrl+Alt+Del"
-                  onClick={() => {
-                    rdpRef.current?.sendCtrlAltDel();
-                    vncRef.current?.sendCtrlAltDel();
-                    focusDesktop();
-                  }}
-                >
-                  <KeyboardOutlinedIcon fontSize="small" />
-                </IconButton>
-              </Tooltip>
-            )}
-            {rdp && (
-              <Tooltip title="Send the Windows key">
-                <IconButton
-                  size="small"
-                  aria-label="Send the Windows key"
-                  onClick={() => {
-                    rdpRef.current?.sendWindowsKey();
-                    focusDesktop();
-                  }}
-                >
-                  <WindowOutlinedIcon fontSize="small" />
-                </IconButton>
-              </Tooltip>
-            )}
-            <Tooltip title="Reconnect">
-              <IconButton size="small" aria-label="Reconnect" onClick={reconnect}>
-                <RefreshIcon fontSize="small" />
+        <Paper
+          elevation={4}
+          sx={{
+            position: 'absolute',
+            top: 6,
+            left: '50%',
+            transform: `translate(-50%, ${toolbarVisible ? '0' : '-4px'})`,
+            opacity: toolbarVisible ? 1 : 0,
+            pointerEvents: toolbarVisible ? 'auto' : 'none',
+            transition: 'transform 160ms ease, opacity 160ms ease',
+            zIndex: 3,
+            px: 0.5,
+            py: 0.25,
+            borderRadius: 999,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 0.25,
+          }}
+        >
+          <Typography variant="caption" color="textSecondary" sx={{ px: 1, whiteSpace: 'nowrap' }}>
+            {profile.kind.toUpperCase()} · {address}
+          </Typography>
+          {!viewOnly && (
+            <Tooltip title="Send Ctrl+Alt+Del">
+              <IconButton size="small" aria-label="Send Ctrl+Alt+Del" onClick={sendCtrlAltDel}>
+                <KeyboardOutlinedIcon fontSize="small" />
               </IconButton>
             </Tooltip>
-            <Tooltip title="Disconnect">
-              <IconButton size="small" aria-label="Disconnect" onClick={disconnect}>
-                <LinkOffOutlinedIcon fontSize="small" />
+          )}
+          {rdp && (
+            <Tooltip title="Send the Windows key">
+              <IconButton
+                size="small"
+                aria-label="Send the Windows key"
+                onClick={() => {
+                  rdpRef.current?.sendWindowsKey();
+                  focusDesktop();
+                }}
+              >
+                <WindowOutlinedIcon fontSize="small" />
               </IconButton>
             </Tooltip>
-          </Paper>
-        </>
+          )}
+          <Tooltip title="Reconnect">
+            <IconButton size="small" aria-label="Reconnect" onClick={reconnect}>
+              <RefreshIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
+          <Tooltip title="Disconnect">
+            <IconButton size="small" aria-label="Disconnect" onClick={disconnect}>
+              <LinkOffOutlinedIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
+        </Paper>
       )}
 
       {phase !== 'connected' && (

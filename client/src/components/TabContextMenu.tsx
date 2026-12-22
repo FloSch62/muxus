@@ -20,6 +20,7 @@ import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import FlagOutlinedIcon from '@mui/icons-material/FlagOutlined';
 import FolderOutlinedIcon from '@mui/icons-material/FolderOutlined';
 import HorizontalSplitOutlinedIcon from '@mui/icons-material/HorizontalSplitOutlined';
+import KeyboardOutlinedIcon from '@mui/icons-material/KeyboardOutlined';
 import LastPageIcon from '@mui/icons-material/LastPage';
 import LayersClearOutlinedIcon from '@mui/icons-material/LayersClearOutlined';
 import LinkOffIcon from '@mui/icons-material/LinkOff';
@@ -42,6 +43,7 @@ import { chordLabels } from '../keymap/hints.js';
 import { loadHostEditorDialog } from '../lazy-features.js';
 import { editableManagedHostForProfile } from '../managed-hosts.js';
 import { canReopen, disconnectsOnClose, memberName } from '../pane-actions.js';
+import { desktopHandle } from '../remote-desktop/desktop-handles.js';
 import { closeKeptTab } from '../rex-actions.js';
 import { canEndTabTerminal, closeRexSessionTabs, rexSessionTabs, serverName, tabServer } from '../rex-sessions.js';
 import {
@@ -141,6 +143,7 @@ export function TabContextMenu({ tab, position, row, allTabs, sharedStrip, onRen
   const { data: config } = useSshConfig(profile?.kind === 'ssh' && profile.useConfig !== false);
   const { data: saved } = useSavedHostProfiles(!!profile && profile.kind !== 'local' && !!profile.profileId);
   const host = profile && editableManagedHostForProfile(profile, config?.hosts ?? [], saved?.profiles ?? []);
+  const desktop = desktopHandle(id);
   const terminal = !!profile && !tab.tool && isTerminalProfile(profile);
   const closed = status === 'closed';
   const canDuplicate = profile && tab.tool !== 'new' && (closed || canReopen(profile));
@@ -279,7 +282,7 @@ export function TabContextMenu({ tab, position, row, allTabs, sharedStrip, onRen
           )}
         </Submenu>
       ) : moveWindow}
-      {(canBrowse || tab.systemOpenSsh || terminal || connection.length > 0) && <Divider />}
+      {(canBrowse || tab.systemOpenSsh || terminal || desktop || connection.length > 0) && <Divider />}
       {canBrowse ? (
         <MenuItem onClick={run(() => {
           store().activate(id);
@@ -299,6 +302,12 @@ export function TabContextMenu({ tab, position, row, allTabs, sharedStrip, onRen
           <ListItemIcon><LoginOutlinedIcon /></ListItemIcon>
           <ListItemText>Cancel login sequence</ListItemText>
           <ChordHint chord={chord('terminal.cancel-login-sequence')} />
+        </MenuItem>
+      )}
+      {desktop && (
+        <MenuItem onClick={run(() => desktop.sendCtrlAltDel())}>
+          <ListItemIcon><KeyboardOutlinedIcon /></ListItemIcon>
+          <ListItemText>Send Ctrl+Alt+Del</ListItemText>
         </MenuItem>
       )}
       {terminal || connection.length > 1 ? (
