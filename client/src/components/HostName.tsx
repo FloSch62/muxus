@@ -13,23 +13,25 @@ const NARROW = '@container (max-width: 110px)';
  * spread to fill it, so that the dots follow them without a gap. Where only a
  * few fit, that would tear them apart.
  */
-const startSx = {
+const startSx = (narrow: string) => ({
   minWidth: 0,
   height: '1lh',
   overflow: 'hidden',
   whiteSpace: 'normal',
   wordBreak: 'break-all',
+  // A place to break before the first letter, which would show in part where it does not fit.
+  '&::before': { content: '"\\200b"' },
   '@container (min-width: 120px)': { textAlign: 'justify', textJustify: 'inter-character' },
-  [NARROW]: { flexShrink: 0, maxWidth: '100%', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
-} as const;
+  [narrow]: { flexShrink: 0, maxWidth: '100%', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+} as const);
 
-const endSx = {
+const endSx = (narrow: string) => ({
   ...clipped,
   flexShrink: 0,
   maxWidth: '100%',
   '&::before': { content: '"…"' },
-  [NARROW]: { flexShrink: 1, '&::before': { content: 'none' } },
-} as const;
+  [narrow]: { flexShrink: 1, '&::before': { content: 'none' } },
+} as const);
 
 /**
  * A host's name in a row of a list. One that does not fit is cut in its
@@ -43,10 +45,13 @@ const endSx = {
 export function HostName({
   name,
   sx,
+  narrow = NARROW,
   ref,
 }: {
   name: string;
   sx: SxProps<Theme>;
+  /** The container query for a place too narrow for both parts, where only the start is kept. */
+  narrow?: string;
   ref?: Ref<HTMLElement>;
 }) {
   const parts = hostNameParts(name);
@@ -88,10 +93,10 @@ export function HostName({
           containerType: 'inline-size',
         }}
       >
-        <Box component="span" sx={startSx}>
+        <Box component="span" sx={startSx(narrow)}>
           {parts.start}
         </Box>
-        <Box component="span" sx={endSx}>
+        <Box component="span" sx={endSx(narrow)}>
           {parts.end}
         </Box>
       </Box>

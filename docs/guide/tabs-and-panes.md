@@ -21,6 +21,9 @@ Split the window to watch a log while you work in another shell.
 
 Use ++cmd++ in place of ++ctrl++ on macOS unless a shortcut says otherwise.
 
+A tab too narrow for a long host name leaves out the middle of it, so
+`customer-east-prod-web-01` and `customer-east-prod-web-02` can still be told apart.
+
 <figure markdown="span">
   ![The web-01 group with a terminal beside its file browser](../assets/screenshots/grouped-panes.png#only-light){ .shadow }
   ![The web-01 group with a terminal beside its file browser](../assets/screenshots/grouped-panes-dark.png#only-dark){ .shadow }

@@ -28,11 +28,12 @@ import { bringToFront, focusActiveTab, focusTab } from '../tab-focus.js';
 import { findPane } from '../state/workspace-layout.js';
 import { layout, statusTextColor } from '../theme.js';
 import { useMultiExecStore } from '../state/multi-exec.js';
+import { HostName } from './HostName.js';
 import { useSessionHostIcon } from './host-icon.js';
 import { claimMiddleClick, keepFocusOnPress } from './keep-focus.js';
 import { SessionTabGroup, GroupActions, TabMark, TileDropHint } from './GroupControls.js';
 import { groupsInStrip, tabsInStrip, type TabLabel } from '../state/tab-groups.js';
-import { closeButtonLabel, groupName, memberName } from '../pane-actions.js';
+import { closeButtonLabel, groupName, memberName, namedByHost } from '../pane-actions.js';
 import { TabPasteProgress } from './PasteProgress.js';
 import { ProgramStatusBadge } from './ProgramStatusBadge.js';
 import { STICKY_GROUP_WIDTH, TAB_COLOR_VAR, insertionLineSx, tileSurfaceSx, tabSurfaceSx } from './tab-style.js';
@@ -41,6 +42,14 @@ import { useTabDrop } from './useTabDrop.js';
 import { useTabViewport } from './useTabViewport.js';
 import { TabContextMenu } from './TabContextMenu.js';
 import { AllTabsMenu, PinIcon, TabPaneActions, tabStatusLabel } from './TabPaneActions.js';
+
+/**
+ * A long host name is cut in its middle, except in a tab with room for hardly
+ * more than its end. That goes by the tab and not by the room for the name,
+ * which the close button takes some of: the name would change under the pointer.
+ */
+const TAB_CONTAINER = 'tab';
+const NARROW_TAB = `@container ${TAB_CONTAINER} (max-width: 100px)`;
 
 /**
  * A tab shows its connection only when something is off: a ring in place of
@@ -368,6 +377,7 @@ export function TabStrip({
               pl: 1.25,
               pr: flat ? 0.5 : 0.75,
               ...tabWidth,
+              ...(stripMode !== 'grouped' && { container: `${TAB_CONTAINER} / inline-size` }),
               position: 'relative',
               cursor: 'grab',
               userSelect: 'none',
@@ -484,7 +494,7 @@ export function TabStrip({
                   minWidth: 0,
                 }}
               >
-                {title}
+                {!headers && namedByHost(tab) ? <HostName name={title} sx={{}} narrow={NARROW_TAB} /> : title}
               </Typography>
             </Tooltip>
             {tab.pinned ? (

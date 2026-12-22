@@ -72,6 +72,7 @@ import { paneIcon, tabIcon } from './pane-icons.js';
 import { splitLabel } from './SplitMenuItems.js';
 import { STICKY_GROUP_WIDTH, TAB_COLOR_VAR, groupSurfaceSx, layoutAccent, tabInkSx } from './tab-style.js';
 import { tabDragHandlers } from './tab-drag-handlers.js';
+import { HostName } from './HostName.js';
 import { LayoutDiagram, TabViewIcon, TabViewRightIcon, placementItems, saveSplitAction, groupActions } from './TabPlacement.js';
 
 export { LayoutDiagram, TabViewIcon, tabPlacementItems, type SplitChords } from './TabPlacement.js';
@@ -291,7 +292,7 @@ export function SessionTabGroup({
             </Box>
             <Box component="span" sx={{ display: 'flex', alignItems: 'baseline', gap: 0.75, minWidth: 0 }}>
               <Typography component="span" variant="body2" noWrap sx={{ fontWeight: 550, letterSpacing: -0.1 }}>
-                {label}
+                {kept || tab.profile.kind === 'local' ? label : <HostName name={label} sx={{}} />}
               </Typography>
             </Box>
             {members.some((item) => unread.has(item.id)) && (

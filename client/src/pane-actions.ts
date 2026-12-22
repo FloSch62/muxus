@@ -57,6 +57,18 @@ export function targetName(tab: TerminalTab) {
   return automaticTitle(tab);
 }
 
+/** Whether a tab wears its host's name, rather than one from a program, a person or a kept session. */
+export function namedByHost(tab: TerminalTab): boolean {
+  return (
+    !!tab.profile &&
+    tab.profile.kind !== 'local' &&
+    !tab.tool &&
+    !keptSession(tab.profile) &&
+    tabTitle(tab) === tab.title &&
+    tab.autoTitle === undefined
+  );
+}
+
 export function groupName(tab: TerminalTab) {
   const kept = keptSession(tab.profile);
   const session = kept?.name ?? kept?.session;
