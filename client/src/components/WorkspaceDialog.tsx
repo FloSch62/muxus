@@ -41,14 +41,10 @@ import StarBorderIcon from '@mui/icons-material/StarBorder';
 import WorkspacesOutlinedIcon from '@mui/icons-material/WorkspacesOutlined';
 import {
   deleteWorkspace,
-  focusOpenWorkspace,
-  nextWorkspaceName,
   openWorkspace,
   refreshWorkspaceCatalog,
-  renameWorkspace,
   requestWorkspacePresence,
   saveWorkspace,
-  saveWorkspaceAs,
   setStartupWorkspace,
   setWorkspaceLocked,
 } from '../workspace-persistence.js';
@@ -64,14 +60,19 @@ import { isRemoteSessionTab, useTabsStore } from '../state/tabs.js';
 import { showErrorToast, showToast } from '../state/toast.js';
 import { useUiStore } from '../state/ui.js';
 import { useWorkspacesStore } from '../state/workspaces.js';
-import { focusActiveTab } from '../tab-focus.js';
+import { focusActiveTabIfLost } from '../tab-focus.js';
 import { formatTimestamp } from '../time-format.js';
 import { openAppWindow } from '../window-management.js';
-
-type NameAction =
-  | { kind: 'save-as' }
-  | { kind: 'new-window' }
-  | { kind: 'rename'; id: string; previousName: string };
+import {
+  endsSessions,
+  liveSessionCount,
+  nameWorkspace,
+  openWorkspaceHere,
+  showWorkspaceWindow,
+  suggestedWorkspaceName,
+  WORKSPACE_NAME_CONFIRM,
+  type WorkspaceNameAction,
+} from '../workspace-actions.js';
 
 interface WorkspaceMenu {
   workspace: WorkspaceSummary;
@@ -100,7 +101,7 @@ export function WorkspaceDialog() {
   const reconnectAll = useTabsStore((state) => state.reconnectAll);
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<WorkspaceSort>('recent');
-  const [nameAction, setNameAction] = useState<NameAction | null>(null);
+  const [nameAction, setNameAction] = useState<WorkspaceNameAction | null>(null);
   const [name, setName] = useState('');
   const nameInputRef = useRef<HTMLInputElement>(null);
   const [workspaceMenu, setWorkspaceMenu] = useState<WorkspaceMenu | null>(null);
@@ -118,9 +119,7 @@ export function WorkspaceDialog() {
   const hasLiveRemote = tabs.some(
     (tab) => isRemoteSessionTab(tab) && tab.status !== 'closed',
   );
-  const liveCount = tabs.filter(
-    (tab) => tab.profile && (tab.status === 'connected' || tab.status === 'connecting'),
-  ).length;
+  const liveCount = liveSessionCount(tabs);
   const selected = new Set(selectedIds);
   const pendingOpen = workspaces.find((workspace) => workspace.id === pendingOpenId);
   const activeOtherWindowCount = activeId ? (openWindowCounts[activeId] ?? 0) : 0;
@@ -143,20 +142,13 @@ export function WorkspaceDialog() {
 
   const close = () => {
     setOpen(false);
-    requestAnimationFrame(() => {
-      // Opening a workspace takes away the terminal the focus came from.
-      if (document.activeElement === document.body) focusActiveTab();
-    });
+    // Opening a workspace takes away the terminal the focus came from.
+    focusActiveTabIfLost();
   };
 
-  const beginSaveAs = () => {
-    setNameAction({ kind: 'save-as' });
-    setName(`${activeName} copy`);
-  };
-
-  const beginNewWorkspace = () => {
-    setNameAction({ kind: 'new-window' });
-    setName(nextWorkspaceName(workspaces));
+  const beginNaming = (action: WorkspaceNameAction) => {
+    setNameAction(action);
+    setName(suggestedWorkspaceName(action));
   };
 
   const performSave = async () => {
@@ -170,33 +162,14 @@ export function WorkspaceDialog() {
 
   const beginRename = (workspace: WorkspaceSummary) => {
     setWorkspaceMenu(null);
-    setNameAction({
-      kind: 'rename',
-      id: workspace.id,
-      previousName: workspace.name,
-    });
-    setName(workspace.name);
+    beginNaming({ kind: 'rename', id: workspace.id, previousName: workspace.name });
   };
 
   const commitNameAction = async () => {
     const trimmed = name.trim();
-    if (!trimmed || !nameAction) return;
-    try {
-      if (nameAction.kind === 'new-window') {
-        openAppWindow({ kind: 'workspace', title: trimmed });
-        setOpen(false);
-        showToast('info', `Creating workspace “${trimmed}” in a new window.`);
-      } else if (nameAction.kind === 'save-as') {
-        await saveWorkspaceAs(trimmed);
-        showToast('success', `Saved workspace “${trimmed}”.`);
-      } else {
-        await renameWorkspace(nameAction.id, trimmed);
-        showToast('success', `Renamed workspace to “${trimmed}”.`);
-      }
-      setNameAction(null);
-    } catch (error) {
-      showErrorToast(error);
-    }
+    if (!trimmed || !nameAction || !(await nameWorkspace(nameAction, trimmed))) return;
+    if (nameAction.kind === 'new-window') setOpen(false);
+    setNameAction(null);
   };
 
   /** Without automatic reconnecting the dialog stays: it lists the sessions to reconnect. */
@@ -205,25 +178,18 @@ export function WorkspaceDialog() {
   };
 
   const performOpen = async (id: string) => {
-    if (!(await confirmDiscardRemoteEditors(tabs.map((tab) => tab.id)))) return;
-    try {
-      const workspace = await openWorkspace(id);
-      setPendingOpenId(undefined);
-      setSelectedIds([]);
-      closeAfterOpening();
-      showToast('success', `Opened workspace “${workspace.name}”.`);
-    } catch (error) {
-      showErrorToast(error);
-    }
+    if (!(await openWorkspaceHere(id))) return;
+    setPendingOpenId(undefined);
+    setSelectedIds([]);
+    closeAfterOpening();
   };
 
   const requestOpen = (id: string) => {
     setWorkspaceMenu(null);
     if (id === activeId) return;
     const workspace = workspaces.find((candidate) => candidate.id === id);
-    if (workspace && focusOpenWorkspace(id)) {
+    if (workspace && showWorkspaceWindow(workspace)) {
       setOpen(false);
-      showToast('info', `Switched to the window showing “${workspace.name}”.`);
       return;
     }
     if (liveCount > 0) setPendingOpenId(id);
@@ -232,9 +198,8 @@ export function WorkspaceDialog() {
 
   const openInNewWindow = (workspace: WorkspaceSummary) => {
     setWorkspaceMenu(null);
-    if (focusOpenWorkspace(workspace.id)) {
+    if (showWorkspaceWindow(workspace)) {
       setOpen(false);
-      showToast('info', `Switched to the window showing “${workspace.name}”.`);
       return;
     }
     openAppWindow({
@@ -376,7 +341,7 @@ export function WorkspaceDialog() {
             bgcolor: 'action.hover',
           }}
         >
-          <Box sx={{ flex: 1, minWidth: 0 }}>
+          <Box sx={{ flex: 1, minWidth: 120 }}>
             <Typography variant="caption" color="textSecondary">
               Current workspace
             </Typography>
@@ -390,9 +355,9 @@ export function WorkspaceDialog() {
               variant="contained"
               startIcon={<AddIcon />}
               disabled={!ready || busy}
-              onClick={beginNewWorkspace}
+              onClick={() => beginNaming({ kind: 'new-window' })}
             >
-              New workspace
+              New workspace…
             </Button>
             <Button
               size="small"
@@ -406,9 +371,9 @@ export function WorkspaceDialog() {
               size="small"
               startIcon={<SaveAsOutlinedIcon />}
               disabled={!ready || busy}
-              onClick={beginSaveAs}
+              onClick={() => beginNaming({ kind: 'save-as' })}
             >
-              Save as
+              Save a copy as…
             </Button>
             {activeWorkspace?.isLocked ? (
               <Tooltip title="Discard changes and reload the locked saved layout">
@@ -452,7 +417,7 @@ export function WorkspaceDialog() {
                 if (activeWorkspace) beginRename(activeWorkspace);
               }}
             >
-              Rename
+              Rename…
             </Button>
           </Stack>
         </Stack>
@@ -493,11 +458,7 @@ export function WorkspaceDialog() {
                 disabled={!name.trim() || busy}
                 onClick={() => void commitNameAction()}
               >
-                {nameAction.kind === 'new-window'
-                  ? 'Create'
-                  : nameAction.kind === 'save-as'
-                    ? 'Save'
-                    : 'Rename'}
+                {WORKSPACE_NAME_CONFIRM[nameAction.kind]}
               </Button>
               <Button onClick={() => setNameAction(null)}>Cancel</Button>
             </Stack>
@@ -774,8 +735,7 @@ export function WorkspaceDialog() {
               </Stack>
             }
           >
-            Open “{pendingOpen.name}”? This ends {liveCount} live or connecting session
-            {liveCount === 1 ? '' : 's'}.
+            Open “{pendingOpen.name}”? {endsSessions(liveCount)}
           </Alert>
         ) : null}
 
@@ -857,7 +817,7 @@ export function WorkspaceDialog() {
             <ListItemIcon>
               <DriveFileRenameOutlineIcon fontSize="small" />
             </ListItemIcon>
-            <ListItemText>Rename</ListItemText>
+            <ListItemText>Rename…</ListItemText>
           </MenuItem>
           <MenuItem
             disabled={busy}

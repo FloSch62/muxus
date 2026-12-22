@@ -42,6 +42,13 @@ export function focusActiveTab(): void {
   });
 }
 
+/** The same once a dialog has closed, unless it gave the keyboard back to where it came from. */
+export function focusActiveTabIfLost(): void {
+  requestAnimationFrame(() => {
+    if (document.activeElement === document.body) focusActiveTab();
+  });
+}
+
 /**
  * How a tab comes to the front when that is no request for the keyboard: by a
  * press on something in it, which gives the keyboard to that, or because the

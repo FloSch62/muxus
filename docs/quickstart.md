@@ -44,7 +44,7 @@ Run `pwd` in one pane and `ls` in the other. Each shell has its own working dire
 
 ## 4. Save the layout
 
-Click the workspace name in the top bar, choose **Save as** and enter a name.
+Click the workspace name in the top bar, choose **Save a copy as…** and enter a name.
 
 When you reopen the [workspace](guide/workspaces.md), Muxus reconnects remote tabs
 by default. To keep a program running between logins, use [tmux](guide/tmux.md)

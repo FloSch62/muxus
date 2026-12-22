@@ -53,6 +53,7 @@ import { keepFocusOnPress } from '../components/keep-focus.js';
 import { MultiExecControl } from '../components/MultiExecControl.js';
 import { NestedMenu } from '../components/NestedMenu.js';
 import { SpecialKeyMenuItem } from '../components/TerminalMenu.js';
+import { WorkspaceMenu } from '../components/WorkspaceMenu.js';
 import { loadCommandButtonsDialog, loadQuickLauncherDialog, loadWorkspaceDialog } from '../lazy-features.js';
 
 export const TopBar = memo(function TopBar() {
@@ -61,7 +62,6 @@ export const TopBar = memo(function TopBar() {
   const focusMode = useUiStore((s) => s.focusMode);
   const setFocusMode = useUiStore((s) => s.setFocusMode);
   const setCommandButtonsOpen = useUiStore((s) => s.setCommandButtonsOpen);
-  const setWorkspacesOpen = useUiStore((s) => s.setWorkspacesOpen);
   const setQuickLauncherOpen = useUiStore((s) => s.setQuickLauncherOpen);
   const workspaceName = useWorkspacesStore((s) => s.activeName);
   const workspacesReady = useWorkspacesStore((s) => s.ready);
@@ -69,6 +69,7 @@ export const TopBar = memo(function TopBar() {
   const requestSearch = useTabsStore((s) => s.requestSearch);
   const terminalReady = !!activeTab?.profile && !activeTab.tool;
   const [terminalMenu, setTerminalMenu] = useState<HTMLElement | null>(null);
+  const [workspaceMenu, setWorkspaceMenu] = useState<HTMLElement | null>(null);
   const quickLauncherChord = useChordLabel('app.quick-launcher');
   const focusModeChord = useChordLabel('app.focus-mode');
   const sidebarChord = useChordLabel('app.sidebar');
@@ -90,7 +91,10 @@ export const TopBar = memo(function TopBar() {
   useLayoutEffect(() => {
     // Focus mode can be entered through the global shortcut while a portaled
     // menu is open. Clear both anchors before paint for every entry path.
-    if (focusMode) setTerminalMenu(null);
+    if (focusMode) {
+      setTerminalMenu(null);
+      setWorkspaceMenu(null);
+    }
     setTitleBarHeight(focusMode ? layout.focusTopBarHeight : layout.topBarHeight);
   }, [focusMode]);
 
@@ -145,9 +149,11 @@ export const TopBar = memo(function TopBar() {
           color="inherit"
           startIcon={<WorkspacesOutlinedIcon fontSize="small" />}
           disabled={!workspacesReady}
+          aria-haspopup="menu"
+          aria-expanded={!!workspaceMenu}
           onMouseEnter={() => void loadWorkspaceDialog()}
           onFocus={() => void loadWorkspaceDialog()}
-          onClick={() => setWorkspacesOpen(true)}
+          onClick={(event) => setWorkspaceMenu(event.currentTarget)}
           sx={{ maxWidth: 240, textTransform: 'none', justifyContent: 'flex-start' }}
         >
           <Typography variant="body2" noWrap>
@@ -202,6 +208,7 @@ export const TopBar = memo(function TopBar() {
         </Tooltip>
       </Toolbar>
 
+      <WorkspaceMenu anchor={workspaceMenu} onClose={() => setWorkspaceMenu(null)} />
       <NestedMenu open={!!terminalMenu} anchorEl={terminalMenu} onClose={closeMenu}>
         <MenuItem
           onClick={() => {

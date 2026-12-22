@@ -538,6 +538,7 @@ add('workspaces', async () => {
   // No session is opened here on purpose: an idle window never auto-saves, so
   // the list stays the three workspaces this shot is about.
   await page.getByRole('button', { name: /Workspace|Unsaved/ }).first().click();
+  await page.getByRole('menuitem', { name: 'Manage workspaces…' }).click();
   await wait(1200);
   await shot(page, 'workspaces');
   await page.close_();

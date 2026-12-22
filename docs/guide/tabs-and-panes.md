@@ -93,7 +93,7 @@ standalone tab. **Hide pane** does the same thing.
 - To focus one pane temporarily, double-click its heading to [zoom](#moving-around).
 
 Choose **Layout → Save split as workspace…** to keep just this split.
-To save all the tabs and splits in the window, use [Workspaces → Save as](workspaces.md).
+To save all the tabs and splits in the window, click the workspace name in the top bar and choose [**Save a copy as…**](workspaces.md).
 
 ### Tab views
 

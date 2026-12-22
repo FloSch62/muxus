@@ -16,11 +16,21 @@ or [Rex](rex.md) session in that layout.
 
 ## Saving and switching
 
-Click the workspace name in the top bar.
+Click the workspace name in the top bar. The menu lists the workspaces you opened
+last, with a tick at the open one and a lock at locked ones. Choose one to
+switch to it. Muxus asks first if that would end sessions.
 
 | Choose | What happens |
 | --- | --- |
-| **Save as** | Save all open tabs and splits under a new name |
+| **New workspace…** | Start an empty workspace in a new window |
+| **Save a copy as…** | Save all open tabs and splits under a new name |
+| **Rename…** | Give the open workspace another name |
+| **Manage workspaces…** | Open the workspace dialog with all of them |
+
+In the workspace dialog you can also:
+
+| Choose | What happens |
+| --- | --- |
 | **Save** | Replace the saved layout with the current one |
 | **Lock** | Keep the saved layout fixed until you choose **Save** or unlock it |
 | **Open** | Switch to another workspace |
@@ -37,7 +47,7 @@ the window. A locked workspace skips both automatic saves. Without a named
 workspace, Muxus can still restore the last layout.
 
 Search the list or sort by recent activity, name or creation date.
-You can rename and delete workspaces in the same dialog.
+A right-click on a workspace also offers **Rename…** and **Delete**.
 
 ## What restore does
 

@@ -22,7 +22,7 @@ Drag the top bar to move the desktop window.
 | Control | What it does |
 | --- | --- |
 | :material-menu: | Show/hide the sidebar, rail included (++ctrl+b++) |
-| **Workspace name** | Opens the [workspace dialog](workspaces.md): save, lock, open, rename, set a startup workspace |
+| **Workspace name** | Switch to another [workspace](workspaces.md), or make, copy, rename and manage them |
 | :material-magnify: | The [quick launcher](quick-launcher.md) (++ctrl+k++) |
 | :material-checkbox-multiple-marked-outline: **Multi-exec** | Type once into several sessions at once. See [multi-exec](commands.md#multi-execution) |
 | :material-flash: | [Saved command buttons](commands.md) |
