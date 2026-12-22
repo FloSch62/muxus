@@ -487,6 +487,7 @@ export function runTerminalSession({
             name: ctl.name,
             instructions: ctl.instructions,
             host: ctl.host,
+            destination: ctl.destination,
             prompts: ctl.prompts,
             purpose: ctl.purpose,
             rememberPassword: ctl.rememberPassword,

@@ -14,7 +14,7 @@ import type {
   AuthPromptInfo,
   AuthPromptResponse,
 } from '@muxus/shared';
-import { authPromptText } from '../auth-prompt-text.js';
+import { askingHostText, authPromptText } from '../auth-prompt-text.js';
 import { usePrefsStore } from '../state/prefs.js';
 
 export type AuthPromptRequest = AuthPromptInfo;
@@ -84,7 +84,7 @@ export function AuthPromptDialog({
         {request.name || 'Authentication'}
         {request.host && (
           <Typography variant="caption" color="textSecondary" sx={{ display: 'block' }}>
-            {request.host}
+            {askingHostText(request.host, request.destination)}
           </Typography>
         )}
       </DialogTitle>

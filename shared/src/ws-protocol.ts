@@ -42,6 +42,8 @@ export interface AuthPromptInfo {
   instructions?: string;
   /** Which host in the connection chain is asking ("bastion", "user@web1"). */
   host?: string;
+  /** Set when a jump host is asking: the host the connection is for. */
+  destination?: string;
   prompts: Array<{ prompt: string; echo: boolean }>;
   purpose?: AuthPromptPurpose;
   /** Offer to encrypt a successful SSH password in the local vault. */
@@ -303,6 +305,8 @@ export type TerminalServerMessage =
       previous?: string;
       /** Set when this is an intermediate ProxyJump hop, not the final target. */
       hop?: string;
+      /** Set for a jump host: the host the connection is for. */
+      destination?: string;
     }
   /** Transport attached; SSH connIds also key follow-up SFTP/forward calls when available. */
   | {

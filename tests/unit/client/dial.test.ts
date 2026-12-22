@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { TunnelRecord } from '@muxus/shared';
 import { DialError, dialProfile, type DialHandlers } from '../../../client/src/api/dial.js';
+import { startTunnel } from '../../../client/src/api/tunnels.js';
 import { usePrefsStore } from '../../../client/src/state/prefs.js';
 
 /** The socket a dial opens, with the server's side played by the test. */
@@ -184,5 +186,35 @@ describe('giving up on a connection', () => {
     await dialing;
     abort.abort();
     expect(socket().closed).toBe(false);
+  });
+});
+
+describe('the sign-in of a jump host', () => {
+  const question = { op: 'auth-prompt', prompts: [{ prompt: 'Code', echo: false }] };
+
+  it('says where the connection is going', () => {
+    const onAuthPrompt = vi.fn(() => Promise.resolve(null));
+    void dialProfile(PROFILE, handlers({ onAuthPrompt })).catch(() => undefined);
+    socket().says({ ...question, host: 'bastion', destination: 'build-01' });
+    expect(onAuthPrompt).toHaveBeenCalledWith(
+      expect.objectContaining({ host: 'bastion', destination: 'build-01' }),
+    );
+  });
+
+  it('names the tunnel it is asked for, and leaves the host of the tunnel alone', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(Response.json({ connections: [] }))));
+    const onAuthPrompt = vi.fn<DialHandlers['onAuthPrompt']>(() => Promise.resolve({ answers: ['1'] }));
+    const onHostKey = vi.fn(() => Promise.resolve(true));
+    const tunnel = { id: 't', name: 'Reports', target: 'db-01', type: 'local', bindPort: 1 } as TunnelRecord;
+    void startTunnel(tunnel, handlers({ onAuthPrompt, onHostKey })).catch(() => undefined);
+    await vi.waitFor(() => expect(FakeSocket.opened).toHaveLength(1));
+
+    socket().says({ ...question, host: 'bastion', destination: 'db-01' });
+    socket().says({ op: 'host-key', host: '10.0.0.1', hop: 'bastion', destination: 'db-01' });
+    socket().says({ ...question, host: 'db-01' });
+
+    const destinations = onAuthPrompt.mock.calls.map(([request]) => request.destination);
+    expect(destinations).toEqual(['Reports', undefined]);
+    expect(onHostKey).toHaveBeenCalledWith(expect.objectContaining({ destination: 'Reports' }));
   });
 });

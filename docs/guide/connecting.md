@@ -82,7 +82,7 @@ changing its key files, writes `IdentitiesOnly yes`, which skips the login agent
 <figure markdown="span">
   ![A keyboard-interactive prompt](../assets/screenshots/auth-prompt.png#only-light){ .shadow }
   ![A keyboard-interactive prompt](../assets/screenshots/auth-prompt-dark.png#only-dark){ .shadow }
-  <figcaption>Each prompt names the hop that issued it, which identifies the hop in a jump chain.</figcaption>
+  <figcaption>Each prompt names the host that asks. A jump host's prompt also names where you are going: “bastion, jump host for db-01”.</figcaption>
 </figure>
 
 ### Remember a password

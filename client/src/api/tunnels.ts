@@ -72,11 +72,23 @@ export async function startTunnel(tunnel: TunnelRecord, handlers: DialHandlers):
       if (!(err instanceof ApiError && err.status === 404)) throw err;
     }
   }
-  const dialed = await dialConnection(tunnel.target, handlers, tunnel.sshOptions);
+  const dialed = await dialConnection(tunnel.target, namingTunnel(tunnel, handlers), tunnel.sshOptions);
   try {
     // The dial lease is released right after; the forward now holds its own.
     return await startForward(dialed.connId, tunnel);
   } finally {
     dialed.close();
   }
+}
+
+/** The questions of a jump host name the tunnel they are asked for, if it has a name. */
+function namingTunnel({ name }: TunnelRecord, handlers: DialHandlers): DialHandlers {
+  if (!name) return handlers;
+  const named = <T extends { destination?: string }>(request: T): T =>
+    request.destination ? { ...request, destination: name } : request;
+  return {
+    ...handlers,
+    onAuthPrompt: (request) => handlers.onAuthPrompt(named(request)),
+    onHostKey: (request) => handlers.onHostKey(named(request)),
+  };
 }

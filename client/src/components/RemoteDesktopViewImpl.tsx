@@ -360,6 +360,7 @@ export function RemoteDesktopViewImpl({
             name: message.name,
             instructions: message.instructions,
             host: message.host,
+            destination: message.destination,
             prompts: message.prompts,
             purpose: message.purpose,
             rememberPassword: message.rememberPassword,

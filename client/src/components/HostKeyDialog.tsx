@@ -16,6 +16,8 @@ export interface HostKeyRequest {
   previous?: string;
   /** Set when this is an intermediate ProxyJump hop, not the final target. */
   hop?: string;
+  /** Set for a jump host: the host the connection is for. */
+  destination?: string;
 }
 
 const mono = { fontFamily: '"JetBrains Mono", monospace', fontSize: 12, overflowWrap: 'anywhere' } as const;
@@ -29,9 +31,9 @@ export function HostKeyDialog({ request, onAnswer }: { request: HostKeyRequest |
       <DialogTitle>{mismatch ? 'Host key changed!' : 'Unknown host'}</DialogTitle>
       <DialogContent>
         <Stack spacing={1.5} sx={{ mt: 0.5 }}>
-          {request.hop && (
+          {(request.hop || request.destination) && (
             <Alert severity="info" sx={{ py: 0 }}>
-              This is the jump host “{request.hop}” on the way to your target.
+              This is the jump host “{request.hop ?? request.host}” on the way to {request.destination ?? 'your target'}.
             </Alert>
           )}
           {mismatch ? (

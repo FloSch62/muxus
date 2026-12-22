@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { authPromptText } from '../../../client/src/auth-prompt-text.js';
+import { askingHostText, authPromptText } from '../../../client/src/auth-prompt-text.js';
 
 describe('sign-in prompt text', () => {
   it('labels the field with a one-line prompt, without its colon', () => {
@@ -38,5 +38,12 @@ describe('sign-in prompt text', () => {
       text: 'Banner line',
     });
     expect(authPromptText('\n\nToken: \n')).toEqual({ label: 'Token' });
+  });
+});
+
+describe('the host that asks', () => {
+  it('is named alone, or as the jump host for where the connection is going', () => {
+    expect(askingHostText('db-01')).toBe('db-01');
+    expect(askingHostText('bastion', 'db-01')).toBe('bastion, jump host for db-01');
   });
 });

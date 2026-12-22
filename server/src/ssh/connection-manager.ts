@@ -10,6 +10,7 @@ import {
 import { isSshError, type SshTransport, type SshChannel, type SshTunnel } from './engine.js';
 import { KnownHostsStore } from './known-hosts.js';
 import { ConnectionLeaseRegistry, type ConnectionLeaseOwner } from './connection-leases.js';
+import { jumpHostIo } from './jump-host-io.js';
 import { JumpHopRegistry, type JumpHop } from './jump-hops.js';
 import { RemoteShellTransportLostError } from './remote-shell-integration.js';
 import {
@@ -78,6 +79,8 @@ interface ConnectOptions {
   /** A dial nobody waits for at a prompt: a request somebody does wait
    *  for never joins it, so its giving up cannot fail their login. */
   unattended?: boolean;
+  /** What the person calls the target, when the profile does not say it. */
+  destination?: string;
 }
 
 /**
@@ -341,7 +344,11 @@ export class SshConnectionManager {
         ? (this.options.disableSftpForProfile?.(profile.profileId) ?? false)
         : false);
     const key = disableSftp ? muxKey(chain, true, consoleCompatibility) : regularKey;
-    return { chain, target, metadataAlias, consoleCompatibility, disableSftp, key };
+    const destination =
+      opts.destination ??
+      (profile.profileId ? this.options.savedHostName?.(profile.profileId) : undefined) ??
+      target.spec.host;
+    return { chain, target, destination, metadataAlias, consoleCompatibility, disableSftp, key };
   }
 
   /** {@link connect} over one jump route. */
@@ -797,7 +804,8 @@ export class SshConnectionManager {
             throw err;
           }
         }
-        const result = await this.dialer.dial(hop, tunnel, io, signal);
+        const hopIo = i < chain.length - 1 ? jumpHostIo(io, plan.destination) : io;
+        const result = await this.dialer.dial(hop, tunnel, hopIo, signal);
         postAuth.push(result.postAuth);
         if (i === chain.length - 1) {
           dialed = result;

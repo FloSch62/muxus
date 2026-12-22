@@ -70,6 +70,8 @@ describe('finding a route', () => {
       port: 50123,
     });
     expect(tried).toEqual(['bastion-a']);
+    // The gateway's sign-in names the page's host.
+    expect(found.startProxy).toHaveBeenCalledWith(a, {}, 'ilo.lab');
   });
 
   it('falls back to the next gateway and says what happened', async () => {

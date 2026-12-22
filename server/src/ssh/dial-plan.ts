@@ -48,6 +48,8 @@ export interface ChainHop {
 export interface RoutePlan {
   chain: ChainHop[];
   target: ChainHop;
+  /** The target as the person knows it, named by the questions of its jump hosts. */
+  destination: string;
   metadataAlias: string | undefined;
   consoleCompatibility: boolean;
   disableSftp: boolean;

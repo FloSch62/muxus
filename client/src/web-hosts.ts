@@ -111,7 +111,7 @@ export interface RouteOptions {
 
 export interface RouteDeps {
   reachable: (host: string, port: number, signal?: AbortSignal) => Promise<boolean>;
-  startProxy: (gateway: SshGateway, options: RouteOptions) => Promise<{ forwardId: string; port: number }>;
+  startProxy: (gateway: SshGateway, options: RouteOptions, destination?: string) => Promise<{ forwardId: string; port: number }>;
 }
 
 const systemDeps: RouteDeps = { reachable: addressReachable, startProxy };
@@ -144,7 +144,7 @@ export async function findWebRoute(
     }
     onStatus?.(`Connecting to the SSH gateway ${candidate.target} …`);
     try {
-      const proxy = await deps.startProxy(candidate, options);
+      const proxy = await deps.startProxy(candidate, options, webAddress(profile.url)?.host);
       return { kind: 'gateway', gateway: candidate, ...proxy };
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -186,6 +186,7 @@ async function addressReachable(host: string, port: number, signal?: AbortSignal
 async function startProxy(
   gateway: SshGateway,
   { onStatus, signal }: RouteOptions = {},
+  destination?: string,
 ): Promise<{ forwardId: string; port: number }> {
   const profile: SshProfile = {
     kind: 'ssh',
@@ -201,12 +202,12 @@ async function startProxy(
   const handlers: DialHandlers = {
     onStatus,
     onAuthPrompt: async (request) => {
-      const answer = await prompts.onAuthPrompt(request);
+      const answer = await prompts.onAuthPrompt(request.host ? { ...request, destination } : request);
       if (answer === null && !abort.signal.aborted) stopped = true;
       return answer;
     },
     onHostKey: async (request) => {
-      const accept = await prompts.onHostKey(request);
+      const accept = await prompts.onHostKey({ ...request, destination });
       if (!accept && !abort.signal.aborted) stopped = true;
       return accept;
     },

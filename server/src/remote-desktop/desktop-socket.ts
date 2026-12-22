@@ -18,6 +18,7 @@ import {
 } from '@muxus/shared/ws-protocol';
 import type { AppContext } from '../app.js';
 import type { ConnectIo, MuxedConnectionLease } from '../ssh/connection-manager.js';
+import { jumpHostIo } from '../ssh/jump-host-io.js';
 import {
   desktopPasswordAccount,
   desktopPasswordLabel,
@@ -262,10 +263,11 @@ export class DesktopSession {
         return (await reply).accept;
       },
     };
+    const name = profile.profileId ? this.ctx.database.savedHostName(profile.profileId) : undefined;
     const { lease, gateway } = await connectGateway(
       this.ctx.connections,
       gatewayCandidates(profile),
-      io,
+      jumpHostIo(io, name ?? profile.host),
       'desktop',
       () => this.closed,
     );

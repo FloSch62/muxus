@@ -127,6 +127,8 @@ describe('hybrid OpenSSH metadata', () => {
       database.updateSavedHostMetadata(telnet.id, { pasteCharDelayMs: 5 }).metadata,
     ).toMatchObject({ pasteCharDelayMs: 5 });
     expect(database.savedHostProfile(telnet.id)?.metadata.pasteLineDelayMs).toBeUndefined();
+    expect(database.savedHostName(telnet.id)).toBe(telnet.metadata.displayName ?? telnet.name);
+    expect(database.savedHostName('gone')).toBeUndefined();
 
     // Other metadata edits leave the delays alone; null follows the settings again.
     database.updateOpenSshMetadata('core-01', { color: '#ef4444' });
