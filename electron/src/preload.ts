@@ -398,6 +398,20 @@ contextBridge.exposeInMainWorld('muxusDesktop', {
   closeWindow(): void {
     ipcRenderer.send('muxus:close-window');
   },
+  // While a window has files with unsaved edits, closing it asks its page first.
+  setUnsavedFiles(unsaved: boolean): void {
+    ipcRenderer.send('muxus:unsaved-files', unsaved === true);
+  },
+  /** Asked before the window closes, reloads or Muxus quits; the callback says whether that may happen. */
+  onUnsavedFilesQuestion(callback: () => Promise<boolean>): () => void {
+    const reply = (value: 'asking' | 'leave' | 'stay'): void => ipcRenderer.send('muxus:unsaved-files-reply', value);
+    const listener = (): void => {
+      reply('asking');
+      void callback().then((leave) => reply(leave ? 'leave' : 'stay'), () => reply('stay'));
+    };
+    ipcRenderer.on('muxus:unsaved-files-question', listener);
+    return () => ipcRenderer.removeListener('muxus:unsaved-files-question', listener);
+  },
   /** Where a file dropped into the window lives on disk; empty when it is not a file on disk. */
   getPathForFile(file: File): string {
     try {

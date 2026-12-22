@@ -1,12 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  confirmDiscardAllRemoteEditors,
   confirmDiscardRemoteEditors,
+  noteUnsavedFiles,
   registerRemoteEditor,
   requestCloseRemoteEditor,
   saveBeforeClosing,
   type UnsavedFile,
 } from '../../../client/src/editor/remote-editor-registry.js';
-import { useDialogStore } from '../../../client/src/state/dialogs.js';
+import { confirmAction, useDialogStore } from '../../../client/src/state/dialogs.js';
 import { useTabsStore } from '../../../client/src/state/tabs.js';
 
 describe('remote editor registry', () => {
@@ -162,5 +164,41 @@ describe('saving a file that is about to close', () => {
     text = 'a = 12';
     written(true);
     expect(await closing).toBe(false);
+  });
+});
+
+describe('closing the window with edited files', () => {
+  const file = (name: string): UnsavedFile => ({ name, folder: '/srv' });
+  const question = () => useDialogStore.getState().queue[0];
+  const answer = (value: string | boolean | null) => useDialogStore.getState().resolveHead(value);
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('tells the desktop shell about the first edited file and after the last one', () => {
+    const setUnsavedFiles = vi.fn();
+    vi.stubGlobal('window', { muxusDesktop: { setUnsavedFiles } });
+    noteUnsavedFiles('a', false);
+    noteUnsavedFiles('a', true);
+    noteUnsavedFiles('b', true);
+    noteUnsavedFiles('a', false);
+    expect(setUnsavedFiles.mock.calls).toEqual([[true]]);
+    noteUnsavedFiles('b', false);
+    expect(setUnsavedFiles.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it('asks about the files of every tab, and not about one that a question open before it dealt with', async () => {
+    const files = { a: [file('a.conf')], b: [file('b.conf')] };
+    const cleanups = (['a', 'b'] as const).map((tabId) =>
+      registerRemoteEditor(tabId, { closeActive: () => false, unsaved: () => files[tabId] }),
+    );
+    const first = confirmAction({ title: 'Discard changes to b.conf?' });
+    const leaving = confirmDiscardAllRemoteEditors();
+    files.b = [];
+    answer(true);
+    expect(await first).toBe(true);
+    await vi.waitFor(() => expect(question()).toMatchObject({ title: 'Discard changes to a.conf?' }));
+    answer(true);
+    expect(await leaving).toBe(true);
+    for (const cleanup of cleanups) cleanup();
   });
 });

@@ -40,7 +40,10 @@ Press ++f1++ for its command palette.
 - Each open file keeps its edits, undo history and scroll position.
   Use **Save all** for multiple files.
 - Closing an edited file offers to save it. Closing a tab or pane with several edited
-  files names them before their changes are discarded.
+  files names them before their changes are discarded. If you type while the file is
+  being saved, it stays open with the new text.
+- Closing or reloading a window, quitting and **Restart to update** ask in the same way
+  and wait for your answer. **Cancel** keeps the window open.
 
 See [Opening files](files.md#opening-files) for images, recordings, PDFs and fonts.
 

@@ -1,4 +1,4 @@
-import { chooseUnsavedFile, confirmAction } from '../state/dialogs.js';
+import { chooseUnsavedFile, confirmAction, questionsAnswered } from '../state/dialogs.js';
 import { useTabsStore } from '../state/tabs.js';
 import { tabTitle } from '../tab-titles.js';
 
@@ -30,6 +30,17 @@ export function registerRemoteEditor(tabId: string, handle: RemoteEditorHandle):
   return () => {
     if (handles.get(tabId) === handle) handles.delete(tabId);
   };
+}
+
+const unsavedTabs = new Set<string>();
+
+/** Tell the desktop shell while any file has unsaved edits: the window then asks before it closes. */
+export function noteUnsavedFiles(tabId: string, unsaved: boolean): void {
+  const before = unsavedTabs.size > 0;
+  if (unsaved) unsavedTabs.add(tabId);
+  else unsavedTabs.delete(tabId);
+  const now = unsavedTabs.size > 0;
+  if (now !== before) window.muxusDesktop?.setUnsavedFiles?.(now);
 }
 
 /**
@@ -83,6 +94,13 @@ export async function confirmDiscardRemoteEditors(tabIds: string[]): Promise<boo
     destructive: true,
     enterCancels: true,
   });
+}
+
+/** The same question for every file of the window, before it closes or reloads. */
+export async function confirmDiscardAllRemoteEditors(): Promise<boolean> {
+  // The answer to a question that is open may be about these very files.
+  await questionsAnswered();
+  return confirmDiscardRemoteEditors([...handles.keys()]);
 }
 
 type FileInTab = Pick<UnsavedFile, 'name' | 'folder'> & { tabId: string };

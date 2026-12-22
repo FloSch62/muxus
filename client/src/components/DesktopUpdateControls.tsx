@@ -59,24 +59,24 @@ export async function restartToUpdate(): Promise<void> {
   const confirmed = await confirmAction({
     title: 'Restart Muxus to update?',
     description:
-      'All Muxus windows will close and every session disconnects: terminals, file transfers, tunnels and remote desktops. Save open remote files first.',
+      'All Muxus windows will close and every session disconnects: terminals, file transfers, tunnels and remote desktops.',
     confirmLabel: 'Restart to update',
   });
   if (!confirmed) return;
   const accepted = await window.muxusDesktop?.installUpdate().catch(() => false);
-  if (!accepted) showToast('error', 'The update could not be started. Try again from Settings → About.');
+  if (accepted === false) showToast('error', 'The update could not be started. Try again from Settings → About.');
 }
 
 export async function installStoreUpdate(): Promise<void> {
   const confirmed = await confirmAction({
     title: 'Update Muxus through Microsoft Store?',
     description:
-      'Windows may close all Muxus windows to install the update, and every session disconnects. Save open remote files first. Windows asks you to confirm the download.',
+      'Windows may close all Muxus windows to install the update, and every session disconnects. Windows asks you to confirm the download.',
     confirmLabel: 'Update now',
   });
   if (!confirmed) return;
   const accepted = await window.muxusDesktop?.installUpdate().catch(() => false);
-  if (!accepted) showToast('warning', 'The update could not be started. Check for updates again in Settings → About.');
+  if (accepted === false) showToast('warning', 'The update could not be started. Check for updates again in Settings → About.');
 }
 
 export function openMicrosoftStore(): void {

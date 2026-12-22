@@ -85,6 +85,18 @@ export const useDialogStore = create<DialogState>()((set, get) => ({
 
 let nextId = 1;
 
+/** Resolves once no question is open. */
+export function questionsAnswered(): Promise<void> {
+  return new Promise((resolve) => {
+    if (useDialogStore.getState().queue.length === 0) return resolve();
+    const unsubscribe = useDialogStore.subscribe(({ queue }) => {
+      if (queue.length > 0) return;
+      unsubscribe();
+      resolve();
+    });
+  });
+}
+
 /** Ask for confirmation. Resolves false on cancel, Escape or backdrop click. */
 export function confirmAction(options: ConfirmOptions): Promise<boolean> {
   return new Promise((resolve) => {

@@ -5,6 +5,7 @@ import { ApiError, apiFetch } from '../api/http.js';
 import { downloadBlobWithProgress, downloadMtimeMs } from '../api/transfers.js';
 import {
   confirmUnsavedFile,
+  noteUnsavedFiles,
   registerRemoteEditor,
   saveBeforeClosing,
   type UnsavedFile,
@@ -403,6 +404,12 @@ export function useEditorDocuments({
     void close(activePath);
     return true;
   };
+
+  const unsaved = dirtyPaths.size > 0;
+  useEffect(() => {
+    noteUnsavedFiles(tabId, unsaved);
+    return () => noteUnsavedFiles(tabId, false);
+  }, [tabId, unsaved]);
 
   useEffect(
     () =>

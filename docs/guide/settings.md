@@ -57,7 +57,7 @@ the sidebar's **Appearance** menu.
 - **Close the tab when its shell exits** is off. Enable it to close local, SSH
   and Telnet tabs after a successful exit. Pinned tabs, serial consoles,
   dropped connections and nonzero exit codes keep the reconnect prompt.
-  Muxus asks about unsaved files first.
+  Muxus asks about [unsaved files](editor.md#features) first.
 
 ## Sidebar & files
 

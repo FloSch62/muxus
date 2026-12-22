@@ -7,6 +7,7 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { MutationCache, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ApiError, initAuthToken } from './api/http.js';
+import { confirmDiscardAllRemoteEditors } from './editor/remote-editor-registry.js';
 import { showErrorToast } from './state/toast.js';
 import { installShortcuts } from './shortcuts.js';
 import { followPrefsFromOtherWindows } from './state/prefs.js';
@@ -20,6 +21,7 @@ import App from './App.js';
 initAuthToken();
 followPrefsFromOtherWindows();
 followRexHostsFromOtherWindows();
+window.muxusDesktop?.onUnsavedFilesQuestion?.(confirmDiscardAllRemoteEditors);
 const windowLaunch = consumeAppWindowLaunch();
 if (windowLaunch?.kind === 'session') {
   const id = useTabsStore.getState().open(windowLaunch.profile, windowLaunch.title);

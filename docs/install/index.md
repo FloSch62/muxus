@@ -91,6 +91,7 @@ hours. Linux `.deb` installs check once at startup. To check manually only, turn
 ??? info "What happens during an update?"
 
     In-app updates wait for you to start the download and restart the app.
+    If a remote file has unsaved changes, Muxus asks about them before it restarts.
     Quitting normally leaves the update pending. Muxus checks the SHA-512 checksum,
     and macOS also checks Apple's code signature. On Linux, the new AppImage replaces
     the old file.

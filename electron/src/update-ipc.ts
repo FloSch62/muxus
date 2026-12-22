@@ -22,8 +22,14 @@ async function checkForUpdate(distributionMetadata: DistributionMetadata, force 
 
 export function registerUpdateHandlers(
   distributionMetadata: DistributionMetadata,
-  primary: () => BrowserWindow | undefined,
-  persist: () => void,
+  { primary, persist, mayLeave, quit }: {
+    primary: () => BrowserWindow | undefined;
+    persist: () => void;
+    /** Whether every window may close, which the person is asked where a file has unsaved edits. */
+    mayLeave: () => Promise<boolean>;
+    /** Quit without asking that again. */
+    quit: () => void;
+  },
 ) {
   let desktopUpdater: DesktopUpdater | StoreUpdater | undefined;
   let updateCheck: Promise<UpdateCheckResult> | undefined;
@@ -53,9 +59,12 @@ export function registerUpdateHandlers(
   ipcMain.handle('muxus:update:download', (event) =>
     isManagedWindowSender(event) && desktopUpdater instanceof DesktopUpdater ? desktopUpdater.download() : undefined,
   );
-  ipcMain.handle('muxus:update:install', (event) =>
-    isManagedWindowSender(event) && desktopUpdater?.requestInstall() === true,
-  );
+  // Undefined when the person kept an edited file instead: nothing went wrong then.
+  ipcMain.handle('muxus:update:install', async (event): Promise<boolean | undefined> => {
+    if (!isManagedWindowSender(event)) return false;
+    if (!(await mayLeave())) return undefined;
+    return desktopUpdater?.requestInstall() === true;
+  });
   // Background checks follow the renderer's "Notify me" preference.
   ipcMain.on('muxus:update:automatic-checks', (event, enabled: unknown) => {
     if (isManagedWindowSender(event) && typeof enabled === 'boolean') desktopUpdater?.setAutomaticChecks(enabled);
@@ -98,7 +107,7 @@ export function registerUpdateHandlers(
       updater: reason ? undefined : electronUpdater.autoUpdater,
       prepareInstall: () => {
         quittingForUpdate = true;
-        app.quit();
+        quit();
       },
       recoverInstall: () => {
         app.relaunch();
