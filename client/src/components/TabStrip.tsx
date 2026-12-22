@@ -24,10 +24,12 @@ import { requestCloseTabTerminal, requestCloseTabs } from '../session-actions.js
 import { usePrefsStore } from '../state/prefs.js';
 import { useTabsStore, type TabStatus, type TerminalTab } from '../state/tabs.js';
 import { automaticTitle, renamePatch, tabTitle, tabTitleHint } from '../tab-titles.js';
+import { bringToFront, focusActiveTab, focusTab } from '../tab-focus.js';
 import { findPane } from '../state/workspace-layout.js';
 import { layout, statusTextColor } from '../theme.js';
 import { useMultiExecStore } from '../state/multi-exec.js';
 import { useSessionHostIcon } from './host-icon.js';
+import { claimMiddleClick, keepFocusOnPress } from './keep-focus.js';
 import { SessionTabGroup, GroupActions, TabMark, TileDropHint } from './GroupControls.js';
 import { groupsInStrip, tabsInStrip, type TabLabel } from '../state/tab-groups.js';
 import { closeButtonLabel, groupName, memberName } from '../pane-actions.js';
@@ -82,7 +84,7 @@ export function TabStrip({
   const focusedId = useTabsStore((s) => (view ? view.front : s.activeId));
   const focusTabView = useTabsStore((s) => s.focusTabView);
   /** The focus comes to this row of tabs, and so to its tab view. */
-  const focusStrip = () => (viewId ? focusTabView(viewId) : focusPane(paneId));
+  const focusStrip = () => bringToFront(() => (viewId ? focusTabView(viewId) : focusPane(paneId)));
   const headers = useMemo(
     () => (showGroups && groups ? groupsInStrip(groups, stage, allTabs, expansion, focusedId, labels) : null),
     [showGroups, groups, stage, allTabs, expansion, focusedId, labels],
@@ -143,12 +145,23 @@ export function TabStrip({
     setRenaming(tab);
   };
 
+  const showTab = (id: string) => {
+    activate(id);
+    // One already in front changes nothing, and the click has put the keyboard on the tab.
+    if (id === activeId) focusTab(id);
+  };
+
+  const endRename = () => {
+    setRenaming(null);
+    focusActiveTab();
+  };
+
   const commitRename = () => {
     // Its name may have changed while the dialog was open.
     const tab = allTabs.find((candidate) => candidate.id === renaming?.id);
     const patch = tab && renamePatch(tab, renameValue);
     if (tab && patch) update(tab.id, patch);
-    setRenaming(null);
+    endRename();
   };
 
   const renderTabs = (renderTab: (tab: TerminalTab, groupColor?: string) => ReactNode) => {
@@ -218,6 +231,7 @@ export function TabStrip({
       data-host-drop={hostDropOver ? 'true' : undefined}
       {...dropHandlers}
       onPointerDown={focusStrip}
+      onMouseDown={keepFocusOnPress}
       onContextMenu={(e) => {
         // Tabs handle their own menu first; this one belongs to the pane.
         if (e.defaultPrevented) return;
@@ -301,16 +315,22 @@ export function TabStrip({
               else tabElements.current.delete(tab.id);
             }}
             {...tabDragHandlers(tab)}
-            onClick={() => activate(tab.id)}
+            onClick={() => showTab(tab.id)}
             onMouseDown={(event) => {
-              // Keep the terminal or editor as the menu's return focus.
-              if (event.button === 2) event.preventDefault();
+              // The menu and the question before closing give the keyboard back to where it was.
+              if (event.button !== 0) event.preventDefault();
             }}
+            onMouseUp={claimMiddleClick}
             onFocus={(event) => {
               if (groups && event.currentTarget.matches(':focus-visible')) revealTab(tab.id, 'instant');
             }}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') activate(tab.id);
+              // The close button in the tab takes its own keys.
+              if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) {
+                // The terminal that gets the keyboard must not get this key.
+                e.preventDefault();
+                showTab(tab.id);
+              }
               if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
                 e.preventDefault();
                 openMenu(tab.id, e.currentTarget);
@@ -543,7 +563,13 @@ export function TabStrip({
           })}
         />
       ) : null}
-      <Box sx={{ flex: 1, minWidth: 4 }} />
+      {/* Nothing to press here: a click leaves the keyboard where it is. */}
+      <Box
+        onMouseDown={(event) => {
+          if (event.button === 0) event.preventDefault();
+        }}
+        sx={{ flex: 1, minWidth: 4 }}
+      />
       <Stack
         ref={tabActionsRef}
         direction="row"
@@ -595,7 +621,6 @@ export function TabStrip({
                     size="small"
                     aria-label="Show tab groups"
                     aria-pressed={showGroups}
-                    onMouseDown={(event) => event.preventDefault()}
                     onClick={() => useTabsStore.getState().toggleGroupHeaders()}
                     sx={{
                       borderRadius: '7px',
@@ -633,7 +658,7 @@ export function TabStrip({
         />
       )}
 
-      <Dialog open={!!renaming} onClose={() => setRenaming(null)} maxWidth="xs" fullWidth>
+      <Dialog open={!!renaming} onClose={endRename} maxWidth="xs" fullWidth>
         <DialogTitle>Rename tab</DialogTitle>
         <DialogContent>
           <TextField
@@ -646,13 +671,16 @@ export function TabStrip({
             }
             onChange={(e) => setRenameValue(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter') commitRename();
+              if (e.key !== 'Enter') return;
+              // The terminal that gets the keyboard back must not get this key.
+              e.preventDefault();
+              commitRename();
             }}
             sx={{ mt: 0.5 }}
           />
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setRenaming(null)}>Cancel</Button>
+          <Button onClick={endRename}>Cancel</Button>
           <Button variant="contained" disabled={!renameValue.trim() && renaming?.autoTitle === undefined} onClick={commitRename}>
             Rename
           </Button>

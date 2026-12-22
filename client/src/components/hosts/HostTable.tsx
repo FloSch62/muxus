@@ -22,6 +22,7 @@ import type { RexListing } from '../../sidebar-sessions.js';
 import type { EnvironmentHost } from '../../state/environments.js';
 import { EnvironmentBadges } from '../environments/EnvironmentBadges.js';
 import { managedHostIcon } from '../host-icon.js';
+import { claimMiddleClick } from '../keep-focus.js';
 import { MarkLink, rexHostMarkSpeaks } from '../sidebar/RexHostMark.js';
 import type { HostActivation } from '../sidebar/row-clicks.js';
 import { revealRowActionsSx } from '../sidebar/session-row-parts.js';
@@ -424,9 +425,8 @@ export const HostTableRow = memo(function HostTableRow({
             extendSelection: event.shiftKey,
           })
         }
-        onMouseDown={(event) => {
-          if (event.button === 1) event.preventDefault();
-        }}
+        onMouseDown={claimMiddleClick}
+        onMouseUp={claimMiddleClick}
         onAuxClick={(event) => {
           if (event.button !== 1) return;
           event.preventDefault();

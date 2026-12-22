@@ -19,6 +19,7 @@ import RefreshIcon from '@mui/icons-material/Refresh';
 import type { WebPageBrowsers, WebPageSession, WebProfile } from '@muxus/shared';
 import { useSavedHostProfiles } from '../api/queries.js';
 import { useTabsStore, type SessionTab } from '../state/tabs.js';
+import { leavesKeyboard } from '../tab-focus.js';
 import { tabTitle } from '../tab-titles.js';
 import {
   LOAD_ABORTED,
@@ -34,6 +35,7 @@ import {
 } from '../web-hosts.js';
 import { registerWebPageView } from '../web-page-views.js';
 import { normalizeWebUrl } from './host-editor/web-draft.js';
+import { leavesWithWindow, useSelectOnFocus } from './useSelectOnFocus.js';
 
 /** The part of Electron's `<webview>` element this view uses. */
 interface PageElement extends HTMLElement {
@@ -101,6 +103,8 @@ export function WebPageView({
   const [shielded, setShielded] = useState(false);
   const [browsers, setBrowsers] = useState<WebPageBrowsers>();
   const viewRef = useRef<PageElement | null>(null);
+  const holderRef = useRef<HTMLDivElement>(null);
+  const selectAddress = useSelectOnFocus();
   const readyRef = useRef(false);
   const freshRef = useRef(false);
   const urlRef = useRef('');
@@ -280,9 +284,21 @@ export function WebPageView({
 
   // The page takes the keyboard when its pane does, as a terminal would.
   useEffect(() => {
-    if (!active || phase !== 'ready' || loadFailure) return;
+    if (!active || phase !== 'ready' || loadFailure || leavesKeyboard()) return;
     if (readyRef.current && viewRef.current) giveKeyboard(viewRef.current);
   }, [active, phase, loadFailure]);
+
+  // A press on the window takes the keyboard from the page, at no certain moment and without
+  // giving it to anything. The element around the page holds it then, so that a menu that
+  // opens has something to give it back to, and passes it on to the page.
+  useEffect(() => {
+    if (!active) return;
+    const hold = () => {
+      if (document.activeElement === document.body) holderRef.current?.focus();
+    };
+    window.addEventListener('focus', hold);
+    return () => window.removeEventListener('focus', hold);
+  }, [active]);
 
   // A drag over a page would be the page's own: cover it while something is dragged.
   useEffect(() => {
@@ -482,8 +498,11 @@ export function WebPageView({
             value={typed ?? address}
             disabled={!usable}
             onChange={(event) => setTyped(event.target.value)}
-            onFocus={(event) => event.target.select()}
-            onBlur={() => setTyped(null)}
+            onFocus={selectAddress.onFocus}
+            onBlur={(event) => {
+              selectAddress.onBlur(event);
+              if (!leavesWithWindow(event)) setTyped(null);
+            }}
             onKeyDown={(event) => {
               if (event.key === 'Enter') {
                 event.preventDefault();
@@ -518,7 +537,17 @@ export function WebPageView({
       <Box sx={{ height: 2, flexShrink: 0 }}>
         {loading && usable ? <LinearProgress sx={{ height: 2 }} /> : null}
       </Box>
-      <Box sx={{ flex: 1, minHeight: 0, position: 'relative' }}>
+      <Box
+        ref={holderRef}
+        tabIndex={-1}
+        onFocus={(event) => {
+          if (event.target !== event.currentTarget) return;
+          requestAnimationFrame(() => {
+            if (document.activeElement === holderRef.current) backToPage();
+          });
+        }}
+        sx={{ flex: 1, minHeight: 0, position: 'relative', outline: 0 }}
+      >
         {shown ? (
           <webview
             ref={(element: HTMLElement | null) => {

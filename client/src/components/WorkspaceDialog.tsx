@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { WorkspaceSummary } from '@muxus/shared';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
@@ -63,6 +63,7 @@ import { isRemoteSessionTab, useTabsStore } from '../state/tabs.js';
 import { showErrorToast, showToast } from '../state/toast.js';
 import { useUiStore } from '../state/ui.js';
 import { useWorkspacesStore } from '../state/workspaces.js';
+import { focusActiveTab } from '../tab-focus.js';
 import { formatTimestamp } from '../time-format.js';
 import { openAppWindow } from '../window-management.js';
 
@@ -100,6 +101,7 @@ export function WorkspaceDialog() {
   const [sort, setSort] = useState<WorkspaceSort>('recent');
   const [nameAction, setNameAction] = useState<NameAction | null>(null);
   const [name, setName] = useState('');
+  const nameInputRef = useRef<HTMLInputElement>(null);
   const [workspaceMenu, setWorkspaceMenu] = useState<WorkspaceMenu | null>(null);
   const [pendingOpenId, setPendingOpenId] = useState<string>();
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -130,6 +132,21 @@ export function WorkspaceDialog() {
     requestWorkspacePresence();
     void refreshWorkspaceCatalog().catch(() => undefined);
   }, [open, ready]);
+
+  useEffect(() => {
+    if (!nameAction) return undefined;
+    // A row's menu gives the focus back to its button first.
+    const frame = requestAnimationFrame(() => nameInputRef.current?.select());
+    return () => cancelAnimationFrame(frame);
+  }, [nameAction]);
+
+  const close = () => {
+    setOpen(false);
+    requestAnimationFrame(() => {
+      // Opening a workspace takes away the terminal the focus came from.
+      if (document.activeElement === document.body) focusActiveTab();
+    });
+  };
 
   const beginSaveAs = () => {
     setNameAction({ kind: 'save-as' });
@@ -311,7 +328,7 @@ export function WorkspaceDialog() {
   return (
     <Dialog
       open={open}
-      onClose={() => setOpen(false)}
+      onClose={close}
       maxWidth="md"
       fullWidth
       slotProps={{ paper: { sx: { maxHeight: 'min(820px, calc(100% - 48px))' } } }}
@@ -439,6 +456,7 @@ export function WorkspaceDialog() {
             sx={{ px: 2, py: 1.5, alignItems: { xs: 'stretch', sm: 'center' } }}
           >
             <TextField
+              inputRef={nameInputRef}
               fullWidth
               size="small"
               label={
@@ -449,8 +467,16 @@ export function WorkspaceDialog() {
               value={name}
               onChange={(event) => setName(event.target.value)}
               onKeyDown={(event) => {
-                if (event.key === 'Enter') void commitNameAction();
-                if (event.key === 'Escape') setNameAction(null);
+                if (event.key === 'Enter') {
+                  // The terminal that gets the keyboard back must not get this key.
+                  event.preventDefault();
+                  void commitNameAction();
+                }
+                if (event.key === 'Escape') {
+                  // Only the naming ends; the dialog closes with the next one.
+                  event.stopPropagation();
+                  setNameAction(null);
+                }
               }}
             />
             <Stack direction="row" spacing={1}>
@@ -903,7 +929,7 @@ export function WorkspaceDialog() {
           </Button>
         ) : null}
         <Box sx={{ flex: 1 }} />
-        <Button variant="contained" onClick={() => setOpen(false)}>
+        <Button variant="contained" onClick={close}>
           Done
         </Button>
       </DialogActions>

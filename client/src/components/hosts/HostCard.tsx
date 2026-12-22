@@ -17,6 +17,7 @@ import type { HostSessions, RexListing } from '../../sidebar-sessions.js';
 import type { SidebarOpenGesture } from '../../state/prefs.js';
 import { EnvironmentBadges } from '../environments/EnvironmentBadges.js';
 import { managedHostIcon } from '../host-icon.js';
+import { claimMiddleClick } from '../keep-focus.js';
 import { NewOnHost } from '../sidebar/NewOnHost.js';
 import { RexHostMark, RexHostNotes, rexListingStale } from '../sidebar/RexHostMark.js';
 import type { HostActivation } from '../sidebar/row-clicks.js';
@@ -359,10 +360,8 @@ export const HostCard = memo(function HostCard({
             extendSelection: event.shiftKey,
           })
         }
-        onMouseDown={(event) => {
-          // Middle-click opens a session; it must not start autoscroll first.
-          if (event.button === 1) event.preventDefault();
-        }}
+        onMouseDown={claimMiddleClick}
+        onMouseUp={claimMiddleClick}
         onAuxClick={(event) => {
           if (event.button !== 1) return;
           event.preventDefault();

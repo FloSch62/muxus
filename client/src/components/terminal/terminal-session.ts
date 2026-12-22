@@ -721,7 +721,7 @@ export function runTerminalSession({
             exit: exitMessage,
           })
         ) {
-          void requestCloseTabs([tab.id]);
+          void requestCloseTabs([tab.id], { unattended: true });
         }
       };
 

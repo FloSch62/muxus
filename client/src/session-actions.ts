@@ -37,6 +37,7 @@ import type {
   TabArrangement,
   TerminalTab,
 } from './state/tabs.js';
+import { comeToFront, focusActiveTab } from './tab-focus.js';
 import { tabTitle } from './tab-titles.js';
 import { confirmAction, promptForText } from './state/dialogs.js';
 import { showErrorToast, showToast } from './state/toast.js';
@@ -611,14 +612,11 @@ export function splitActivePane(direction: PaneDirection): boolean {
   return true;
 }
 
-/** Lay out the window's open tabs again, with the keyboard back in the focused terminal. */
+/** Lay out the window's open tabs again, with the keyboard back in the focused tab. */
 export function arrangeOpenTabs(layout: TabArrangement): boolean {
   if (!useTabsStore.getState().arrangeTabs(layout)) return false;
-  const { activeId } = useTabsStore.getState();
   // Gathering tabs can move the terminal within the page, which drops its focus.
-  requestAnimationFrame(() => {
-    if (useTabsStore.getState().activeId === activeId) terminalHandle(activeId)?.focus();
-  });
+  focusActiveTab();
   return true;
 }
 
@@ -776,9 +774,13 @@ export function requestCloseTabTerminal(tab: TerminalTab): Promise<void> {
 
 /**
  * Close tabs, asking first when any of them still has unsaved files or
- * a live session (the latter is pref-gated).
+ * a live session (the latter is pref-gated). `unattended` is for a tab that
+ * closes by itself: whoever types elsewhere goes on typing there.
  */
-export async function requestCloseTabs(tabIds: string[]): Promise<void> {
+export async function requestCloseTabs(
+  tabIds: string[],
+  { unattended = false }: { unattended?: boolean } = {},
+): Promise<void> {
   const targets = tabIds.filter((id) =>
     useTabsStore.getState().tabs.some((tab) => tab.id === id),
   );
@@ -788,7 +790,9 @@ export async function requestCloseTabs(tabIds: string[]): Promise<void> {
     targets.length === 1 ? 'Close this tab?' : `Close ${targets.length} tabs?`;
   if (!(await confirmEndingLiveSessions(targets, title))) return;
   const { close } = useTabsStore.getState();
-  for (const id of targets) close(id);
+  const closeAll = () => targets.forEach((id) => close(id));
+  if (unattended) comeToFront('unattended', closeAll);
+  else closeAll();
 }
 
 /**

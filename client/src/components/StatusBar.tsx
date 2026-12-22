@@ -33,6 +33,7 @@ import { useTabsStore, type SessionTab, type TerminalTab } from '../state/tabs.j
 import { canSendSpecialKey, CONSOLE_ESCAPE, isLibvirtConsole, sendSpecialKey } from '../terminal/special-keys.js';
 import { terminalHandle } from '../terminal/terminal-registry.js';
 import { keycapSx } from './chord-style.js';
+import { keepFocusOnPress } from './keep-focus.js';
 import { UsageMeter } from './usage-meter.js';
 
 export const STATUS_BAR_HEIGHT = 26;
@@ -134,6 +135,7 @@ function StatusBarContent() {
     <Box
       component="footer"
       aria-label="Status bar"
+      onMouseDown={keepFocusOnPress}
       onContextMenu={(event) => {
         event.preventDefault();
         setMenu({ top: event.clientY, left: event.clientX });

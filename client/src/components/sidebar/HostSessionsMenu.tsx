@@ -16,6 +16,7 @@ import {
 } from '../../managed-hosts.js';
 import { connectManagedHost } from '../../session-actions.js';
 import { windowTabs, useTabsStore, type SessionTab } from '../../state/tabs.js';
+import { focusTab } from '../../tab-focus.js';
 import { tabTitle } from '../../tab-titles.js';
 import { terminalHandle } from '../../terminal/terminal-registry.js';
 import { useSessionHostIcon } from '../host-icon.js';
@@ -96,7 +97,7 @@ export function HostSessionsMenu({
     state.activate(tab.id);
     if (tab.status === 'closed') state.reconnect([tab.id]);
     // After the menu hands focus back to the row it was opened from.
-    requestAnimationFrame(() => terminalHandle(tab.id)?.focus());
+    requestAnimationFrame(() => focusTab(tab.id));
   };
 
   const toward = placement === 'right' ? 'right' : 'left';

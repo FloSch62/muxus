@@ -3,7 +3,7 @@ import { requestCloseTabs } from './session-actions.js';
 import { rexSessionNeighbour, type SessionNode, type SidebarSessions } from './sidebar-sessions.js';
 import { useRexHostsStore } from './state/rex-hosts.js';
 import { useTabsStore } from './state/tabs.js';
-import { terminalHandle } from './terminal/terminal-registry.js';
+import { focusTab } from './tab-focus.js';
 
 /**
  * What the rows beneath a host do, wherever the host is listed: in the
@@ -24,7 +24,7 @@ export function openSessionRow(node: SessionNode): void {
   const state = useTabsStore.getState();
   state.activate(row.tabId);
   if (row.status === 'closed') state.reconnect([row.tabId]);
-  requestAnimationFrame(() => terminalHandle(row.tabId)?.focus());
+  requestAnimationFrame(() => focusTab(row.tabId));
 }
 
 /** Close the tabs that show a row. Whatever a Rex server keeps goes on running. */

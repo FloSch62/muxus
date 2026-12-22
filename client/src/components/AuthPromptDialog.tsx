@@ -112,7 +112,10 @@ export function AuthPromptDialog({
                   value={answers[i] ?? ''}
                   onChange={(e) => setAnswers((a) => a.map((v, j) => (j === i ? e.target.value : v)))}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter') submit();
+                    if (e.key !== 'Enter') return;
+                    // The terminal that gets the keyboard back must not get this key.
+                    e.preventDefault();
+                    submit();
                   }}
                   fullWidth
                   autoComplete="off"

@@ -40,6 +40,7 @@ import {
 import { askEndGroupSession } from '../rex-actions.js';
 import { canEndTabSession, serverName } from '../rex-sessions.js';
 import {
+  arrangeOpenTabs,
   requestCloseTabTerminal,
   requestCloseTabs,
   splitBeside,
@@ -59,11 +60,12 @@ import {
   type TabLabel,
 } from '../state/tab-groups.js';
 import { countPanes } from '../state/workspace-layout.js';
-import { terminalHandle } from '../terminal/terminal-registry.js';
+import { focusActiveTab, focusTab } from '../tab-focus.js';
 import { statusTextColor } from '../theme.js';
 import { ChordHint, withChord } from './ChordHint.js';
 import { EnvironmentLogo } from './environments/environment-icons.js';
 import { useSessionHostIcon } from './host-icon.js';
+import { keepFocusOnPress } from './keep-focus.js';
 import { LocalShellIcon } from './LocalShellIcon.js';
 import { offerPaneActionSlot, withdrawPaneActionSlot } from './pane-action-slots.js';
 import { paneIcon, tabIcon } from './pane-icons.js';
@@ -256,8 +258,8 @@ export function SessionTabGroup({
             {...tabDragHandlers(front, { group: members.length > 1 })}
             onClick={() => {
               store().activate(front.id);
-              // A terminal that is already active gets no new activation event.
-              if (current && (!tab.activeEditorPath || tab.terminalShown)) terminalHandle(tab.id)?.focus();
+              // One already in front changes nothing, and the click has put the keyboard on the label.
+              if (current) focusTab(front.id);
             }}
             onContextMenu={(e) => {
               e.preventDefault();
@@ -568,7 +570,10 @@ export function GroupActions({ viewId }: { viewId?: string }) {
               <IconButton
                 size="small"
                 aria-label="Restore layout"
-                onClick={() => store().toggleZoom(zoomedPaneId)}
+                onClick={() => {
+                  store().toggleZoom(zoomedPaneId);
+                  focusActiveTab();
+                }}
                 // Blue marks a pane that fills the window for now, with the others still behind it.
                 sx={{ ...buttonSx, color: 'primary.main' }}
               >
@@ -594,7 +599,7 @@ export function GroupActions({ viewId }: { viewId?: string }) {
                 active: paneId,
                 onPick: () => {
                   here();
-                  store().arrangeTabs('tabs');
+                  arrangeOpenTabs('tabs');
                 },
               }}
             />
@@ -690,6 +695,15 @@ export function PaneHeading({ tab, label }: { tab: TerminalTab; label: TabLabel 
       data-muxus-linked={label.number}
       aria-label={title}
       {...tabDragHandlers(tab)}
+      onMouseDown={(event) => {
+        keepFocusOnPress(event);
+        // There is no menu here: a right click leaves the keyboard where it is.
+        if (event.button === 2) event.preventDefault();
+      }}
+      onClick={(event) => {
+        // A press that did not become a drag has taken the keyboard from the pane all the same.
+        if (!(event.target as Element).closest('button')) focusTab(tab.id);
+      }}
       onDoubleClick={() => store().toggleZoom(tab.paneId)}
       style={color ? ({ [TAB_COLOR_VAR]: color } as CSSProperties) : undefined}
       sx={(theme) => ({
@@ -774,7 +788,10 @@ export function PaneHeading({ tab, label }: { tab: TerminalTab; label: TabLabel 
           className="muxus-pane-heading-extra"
           size="small"
           aria-label="Maximize pane"
-          onClick={() => store().toggleZoom(tab.paneId)}
+          onClick={() => {
+            store().toggleZoom(tab.paneId);
+            focusActiveTab();
+          }}
         >
           <OpenInFullOutlinedIcon sx={{ fontSize: 14 }} />
         </IconButton>

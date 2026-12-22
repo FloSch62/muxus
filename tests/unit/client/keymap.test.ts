@@ -508,6 +508,7 @@ describe('tab arrangement', () => {
     const unregister = registerTerminal(focusedId, { focus } as unknown as TerminalHandle);
     const frames: FrameRequestCallback[] = [];
     vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => frames.push(callback));
+    vi.stubGlobal('document', { getElementById: () => ({ contains: () => false }) });
     const nextFrame = () => {
       for (const callback of frames.splice(0)) callback(0);
     };

@@ -43,6 +43,7 @@ import { LOCAL_ENVIRONMENT_KEY, type EnvironmentHost } from '../state/environmen
 import { usePrefsStore, type LocalShellProfileConfig } from '../state/prefs.js';
 import { useRexHostsStore } from '../state/rex-hosts.js';
 import { useTabsStore } from '../state/tabs.js';
+import { focusActiveTab } from '../tab-focus.js';
 import { openScriptsFor } from '../scripts/script-jobs.js';
 import { useUiStore } from '../state/ui.js';
 import { clickOpensRow, type HostActivation } from './sidebar/row-clicks.js';
@@ -194,6 +195,8 @@ export const SessionSidebar = memo(function SessionSidebar() {
       }
       if (!anchor || !hasSessions || gesture.newSession || gesture.repeat) {
         connectManagedHost(host);
+        // The first click has opened the tab, and the second has put the keyboard on the row.
+        if (gesture.repeat) focusActiveTab();
         return;
       }
       setSessionsMenu({ anchor, host, openedAt: performance.now() });

@@ -41,6 +41,7 @@ import {
 import { useQueryClient } from '@tanstack/react-query';
 import { connectionsQuery, tunnelsQuery, useAppInfo, useForwards } from '../api/queries.js';
 import { ErrorBoundary } from '../components/ErrorBoundary.js';
+import { keepFocusOnPress } from '../components/keep-focus.js';
 import { PanelResizeHandle } from '../components/PanelResizeHandle.js';
 import { SessionSidebar } from '../components/SessionSidebar.js';
 import {
@@ -473,6 +474,7 @@ function SidebarRail({
       aria-label="Sidebar"
       data-sidebar-rail
       data-pinned={pinned}
+      onMouseDown={keepFocusOnPress}
       sx={{
         width: pinned ? RAIL_PINNED_WIDTH : RAIL_WIDTH,
         flexShrink: 0,

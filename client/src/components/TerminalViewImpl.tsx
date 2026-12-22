@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import CircularProgress from '@mui/material/CircularProgress';
@@ -20,6 +20,7 @@ import { copyToClipboard } from '../clipboard.js';
 import { usePasteProgressStore } from '../state/paste-progress.js';
 import { usePrefsStore } from '../state/prefs.js';
 import { useTabsStore, type SessionTab } from '../state/tabs.js';
+import { focusTab, tabArrival } from '../tab-focus.js';
 import { terminalSelectionText } from '../terminal/selection-text.js';
 import { AuthPromptDialog, type AuthPromptRequest, type AuthPromptResult } from './AuthPromptDialog.js';
 import { HostKeyDialog, type HostKeyRequest } from './HostKeyDialog.js';
@@ -90,6 +91,8 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
     setGeneration((current) => current + 1);
   }, [reconnectRequest]);
 
+  const focusTerminal = useCallback(() => termRef.current?.focus(), [termRef]);
+
   // A renamed tab renames the session history record it is logging to.
   const titleRef = useRef(tab.title);
   useEffect(() => {
@@ -159,12 +162,16 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
       setAuthPrompt, setHostKey, cancelLoginSequence,
     });
 
+    const input = term.textarea;
     return () => {
       stopSession();
       el.removeEventListener('paste', onNativePaste, true);
       onSelection.dispose();
       el.removeEventListener('copy', onNativeCopy, { capture: true });
       mounted.dispose();
+      // A dialog or menu that was opened from here gives the keyboard back to this input when it
+      // closes. If the session has reconnected meanwhile, the new terminal takes it.
+      if (input) input.focus = focusTerminal;
     };
     // Connection options are captured once. Live preferences and title changes have separate effects.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -194,15 +201,24 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
   }, [searchOpen, searchQuery, searchOptions, searchRef, setSearchResult]);
 
   // Refit when this tab becomes visible (display:none panes have zero size).
+  const wasActiveRef = useRef(false);
   useEffect(() => {
+    // What was pressed in the pane keeps the keyboard, as does a field someone is typing in
+    // when the terminal comes to the front or reconnects by itself.
+    const polite = !!tabArrival() || (wasActiveRef.current && tab.reconnectUnattended);
+    wasActiveRef.current = active;
     updateStorageLimit(active);
-    if (active) {
-      requestAnimationFrame(() => {
-        fitTerminal();
-        termRef.current?.focus();
-      });
-    }
-  }, [active, generation, updateStorageLimit, termRef, fitTerminal]);
+    if (!active) return;
+    // Another pane can take the keyboard before the frame runs, and keeps it.
+    let current = true;
+    requestAnimationFrame(() => {
+      fitTerminal();
+      if (current && (!polite || document.activeElement === document.body)) focusTab(tab.id);
+    });
+    return () => {
+      current = false;
+    };
+  }, [active, generation, tab.id, tab.reconnectUnattended, updateStorageLimit, fitTerminal]);
 
   const answerAuth = (response: AuthPromptResult | null) => {
     setAuthPrompt(null);
