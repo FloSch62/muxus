@@ -337,8 +337,8 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
             onChange={(event) => setSearchQuery(event.target.value)}
             onKeyDown={(event) => {
               if (event.key !== 'Enter' || !canSearch) return;
-              if (event.shiftKey) findHighlightsRef.current?.previous(searchQuery, searchOptions);
-              else findHighlightsRef.current?.next(searchQuery, searchOptions);
+              if (event.shiftKey) findHighlightsRef.current?.newer(searchQuery, searchOptions);
+              else findHighlightsRef.current?.older(searchQuery, searchOptions);
             }}
             slotProps={{
               input: {
@@ -406,25 +406,25 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
                 .*
               </ToggleButton>
             </Tooltip>
-            <Tooltip title="Previous match (Shift+Enter)">
+            <Tooltip title="Older match (Enter)">
               <span>
                 <IconButton
                   size="small"
-                  aria-label="Previous terminal search match"
+                  aria-label="Older terminal search match"
                   disabled={!canSearch}
-                  onClick={() => findHighlightsRef.current?.previous(searchQuery, searchOptions)}
+                  onClick={() => findHighlightsRef.current?.older(searchQuery, searchOptions)}
                 >
                   <KeyboardArrowUpIcon fontSize="small" />
                 </IconButton>
               </span>
             </Tooltip>
-            <Tooltip title="Next match (Enter)">
+            <Tooltip title="Newer match (Shift+Enter)">
               <span>
                 <IconButton
                   size="small"
-                  aria-label="Next terminal search match"
+                  aria-label="Newer terminal search match"
                   disabled={!canSearch}
-                  onClick={() => findHighlightsRef.current?.next(searchQuery, searchOptions)}
+                  onClick={() => findHighlightsRef.current?.newer(searchQuery, searchOptions)}
                 >
                   <KeyboardArrowDownIcon fontSize="small" />
                 </IconButton>

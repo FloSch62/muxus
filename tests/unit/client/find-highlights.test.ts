@@ -23,7 +23,7 @@ function terminalWithSearch() {
   let from: { x: number; y: number } | undefined;
   const calls: string[] = [];
   const markers: Array<{ line: number; isDisposed: boolean }> = [];
-  const active = { baseY: 10, cursorY: 2, type: 'normal' };
+  const active = { baseY: 10, cursorY: 2, viewportY: 10, type: 'normal' };
   const set = (next: typeof selection) => {
     selection = next;
     change.fire();
@@ -32,8 +32,12 @@ function terminalWithSearch() {
   const term = {
     cols: 80,
     buffer: { active },
-    registerMarker: (offset: number) => {
-      const marker = { line: 12 + offset, isDisposed: false, dispose: () => (marker.isDisposed = true) };
+    registerMarker: (offset = 0) => {
+      const marker = {
+        line: active.baseY + active.cursorY + offset,
+        isDisposed: false,
+        dispose: () => (marker.isDisposed = true),
+      };
       markers.push(marker);
       return marker;
     },
@@ -66,7 +70,7 @@ function terminalWithSearch() {
     /** xterm searches once more after output, or after Find was closed in the middle of it. */
     repeat: () => run('repeat'),
     selected: () => selection,
-    /** Where the last search began: at the selection, or at the top without one. */
+    /** Where the last search began: at the selection, or at the end without one. */
     searchedFrom: () => from,
   };
 }
@@ -77,9 +81,9 @@ describe('find highlights', () => {
     const highlights = attachFindHighlights(term, search);
     finds(at('error', 5, 4));
     highlights.start('error', {});
-    highlights.next('error', {});
-    highlights.previous('error', {});
-    expect(calls).toEqual(['clear marks', 'next error', 'next error', 'previous error']);
+    highlights.older('error', {});
+    highlights.newer('error', {});
+    expect(calls).toEqual(['clear marks', 'previous error', 'previous error', 'next error']);
   });
 
   it('clears the selection a search made and keeps one made by hand', () => {
@@ -117,7 +121,7 @@ describe('find highlights', () => {
     expect(copied).toEqual([lines]);
 
     // Asked for, the next match takes its place.
-    highlights.next('error', {});
+    highlights.older('error', {});
     expect(selected()).toMatchObject({ text: 'error' });
     expect(highlights.selected()).toBe(true);
     repeat();
@@ -138,12 +142,11 @@ describe('find highlights', () => {
     highlights.start('error', {});
     expect(searchedFrom()).toEqual({ x: 5, y: 4 });
 
-    // The line moved up as the scrollback was trimmed, and the terminal is narrower now.
+    // The terminal is narrower now.
     highlights.clear();
-    markers.at(-1)!.line = 1;
     (term as { cols: number }).cols = 40;
     highlights.start('error', {});
-    expect(searchedFrom()).toEqual({ x: 39, y: 1 });
+    expect(searchedFrom()).toEqual({ x: 39, y: 4 });
 
     // Nowhere to go back to: something else is selected, the line is gone, or a full-screen program is on.
     highlights.clear();
@@ -151,13 +154,47 @@ describe('find highlights', () => {
     highlights.start('error', {});
     expect(searchedFrom()).toEqual({ x: 1, y: 9 });
     highlights.clear();
-    markers.at(-1)!.isDisposed = true;
+    markers.filter((marker) => marker.line === 4).at(-1)!.isDisposed = true;
     highlights.start('error', {});
     expect(searchedFrom()).toBeUndefined();
     highlights.clear();
     active.type = 'alternate';
     highlights.start('error', {});
     expect(searchedFrom()).toBeUndefined();
+  });
+
+  it('starts at the newest match once more was printed, unless one reads further up', () => {
+    const { finds, at, searchedFrom, term, search, active } = terminalWithSearch();
+    const highlights = attachFindHighlights(term, search);
+    finds(at('error', 5, 4));
+    highlights.start('error', {});
+    highlights.clear();
+    active.cursorY += 1;
+    highlights.start('error', {});
+    expect(searchedFrom()).toBeUndefined();
+
+    active.viewportY = 3;
+    highlights.clear();
+    active.cursorY += 1;
+    highlights.start('error', {});
+    expect(searchedFrom()).toEqual({ x: 5, y: 4 });
+  });
+
+  it('starts at the newest match for another word, and goes on for a longer one', () => {
+    const { finds, at, searchedFrom, term, search } = terminalWithSearch();
+    const highlights = attachFindHighlights(term, search);
+    finds(at('error', 5, 4));
+    const from = (word: string) => {
+      highlights.start(word, {});
+      return searchedFrom();
+    };
+    expect(from('err')).toBeUndefined();
+    expect(from('error')).toEqual({ x: 5, y: 4 });
+    expect(from('erro')).toBeUndefined();
+    highlights.clear();
+    expect(from('erro')).toEqual({ x: 5, y: 4 });
+    highlights.clear();
+    expect(from('warn')).toBeUndefined();
   });
 });
 

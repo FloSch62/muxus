@@ -66,7 +66,7 @@ export function shortcutGestures({
       : ['Pane actions (split, zoom, close)', 'Right-click the tab strip'],
     ['Rename a tab / close a tab', 'Double-click it · middle-click it'],
     ['New session to a host with one open', 'Middle-click it'],
-    ['Search next / previous match', `Enter / ${formatChordString('Shift+Enter')}`],
+    ['Find the older / newer match', `Enter / ${formatChordString('Shift+Enter')}`],
   ];
 }
 
