@@ -61,6 +61,20 @@ const commandLineLaunch: CommandLineLaunch | undefined = (() => {
   }
 })();
 
+/** Undefined where the system does not let a program keep its window on top. */
+let alwaysOnTop: boolean | undefined = (() => {
+  try {
+    const value: unknown = ipcRenderer.sendSync('muxus:always-on-top');
+    return typeof value === 'boolean' ? value : undefined;
+  } catch {
+    return undefined;
+  }
+})();
+
+ipcRenderer.on('muxus:always-on-top-changed', (_event, on: unknown) => {
+  alwaysOnTop = on === true;
+});
+
 const commandLineLaunchListeners = new Set<(launch: CommandLineLaunch) => void>();
 const queuedCommandLineLaunches: CommandLineLaunch[] = [];
 
@@ -367,6 +381,14 @@ contextBridge.exposeInMainWorld('muxusDesktop', {
   focusWindow(): void {
     ipcRenderer.send('muxus:focus-window');
   },
+  ...(alwaysOnTop !== undefined && {
+    isAlwaysOnTop(): boolean {
+      return alwaysOnTop === true;
+    },
+    setAlwaysOnTop(on: boolean): void {
+      ipcRenderer.send('muxus:set-always-on-top', on);
+    },
+  }),
   // Settings window only: another window asked for a particular section.
   onSettingsTarget(callback: (target: { section?: string; item?: string }) => void): () => void {
     const listener = (_event: unknown, value: unknown): void => {

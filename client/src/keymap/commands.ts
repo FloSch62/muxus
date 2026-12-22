@@ -1,6 +1,6 @@
 import { copyToClipboard } from '../clipboard.js';
 import { chooseInTabView, choosePane } from '../pane-actions.js';
-import { IS_MAC } from '../platform.js';
+import { CAN_STAY_ON_TOP, IS_MAC } from '../platform.js';
 import { requestCloseRemoteEditor } from '../editor/remote-editor-registry.js';
 import {
   arrangeOpenTabs,
@@ -17,6 +17,7 @@ import { broadcastTerminalInput } from '../state/multi-exec.js';
 import { usePrefsStore } from '../state/prefs.js';
 import { canAddTabView } from '../state/tab-views.js';
 import { PANE_RESIZE_STEP, isRemoteSessionTab, useTabsStore } from '../state/tabs.js';
+import { showToast } from '../state/toast.js';
 import { useUiStore } from '../state/ui.js';
 import { saveTerminalOutput } from '../terminal/save-output.js';
 import { sendBreak } from '../terminal/send-break.js';
@@ -146,6 +147,23 @@ function selectTabCommand(position: number, id = String(position)): KeyCommand {
     run: () => tabs().activateTabIndex(position - 1),
   };
 }
+
+const ALWAYS_ON_TOP_COMMAND: KeyCommand = {
+  id: 'app.always-on-top',
+  title: 'Toggle always on top',
+  category: 'app',
+  defaultChords: [],
+  keywords: ['window', 'pin', 'float', 'topmost', 'above', 'in front', 'foreground'],
+  run: () => {
+    const desktop = window.muxusDesktop;
+    if (!desktop?.isAlwaysOnTop || !desktop.setAlwaysOnTop) return false;
+    const on = !desktop.isAlwaysOnTop();
+    desktop.setAlwaysOnTop(on);
+    // Nothing in the window itself shows the change.
+    showToast('info', on ? 'This window now stays on top.' : 'This window no longer stays on top.');
+    return true;
+  },
+};
 
 export const KEY_COMMANDS: readonly KeyCommand[] = [
   // Panes
@@ -670,6 +688,7 @@ export const KEY_COMMANDS: readonly KeyCommand[] = [
       return true;
     },
   },
+  ...(CAN_STAY_ON_TOP ? [ALWAYS_ON_TOP_COMMAND] : []),
   {
     id: 'app.scripts',
     title: 'Run a script on hosts…',

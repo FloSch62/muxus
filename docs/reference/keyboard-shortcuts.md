@@ -86,6 +86,7 @@ resetting them.
 | Quick launcher | ++ctrl+k++ |
 | Toggle sidebar | ++ctrl+alt+b++ (++cmd+b++ on macOS) |
 | Toggle focus mode | ++ctrl+shift+b++ |
+| Toggle [always on top](../guide/the-window.md#always-on-top) (not on Linux with Wayland) | *(unbound by default)* |
 | Toggle [status bar](../guide/the-window.md#status-bar) | *(unbound by default)* |
 | Open [host monitor](../guide/host-monitor.md) | *(unbound by default)* |
 | Open [hosts tab](../guide/hosts.md#the-hosts-tab) | *(unbound by default)* |

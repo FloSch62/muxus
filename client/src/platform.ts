@@ -11,5 +11,8 @@ export const IS_LINUX = desktopPlatform
   ? desktopPlatform === 'linux'
   : /Linux/.test(browserPlatform);
 
+/** True in the desktop app, except where the system does not let a program keep its window on top (Wayland). */
+export const CAN_STAY_ON_TOP = typeof window !== 'undefined' && !!window.muxusDesktop?.setAlwaysOnTop;
+
 /** Prefix for rendering a mod-key shortcut inline, e.g. "⌘1" / "Ctrl+1". */
 export const HOTKEY_MOD_LABEL = IS_MAC ? '⌘' : 'Ctrl+';
