@@ -28,8 +28,9 @@ gNMI uses TLS by default.
 | **Connection route** | An optional [SSH gateway or jump host](#through-an-ssh-gateway) |
 | **Options** (gNMI) | The encoding to request. *Automatic* picks JSON_IETF when the device offers it |
 
-To manage a device you already reach over SSH, right-click it and choose **Add gNMI host
-for it…** or **Add NETCONF host for it…**: the address, user and folder are filled in.
+To manage a device you already reach over SSH, right-click it and choose **Tools → Add
+gNMI host for it…** or **Add NETCONF host for it…**: the address, user and folder are
+filled in.
 
 !!! tip "containerlab"
     containerlab issues each lab its own CA. Point **CA certificate** at

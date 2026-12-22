@@ -45,8 +45,8 @@ jump hosts, key, password setting and number of automatic forwards.
 | --- | --- |
 | Return to an open session | Click the host, then pick a tab by title, directory or recent output |
 | Start another session | Click **+** on the host, choose **New session** or middle-click the row |
-| Edit the connection | Right-click → [**Edit host**](adding-hosts.md) |
-| Copy the SSH command | Right-click → **Copy `ssh …` command** |
+| Edit the connection | Right-click → [**Edit host…**](adding-hosts.md) |
+| Copy the SSH command | Right-click → **Copy ssh command** |
 | Show only busy hosts | Click **_n_ active** below search. Click again to show all hosts. |
 
 <figure markdown="span">
@@ -61,12 +61,13 @@ Click a tab to focus it or reconnect an ended session. Muxus remembers which
 hosts you collapse.
 
 **×** on a tab row closes that tab. **×** on the host row closes all its tabs.
-Right-click the host for more actions, including opening a new window.
+Right-click the host for more actions, including opening a new window. **Move** holds the
+folder and the order, **Tools** holds workloads, scripts, Rex, tmux, gNMI and NETCONF.
 
 ### Host icons
 
 By default, the icon shows the connection type. To choose another, right-click
-the host and select **Organize, color & icon…**. You can pick an operating system,
+the host and select **Color & icon…**. You can pick an operating system,
 device, service or vendor icon. The same icon and colour appear in tabs and the
 quick launcher.
 
@@ -78,7 +79,7 @@ Folders still open with one click.
 
 ### Create a series of hosts
 
-Choose **Duplicate host** or **Add host** and enter a range in the alias.
+Choose **Duplicate…** on a host or **Add host** and enter a range in the alias.
 
 - `grvdgmapp[2-10]` creates hosts numbered 2 through 10.
 - `web-[01-04]` keeps the leading zeros. You can also use `..` or `:` as the separator.
@@ -101,7 +102,7 @@ to skip the prompt.
 ## Folders
 
 1. Choose **+ → New folder…** in the sidebar. Use a folder's menu to create a subfolder.
-2. Drag hosts into it or choose **Move to folder…** on a host.
+2. Drag hosts into it or right-click a host → **Move → To folder…**.
 3. Right-click the folder and choose **Rename, move & style…** to change its name,
    colour or icon.
 
@@ -111,7 +112,7 @@ folder and removes its shared credentials.
 
 Muxus stores folders locally. Hosts that are in no folder follow the folders
 directly, without a heading: only a folder you made is one. To take a host out of
-its folder, drag it beside a host that is in none, or choose **Move to folder…** and
+its folder, drag it beside a host that is in none, or choose **Move → To folder…** and
 clear the folder.
 
 ### Launching a folder
@@ -156,6 +157,10 @@ port and keys.
 3. Change the fields you want to apply to all selected hosts. **Multiple values**
    keeps each host's current value until you change it. Check the count beside each
    change and use **Undo** if needed.
+
+Right-click one of the selected hosts to open, edit, move or delete all of them, or to run
+a script on them. **Open _n_ hosts** gives each a tab of its own, except hosts that have
+one already, and asks first when it would open more than ten.
 
 Press ++esc++ to clear the selection. Moving, dragging or deleting a selection
 includes hosts in collapsed folders. Muxus lists the hosts before deleting them.

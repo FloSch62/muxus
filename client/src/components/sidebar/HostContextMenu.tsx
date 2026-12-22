@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import Divider from '@mui/material/Divider';
 import ListItemIcon from '@mui/material/ListItemIcon';
 import ListItemText from '@mui/material/ListItemText';
@@ -10,6 +11,7 @@ import EditNoteOutlinedIcon from '@mui/icons-material/EditNoteOutlined';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import TerminalOutlinedIcon from '@mui/icons-material/TerminalOutlined';
 import FolderOpenOutlinedIcon from '@mui/icons-material/FolderOpenOutlined';
+import HandymanOutlinedIcon from '@mui/icons-material/HandymanOutlined';
 import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown';
 import KeyboardArrowUpIcon from '@mui/icons-material/KeyboardArrowUp';
 import LibraryAddOutlinedIcon from '@mui/icons-material/LibraryAddOutlined';
@@ -40,6 +42,7 @@ import { copyToClipboard } from '../../clipboard.js';
 import { tabHostKey } from '../../host-sessions.js';
 import {
   managedHostCopyCommand,
+  managedHostDisplayName,
   managedHostKey,
   type SavedManagedHost,
 } from '../../managed-hosts.js';
@@ -66,6 +69,7 @@ import {
 } from '../../lazy-features.js';
 import { showToast } from '../../state/toast.js';
 import { useUiStore } from '../../state/ui.js';
+import { NestedMenu, Submenu } from '../NestedMenu.js';
 import {
   managedHostSupportsSftp,
   openManagedHostSftp,
@@ -78,7 +82,130 @@ export interface HostMenuState {
   host: SavedManagedHost;
 }
 
+/** What the menu does with the hosts selected together. */
+export interface HostSelectionActions {
+  count: number;
+  onOpen: () => void;
+  onEdit: () => void;
+  onMove: () => void;
+  onRunScript: () => void;
+  onDelete: () => void;
+}
+
+interface HostMenuProps {
+  menu: HostMenuState;
+  onClose: () => void;
+  canMoveUp: boolean;
+  canMoveDown: boolean;
+  onMove: (delta: -1 | 1) => void;
+  onDelete: (host: SavedManagedHost) => void;
+  onMoveToFolder: (host: SavedManagedHost) => void;
+  onRunScript: (host: SavedManagedHost) => void;
+}
+
+/** The menu of a host, or of the selection of several it belongs to. */
 export function HostContextMenu({
+  menu,
+  selection,
+  ...props
+}: Omit<HostMenuProps, 'menu'> & {
+  menu: HostMenuState | null;
+  selection?: HostSelectionActions;
+}) {
+  if (!menu) return null;
+  return selection ? (
+    <SelectedHostsMenu menu={menu} selection={selection} onClose={props.onClose} />
+  ) : (
+    <HostMenu menu={menu} {...props} />
+  );
+}
+
+function menuPlace({ anchor, position }: HostMenuState) {
+  return {
+    open: true,
+    anchorEl: position ? undefined : anchor,
+    anchorReference: position ? ('anchorPosition' as const) : ('anchorEl' as const),
+    anchorPosition: position,
+  };
+}
+
+function editHost(host: SavedManagedHost): void {
+  useUiStore
+    .getState()
+    .setHostEditor(
+      host.kind === 'ssh'
+        ? { mode: 'edit', entry: host.entry }
+        : { mode: 'edit-profile', entry: host.entry },
+    );
+}
+
+/** Every row names what it acts on: all of the hosts, or the one under the pointer. */
+function SelectedHostsMenu({
+  menu,
+  selection,
+  onClose,
+}: {
+  menu: HostMenuState;
+  selection: HostSelectionActions;
+  onClose: () => void;
+}) {
+  const hosts = `${selection.count} hosts`;
+  const run = (action: () => void) => () => {
+    action();
+    onClose();
+  };
+  return (
+    <Menu {...menuPlace(menu)} onClose={onClose} slotProps={{ paper: { sx: { maxWidth: 360 } } }}>
+      <MenuItem
+        onMouseEnter={() => void loadTerminalViewImpl()}
+        onFocus={() => void loadTerminalViewImpl()}
+        onClick={run(selection.onOpen)}
+      >
+        <ListItemIcon><PlayArrowOutlinedIcon /></ListItemIcon>
+        <ListItemText>Open {hosts}</ListItemText>
+      </MenuItem>
+      <Divider />
+      <MenuItem
+        onMouseEnter={() => void loadHostBulkEditDialog()}
+        onFocus={() => void loadHostBulkEditDialog()}
+        onClick={run(selection.onEdit)}
+      >
+        <ListItemIcon><EditNoteOutlinedIcon /></ListItemIcon>
+        <ListItemText>Edit {hosts}…</ListItemText>
+      </MenuItem>
+      {/* One host has a fuller editor than several at once. */}
+      <MenuItem
+        onMouseEnter={() => void loadHostEditorDialog()}
+        onFocus={() => void loadHostEditorDialog()}
+        onClick={run(() => editHost(menu.host))}
+      >
+        <ListItemIcon><EditOutlinedIcon /></ListItemIcon>
+        <ListItemText slotProps={{ primary: { noWrap: true } }}>
+          Edit {managedHostDisplayName(menu.host)}…
+        </ListItemText>
+      </MenuItem>
+      <MenuItem
+        onMouseEnter={() => void loadFolderDialog()}
+        onFocus={() => void loadFolderDialog()}
+        onClick={run(selection.onMove)}
+      >
+        <ListItemIcon><DriveFileMoveOutlinedIcon /></ListItemIcon>
+        <ListItemText>Move {hosts}…</ListItemText>
+      </MenuItem>
+      <MenuItem onClick={run(selection.onRunScript)}>
+        <ListItemIcon><TerminalOutlinedIcon /></ListItemIcon>
+        <ListItemText>Run script on {hosts}…</ListItemText>
+      </MenuItem>
+      <Divider />
+      <MenuItem onClick={run(selection.onDelete)} sx={{ color: 'error.main' }}>
+        <ListItemIcon sx={{ color: 'inherit' }}><DeleteOutlineIcon /></ListItemIcon>
+        <ListItemText>Delete {hosts}…</ListItemText>
+      </MenuItem>
+    </Menu>
+  );
+}
+
+function HostMenu({
   menu,
   onClose,
   canMoveUp,
@@ -86,57 +213,29 @@ export function HostContextMenu({
   onMove,
   onDelete,
   onMoveToFolder,
-  selectedCount,
-  onEditSelected,
   onRunScript,
-  onMoveSelected,
-  onDeleteSelected,
-}: {
-  menu: HostMenuState | null;
-  onClose: () => void;
-  canMoveUp: boolean;
-  canMoveDown: boolean;
-  onMove: (delta: -1 | 1) => void;
-  onDelete: (host: SavedManagedHost) => void;
-  onMoveToFolder: (host: SavedManagedHost) => void;
-  /** Size of the selection the menu's host belongs to; 0 when it is not selected. */
-  selectedCount: number;
-  onEditSelected: () => void;
-  onMoveSelected: () => void;
-  onDeleteSelected: () => void;
-  /** Open Scripts for this host, or for the selection it is part of. */
-  onRunScript: (host: SavedManagedHost) => void;
-}) {
+}: HostMenuProps) {
+  const { host } = menu;
   const platform = useAppInfo().data?.platform;
   const setHostEditor = useUiStore((s) => s.setHostEditor);
   const setHostOrganizer = useUiStore((s) => s.setHostOrganizer);
   const { data: savedData } = useSavedHostProfiles();
-  const copyAction = menu
-    ? managedHostCopyCommand(menu.host, savedData?.profiles)
-    : undefined;
+  const copyAction = managedHostCopyCommand(host, savedData?.profiles);
 
   /** Every item closes the menu, so each handler is wrapped once here. */
-  const run = (action: (host: SavedManagedHost) => void) => () => {
-    if (menu) action(menu.host);
+  const run = (action: (host: SavedManagedHost) => unknown) => () => {
+    void action(host);
     onClose();
   };
-  // Moving and deleting act on the whole selection the host belongs to, as in
-  // a file manager. Editing keeps both, since one host has a fuller editor.
-  const forSelection = selectedCount > 1;
 
   // Offered where Rex or tmux has been found before: what a host runs is not known until it is connected.
-  const rexHost = menu ? environmentHostForManaged(menu.host) : undefined;
+  const rexHost = environmentHostForManaged(host);
   const rexRecord = useRexHostsStore((state) => (rexHost ? state.hosts[rexHost.key] : undefined));
   const rexLinks = useRexHostsStore((state) => state.links);
-  const hasRex = !!rexRecord;
   /** The servers found on it that a tab can be a session of. A tmux too old to attach to is not one. */
   const keptServers = (['rex', 'tmux'] as const).filter(
     (server) => recordHasServer(rexRecord, server) && !(server === 'tmux' && rexRecord?.tmux?.unsupported),
   );
-  /** What keeps its sessions, in words. */
-  const kept = keptServersLabel(rexRecord);
-  /** Its sessions were taken out of the sidebar: the menu puts them back. */
-  const rexHidden = !!rexRecord?.hidden;
   /**
    * Connecting starts a session Rex or tmux keeps here, as new terminals are
    * set to: the menu then names the way to an ordinary session, which nothing
@@ -144,71 +243,146 @@ export function HostContextMenu({
    */
   const newTerminals = usePrefsStore((state) => state.newTerminals);
   const connectsIn =
-    (newTerminals === 'rex' || newTerminals === 'tmux') && sessionServersOf(rexRecord).includes(newTerminals)
+    (newTerminals === 'rex' || newTerminals === 'tmux') &&
+    sessionServersOf(rexRecord).includes(newTerminals) &&
+    (host.kind === 'ssh' || (host.entry.profile.kind === 'ssh' && !host.entry.profile.environment))
       ? newTerminals
       : undefined;
-  const connectsInRex =
-    !!connectsIn &&
-    !!menu &&
-    (menu.host.kind === 'ssh' || (menu.host.entry.profile.kind === 'ssh' && !menu.host.entry.profile.environment));
   /** The tabs of this window open to the host, which the menu closes together. */
-  const hostKey = menu ? managedHostKey(menu.host) : undefined;
+  const hostKey = managedHostKey(host);
   const openTabs = useTabsStore((state) =>
-    hostKey ? state.tabs.reduce((count, tab) => count + (tabHostKey(tab) === hostKey ? 1 : 0), 0) : 0,
+    state.tabs.reduce((count, tab) => count + (tabHostKey(tab) === hostKey ? 1 : 0), 0),
   );
 
   /** A saved page: it is opened, not connected, and a browser can show it too. */
-  const page = menu?.host.kind === 'profile' && menu.host.entry.profile.kind === 'web' ? menu.host.entry : undefined;
+  const page = host.kind === 'profile' && host.entry.profile.kind === 'web' ? host.entry : undefined;
   const browserOffer = useWebBrowserOffer(page);
   /** A page set to open in the browser: that is what opening it does, and the tab is the other way. */
   const browserFirst = page?.profile.kind === 'web' && page.profile.openInBrowser === true && !!browserOffer;
 
-  const systemHost = !!menu && managedHostUsesSystemOpenSsh(menu.host);
+  const systemHost = managedHostUsesSystemOpenSsh(host);
   const systemOnWindows = systemHost && platform === 'win32';
-  const systemEnvironmentHost = systemHost ? environmentHostForManaged(menu.host) : undefined;
   // These hosts are only read over a terminal's login; nothing can dial one just for this.
   const environmentsUnavailable = systemOnWindows
     ? SYSTEM_OPENSSH_WINDOWS_UNAVAILABLE
-    : systemEnvironmentHost && !liveConnectionFor(systemEnvironmentHost)
+    : systemHost && rexHost && !liveConnectionFor(rexHost)
       ? 'Connect a terminal to this host first'
       : undefined;
 
+  /** What few people need, out of the way of the rest. Only an SSH host has any of it. */
+  const tools: ReactNode[] = [];
+  if (rexHost) {
+    tools.push(
+      <MenuItem
+        key="workloads"
+        onMouseEnter={() => void loadEnvironmentsPanel()}
+        onFocus={() => void loadEnvironmentsPanel()}
+        disabled={!!environmentsUnavailable}
+        onClick={run(() => showHostEnvironments(rexHost))}
+      >
+        <ListItemIcon><ViewInArOutlinedIcon /></ListItemIcon>
+        <ListItemText secondary={environmentsUnavailable}>{ENVIRONMENTS_PANEL_LABEL}</ListItemText>
+      </MenuItem>,
+      <MenuItem key="script" disabled={systemHost} onClick={run(onRunScript)}>
+        <ListItemIcon><TerminalOutlinedIcon /></ListItemIcon>
+        <ListItemText secondary={systemHost ? SYSTEM_OPENSSH_UNAVAILABLE : undefined}>Run script…</ListItemText>
+      </MenuItem>,
+    );
+    for (const server of keptServers) {
+      tools.push(
+        <MenuItem
+          key={`connect-in-${server}`}
+          onMouseEnter={() => void loadTerminalViewImpl()}
+          onFocus={() => void loadTerminalViewImpl()}
+          disabled={systemHost}
+          onClick={run(() => connectInRex(rexHost, server))}
+        >
+          <ListItemIcon><RestoreOutlinedIcon /></ListItemIcon>
+          <ListItemText secondary={systemHost ? SYSTEM_OPENSSH_UNAVAILABLE : 'A shell that keeps running'}>
+            Connect in {serverName(server)} session
+          </ListItemText>
+        </MenuItem>,
+      );
+    }
+    if (!rexRecord && !systemHost) {
+      tools.push(
+        <MenuItem
+          key="look"
+          onClick={run(() =>
+            // Connects, which asks what the login needs, and reads what the host keeps running.
+            addRexHost(rexHost).then((result) => {
+              if (!result.added && result.problem) showToast('info', result.problem);
+            }),
+          )}
+        >
+          <ListItemIcon><RestoreOutlinedIcon /></ListItemIcon>
+          <ListItemText>Look for Rex and tmux sessions</ListItemText>
+        </MenuItem>,
+      );
+    }
+    // A host that merely has tmux installed lists nothing: it gets the way in above, and no more.
+    if (rexRecord && recordListed(rexRecord) && !systemHost) {
+      tools.push(
+        ...rexHostMenuItems({
+          rex: { host: rexHost, record: rexRecord, link: rexLinkOf(rexLinks, rexHost) },
+          run,
+          icons: true,
+          compact: true,
+        }),
+      );
+    }
+    // Its sessions were taken out of the sidebar: the menu puts them back.
+    if (rexRecord?.hidden) {
+      tools.push(
+        <MenuItem key="show" onClick={run(() => useRexHostsStore.getState().setHidden(rexHost.key, false))}>
+          <ListItemIcon><PushPinOutlinedIcon /></ListItemIcon>
+          <ListItemText>Show its {keptServersLabel(rexRecord)} sessions</ListItemText>
+        </MenuItem>,
+      );
+    }
+    tools.push(<Divider key="management" />);
+    for (const [kind, label, icon] of [
+      ['gnmi', 'gNMI', <SensorsOutlinedIcon key="icon" />],
+      ['netconf', 'NETCONF', <AccountTreeOutlinedIcon key="icon" />],
+    ] as const) {
+      tools.push(
+        <MenuItem
+          key={kind}
+          onMouseEnter={() => void loadHostEditorDialog()}
+          onFocus={() => void loadHostEditorDialog()}
+          onClick={run(() => setHostEditor(managementHostPrefill(host, kind, savedData?.profiles ?? [])))}
+        >
+          <ListItemIcon>{icon}</ListItemIcon>
+          <ListItemText>Add {label} host for it…</ListItemText>
+        </MenuItem>,
+      );
+    }
+  }
+
   return (
-    <Menu
-      open={!!menu}
-      anchorEl={menu?.position ? undefined : menu?.anchor}
-      anchorReference={menu?.position ? 'anchorPosition' : 'anchorEl'}
-      anchorPosition={menu?.position}
-      onClose={onClose}
-    >
+    <NestedMenu {...menuPlace(menu)} onClose={onClose}>
       <MenuItem
         onMouseEnter={() => void loadTerminalViewImpl()}
         onFocus={() => void loadTerminalViewImpl()}
-        onClick={run(connectManagedHost)}
+        onClick={run(() => connectManagedHost(host))}
       >
-        <ListItemIcon>
-          {browserFirst ? <PublicOutlinedIcon fontSize="small" /> : <PlayArrowOutlinedIcon fontSize="small" />}
-        </ListItemIcon>
-        {browserFirst ? browserOffer?.label : page ? 'Open' : 'Connect'}
+        <ListItemIcon>{browserFirst ? <PublicOutlinedIcon /> : <PlayArrowOutlinedIcon />}</ListItemIcon>
+        <ListItemText>{browserFirst ? browserOffer?.label : page ? 'Open' : 'Connect'}</ListItemText>
       </MenuItem>
       {page && browserFirst ? (
-        <MenuItem onClick={run(() => void connectSavedHost(page, undefined, { inTab: true }))}>
-          <ListItemIcon>
-            <PlayArrowOutlinedIcon fontSize="small" />
-          </ListItemIcon>
-          Open in tab
+        <MenuItem onClick={run(() => connectSavedHost(page, undefined, { inTab: true }))}>
+          <ListItemIcon><PlayArrowOutlinedIcon /></ListItemIcon>
+          <ListItemText>Open in tab</ListItemText>
         </MenuItem>
       ) : null}
-      {connectsInRex ? (
+      {connectsIn ? (
         <MenuItem
           onMouseEnter={() => void loadTerminalViewImpl()}
           onFocus={() => void loadTerminalViewImpl()}
-          onClick={run((host) => connectManagedHost(host, undefined, { plain: true }))}
+          onClick={run(() => connectManagedHost(host, undefined, { plain: true }))}
         >
-          <ListItemIcon>
-            <TerminalOutlinedIcon fontSize="small" />
-          </ListItemIcon>
-          Connect without {connectsIn ? serverName(connectsIn) : 'Rex'}
+          <ListItemIcon><TerminalOutlinedIcon /></ListItemIcon>
+          <ListItemText>Connect without {serverName(connectsIn)}</ListItemText>
         </MenuItem>
       ) : null}
       <MenuItem
@@ -216,105 +390,16 @@ export function HostContextMenu({
         onFocus={() => void loadTerminalViewImpl()}
         onClick={run(openManagedHostInNewWindow)}
       >
-        <ListItemIcon>
-          <OpenInNewOutlinedIcon fontSize="small" />
-        </ListItemIcon>
-        Open in new window
+        <ListItemIcon><OpenInNewOutlinedIcon /></ListItemIcon>
+        <ListItemText>Open in new window</ListItemText>
       </MenuItem>
       {page && browserOffer && !browserFirst ? (
         <MenuItem onClick={run(() => openWebHostInBrowser(page))}>
-          <ListItemIcon>
-            <PublicOutlinedIcon fontSize="small" />
-          </ListItemIcon>
-          {browserOffer.label}
+          <ListItemIcon><PublicOutlinedIcon /></ListItemIcon>
+          <ListItemText>{browserOffer.label}</ListItemText>
         </MenuItem>
       ) : null}
-      {keptServers.map((server) => (
-        <MenuItem
-          key={`connect-in-${server}`}
-          onMouseEnter={() => void loadTerminalViewImpl()}
-          onFocus={() => void loadTerminalViewImpl()}
-          disabled={systemHost}
-          onClick={run(() => {
-            if (rexHost) connectInRex(rexHost, server);
-          })}
-        >
-          <ListItemIcon>
-            <RestoreOutlinedIcon fontSize="small" />
-          </ListItemIcon>
-          <ListItemText
-            primary={`Connect in ${serverName(server)} session`}
-            secondary={systemHost ? SYSTEM_OPENSSH_UNAVAILABLE : 'A shell that keeps running'}
-          />
-        </MenuItem>
-      ))}
-      {rexHost && !hasRex && !systemHost && !forSelection ? (
-        <MenuItem
-          onClick={run(() => {
-            // Connects, which asks what the login needs, and reads what the host keeps running.
-            void addRexHost(rexHost).then((result) => {
-              if (!result.added && result.problem) showToast('info', result.problem);
-            });
-          })}
-        >
-          <ListItemIcon>
-            <RestoreOutlinedIcon fontSize="small" />
-          </ListItemIcon>
-          Look for Rex and tmux sessions
-        </MenuItem>
-      ) : null}
-      {/* A host that merely has tmux installed lists nothing: it gets the way in above, and no more. */}
-      {rexHost && rexRecord && recordListed(rexRecord) && !systemHost && !forSelection
-        ? rexHostMenuItems({
-            rex: { host: rexHost, record: rexRecord, link: rexLinkOf(rexLinks, rexHost) },
-            run: (action) => run(() => void action()),
-            icons: true,
-            compact: true,
-          })
-        : null}
-      {rexHidden && !forSelection ? (
-        <MenuItem
-          onClick={run(() => {
-            if (rexHost) useRexHostsStore.getState().setHidden(rexHost.key, false);
-          })}
-        >
-          <ListItemIcon>
-            <PushPinOutlinedIcon fontSize="small" />
-          </ListItemIcon>
-          Show its {kept} sessions
-        </MenuItem>
-      ) : null}
-      {openTabs > 0 && !forSelection ? (
-        <MenuItem
-          onClick={run(() => {
-            const ids = useTabsStore
-              .getState()
-              .tabs.filter((tab) => tabHostKey(tab) === hostKey)
-              .map((tab) => tab.id);
-            void requestCloseTabs(ids);
-          })}
-        >
-          <ListItemIcon>
-            <TabUnselectedOutlinedIcon fontSize="small" />
-          </ListItemIcon>
-          {openTabs > 1 ? `Close its ${openTabs} tabs` : 'Close its tab'}
-        </MenuItem>
-      ) : null}
-      {menu && isScriptHost(menu.host) ? (
-        <MenuItem disabled={systemHost && !forSelection} onClick={run(onRunScript)}>
-          <ListItemIcon>
-            <TerminalOutlinedIcon fontSize="small" />
-          </ListItemIcon>
-          {forSelection ? (
-            `Run script on ${selectedCount} selected hosts…`
-          ) : systemHost ? (
-            <ListItemText primary="Run script…" secondary={SYSTEM_OPENSSH_UNAVAILABLE} />
-          ) : (
-            'Run script…'
-          )}
-        </MenuItem>
-      ) : null}
-      {menu && managedHostSupportsSftp(menu.host) ? (
+      {managedHostSupportsSftp(host) ? (
         <MenuItem
           onMouseEnter={() => {
             void loadTerminalViewImpl();
@@ -327,106 +412,25 @@ export function HostContextMenu({
           disabled={systemOnWindows}
           onClick={run(openManagedHostSftp)}
         >
-          <ListItemIcon>
-            <FolderOpenOutlinedIcon fontSize="small" />
-          </ListItemIcon>
-          {systemOnWindows ? (
-            <ListItemText
-              primary="Open SFTP file browser"
-              secondary={SYSTEM_OPENSSH_WINDOWS_UNAVAILABLE}
-            />
-          ) : (
-            'Open SFTP file browser'
-          )}
+          <ListItemIcon><FolderOpenOutlinedIcon /></ListItemIcon>
+          <ListItemText secondary={systemOnWindows ? SYSTEM_OPENSSH_WINDOWS_UNAVAILABLE : undefined}>
+            Open file browser
+          </ListItemText>
         </MenuItem>
       ) : null}
-      {menu && environmentHostForManaged(menu.host) ? (
-        <MenuItem
-          onMouseEnter={() => void loadEnvironmentsPanel()}
-          onFocus={() => void loadEnvironmentsPanel()}
-          disabled={!!environmentsUnavailable}
-          onClick={run((host) => {
-            const environmentHost = environmentHostForManaged(host);
-            if (environmentHost) showHostEnvironments(environmentHost);
-          })}
-        >
-          <ListItemIcon>
-            <ViewInArOutlinedIcon fontSize="small" />
-          </ListItemIcon>
-          {environmentsUnavailable ? (
-            <ListItemText primary={ENVIRONMENTS_PANEL_LABEL} secondary={environmentsUnavailable} />
-          ) : (
-            ENVIRONMENTS_PANEL_LABEL
-          )}
-        </MenuItem>
-      ) : null}
-      <MenuItem disabled={!canMoveUp} onClick={run(() => onMove(-1))}>
-        <ListItemIcon>
-          <KeyboardArrowUpIcon fontSize="small" />
-        </ListItemIcon>
-        Move up
-      </MenuItem>
-      <MenuItem disabled={!canMoveDown} onClick={run(() => onMove(1))}>
-        <ListItemIcon>
-          <KeyboardArrowDownIcon fontSize="small" />
-        </ListItemIcon>
-        Move down
-      </MenuItem>
       <Divider />
-      {/* The keyboard and assistive-tech equivalent of dragging a host into a
-          folder — the tree must not need a mouse to be organized. */}
       <MenuItem
-        onMouseEnter={() => void loadFolderDialog()}
-        onFocus={() => void loadFolderDialog()}
-        onClick={run(forSelection ? onMoveSelected : onMoveToFolder)}
+        onMouseEnter={() => void loadHostEditorDialog()}
+        onFocus={() => void loadHostEditorDialog()}
+        onClick={run(editHost)}
       >
-        <ListItemIcon>
-          <DriveFileMoveOutlinedIcon fontSize="small" />
-        </ListItemIcon>
-        {forSelection ? `Move ${selectedCount} selected hosts…` : 'Move to folder…'}
-      </MenuItem>
-      <MenuItem
-        onMouseEnter={() => void loadHostOrganizationDialog()}
-        onFocus={() => void loadHostOrganizationDialog()}
-        onClick={run((host) => setHostOrganizer(host.entry))}
-      >
-        <ListItemIcon>
-          <PaletteOutlinedIcon fontSize="small" />
-        </ListItemIcon>
-        Organize, color &amp; icon…
+        <ListItemIcon><EditOutlinedIcon /></ListItemIcon>
+        <ListItemText>Edit host…</ListItemText>
       </MenuItem>
       <MenuItem
         onMouseEnter={() => void loadHostEditorDialog()}
         onFocus={() => void loadHostEditorDialog()}
-        onClick={run((host) =>
-          setHostEditor(
-            host.kind === 'ssh'
-              ? { mode: 'edit', entry: host.entry }
-              : { mode: 'edit-profile', entry: host.entry },
-          ),
-        )}
-      >
-        <ListItemIcon>
-          <EditOutlinedIcon fontSize="small" />
-        </ListItemIcon>
-        Edit host
-      </MenuItem>
-      {forSelection ? (
-        <MenuItem
-          onMouseEnter={() => void loadHostBulkEditDialog()}
-          onFocus={() => void loadHostBulkEditDialog()}
-          onClick={run(onEditSelected)}
-        >
-          <ListItemIcon>
-            <EditNoteOutlinedIcon fontSize="small" />
-          </ListItemIcon>
-          Edit {selectedCount} selected hosts…
-        </MenuItem>
-      ) : null}
-      <MenuItem
-        onMouseEnter={() => void loadHostEditorDialog()}
-        onFocus={() => void loadHostEditorDialog()}
-        onClick={run((host) =>
+        onClick={run(() =>
           setHostEditor(
             host.kind === 'ssh'
               ? { mode: 'duplicate', entry: host.entry }
@@ -434,67 +438,73 @@ export function HostContextMenu({
           ),
         )}
       >
-        <ListItemIcon>
-          <LibraryAddOutlinedIcon fontSize="small" />
-        </ListItemIcon>
-        Duplicate
+        <ListItemIcon><LibraryAddOutlinedIcon /></ListItemIcon>
+        <ListItemText>Duplicate…</ListItemText>
       </MenuItem>
-      {menu && isSshHost(menu.host) && !forSelection ? (
-        <>
-          <MenuItem
-            onMouseEnter={() => void loadHostEditorDialog()}
-            onFocus={() => void loadHostEditorDialog()}
-            onClick={run((host) => setHostEditor(managementHostPrefill(host, 'gnmi', savedData?.profiles ?? [])))}
-          >
-            <ListItemIcon>
-              <SensorsOutlinedIcon fontSize="small" />
-            </ListItemIcon>
-            Add gNMI host for it…
-          </MenuItem>
-          <MenuItem
-            onMouseEnter={() => void loadHostEditorDialog()}
-            onFocus={() => void loadHostEditorDialog()}
-            onClick={run((host) => setHostEditor(managementHostPrefill(host, 'netconf', savedData?.profiles ?? [])))}
-          >
-            <ListItemIcon>
-              <AccountTreeOutlinedIcon fontSize="small" />
-            </ListItemIcon>
-            Add NETCONF host for it…
-          </MenuItem>
-        </>
-      ) : null}
       <MenuItem
-        onClick={run(() => {
-          if (!copyAction) return;
-          void copyToClipboard(copyAction.text).then((ok) => {
-            if (ok) showToast('success', `Copied "${copyAction.text}"`);
-          });
-        })}
+        onMouseEnter={() => void loadHostOrganizationDialog()}
+        onFocus={() => void loadHostOrganizationDialog()}
+        onClick={run(() => setHostOrganizer(host.entry))}
       >
-        <ListItemIcon>
-          <ContentCopyIcon fontSize="small" />
-        </ListItemIcon>
-        {copyAction?.label ?? 'Copy'}
+        <ListItemIcon><PaletteOutlinedIcon /></ListItemIcon>
+        <ListItemText>Color &amp; icon…</ListItemText>
+      </MenuItem>
+      {/* The keyboard and assistive-tech equivalent of dragging a host — the
+          tree must not need a mouse to be organized. */}
+      <Submenu label="Move" icon={<DriveFileMoveOutlinedIcon />}>
+        <MenuItem
+          onMouseEnter={() => void loadFolderDialog()}
+          onFocus={() => void loadFolderDialog()}
+          onClick={run(onMoveToFolder)}
+        >
+          <ListItemIcon><DriveFileMoveOutlinedIcon /></ListItemIcon>
+          <ListItemText>To folder…</ListItemText>
+        </MenuItem>
+        <MenuItem disabled={!canMoveUp} onClick={run(() => onMove(-1))}>
+          <ListItemIcon><KeyboardArrowUpIcon /></ListItemIcon>
+          <ListItemText>Up</ListItemText>
+        </MenuItem>
+        <MenuItem disabled={!canMoveDown} onClick={run(() => onMove(1))}>
+          <ListItemIcon><KeyboardArrowDownIcon /></ListItemIcon>
+          <ListItemText>Down</ListItemText>
+        </MenuItem>
+      </Submenu>
+      <MenuItem
+        onClick={run(() =>
+          copyToClipboard(copyAction.text).then((ok) => {
+            if (ok) showToast('success', `Copied "${copyAction.text}"`);
+          }),
+        )}
+      >
+        <ListItemIcon><ContentCopyIcon /></ListItemIcon>
+        <ListItemText>{copyAction.label}</ListItemText>
       </MenuItem>
       <Divider />
-      <MenuItem
-        onClick={run(forSelection ? onDeleteSelected : onDelete)}
-        sx={{ color: 'error.main' }}
-      >
-        <ListItemIcon sx={{ color: 'error.main' }}>
-          <DeleteOutlineIcon fontSize="small" />
-        </ListItemIcon>
-        {forSelection ? `Delete ${selectedCount} selected hosts` : 'Delete host'}
+      {tools.length > 0 ? (
+        <Submenu label="Tools" icon={<HandymanOutlinedIcon />}>
+          {tools}
+        </Submenu>
+      ) : null}
+      {tools.length > 0 ? <Divider /> : null}
+      {openTabs > 0 ? (
+        <MenuItem
+          onClick={run(() =>
+            requestCloseTabs(
+              useTabsStore
+                .getState()
+                .tabs.filter((tab) => tabHostKey(tab) === hostKey)
+                .map((tab) => tab.id),
+            ),
+          )}
+        >
+          <ListItemIcon><TabUnselectedOutlinedIcon /></ListItemIcon>
+          <ListItemText>{openTabs > 1 ? `Close its ${openTabs} tabs` : 'Close its tab'}</ListItemText>
+        </MenuItem>
+      ) : null}
+      <MenuItem onClick={run(onDelete)} sx={{ color: 'error.main' }}>
+        <ListItemIcon sx={{ color: 'inherit' }}><DeleteOutlineIcon /></ListItemIcon>
+        <ListItemText>Delete host…</ListItemText>
       </MenuItem>
-    </Menu>
+    </NestedMenu>
   );
-}
-
-function isSshHost(host: SavedManagedHost): boolean {
-  return host.kind === 'ssh' || host.entry.profile.kind === 'ssh';
-}
-
-/** Scripts run over SSH: config hosts and SSH hosts saved in Muxus. */
-function isScriptHost(host: SavedManagedHost): boolean {
-  return host.kind === 'ssh' || host.entry.profile.kind === 'ssh';
 }

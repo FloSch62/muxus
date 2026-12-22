@@ -11,7 +11,8 @@ import type {
 } from '@muxus/shared';
 import { isTerminalProfile, wslDistributionOf } from '@muxus/shared';
 import { wslHostKey, wslProfile } from './wsl-hosts.js';
-import type { ManagedHost } from './managed-hosts.js';
+import { tabHostKey } from './host-sessions.js';
+import { managedHostKey, type ManagedHost } from './managed-hosts.js';
 import { localShellLaunchArguments } from './local-shell-profile.js';
 import {
   canEndTabTerminal,
@@ -284,6 +285,42 @@ export function connectManagedHost(host: ManagedHost, replaceTabId?: string, opt
   return host.kind === 'ssh'
     ? connectHost(host.entry, replaceTabId, options)
     : connectSavedHost(host.entry, replaceTabId, options);
+}
+
+/** So many hosts are opened at once without a question. */
+const OPEN_HOSTS_UNASKED = 10;
+
+/**
+ * Open several hosts, each in a tab of its own, with the first of them in
+ * front. A host with a tab keeps to it, and one whose session ended connects
+ * there again.
+ */
+export async function openManagedHosts(hosts: readonly ManagedHost[]): Promise<void> {
+  const tabOf = (host: ManagedHost) => {
+    const key = managedHostKey(host);
+    const tabs = useTabsStore.getState().tabs.filter((tab) => tabHostKey(tab) === key);
+    return tabs.find((tab) => tab.status !== 'closed') ?? tabs[0];
+  };
+  const added = hosts.filter((host) => !tabOf(host)).length;
+  if (added > OPEN_HOSTS_UNASKED) {
+    const confirmed = await confirmAction({
+      title: `Open ${added} hosts?`,
+      description: 'Each opens in a tab of its own.',
+      confirmLabel: `Open ${added} hosts`,
+    });
+    if (!confirmed) return;
+  }
+  const ids = hosts.map((host) => {
+    const tab = tabOf(host);
+    if (!tab) return connectManagedHost(host);
+    if (tab.status === 'closed') useTabsStore.getState().reconnect([tab.id]);
+    return tab.id;
+  });
+  // A page that opens in the browser has no tab.
+  const first = ids.find((id) => id !== '');
+  if (!first) return;
+  useTabsStore.getState().activate(first);
+  focusActiveTab();
 }
 
 /**

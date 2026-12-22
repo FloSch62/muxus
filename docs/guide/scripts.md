@@ -8,8 +8,8 @@ Use **Scripts** to run the same file on several SSH hosts and compare output.
 
 | Target | How to start |
 | --- | --- |
-| One host | Right-click → **Run script…** |
-| Several hosts | [Select hosts](hosts.md#editing-several-hosts-at-once) and click :material-console: in the selection bar |
+| One host | Right-click → **Tools → Run script…** |
+| Several hosts | [Select hosts](hosts.md#editing-several-hosts-at-once) and click :material-console: in the selection bar, or right-click one of them |
 | A folder and its subfolders | Right-click → **Run script on hosts in this folder…** |
 | Choose hosts later | [Quick launcher](quick-launcher.md) → **Run a script on hosts** |
 

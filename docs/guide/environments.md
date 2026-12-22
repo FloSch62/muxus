@@ -54,7 +54,7 @@ the first ++esc++ clears the search.
   host's workloads in their own tab, or onto the side of a pane to split it.
 - **Quick launcher**. Press ++ctrl+k++ and type a container, lab node, VM or context name.
 
-For a disconnected host, right-click → **Workloads**. Muxus signs in without
+For a disconnected host, right-click → **Tools → Workloads**. Muxus signs in without
 opening a shell and releases the connection when you close the panel.
 
 ## When Muxus looks

@@ -11,7 +11,8 @@ the shell should run. If you already use [tmux](tmux.md), Muxus can open those
 sessions too.
 
 1. Connect to the host and expand it in **Sessions**.
-2. Click a Rex session to resume it, or right-click the host → **New Rex session…**.
+2. Click a Rex session to resume it, or right-click the host →
+   **Tools → New Rex session…**.
 3. When you finish, click **× → Detach** to leave the program running.
 
 <figure markdown="span">
@@ -41,7 +42,7 @@ sessions are listed beneath it. Muxus also works with the stable Rex 1.0.1 there
 
 Muxus [checks for Rex](environments.md#when-muxus-looks) locally at startup
 and remotely when you connect. To check a host yourself, right-click it and
-choose **Look for Rex and tmux sessions**.
+choose **Tools → Look for Rex and tmux sessions**.
 
 For a new address, choose **+ → New host… → Rex / tmux**. Pick **This computer**,
 select a saved host or enter a destination such as `alice@build-01`.
@@ -138,9 +139,9 @@ Use **Reconnect all** in the workspace dialog to reconnect the whole layout.
 
 ## Connecting straight into Rex
 
-Right-click a host where Rex was detected and choose **Connect in Rex session**.
-This attaches to its first session, starting the server and a session if necessary.
-To return to a specific session, click its name under the host.
+Right-click a host where Rex was detected and choose
+**Tools → Connect in Rex session**. This attaches to its first session, starting
+the server and a session if necessary. To return to a specific session, click its name under the host.
 
 ## New terminals as Rex sessions
 
@@ -226,7 +227,7 @@ persistent tunnel, still needs it. Detached Rex and tmux sessions keep running
 on the server.
 
 To keep the list current even with no tabs open, right-click a host in the
-sidebar and choose **Monitor Rex in the background**. The label reflects
+sidebar and choose **Tools → Monitor Rex in the background**. The label reflects
 whether the host uses Rex, tmux or both. To monitor every listed SSH host,
 enable **Monitor Rex and tmux on all listed hosts** in
 [Settings](settings.md#rex-tmux). Both options are off by default.

@@ -4,6 +4,7 @@ import {
   alphabetizeManagedHosts,
   editableManagedHostForProfile,
   groupManagedHosts,
+  inListOrder,
   managedHostCopyCommand,
   managedHostDisplayName,
   managedHostKey,
@@ -392,5 +393,16 @@ describe('managed host alphabetization', () => {
       'router',
     ]);
     expect(hosts).toEqual([router, database, console]);
+  });
+});
+
+describe('inListOrder', () => {
+  it('follows the list, with the hosts it does not show at the end', () => {
+    const host = (alias: string) => ({ kind: 'ssh' as const, entry: sshHost(alias) });
+    const [web, db, cache, gone, hidden] = ['web', 'db', 'cache', 'gone', 'hidden'].map(host);
+    const picked = [gone!, cache!, hidden!, web!];
+
+    expect(inListOrder(picked, [web!, db!, cache!])).toEqual([web, cache, gone, hidden]);
+    expect(picked[0]).toBe(gone);
   });
 });

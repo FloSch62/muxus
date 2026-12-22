@@ -7,7 +7,7 @@ icon: lucide/square-pen
 1. In the sidebar, choose **+ → New host… → SSH**.
 2. Enter an **Alias**, the **HostName** or IP address, and your **User**.
 3. Choose where to save it and how to [sign in](#authentication).
-4. Click **Save & connect**. To change it later, right-click the host → **Edit host**.
+4. Click **Save & connect**. To change it later, right-click the host → **Edit host…**.
 
 | Save host in | Who can use it |
 | --- | --- |

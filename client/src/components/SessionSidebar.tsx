@@ -34,9 +34,15 @@ import {
   type ContainerNode,
   type VisibleNode,
 } from '../host-tree.js';
-import { managedHostKey, type ManagedHost } from '../managed-hosts.js';
+import { inListOrder, managedHostKey, type ManagedHost } from '../managed-hosts.js';
 import { canMoveSessionRow, closeSessionRow, moveSessionRow, openSessionRow } from '../session-row-actions.js';
-import { connectManagedHost, connectTarget, isQuickConnectTarget, requestCloseTabs } from '../session-actions.js';
+import {
+  connectManagedHost,
+  connectTarget,
+  isQuickConnectTarget,
+  openManagedHosts,
+  requestCloseTabs,
+} from '../session-actions.js';
 import type { SessionNode } from '../sidebar-sessions.js';
 import { loadHostEditorDialog, loadSidebarMenus, loadTerminalViewImpl } from '../lazy-features.js';
 import { lazyReady } from '../lazy-ready.js';
@@ -635,18 +641,21 @@ export const SessionSidebar = memo(function SessionSidebar() {
               if (menu) moveHostByKey(managedHostKey(menu.host), delta);
             },
             onDelete: requestDelete,
-            // Only offered from a host inside a selection of several.
-            selectedCount:
-              menu && selection.has(managedHostKey(menu.host)) ? selectedHosts.length : 0,
-            onEditSelected: () => editHosts(selectedHosts),
-            onMoveSelected: () => moveHosts(selectedHosts),
-            onDeleteSelected: () => requestDeleteHosts(selectedHosts),
-            onRunScript: (host) => {
-              const inSelection = selection.has(managedHostKey(host)) && selectedHosts.length > 1;
-              if (inSelection) openScriptsFor(selectedHosts, 'The selection');
-              else openScriptsFor([host], 'This host');
-            },
+            onRunScript: (host) => openScriptsFor([host], 'This host'),
             onMoveToFolder: (host) => moveHosts([host]),
+            // Only from a host inside a selection of several.
+            selection:
+              menu && selectedHosts.length > 1 && selection.has(managedHostKey(menu.host))
+                ? {
+                    count: selectedHosts.length,
+                    onOpen: () =>
+                      void openManagedHosts(inListOrder(selectedHosts, shownTree.roots.flatMap(collectHosts))),
+                    onEdit: () => editHosts(selectedHosts),
+                    onMove: () => moveHosts(selectedHosts),
+                    onRunScript: () => openScriptsFor(selectedHosts, 'The selection'),
+                    onDelete: () => requestDeleteHosts(selectedHosts),
+                  }
+                : undefined,
           }}
           sessions={{
             menu: sessionsMenu,

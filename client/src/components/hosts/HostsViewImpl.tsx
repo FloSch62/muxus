@@ -32,6 +32,7 @@ import { useWslLauncherHosts, useWslShellProfiles } from '../../local-shell-laun
 import {
   bestManagedHostMatch,
   groupManagedHosts,
+  inListOrder,
   managedHostKey,
   type ManagedHost,
 } from '../../managed-hosts.js';
@@ -41,6 +42,7 @@ import {
   connectTarget,
   isQuickConnectTarget,
   openLocalTerminal,
+  openManagedHosts,
   requestCloseTabs,
 } from '../../session-actions.js';
 import { canMoveSessionRow, closeSessionRow, moveSessionRow, openSessionRow } from '../../session-row-actions.js';
@@ -837,15 +839,22 @@ export function HostsViewImpl({ visible }: { visible: boolean }) {
         }}
         onDelete={requestDelete}
         onMoveToFolder={(host) => moveHosts([host])}
-        selectedCount={menu && selection.has(managedHostKey(menu.host)) ? selectedHosts.length : 0}
-        onEditSelected={() => editHosts(selectedHosts)}
-        onMoveSelected={() => moveHosts(selectedHosts)}
-        onDeleteSelected={() => requestDeleteHosts(selectedHosts)}
-        onRunScript={(host) => {
-          const inSelection = selection.has(managedHostKey(host)) && selectedHosts.length > 1;
-          if (inSelection) openScriptsFor(selectedHosts, 'The selection');
-          else openScriptsFor([host], 'This host');
-        }}
+        onRunScript={(host) => openScriptsFor([host], 'This host')}
+        selection={
+          menu && selectedHosts.length > 1 && selection.has(managedHostKey(menu.host))
+            ? {
+                count: selectedHosts.length,
+                onOpen: () =>
+                  void openManagedHosts(
+                    inListOrder(selectedHosts, orderedKeys.flatMap((key) => hostByKey.get(key) ?? [])),
+                  ),
+                onEdit: () => editHosts(selectedHosts),
+                onMove: () => moveHosts(selectedHosts),
+                onRunScript: () => openScriptsFor(selectedHosts, 'The selection'),
+                onDelete: () => requestDeleteHosts(selectedHosts),
+              }
+            : undefined
+        }
       />
       <HostSessionsMenu menu={sessionsMenu} placement="right" onClose={() => setSessionsMenu(null)} />
       <SessionRowMenu

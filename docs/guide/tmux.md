@@ -55,7 +55,7 @@ while idle and a status icon when a program reports activity.
   sessions of both.
 - tmux is installed nearly everywhere, so a host is listed for it only when its tmux
   keeps a session. A host with tmux and no session looks like any other host, and its
-  context menu offers **New tmux session…**.
+  context menu offers **Tools → New tmux session…**.
 - While a tab is attached to a session, tmux tells Muxus what changes in it as it
   happens: a new name, a new window, a program that starts or ends. Once you close
   the last tab, the sidebar shows the last known sessions. To keep them up to date
@@ -64,7 +64,7 @@ while idle and a status icon when a program reports activity.
   can show it even while detached. With tmux 3.8 and older, Muxus uses reports
   from attached tabs while program status is enabled.
 
-**Look for Rex and tmux sessions** in a host's context menu reads a host without
+**Tools → Look for Rex and tmux sessions** in a host's context menu reads a host without
 connecting first, and :material-plus: **→ New host… → Rex / tmux** adds one by name. See
 [Adding a host](rex.md#adding-a-host).
 
@@ -144,7 +144,7 @@ These act in tmux, so the changes are there for every client:
 
 | Where | Action |
 | --- | --- |
-| Host | **New tmux session…** in the host's context menu starts a session with one shell and opens it. A name is optional. It starts the tmux server when none runs |
+| Host | **Tools → New tmux session…** in the host's context menu starts a session with one shell and opens it. A name is optional. It starts the tmux server when none runs |
 | Session | **New terminal**, **Rename…**, **End session…** |
 | Window, in the Workloads panel | **Rename…**, **Close window…** |
 | Terminal | **Close terminal…**, **Rename…** where it has its window to itself, and in the Workloads panel **New terminal to the right** and **New terminal below** |
@@ -156,7 +156,7 @@ turns the question off and on.
 
 ## Connecting straight into tmux
 
-**Connect in tmux session** in a host's context menu connects and attaches to the host's
+**Tools → Connect in tmux session** in a host's context menu connects and attaches to the host's
 first tmux session instead of opening a login shell, and starts a session when there is
 none. Reconnect, or open the host this way again tomorrow, and you are back in the same
 shell.
