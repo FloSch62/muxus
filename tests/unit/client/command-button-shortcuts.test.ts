@@ -90,7 +90,7 @@ describe('command button shortcuts in the keymap', () => {
     expect(commandButtonCommands([unbound])).toEqual([]);
   });
 
-  it('dispatches a pressed chord to its button, after the app commands', () => {
+  it('dispatches a pressed chord to its button, before what has it by default', () => {
     const commands = commandButtonCommands(buttons);
     const event = {
       key: 'v',
@@ -103,11 +103,13 @@ describe('command button shortcuts in the keymap', () => {
     expect(commandsForEvent(event, {}, commands).map((command) => command.id)).toEqual([
       commandButtonCommandId('version'),
     ]);
-    // A chord the app also binds reaches the app command first.
+    // Recording refuses a chord the app uses, so this one became a default later.
     const clashing = commandButtonCommands([{ ...version, shortcut: 'Alt+Shift+ArrowRight' }]);
     expect(
       commandsForChord('Alt+Shift+ArrowRight', {}, clashing).map((command) => command.id),
-    ).toEqual(['tab.to-pane.right', commandButtonCommandId('version')]);
+    ).toEqual([commandButtonCommandId('version'), 'tab.to-pane.right']);
+    const chosen = { 'tab.to-pane.right': ['Alt+Shift+ArrowRight'] };
+    expect(commandsForChord('Alt+Shift+ArrowRight', chosen, clashing)[0]!.id).toBe('tab.to-pane.right');
     expect([...conflictingCommandIds({}, clashing)].sort()).toEqual([
       commandButtonCommandId('version'),
       'tab.to-pane.right',

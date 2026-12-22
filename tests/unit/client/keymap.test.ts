@@ -8,6 +8,7 @@ import {
   commandsSharingChords,
   conflictingCommandIds,
   isCommandCustomized,
+  type KeybindingOverrides,
 } from '../../../client/src/keymap/bindings.js';
 import {
   chordFromEvent,
@@ -21,7 +22,7 @@ import {
   sendsControlCharacter,
 } from '../../../client/src/keymap/chords.js';
 import { shortcutGestures } from '../../../client/src/components/ShortcutEditor.js';
-import { KEY_COMMANDS, keyCommand } from '../../../client/src/keymap/commands.js';
+import { KEY_COMMANDS, keyCommand, type KeyCommand } from '../../../client/src/keymap/commands.js';
 import { useMultiExecStore } from '../../../client/src/state/multi-exec.js';
 import { useTabsStore } from '../../../client/src/state/tabs.js';
 import { useUiStore } from '../../../client/src/state/ui.js';
@@ -536,7 +537,7 @@ describe('shortcut sheet', () => {
     // A backup made on a Mac opens paths with Alt here.
     expect(gestures({ terminalFileLinkActivation: 'meta' })[path]).toBe('Alt+Click the underlined path');
     expect(gestures({ groupTabs: false })).toMatchObject({
-      'Pane actions (split, zoom, close)': 'Right-click the tab strip',
+      'Pane actions (split, maximize, close)': 'Right-click the tab strip',
     });
   });
 });
@@ -593,7 +594,7 @@ describe('tab arrangement', () => {
     const unregister = registerTerminal(focusedId, { focus } as unknown as TerminalHandle);
     const frames: FrameRequestCallback[] = [];
     vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => frames.push(callback));
-    vi.stubGlobal('document', { getElementById: () => ({ contains: () => false }) });
+    vi.stubGlobal('document', { getElementById: () => ({ contains: () => false, querySelector: () => null }) });
     const nextFrame = () => {
       for (const callback of frames.splice(0)) callback(0);
     };
@@ -636,6 +637,17 @@ describe('user overrides', () => {
   it('reports a chord shared with another command', () => {
     const clashing = { 'pane.zoom': ['Mod+Shift+T'] };
     expect([...conflictingCommandIds(clashing)].sort()).toEqual(['pane.zoom', 'tab.new']);
+  });
+
+  it('asks what the person gave a chord to before what has it by default', () => {
+    const [chord] = keyCommand('app.sidebar')!.defaultChords;
+    const button = { ...keyCommand('pane.zoom')!, id: 'button.deploy', defaultChords: [chord!] };
+    const first = (...args: [KeybindingOverrides, KeyCommand[]?]) => commandsForChord(chord!, ...args)[0]!.id;
+    expect(first({})).toBe('app.sidebar');
+    expect(first({ 'terminal.send-break': [chord!] })).toBe('terminal.send-break');
+    expect(first({}, [button])).toBe('button.deploy');
+    // Still a clash that the settings point out.
+    expect([...conflictingCommandIds({}, [button])].sort()).toEqual(['app.sidebar', 'button.deploy']);
   });
 
   it('leaves Send BREAK unbound until a chord is recorded for it', () => {

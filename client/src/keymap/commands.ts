@@ -641,7 +641,7 @@ export const KEY_COMMANDS: readonly KeyCommand[] = [
     title: 'Open hosts tab',
     category: 'app',
     defaultChords: [],
-    keywords: ['hosts', 'inventory', 'cards', 'table', 'all hosts', 'arrange', 'folders'],
+    keywords: ['hosts', 'sessions', 'inventory', 'cards', 'table', 'all hosts', 'arrange', 'folders'],
     run: () => {
       useTabsStore.getState().openHosts();
       return true;

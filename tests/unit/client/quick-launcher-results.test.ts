@@ -26,6 +26,7 @@ const noSession = {
   activeSystemOpenSsh: false,
   activeEditor: false,
   sourceControl: true,
+  editingHost: false,
   keybindings: {},
 } as const;
 
@@ -257,6 +258,13 @@ describe('quick launcher before anything is typed', () => {
     expect(ids({ sshHosts: many }, 'host-11')).toEqual(['host:ssh:host-11']);
   });
 
+  it('offers a host of which only the file browser is open', () => {
+    const files = tab('a', 'web-01', { tool: 'files' });
+    const catalog = { activeId: 'a', sshHosts: [sshHost('web-01', daysAgo(0))] };
+    expect(ids({ ...catalog, tabs: [files] })).toEqual(['host:ssh:web-01']);
+    expect(ids({ ...catalog, tabs: [files, tab('b', 'web-01')] })).toEqual(['tab:b']);
+  });
+
   it('leaves out the file in front of you', () => {
     const file = { editorPaths: ['/etc/hosts'], activeEditorPath: '/etc/hosts' };
     expect(ids({ tabs: [tab('a', 'web-01', file)], activeId: 'a' })).toEqual([]);
@@ -287,6 +295,19 @@ describe('quick launcher actions', () => {
     for (const word of ['theme', 'dark mode', 'paste', 'right-click', 'import']) {
       expect(found(word), word).toContain('Open settings');
     }
+  });
+
+  it('leads to the hosts by the name of their tab, and does not open a second editor', () => {
+    expect(found('hosts')[0]).toBe('Open hosts tab');
+    // "Sessions" was its name before. No session ends by typing that and Enter.
+    expect(found('sessions')).toContain('Force reconnect all remote sessions');
+    expect(found('sessions')[0]).not.toBe('Force reconnect all remote sessions');
+    expect(found('force')[0]).toBe('Force reconnect all remote sessions');
+    expect(found('sessions')).toContain('Open hosts tab');
+    const add = (editingHost: boolean) =>
+      buildActionResults({ ...noSession, editingHost }).find(({ label }) => label === 'Add host…');
+    expect(add(false)).toMatchObject({ disabledReason: undefined });
+    expect(add(true)).toMatchObject({ disabledReason: 'Close the open host editor first' });
   });
 
   it('offers the way to the open files only while there are some', () => {

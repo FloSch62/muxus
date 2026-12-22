@@ -35,7 +35,10 @@ const place = (name: string, matches?: string) => new Place(name, matches);
 
 /** The element of the tab `tab-1` with these places in it. */
 function panelOf(...places: Place[]) {
-  const panel = { contains: (element: unknown) => places.includes(element as Place) };
+  const panel = {
+    contains: (element: unknown) => places.includes(element as Place),
+    querySelector: (selector: string) => places.find((place) => place.closest(selector)) ?? null,
+  };
   vi.stubGlobal('document', {
     getElementById: (id: string) => (id === 'tab-panel-tab-1' ? panel : null),
     get activeElement() {
@@ -107,6 +110,19 @@ describe('the keyboard of a tab', () => {
     noted(panelOf(filter), filter);
     focusTab('tab-1');
     expect(focused).toBe(filter);
+  });
+
+  it('goes to the files where nothing had it yet, or only the field with their folder', () => {
+    const folder = place('folder', 'input');
+    const files = place('files', '[data-file-listing]');
+    const panel = panelOf(folder, files);
+    focusTab('tab-1');
+    expect(focused).toBe(files);
+
+    noted(panel, folder);
+    focused = place('the terminal beside it');
+    focusTab('tab-1');
+    expect(focused).toBe(files);
   });
 
   it('does not go to a menu that was opened from the tab', () => {

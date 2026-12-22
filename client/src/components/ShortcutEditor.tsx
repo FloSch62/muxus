@@ -63,7 +63,7 @@ export function shortcutGestures({
     ['Resize a split / reset it to half', 'Drag the divider · double-click'],
     groupTabs
       ? ['Pane actions (split, show alone, hide)', 'Right-click a tab']
-      : ['Pane actions (split, zoom, close)', 'Right-click the tab strip'],
+      : ['Pane actions (split, maximize, close)', 'Right-click the tab strip'],
     ['Rename a tab / close a tab', 'Double-click it · middle-click it'],
     ['New session to a host with one open', 'Middle-click it'],
     ['Find the older / newer match', `Enter / ${formatChordString('Shift+Enter')}`],
@@ -270,7 +270,7 @@ export function useShortcutEditor(query: string) {
       {captureError ?? 'Press the key combination you want. Esc cancels.'}
     </Alert>
   ) : conflicts.size > 0 ? (
-    <Alert severity="warning">Some commands share a shortcut. The first one that applies wins.</Alert>
+    <Alert severity="warning">Some commands share a shortcut. Your own choice goes before a default.</Alert>
   ) : null;
 
   return {

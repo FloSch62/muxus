@@ -504,7 +504,17 @@ function CommandButtonCard({
   return (
     <Paper variant="outlined" sx={{ p: 1.5 }}>
       <Stack spacing={1.25}>
-        <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-start' }}>
+        <Stack
+          direction="row"
+          useFlexGap
+          // In a narrow window the command has a line of its own, below the label and the buttons.
+          sx={{
+            alignItems: 'flex-start',
+            gap: 1,
+            flexWrap: { xs: 'wrap', md: 'nowrap' },
+            '& > :nth-of-type(2)': { order: { xs: 1, md: 0 }, flex: { xs: '1 0 100%', md: 1 }, minWidth: 0 },
+          }}
+        >
           <TextField
             inputRef={labelRef}
             label="Button label"
@@ -542,7 +552,7 @@ function CommandButtonCard({
               slotProps={{ htmlInput: { spellCheck: false } }}
             />
           )}
-          <Stack direction="row" spacing={0} sx={{ pt: 0.25, alignItems: 'center' }}>
+          <Stack direction="row" spacing={0} sx={{ pt: 0.25, ml: 'auto', alignItems: 'center' }}>
             {button.shortcut || recordingShortcut ? (
               <Tooltip title={recordingShortcut ? 'Press the new shortcut' : 'Change the shortcut'}>
                 <Chip

@@ -176,7 +176,8 @@ export function buildCatalogResults({
     }
   }
 
-  const openHosts = new Set(tabs.map(tabHostKey));
+  // One with only a file browser or another tool open has no session to go to yet.
+  const openHosts = new Set(tabs.filter((tab) => !tab.tool).map(tabHostKey));
   const recentHosts = [
     ...sshHosts.map((entry): ManagedHost => ({ kind: 'ssh', entry })),
     ...savedHosts.map((entry): ManagedHost => ({ kind: 'profile', entry })),
@@ -429,6 +430,7 @@ export function buildQueryResults({
 
 /** App actions and the searchable keymap, both independent of the query. */
 export function buildActionResults({
+  editingHost,
   activeFiles,
   activeLine,
   activeBreak,
@@ -438,6 +440,8 @@ export function buildActionResults({
   sourceControl,
   keybindings,
 }: {
+  /** A host is open for editing, and adding one would take its place. */
+  editingHost: boolean;
   /** The active tab has files to browse: a connected SSH session's, or a local session's. */
   activeFiles: boolean;
   /** Send text file only exists for serial, Telnet and SSH tabs. */
@@ -460,17 +464,24 @@ export function buildActionResults({
       'shell',
       'local',
     ]),
-    actionResult('new-host', 'Add host', 'Create an SSH, Telnet, serial, RDP, VNC, gNMI, or NETCONF host', [
-      'new host',
-      'connection',
-      'profile',
-    ]),
-    actionResult(
-      'shared-sessions',
-      'Follow shared hosts',
-      'Keep a folder of hosts up to date from a link or a shared file',
-      ['shared sessions', 'link', 'url', 'subscribe', 'team', 'lab', 'mobaxterm', 'mxtsessions', 'sync'],
-    ),
+    {
+      ...actionResult('new-host', 'Add host…', 'Create an SSH, Telnet, serial, RDP, VNC, gNMI, or NETCONF host', [
+        'new host',
+        'connection',
+        'profile',
+      ]),
+      disabledReason: editingHost ? 'Close the open host editor first' : undefined,
+    },
+    {
+      ...actionResult(
+        'shared-sessions',
+        'Follow shared hosts…',
+        'Keep a folder of hosts up to date from a link or a shared file',
+        ['shared sessions', 'link', 'url', 'subscribe', 'team', 'lab', 'mobaxterm', 'mxtsessions', 'sync'],
+      ),
+      // "hosts" means the hosts tab, not this dialog.
+      typedPriority: -40,
+    },
     actionResult('settings', 'Open settings', 'Appearance, terminal, behavior, and shortcuts', [
       'preferences',
       'configure',
@@ -482,7 +493,7 @@ export function buildActionResults({
       'import hosts',
       'import sessions',
     ]),
-    actionResult('workspaces', 'Manage workspaces', 'Save or open terminal layouts', [
+    actionResult('workspaces', 'Manage workspaces…', 'Save or open terminal layouts', [
       'layout',
       'sessions',
     ]),
@@ -491,7 +502,7 @@ export function buildActionResults({
       'transcript',
       'replay',
     ]),
-    actionResult('commands', 'Manage saved commands', 'Create and edit command buttons', [
+    actionResult('commands', 'Manage saved commands…', 'Create and edit command buttons', [
       'buttons',
       'snippets',
     ]),
@@ -560,6 +571,8 @@ export function buildActionResults({
         : category,
       keywords: [...(command.keywords ?? []), ...chords, command.category, 'shortcut'],
       priority: -30,
+      // It ends what runs in every session: "sessions" alone must not lead there first.
+      ...(command.id === 'terminal.force-reconnect-all' && { typedPriority: -600 }),
       typesIntoSession: command.typesIntoSession || command.id === 'terminal.send-break',
       showWhenEmpty: false,
       disabledReason:

@@ -42,17 +42,24 @@ function sameChord(left: string, right: string | undefined): boolean {
 const NO_COMMANDS: readonly KeyCommand[] = [];
 
 /**
- * Signature → commands, in catalog order, then `extra` (command buttons with
- * a shortcut). Several commands can share a signature after rebinding; the
- * dispatcher tries each until one applies and the shortcut settings surface
- * them as a conflict.
+ * Signature → commands: those whose chords the user chose, then `extra`
+ * (command buttons with a shortcut), then the defaults, so a new default never
+ * takes a chord away from what it was given to. Several commands can share a
+ * signature after rebinding; the dispatcher tries each until one applies and
+ * the shortcut settings surface them as a conflict.
  */
 export function buildBindingIndex(
   overrides: KeybindingOverrides = NO_OVERRIDES,
   extra: readonly KeyCommand[] = NO_COMMANDS,
 ): Map<string, KeyCommand[]> {
   const index = new Map<string, KeyCommand[]>();
-  for (const command of [...KEY_COMMANDS, ...extra]) {
+  const chosen = (command: KeyCommand) => overrides[command.id] !== undefined;
+  const byChoice = [
+    ...KEY_COMMANDS.filter(chosen),
+    ...extra,
+    ...KEY_COMMANDS.filter((command) => !chosen(command)),
+  ];
+  for (const command of byChoice) {
     for (const text of commandChords(command, overrides)) {
       const chord = parseChord(text);
       if (!chord) continue;
