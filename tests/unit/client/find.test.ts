@@ -256,6 +256,22 @@ describe('find', () => {
     expect(test.marked()).toEqual([]);
   });
 
+  it('takes in the rest of a match that is printed later', async () => {
+    const test = newFind();
+    await show(test, 'job 7\r\njob 123');
+    test.find.start('\\d+', PATTERN);
+    expect([test.at(), test.count()]).toEqual(['1: 123', '2/2']);
+    await show(test, '45');
+    expect([test.at(), test.count()]).toEqual(['1: 12345', '2/2']);
+    expect(test.marked()).toEqual(['7', '12345', '[12345]']);
+
+    // Drawn anew, it can be shorter. What a person has selected meanwhile stays.
+    test.term.select(0, 0, 3);
+    await show(test, '\r\x1b[Kjob 12');
+    expect([test.at(), test.count()]).toEqual(['0: job', '2/2']);
+    expect(test.marked()).toEqual(['7', '12', '[12]']);
+  });
+
   it('keeps what a person selects, and clears only what it has selected itself', async () => {
     const test = newFind();
     const copied: unknown[] = [];

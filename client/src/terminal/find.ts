@@ -108,10 +108,13 @@ export function attachFind(term: Terminal, onResult: (result: FindResult) => voi
   let resized = false;
   let settling: ReturnType<typeof setTimeout> | undefined;
   /**
-   * The current match: where its line begins, and how many cells further it is.
-   * The marker goes along with the line, also when that is wrapped anew.
+   * The current match: where its line begins, how many cells further it is, and
+   * how many it takes. The marker goes along with the line, also when that is
+   * wrapped anew.
    */
-  let current: { line: IMarker; cells: number; screen: IBuffer['type']; marks: IDecoration[] } | undefined;
+  let current:
+    | { line: IMarker; cells: number; length: number; screen: IBuffer['type']; marks: IDecoration[] }
+    | undefined;
   /** Where the cursor was when Find was closed. */
   let closedAt: IMarker | undefined;
   /** Find changes the selection just now, not a person. */
@@ -228,6 +231,7 @@ export function attachFind(term: Terminal, onResult: (result: FindResult) => voi
       current = {
         line: markerAt(firstRow),
         cells: (match.row - firstRow) * term.cols + match.column,
+        length: match.cells,
         screen: term.buffer.active.type,
         marks: mark(match, CURRENT_COLORS),
       };
@@ -249,7 +253,9 @@ export function attachFind(term: Terminal, onResult: (result: FindResult) => voi
     const place = resized || term.hasSelection() || viewportY !== baseY ? currentPlace() : undefined;
     markAll();
     const match = place && found.length > 0 ? nearest(place) : found.at(-1);
-    const stays = !resized && match && place && match.row === place.row && match.column === place.column;
+    // A pattern may take more or less than before, once its line went on or was drawn anew.
+    const stays =
+      !resized && match && place && match.row === place.row && match.column === place.column && match.cells === current?.length;
     resized = false;
     if (stays) {
       report();
