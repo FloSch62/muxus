@@ -203,7 +203,7 @@ the last button below the sidebar search box. The tab stays in your [workspace](
   lists local sessions. Under **Session hosts not saved**, choose **Save as host**
   to keep an address.
 - Drag cards or rows between folders, the sidebar and the hosts tab. Drop them on
-  a pane's tab strip to open them there.
+  another pane or on a tab strip to open them there.
 - Clear filters and choose **Arrange by folder** before reordering hosts.
 
 ## Import from MobaXterm

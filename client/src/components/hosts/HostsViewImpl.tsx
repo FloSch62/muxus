@@ -574,7 +574,10 @@ export function HostsViewImpl({ visible }: { visible: boolean }) {
   const RunItem = cards ? RunCard : RunTableRow;
 
   return (
-    <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column', bgcolor: 'background.default' }}>
+    <Box
+      data-muxus-hosts-tab=""
+      sx={{ height: '100%', display: 'flex', flexDirection: 'column', bgcolor: 'background.default' }}
+    >
       <Stack
         direction="row"
         useFlexGap

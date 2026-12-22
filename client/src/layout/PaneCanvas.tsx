@@ -12,6 +12,7 @@ import Box from '@mui/material/Box';
 import { alpha } from '@mui/material/styles';
 import { isDesktopProfile, isManagementProfile, isTerminalProfile, isWebProfile } from '@muxus/shared';
 import { paneFocusOpacity, usePrefsStore } from '../state/prefs.js';
+import { useHostDragStore } from '../state/host-drag.js';
 import { multiExecPaneIds, useMultiExecStore } from '../state/multi-exec.js';
 import { useTabsStore, tabsInOrder, type PaneLeaf, type PaneNode, type TerminalTab } from '../state/tabs.js';
 import { endTabDrag, readTabTransfer } from '../tab-drag.js';
@@ -23,6 +24,7 @@ import {
   canvasZoneAt,
   dropOnCanvas,
   endRailDrag,
+  leftToHostsTab,
   offersTabView,
   type CanvasAim,
 } from '../canvas-drop.js';
@@ -251,17 +253,20 @@ export const PaneCanvas = memo(function PaneCanvas({ hideChrome }: { hideChrome:
       (side) => offersTabView(drag, side),
       drag.kind === 'tab' ? drag.tabId : undefined,
     );
+    if (leftToHostsTab(drag, zone, event.target as HTMLElement)) return undefined;
     const found = aimCanvasDrop(drag, zone);
     return found && { drag, aim: found };
   };
   const aiming = !!aim;
   useEffect(() => {
     if (!aiming) return undefined;
+    useHostDragStore.setState({ overCanvas: true });
     // A drag that ends anywhere else leaves no highlight behind.
     const clear = () => setAim(null);
     window.addEventListener('dragend', clear, true);
     window.addEventListener('drop', clear, true);
     return () => {
+      useHostDragStore.setState({ overCanvas: false });
       window.removeEventListener('dragend', clear, true);
       window.removeEventListener('drop', clear, true);
     };

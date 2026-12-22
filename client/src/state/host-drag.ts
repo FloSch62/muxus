@@ -11,9 +11,12 @@ import type { DragSource } from '../components/sidebar/tree-dnd.js';
 interface HostDragState {
   source: DragSource | null;
   setSource: (source: DragSource | null) => void;
+  /** The canvas shows where the hosts would open, so the hosts tab under the pointer shows no place of its own. */
+  overCanvas: boolean;
 }
 
 export const useHostDragStore = create<HostDragState>()((set) => ({
   source: null,
+  overCanvas: false,
   setSource: (source) => set({ source }),
 }));
