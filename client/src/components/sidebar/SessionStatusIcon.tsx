@@ -1,4 +1,6 @@
+import type { ComponentType } from 'react';
 import Box from '@mui/material/Box';
+import type { SvgIconProps } from '@mui/material/SvgIcon';
 import AccessTimeOutlinedIcon from '@mui/icons-material/AccessTimeOutlined';
 import CheckIcon from '@mui/icons-material/Check';
 import CloudOffOutlinedIcon from '@mui/icons-material/CloudOffOutlined';
@@ -32,10 +34,20 @@ export function sessionStatusColor(status: SessionStatus) {
   return status.color ? statusTextColor(status.color) : 'text.secondary';
 }
 
-/** The icon stays visible when the row runs out of space for the label. */
-export function SessionStatusIcon({ status }: { status: SessionStatus }) {
+/**
+ * The icon stays visible when the row runs out of space for the label.
+ * `open` stands for a session with nothing to report: what its tab shows,
+ * where that is not a terminal.
+ */
+export function SessionStatusIcon({
+  status,
+  open = TerminalIcon,
+}: {
+  status: SessionStatus;
+  open?: ComponentType<SvgIconProps>;
+}) {
   const { icon, progress } = status;
-  const Icon = icon === 'working' ? undefined : icons[icon];
+  const Icon = icon === 'working' ? undefined : icon === 'terminal' ? open : icons[icon];
   return (
     <Box
       component="span"
