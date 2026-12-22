@@ -682,13 +682,17 @@ const HostRow = memo(function HostRow({ row, columns, onReadAnyway, onKeep, onCo
         '&:hover .monitor-row-actions, &:focus-within .monitor-row-actions': { opacity: 1 },
       })}
     >
-      <Box component="th" scope="row" sx={[
+      <Box
+        component="th"
+        scope="row"
+        sx={[
           cellSx,
           pinnedCellSx,
           // A long name or address is cut here. It never widens the table,
           // which would push the last columns out of view.
           { left: 0, gap: 0.75, fontWeight: 'inherit', contain: 'inline-size' },
-        ]}>
+        ]}
+      >
         <HostIcon sx={{ fontSize: 16, flexShrink: 0, color: row.color ?? 'text.secondary' }} />
         <Tooltip
           title={open ? (tab ? `Go to ${row.label}’s tab` : `Open a terminal on ${row.label}`) : ''}
