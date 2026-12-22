@@ -122,6 +122,10 @@ log folder. The desktop app shows the system save dialog.
 An existing file is added to, never replaced. **Stop logging to file** closes the file, as
 does the end of the session, and in the desktop app **Show log file** opens its folder.
 
+When a dropped session reconnects by itself, or you reconnect it during the wait, recording
+and log files go on as you left them: a pause stays, and a log file is added to. A new tab
+or any other reconnect starts with the logging settings again.
+
 To log every session, turn on **Write log files** in the default policy, the local terminal
 policy or a host's [logging settings](adding-hosts.md#session-logging-highlighting). Each
 session then gets a new file named from the log file settings. A name that is already taken

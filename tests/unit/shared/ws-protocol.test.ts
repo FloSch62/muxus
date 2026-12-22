@@ -269,6 +269,13 @@ describe('terminalClientMessageSchema', () => {
     expect(parsed.success).toBe(true);
   });
 
+  it('carries the logging of a dropped session into its redial', () => {
+    const connect = { op: 'connect', profile: { kind: 'local' }, unattended: true, cols: 80, rows: 24 };
+    const logging = { enabled: true, paused: true, captureInput: false, logFilePath: '/home/user/router.log' };
+    expect(terminalClientMessageSchema.parse({ ...connect, logging })).toMatchObject({ logging });
+    expect(terminalClientMessageSchema.safeParse({ ...connect, logging: { paused: true } }).success).toBe(false);
+  });
+
   it('accepts attaching another renderer to a live terminal', () => {
     expect(
       terminalClientMessageSchema.safeParse({

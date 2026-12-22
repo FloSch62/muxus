@@ -80,6 +80,15 @@ const authResponseSchema = z.object({
 const hostKeyResponseSchema = z.object({ op: z.literal('host-key-response'), accept: z.boolean() });
 const certificateResponseSchema = z.object({ op: z.literal('certificate-response'), accept: z.boolean() });
 
+const carriedLoggingSchema = z.object({
+  enabled: z.boolean(),
+  paused: z.boolean(),
+  captureInput: z.boolean(),
+  /** The log file to go on writing; absent writes none. */
+  logFilePath: z.string().trim().min(1).max(4096).optional(),
+});
+export type CarriedLogging = z.infer<typeof carriedLoggingSchema>;
+
 /** Text frames the client sends on /ws/terminal. */
 export const terminalClientMessageSchema = z.discriminatedUnion('op', [
   z.object({
@@ -106,6 +115,8 @@ export const terminalClientMessageSchema = z.discriminatedUnion('op', [
      * has ended meanwhile is said to be gone and not started again.
      */
     unattended: z.boolean().optional(),
+    /** The logging a dropped session had, which its redial goes on with; absent starts by the stored policy. */
+    logging: carriedLoggingSchema.optional(),
     cols: z.number().int().positive(),
     rows: z.number().int().positive(),
   }),

@@ -15,6 +15,7 @@ import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown';
 import KeyboardArrowUpIcon from '@mui/icons-material/KeyboardArrowUp';
 import SearchIcon from '@mui/icons-material/Search';
 import type { ISearchOptions } from '@xterm/addon-search';
+import type { CarriedLogging } from '@muxus/shared';
 import '@xterm/xterm/css/xterm.css';
 import { copyToClipboard } from '../clipboard.js';
 import { usePasteProgressStore } from '../state/paste-progress.js';
@@ -53,6 +54,8 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
   const snapshotFetchedRef = useRef(false);
   /** A log file was asked for here, so its start is worth confirming. */
   const announceLogFileRef = useRef(false);
+  /** How a dropped session was logged, for the reconnect its countdown leads to. */
+  const loggingRef = useRef<CarriedLogging | undefined>(undefined);
   const [authPrompt, setAuthPrompt] = useState<AuthPromptRequest | null>(null);
   const [hostKey, setHostKey] = useState<HostKeyRequest | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -161,7 +164,7 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
 
     const stopSession = runTerminalSession({
       tab, mounted, display, clipboard, shouldConnect, queryClient, titleRef,
-      autoReconnectAttemptsRef, carryBufferRef, snapshotFetchedRef, announceLogFileRef,
+      autoReconnectAttemptsRef, carryBufferRef, snapshotFetchedRef, announceLogFileRef, loggingRef,
       setAuthPrompt, setHostKey, cancelLoginSequence,
     });
 

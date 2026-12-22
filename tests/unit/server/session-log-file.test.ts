@@ -213,4 +213,61 @@ describe('SessionRecorder log files', () => {
     await fileText(path.join(directory, 'router1-1.log'), 'ended');
     expect(readdirSync(directory).sort()).toEqual(['router1-1.log', 'router1.log']);
   });
+
+  it('goes on with the pause, the recorded input and the file of a dropped session', async () => {
+    const dropped = await openRecorder({ enabled: true, logToFile: true });
+    const file = path.join(directory, 'router1.log');
+    dropped.setState({ paused: true, captureInput: true });
+    const { enabled, paused, captureInput, filePath } = dropped.state;
+    dropped.end('disconnected');
+    await fileText(file, 'ended');
+
+    const redialed = SessionRecorder.start(
+      database!,
+      history!,
+      { warn: vi.fn() } as never,
+      { kind: 'ssh', target: 'router1' },
+      'Core router',
+      { enabled, paused, captureInput, logFilePath: filePath },
+    );
+    expect(redialed.state).toMatchObject({
+      enabled: true,
+      paused: true,
+      captureInput: true,
+      filePath: file,
+    });
+    redialed.output('secret\r\n');
+    redialed.setState({ paused: false });
+    redialed.output('visible\r\n');
+    redialed.end('completed');
+
+    const text = await fileText(file, 'ended (completed)');
+    expect(text.match(/Logging to file started/g)).toHaveLength(2);
+    expect(text).toContain('visible\n');
+    expect(text).not.toContain('secret');
+    expect(readdirSync(directory)).toEqual(['router1.log']);
+  });
+
+  it('leaves off what was stopped in a dropped session, whatever the policy says', async () => {
+    await openRecorder();
+    database!.saveSessionLoggingPolicy('*', {
+      enabled: true,
+      captureInput: true,
+      maxPartBytes: 1024 * 1024,
+      maxParts: 2,
+      logToFile: true,
+    });
+    const redialed = SessionRecorder.start(
+      database!,
+      history!,
+      { warn: vi.fn() } as never,
+      { kind: 'ssh', target: 'router1' },
+      'Core router',
+      { enabled: false, paused: false, captureInput: false },
+    );
+    expect(redialed.state).toEqual({ enabled: false, paused: false, captureInput: false });
+    redialed.end('completed');
+    expect((await history!.sessionHistory({ query: '', limit: 20 })).sessions).toEqual([]);
+    expect(readdirSync(directory)).toEqual([]);
+  });
 });
