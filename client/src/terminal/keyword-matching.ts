@@ -15,7 +15,7 @@ export interface KeywordMatch<R extends KeywordMatcher = KeywordHighlightRule> {
 export const MAX_KEYWORD_DECORATIONS = 500;
 
 // Tested once per candidate match boundary while highlighting a frame.
-const WORD_CHARACTER = /[A-Za-z0-9_]/;
+const WORD_CHARACTER = /[\p{L}\p{N}_]/u;
 
 function isWordCharacter(value: string | undefined): boolean {
   return value !== undefined && WORD_CHARACTER.test(value);
@@ -142,11 +142,12 @@ export function findKeywordMatches<R extends KeywordMatcher>(
       findPatternMatches(text, rule, matches, limit);
       continue;
     }
-    const needle = rule.caseSensitive ? rule.keyword : rule.keyword.toLocaleLowerCase();
+    // Not by locale: in Turkish, "INFO" would not be "info".
+    const needle = rule.caseSensitive ? rule.keyword : rule.keyword.toLowerCase();
     if (!needle) continue;
     const haystack = rule.caseSensitive
       ? text
-      : (foldedText ??= text.toLocaleLowerCase());
+      : (foldedText ??= text.toLowerCase());
     let from = 0;
     while (from <= haystack.length - needle.length && matches.length < limit) {
       const start = haystack.indexOf(needle, from);

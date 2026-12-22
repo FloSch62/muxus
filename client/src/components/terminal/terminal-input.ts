@@ -14,7 +14,7 @@ import { showToast } from '../../state/toast.js';
 import { broadcastTerminalInput } from '../../state/multi-exec.js';
 import { usePasteProgressStore } from '../../state/paste-progress.js';
 import { usePrefsStore } from '../../state/prefs.js';
-import type { FindHighlights } from '../../terminal/find-highlights.js';
+import type { Find } from '../../terminal/find.js';
 import { attachOsc52Clipboard } from '../../terminal/osc52-clipboard.js';
 import { isGraphicsReply } from '../../terminal/rex-replies.js';
 import { registerTerminal } from '../../terminal/terminal-registry.js';
@@ -73,7 +73,7 @@ export function attachTerminalInput({
   display: {
     wsRef: React.RefObject<WebSocket | null>;
     zoomRef: React.RefObject<number>;
-    findHighlightsRef: React.RefObject<FindHighlights | null>;
+    findRef: React.RefObject<Find | null>;
     applyZoom: (action: 'in' | 'out' | 'reset') => void;
     currentPastePacing: () => PastePacing;
     currentInputModes: () => TerminalInputModes;
@@ -253,7 +253,7 @@ export function attachTerminalInput({
     hasSelection: () => term.hasSelection(),
     getSelection: () => terminalSelectionText(term),
     clearSelection: () => {
-      if (!display.findHighlightsRef.current?.selected()) term.clearSelection();
+      if (!display.findRef.current?.selected()) term.clearSelection();
     },
     bufferText: () => bufferText(term.buffer.active),
     recentLines: (count) => recentLines(term, count),

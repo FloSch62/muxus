@@ -25,7 +25,6 @@
     "@xterm/addon-clipboard": "^0.3.0-beta.338",
     "@xterm/addon-fit": "^0.12.0-beta.336",
     "@xterm/addon-image": "^0.10.0-beta.335",
-    "@xterm/addon-search": "^0.17.0-beta.334",
     "@xterm/addon-serialize": "^0.15.0-beta.334",
     "@xterm/addon-unicode11": "^0.10.0-beta.334",
     "@xterm/addon-web-links": "^0.13.0-beta.334",

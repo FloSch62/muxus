@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import CircularProgress from '@mui/material/CircularProgress';
@@ -14,7 +14,6 @@ import CloseIcon from '@mui/icons-material/Close';
 import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown';
 import KeyboardArrowUpIcon from '@mui/icons-material/KeyboardArrowUp';
 import SearchIcon from '@mui/icons-material/Search';
-import type { ISearchOptions } from '@xterm/addon-search';
 import type { CarriedLogging } from '@muxus/shared';
 import '@xterm/xterm/css/xterm.css';
 import { copyToClipboard } from '../clipboard.js';
@@ -22,7 +21,7 @@ import { usePasteProgressStore } from '../state/paste-progress.js';
 import { usePrefsStore } from '../state/prefs.js';
 import { useTabsStore, type SessionTab } from '../state/tabs.js';
 import { focusTab, tabArrival } from '../tab-focus.js';
-import { canSearchFor } from '../terminal/find-highlights.js';
+import { canSearchFor, MAX_FIND_MATCHES } from '../terminal/find.js';
 import { terminalSelectionText } from '../terminal/selection-text.js';
 import { AuthPromptDialog, type AuthPromptRequest, type AuthPromptResult } from './AuthPromptDialog.js';
 import { HostKeyDialog, type HostKeyRequest } from './HostKeyDialog.js';
@@ -31,17 +30,10 @@ import { useTerminalDisplay, useLiveTerminalDisplay } from './terminal/useTermin
 import { useTerminalClipboard } from './terminal/useTerminalClipboard.js';
 import { runTerminalSession } from './terminal/terminal-session.js';
 
-const SEARCH_DECORATIONS: ISearchOptions['decorations'] = {
-  matchBackground: '#594b24',
-  matchOverviewRuler: '#d7b84b',
-  activeMatchBackground: '#b77b23',
-  activeMatchColorOverviewRuler: '#ffb74d',
-};
-
 export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; active: boolean }) {
   const display = useTerminalDisplay(tab);
   const {
-    containerRef, termRef, wsRef, findHighlightsRef, searchResult, setSearchResult,
+    containerRef, termRef, wsRef, findRef, searchResult,
     fitTerminal, terminalTheme, pinned, updateStorageLimit,
   } = display;
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -80,15 +72,6 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
   );
   const pasting = usePasteProgressStore((s) => tab.id in s.byTab);
   const canSearch = canSearchFor(searchQuery, searchRegex);
-  const searchOptions = useMemo<ISearchOptions>(
-    () => ({
-      caseSensitive: searchCase,
-      wholeWord: searchWord,
-      regex: searchRegex,
-      decorations: SEARCH_DECORATIONS,
-    }),
-    [searchCase, searchWord, searchRegex],
-  );
 
   useEffect(() => {
     if (reconnectRequest === lastReconnectRequestRef.current) return;
@@ -146,7 +129,7 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
     // in the capture phase, and anything it declines is encoded for the shell
     // (kitty keyboard protocol included) exactly as if Muxus had no bindings.
     const onSelection = term.onSelectionChange(() => {
-      if (findHighlightsRef.current?.searching()) return;
+      if (findRef.current?.selecting()) return;
       if (usePrefsStore.getState().copyOnSelect && term.hasSelection()) {
         void copyToClipboard(terminalSelectionText(term));
       }
@@ -200,15 +183,15 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
   }, [searchOpen, searchRequest]);
 
   useEffect(() => {
-    const find = findHighlightsRef.current;
-    if (!find) return;
-    if (!searchOpen || !canSearch) {
-      find.clear();
-      setSearchResult({ resultIndex: -1, resultCount: 0 });
-      return;
+    if (!searchOpen || !canSearch) findRef.current?.clear();
+    else {
+      findRef.current?.start(searchQuery, {
+        caseSensitive: searchCase,
+        wholeWord: searchWord,
+        regex: searchRegex,
+      });
     }
-    find.start(searchQuery, searchOptions);
-  }, [searchOpen, searchQuery, canSearch, searchOptions, generation, findHighlightsRef, setSearchResult]);
+  }, [searchOpen, searchQuery, canSearch, searchCase, searchWord, searchRegex, generation, findRef]);
 
   // Refit when this tab becomes visible (display:none panes have zero size).
   const wasActiveRef = useRef(false);
@@ -337,8 +320,8 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
             onChange={(event) => setSearchQuery(event.target.value)}
             onKeyDown={(event) => {
               if (event.key !== 'Enter' || !canSearch) return;
-              if (event.shiftKey) findHighlightsRef.current?.newer(searchQuery, searchOptions);
-              else findHighlightsRef.current?.older(searchQuery, searchOptions);
+              if (event.shiftKey) findRef.current?.newer();
+              else findRef.current?.older();
             }}
             slotProps={{
               input: {
@@ -352,9 +335,11 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
                     <Typography variant="caption" color="textSecondary" sx={{ whiteSpace: 'nowrap' }}>
                       {!canSearch
                         ? 'Invalid pattern'
-                        : searchResult.resultCount > 0
-                          ? `${searchResult.resultIndex + 1}/${searchResult.resultCount}`
-                          : 'No matches'}
+                        : searchResult.count === 0
+                          ? 'No matches'
+                          : searchResult.count < MAX_FIND_MATCHES
+                            ? `${searchResult.index + 1}/${searchResult.count}`
+                            : `${MAX_FIND_MATCHES}+`}
                     </Typography>
                   </InputAdornment>
                 ) : undefined,
@@ -412,7 +397,7 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
                   size="small"
                   aria-label="Older terminal search match"
                   disabled={!canSearch}
-                  onClick={() => findHighlightsRef.current?.older(searchQuery, searchOptions)}
+                  onClick={() => findRef.current?.older()}
                 >
                   <KeyboardArrowUpIcon fontSize="small" />
                 </IconButton>
@@ -424,7 +409,7 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
                   size="small"
                   aria-label="Newer terminal search match"
                   disabled={!canSearch}
-                  onClick={() => findHighlightsRef.current?.newer(searchQuery, searchOptions)}
+                  onClick={() => findRef.current?.newer()}
                 >
                   <KeyboardArrowDownIcon fontSize="small" />
                 </IconButton>

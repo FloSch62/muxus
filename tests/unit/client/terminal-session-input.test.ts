@@ -30,7 +30,7 @@ function setup(term: object = {}) {
     } as unknown as Options['term'],
     serialize: {} as Options['serialize'],
     display: {
-      wsRef, zoomRef: { current: 0 }, findHighlightsRef: { current: null }, applyZoom: vi.fn(),
+      wsRef, zoomRef: { current: 0 }, findRef: { current: null }, applyZoom: vi.fn(),
       currentPastePacing: () => ({ lineDelayMs: delay, charDelayMs: 0 }),
       currentInputModes: () => hostTerminalInputModes({ enterKey: 'lf' }),
     },

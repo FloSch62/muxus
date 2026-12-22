@@ -3,7 +3,6 @@ import { useTheme } from '@mui/material/styles';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { ImageAddon } from '@xterm/addon-image';
-import { SearchAddon } from '@xterm/addon-search';
 import { SerializeAddon } from '@xterm/addon-serialize';
 import { Unicode11Addon } from '@xterm/addon-unicode11';
 import type { WebglAddon } from '@xterm/addon-webgl';
@@ -36,7 +35,7 @@ import {
   type KeywordHighlighter,
 } from '../../terminal/keyword-highlighting.js';
 import { altClickMovesCursorForFileLinkActivation } from '../../terminal/file-link-activation.js';
-import { attachFindHighlights, type FindHighlights } from '../../terminal/find-highlights.js';
+import { attachFind, type Find, type FindResult } from '../../terminal/find.js';
 import { hostPastePacing } from '../../terminal/paste-pacing.js';
 import { hostTerminalInputModes, type TerminalInputModes } from '../../terminal/input-modes.js';
 import { shouldFitTerminal } from '../../terminal/terminal-fit.js';
@@ -87,7 +86,7 @@ export function useTerminalDisplay(tab: SessionTab) {
   const pinRef = useRef<{ cols: number; rows: number } | null>(null);
   /** The size last asked of the server on the socket that is open. */
   const wantedRef = useRef<{ cols: number; rows: number } | null>(null);
-  const findHighlightsRef = useRef<FindHighlights | null>(null);
+  const findRef = useRef<Find | null>(null);
   const imageRef = useRef<ImageAddon | null>(null);
   const webglAddonRef = useRef<WebglAddon | null>(null);
   const keywordHighlighterRef = useRef<KeywordHighlighter | null>(null);
@@ -102,7 +101,7 @@ export function useTerminalDisplay(tab: SessionTab) {
       current?.cols === next?.cols && current?.rows === next?.rows && current?.noted === next?.noted ? current : next,
     );
   }, []);
-  const [searchResult, setSearchResult] = useState({ resultIndex: -1, resultCount: 0 });
+  const [searchResult, setSearchResult] = useState<FindResult>({ index: -1, count: 0 });
   const applicationSchemeId = usePrefsStore((prefs) =>
     terminalSchemeIdForMode(prefs, theme.palette.mode),
   );
@@ -307,12 +306,9 @@ export function useTerminalDisplay(tab: SessionTab) {
     });
     imageRef.current = image;
     term.loadAddon(image);
-    const search = new SearchAddon();
-    term.loadAddon(search);
-    findHighlightsRef.current = attachFindHighlights(term, search);
+    findRef.current = attachFind(term, setSearchResult);
     const serialize = new SerializeAddon();
     term.loadAddon(serialize);
-    const onSearchResults = search.onDidChangeResults(setSearchResult);
     term.open(el);
     // The pane is not always laid out by the time the terminal mounts, and a
     // pane opened behind another tab never is. The observer below catches the
@@ -386,11 +382,10 @@ export function useTerminalDisplay(tab: SessionTab) {
         observer.disconnect();
         el.removeEventListener('wheel', onWheel, true);
         onResize.dispose();
-        onSearchResults.dispose();
-        findHighlightsRef.current?.dispose();
+        findRef.current?.dispose();
         keywordHighlighterRef.current?.dispose();
         term.dispose();
-        findHighlightsRef.current = null;
+        findRef.current = null;
         imageRef.current = null;
         webglAddonRef.current = null;
         keywordHighlighterRef.current = null;
@@ -423,9 +418,9 @@ export function useTerminalDisplay(tab: SessionTab) {
   }
 
   return {
-    containerRef, termRef, findHighlightsRef, wsRef, rexColorsRef, zoomRef, sshHostsRef,
+    containerRef, termRef, findRef, wsRef, rexColorsRef, zoomRef, sshHostsRef,
     webglAddonRef, keywordHighlighterRef,
-    pinned, searchResult, setSearchResult, implicitCr, keywordHighlights, terminalTheme,
+    pinned, searchResult, implicitCr, keywordHighlights, terminalTheme,
     currentPastePacing, currentInputModes, mount, fitTerminal, dropWebglAddon, applyZoom,
     resetSize, applyServerSize, updateStorageLimit,
   };
