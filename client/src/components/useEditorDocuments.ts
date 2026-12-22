@@ -3,7 +3,12 @@ import { useQueryClient } from '@tanstack/react-query';
 import { LOCAL_FILES_CONNECTION, type EditorFileSaveResponse } from '@muxus/shared';
 import { ApiError, apiFetch } from '../api/http.js';
 import { downloadBlobWithProgress, downloadMtimeMs } from '../api/transfers.js';
-import { confirmUnsavedFile, registerRemoteEditor, type UnsavedFile } from '../editor/remote-editor-registry.js';
+import {
+  confirmUnsavedFile,
+  registerRemoteEditor,
+  saveBeforeClosing,
+  type UnsavedFile,
+} from '../editor/remote-editor-registry.js';
 import { editorFileUrl, readEditorFile, type EditorSourceKind } from '../editor-files.js';
 import {
   editorRefusal,
@@ -357,7 +362,11 @@ export function useEditorDocuments({
     ...(available && !documents[path]?.loading && !documents[path]?.error
       ? {
           save: async () => {
-            const saved = !(await settledDirty(path)) || (await saveRef.current(path));
+            if (!(await settledDirty(path))) return true;
+            const saved = await saveBeforeClosing(
+              () => documentsRef.current[path]?.content,
+              () => saveRef.current(path),
+            );
             if (!saved) onActivate(path);
             return saved;
           },

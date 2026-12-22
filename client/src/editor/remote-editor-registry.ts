@@ -32,6 +32,18 @@ export function registerRemoteEditor(tabId: string, handle: RemoteEditorHandle):
   };
 }
 
+/**
+ * Write a file that is about to close. The editor takes keys meanwhile, and
+ * what was typed after the text went out is not saved: the file then stays.
+ */
+export async function saveBeforeClosing(
+  text: () => string | undefined,
+  save: () => Promise<boolean>,
+): Promise<boolean> {
+  const written = text();
+  return (await save()) && text() === written;
+}
+
 /** Whether an edited file may close: it was saved now, or its edits may go. */
 export async function confirmUnsavedFile({ name, save }: UnsavedFile): Promise<boolean> {
   if (save) {

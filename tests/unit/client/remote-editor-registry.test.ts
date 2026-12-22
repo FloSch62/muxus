@@ -3,6 +3,7 @@ import {
   confirmDiscardRemoteEditors,
   registerRemoteEditor,
   requestCloseRemoteEditor,
+  saveBeforeClosing,
   type UnsavedFile,
 } from '../../../client/src/editor/remote-editor-registry.js';
 import { useDialogStore } from '../../../client/src/state/dialogs.js';
@@ -144,5 +145,22 @@ describe('closing tabs with edited files', () => {
 
     edited(web, readme('/srv'), readme('/opt'));
     expect(await asked(web, db)).toMatch(/^README\.md \(\/srv\), README\.md \(\/opt\) and README\.md \(db-01\) have/);
+  });
+});
+
+describe('saving a file that is about to close', () => {
+  it('lets it close once all of its text is written', async () => {
+    expect(await saveBeforeClosing(() => 'a = 1', async () => true)).toBe(true);
+    expect(await saveBeforeClosing(() => '', async () => true)).toBe(true);
+    expect(await saveBeforeClosing(() => 'a = 1', async () => false)).toBe(false);
+  });
+
+  it('keeps it open when more was typed while it was written', async () => {
+    let text = 'a = 1';
+    let written!: (saved: boolean) => void;
+    const closing = saveBeforeClosing(() => text, () => new Promise((resolve) => (written = resolve)));
+    text = 'a = 12';
+    written(true);
+    expect(await closing).toBe(false);
   });
 });
