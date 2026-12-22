@@ -37,7 +37,7 @@ import { HOTKEY_MOD_LABEL } from '../platform.js';
 import { selectQuickLauncherItems } from '../quick-launcher.js';
 import { connectManagedHost, connectTarget, openLocalShellProfile, openLocalTerminal } from '../session-actions.js';
 import { usePrefsStore } from '../state/prefs.js';
-import { useTabsStore } from '../state/tabs.js';
+import { recentTabIds, useTabsStore } from '../state/tabs.js';
 import { showErrorToast, showToast } from '../state/toast.js';
 import { useUiStore } from '../state/ui.js';
 import { useEnvironmentsStore } from '../state/environments.js';
@@ -143,6 +143,7 @@ export function QuickLauncherDialog() {
       buildCatalogResults({
         tabs,
         activeId,
+        recentTabIds: recentTabIds(),
         sshHosts,
         savedHosts,
         workspaces,
@@ -239,6 +240,7 @@ export function QuickLauncherDialog() {
       ),
     [allResults, deferredQuery],
   );
+  const searching = !!deferredQuery.trim();
   const selected = results[selectedIndex];
   const queryStale = query !== deferredQuery;
   const loading =
@@ -374,7 +376,7 @@ export function QuickLauncherDialog() {
       case 'tab':
         close();
         useTabsStore.getState().activate(result.tabId);
-        if (result.reconnect) useTabsStore.getState().reconnect([result.tabId]);
+        if (result.status === 'closed') useTabsStore.getState().reconnect([result.tabId]);
         break;
       case 'editor':
         close();
@@ -526,7 +528,7 @@ export function QuickLauncherDialog() {
               else if (!busyResultId && !workspaceBusy) close();
             }
           }}
-          placeholder="Search hosts, tabs, workspaces, commands, tunnels, history…"
+          placeholder="Search tabs, hosts, workspaces, commands…"
           variant="standard"
           slotProps={{
             htmlInput: {
@@ -657,7 +659,7 @@ export function QuickLauncherDialog() {
                   onClick={() => execute(result)}
                   sx={{ mx: 0.75, borderRadius: 1, py: 0.7 }}
                 >
-                  <ResultLine result={result} busy={busyResultId === result.id} />
+                  <ResultLine result={result} searching={searching} busy={busyResultId === result.id} />
                 </ListItemButton>
               );
             })}
@@ -665,7 +667,9 @@ export function QuickLauncherDialog() {
               <Stack sx={{ py: 5, px: 3, alignItems: 'center', textAlign: 'center' }}>
                 <SearchIcon sx={{ color: 'text.disabled', fontSize: 34, mb: 1 }} />
                 <Typography variant="body2" color="textSecondary">
-                  No launcher results match “{deferredQuery.trim()}”.
+                  {searching
+                    ? `No launcher results match “${deferredQuery.trim()}”.`
+                    : 'Type to find hosts, commands and settings.'}
                 </Typography>
               </Stack>
             ) : null}
@@ -695,7 +699,15 @@ export function QuickLauncherDialog() {
  * What a result says. Every key greys the results out and brings them back,
  * which touches their rows only.
  */
-const ResultLine = memo(function ResultLine({ result, busy }: { result: LauncherResult; busy: boolean }) {
+const ResultLine = memo(function ResultLine({
+  result,
+  searching,
+  busy,
+}: {
+  result: LauncherResult;
+  searching: boolean;
+  busy: boolean;
+}) {
   return (
     <>
       <ListItemIcon sx={{ minWidth: 38 }}>
@@ -703,7 +715,12 @@ const ResultLine = memo(function ResultLine({ result, busy }: { result: Launcher
       </ListItemIcon>
       <ListItemText
         primary={result.label}
-        secondary={result.disabledReason ?? result.detail}
+        secondary={
+          result.disabledReason ??
+          (searching ? undefined : result.detailWhenEmpty) ??
+          result.shownDetail ??
+          result.detail
+        }
         slotProps={{
           primary: { noWrap: true, sx: { fontWeight: 600 } },
           secondary: { noWrap: true },

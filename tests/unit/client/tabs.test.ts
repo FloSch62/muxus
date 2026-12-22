@@ -6,7 +6,7 @@ import {
   openManagedHostSftp,
 } from '../../../client/src/components/sidebar/host-sftp-action.js';
 import { usePrefsStore } from '../../../client/src/state/prefs.js';
-import { isEmptyTab, tabLostConnection, useTabsStore } from '../../../client/src/state/tabs.js';
+import { isEmptyTab, recentTabIds, tabLostConnection, useTabsStore } from '../../../client/src/state/tabs.js';
 import { useUiStore } from '../../../client/src/state/ui.js';
 import { findPane } from '../../../client/src/state/workspace-layout.js';
 
@@ -100,6 +100,22 @@ describe('terminal output notifications', () => {
     useTabsStore.getState().close(closingId);
 
     expect(useTabsStore.getState().unreadOutputIds).toEqual(new Set([unreadId]));
+  });
+});
+
+describe('recently used tabs', () => {
+  it('lists the tab in front first, then the ones before it, and forgets closed ones', () => {
+    const store = useTabsStore.getState();
+    const first = store.open({ kind: 'local' }, 'First');
+    const second = store.open({ kind: 'local' }, 'Second');
+    const third = store.open({ kind: 'local' }, 'Third');
+    expect(recentTabIds()).toEqual([third, second, first]);
+
+    store.activate(first);
+    expect(recentTabIds()).toEqual([first, third, second]);
+
+    store.close(third);
+    expect(recentTabIds()).toEqual([first, second]);
   });
 });
 

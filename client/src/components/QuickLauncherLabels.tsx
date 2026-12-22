@@ -21,6 +21,7 @@ import { commandButtonInk } from '../command-buttons.js';
 import { managedHostIcon } from './host-icon.js';
 import { LocalShellIcon } from './LocalShellIcon.js';
 import { ENVIRONMENT_KINDS, EnvironmentLogo } from './environments/environment-icons.js';
+import { viewTabIcon } from './pane-icons.js';
 import { SourceControlIcon } from './source-control-icon.js';
 import { chordSx } from './chord-style.js';
 import type { LauncherResult } from './quick-launcher-results.js';
@@ -28,12 +29,16 @@ import type { LauncherResult } from './quick-launcher-results.js';
 export function ResultIcon({ result }: { result: LauncherResult }) {
   const props = { fontSize: 'small' as const };
   if (result.kind === 'tab') {
-    return result.reconnect ? (
+    if (result.view) {
+      const ViewIcon = viewTabIcon(result.view);
+      return <ViewIcon {...props} color="primary" />;
+    }
+    return result.status === 'closed' ? (
       <PlayArrowOutlinedIcon {...props} color="warning" />
     ) : (
       <TerminalOutlinedIcon
         {...props}
-        color={result.detail.startsWith('Connected') ? 'success' : 'primary'}
+        color={result.status === 'connected' ? 'success' : 'primary'}
       />
     );
   }

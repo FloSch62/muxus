@@ -53,7 +53,7 @@ import { keepFocusOnPress } from '../components/keep-focus.js';
 import { MultiExecControl } from '../components/MultiExecControl.js';
 import { NestedMenu } from '../components/NestedMenu.js';
 import { SpecialKeyMenuItem } from '../components/TerminalMenu.js';
-import { loadCommandButtonsDialog, loadWorkspaceDialog } from '../lazy-features.js';
+import { loadCommandButtonsDialog, loadQuickLauncherDialog, loadWorkspaceDialog } from '../lazy-features.js';
 
 export const TopBar = memo(function TopBar() {
   const sidebarCollapsed = usePrefsStore((s) => s.sidebarCollapsed);
@@ -62,12 +62,14 @@ export const TopBar = memo(function TopBar() {
   const setFocusMode = useUiStore((s) => s.setFocusMode);
   const setCommandButtonsOpen = useUiStore((s) => s.setCommandButtonsOpen);
   const setWorkspacesOpen = useUiStore((s) => s.setWorkspacesOpen);
+  const setQuickLauncherOpen = useUiStore((s) => s.setQuickLauncherOpen);
   const workspaceName = useWorkspacesStore((s) => s.activeName);
   const workspacesReady = useWorkspacesStore((s) => s.ready);
   const activeTab = useTabsStore((s) => s.tabs.find((t) => t.id === s.activeId));
   const requestSearch = useTabsStore((s) => s.requestSearch);
   const terminalReady = !!activeTab?.profile && !activeTab.tool;
   const [terminalMenu, setTerminalMenu] = useState<HTMLElement | null>(null);
+  const quickLauncherChord = useChordLabel('app.quick-launcher');
   const focusModeChord = useChordLabel('app.focus-mode');
   const sidebarChord = useChordLabel('app.sidebar');
   const findChord = useChordLabel('terminal.find');
@@ -153,6 +155,17 @@ export const TopBar = memo(function TopBar() {
           </Typography>
         </Button>
         <Box sx={{ flex: 1 }} />
+        <Tooltip title={withChord('Quick launcher', quickLauncherChord)}>
+          <IconButton
+            size="small"
+            aria-label="Quick launcher"
+            onMouseEnter={() => void loadQuickLauncherDialog()}
+            onFocus={() => void loadQuickLauncherDialog()}
+            onClick={() => setQuickLauncherOpen(true)}
+          >
+            <SearchOutlinedIcon fontSize="small" />
+          </IconButton>
+        </Tooltip>
         <MultiExecControl />
         <Tooltip title="Saved command buttons">
           <IconButton

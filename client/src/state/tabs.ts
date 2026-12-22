@@ -91,6 +91,7 @@ export {
   isEmptyTab,
   HOST_MONITOR_TAB_TITLE,
   HOSTS_TAB_TITLE,
+  VIEW_TAB_DETAILS,
   isRemoteSessionTab,
   isMultiExecTarget,
   tabLostConnection,
@@ -713,4 +714,15 @@ export const useTabsStore = create<TabsState>()((commit, get) => {
     },
     stopTiling: () => set({ tiling: null }),
   };
+});
+
+let recentIds: readonly string[] = [];
+
+/** The tabs that were in front, the one in front now first. */
+export const recentTabIds = (): readonly string[] => recentIds;
+
+useTabsStore.subscribe(({ tabs, activeId }, previous) => {
+  if (activeId === previous.activeId && tabs.length === previous.tabs.length) return;
+  const open = new Set(tabs.map((tab) => tab.id));
+  recentIds = [...new Set(activeId ? [activeId, ...recentIds] : recentIds)].filter((id) => open.has(id));
 });

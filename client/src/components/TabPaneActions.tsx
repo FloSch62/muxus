@@ -25,7 +25,7 @@ import ViewQuiltOutlinedIcon from '@mui/icons-material/ViewQuiltOutlined';
 import { useChordLabel } from '../keymap/hints.js';
 import { ChordHint, withChord } from './ChordHint.js';
 import { arrangeOpenTabs, openEmptyTab, requestClosePane, splitActivePane } from '../session-actions.js';
-import { useTabsStore, type PaneDirection, type TabArrangement, type TerminalTab } from '../state/tabs.js';
+import { VIEW_TAB_DETAILS, useTabsStore, type PaneDirection, type TabArrangement, type TerminalTab } from '../state/tabs.js';
 import { focusActiveTab } from '../tab-focus.js';
 import { tabTitle } from '../tab-titles.js';
 import { useSessionHostIcon } from './host-icon.js';
@@ -49,8 +49,7 @@ const LAYOUTS: Array<{ value: TabArrangement; label: string; Icon: typeof TabOut
 ];
 
 export function tabStatusLabel(tab: TerminalTab): string {
-  if (tab.view === 'monitor') return 'Statistics of every connected host';
-  if (tab.view === 'hosts') return 'Every saved host';
+  if (tab.view) return VIEW_TAB_DETAILS[tab.view];
   if (tab.profile === null) return 'Choose a session';
   switch (tab.status) {
     case 'connected':

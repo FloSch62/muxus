@@ -48,6 +48,12 @@ const VIEW_TAB_TITLES: Record<ViewKind, string> = {
   hosts: HOSTS_TAB_TITLE,
 };
 
+/** What a tab without a session shows, in the lists of tabs. */
+export const VIEW_TAB_DETAILS: Record<ViewKind, string> = {
+  monitor: 'Statistics of every connected host',
+  hosts: 'Every saved host',
+};
+
 /** Session tabs that dial a transport — everything but local shells. */
 export function isRemoteSessionTab(tab: TerminalTab): tab is SessionTab {
   return !!tab.profile && tab.profile.kind !== 'local';

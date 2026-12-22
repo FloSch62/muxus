@@ -23,6 +23,7 @@ Drag the top bar to move the desktop window.
 | --- | --- |
 | :material-menu: | Show/hide the sidebar, rail included (++ctrl+b++) |
 | **Workspace name** | Opens the [workspace dialog](workspaces.md): save, lock, open, rename, set a startup workspace |
+| :material-magnify: | The [quick launcher](quick-launcher.md) (++ctrl+k++) |
 | :material-checkbox-multiple-marked-outline: **Multi-exec** | Type once into several sessions at once. See [multi-exec](commands.md#multi-execution) |
 | :material-flash: | [Saved command buttons](commands.md) |
 | :material-console: | Terminal actions include find, select all, copy all, export, logging, [send special key](terminal.md#sending-a-special-key), [send text file](terminal.md#sending-a-text-file), clear and zoom |

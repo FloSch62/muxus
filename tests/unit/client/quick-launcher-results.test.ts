@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ForwardInfo, SessionLogSummary, SshHostEntry } from '@muxus/shared';
+import type { ForwardInfo, SavedHostProfile, SessionLogSummary, SshHostEntry, WorkspaceSummary } from '@muxus/shared';
 import { DEFAULT_COMMAND_GROUP } from '../../../client/src/command-buttons.js';
 import {
   buildActionResults,
@@ -8,6 +8,7 @@ import {
   type LauncherResult,
 } from '../../../client/src/components/quick-launcher-results.js';
 import { selectQuickLauncherItems } from '../../../client/src/quick-launcher.js';
+import type { TerminalTab } from '../../../client/src/state/tabs.js';
 
 const noQuery = {
   sshHosts: [],
@@ -45,6 +46,7 @@ const saved = (kind: 'tab' | 'host' | 'workspace', label: string, detail = '') =
 const emptyCatalog = {
   tabs: [],
   activeId: null,
+  recentTabIds: [],
   sshHosts: [],
   savedHosts: [],
   workspaces: [],
@@ -188,6 +190,83 @@ describe('quick launcher ranking', () => {
       'history web-01',
     ]);
     expect(ranked('logs', [], [session('logs', 'active')])[0]).toBe('action Open session history');
+  });
+});
+
+describe('quick launcher before anything is typed', () => {
+  const tab = (id: string, target: string, patch: object = {}) =>
+    ({ id, title: target, status: 'connected', profile: { kind: 'ssh', target }, editorPaths: [], ...patch }) as unknown as TerminalTab;
+  const daysAgo = (days: number) => new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
+  const sshHost = (alias: string, lastConnectedAt?: string) =>
+    ({
+      alias,
+      aliases: [alias],
+      file: 'config',
+      resolved: { hostname: `${alias}.test` },
+      metadata: { group: 'Production/Data', connectCount: lastConnectedAt ? 1 : 0, lastConnectedAt },
+    }) as unknown as SshHostEntry;
+  const workspace = (id: string, lastOpenedAt: string) =>
+    ({ id, name: id, updatedAt: lastOpenedAt, lastOpenedAt }) as WorkspaceSummary;
+  const start = (catalog: object, query = '') =>
+    selectQuickLauncherItems(buildCatalogResults({ ...emptyCatalog, ...catalog }), query);
+  const ids = (catalog: object, query = '') => start(catalog, query).map(({ id }) => id);
+
+  it('starts with the tab before, and leaves out the one in front', () => {
+    const tabs = [tab('a', 'web-01'), tab('b', 'web-02'), tab('c', 'db'), tab('d', 'web-01', { status: 'closed' })];
+    const catalog = { tabs, activeId: 'a', recentTabIds: ['a', 'c', 'd'] };
+    expect(ids(catalog)).toEqual(['tab:c', 'tab:d', 'tab:b']);
+    // Typed, every tab is found, the one in front first.
+    expect(ids(catalog, 'web')).toEqual(['tab:a', 'tab:b', 'tab:d']);
+  });
+
+  it('goes back to the host monitor, but lets a typed word open other things first', () => {
+    const monitor = { id: 'm', title: 'Host monitor', status: 'idle', profile: null, view: 'monitor', editorPaths: [] };
+    const catalog = { tabs: [tab('a', 'web-01'), monitor], activeId: 'a', recentTabIds: ['a', 'm'], sshHosts: [sshHost('monitor-db')] };
+    expect(ids(catalog)).toEqual(['tab:m']);
+    expect(ids(catalog, 'monitor')).toEqual(['host:ssh:monitor-db', 'tab:m']);
+  });
+
+  it('goes on with the hosts used last that are not open, then the other workspaces', () => {
+    const savedHost = (id: string, lastConnectedAt: string) =>
+      ({ id, name: id, kind: 'telnet', profile: { kind: 'telnet', host: id, port: 23 }, metadata: { connectCount: 1, lastConnectedAt } }) as unknown as SavedHostProfile;
+    const catalog = {
+      tabs: [tab('a', 'web-01')],
+      activeId: 'a',
+      sshHosts: [sshHost('old', daysAgo(5)), sshHost('never'), sshHost('web-01', daysAgo(0)), sshHost('db-01', daysAgo(0))],
+      savedHosts: [savedHost('switch', daysAgo(1))],
+      workspaces: [workspace('Lab', daysAgo(0)), workspace('Old', daysAgo(9)), workspace('Night', daysAgo(1))],
+      activeWorkspaceId: 'Lab',
+      localShellProfiles: [{ id: 'bash', name: 'Bash', shell: 'bash', args: [], cwd: '', startupCommand: '' }],
+    };
+    const results = start(catalog);
+    expect(results.map(({ id }) => id)).toEqual([
+      'host:ssh:db-01',
+      'host:profile:switch',
+      'host:ssh:old',
+      'workspace:Night',
+      'workspace:Old',
+      'local-shell:bash',
+    ]);
+    expect(results.slice(0, 3).map(({ detailWhenEmpty }) => detailWhenEmpty)).toEqual([
+      'Production / Data · last used today',
+      'last used yesterday',
+      'Production / Data · last used 5 days ago',
+    ]);
+    const many = Array.from({ length: 12 }, (_, index) => sshHost(`host-${index}`, daysAgo(index)));
+    expect(ids({ sshHosts: many })).toEqual(many.slice(0, 8).map(({ alias }) => `host:ssh:${alias}`));
+    expect(ids({ sshHosts: many }, 'host-11')).toEqual(['host:ssh:host-11']);
+  });
+
+  it('leaves out the file in front of you', () => {
+    const file = { editorPaths: ['/etc/hosts'], activeEditorPath: '/etc/hosts' };
+    expect(ids({ tabs: [tab('a', 'web-01', file)], activeId: 'a' })).toEqual([]);
+    expect(ids({ tabs: [tab('a', 'web-01', { ...file, terminalShown: true })], activeId: 'a' })).toEqual(['editor:a:/etc/hosts']);
+  });
+
+  it('shows the folder and kind of a running terminal, and is still found by its state and address', () => {
+    const tabs = [tab('a', 'web-01', { terminalCwd: '/var/log' }), tab('b', 'web-01', { status: 'closed', terminalCwd: '/srv' })];
+    expect(start({ tabs }).map(({ shownDetail }) => shownDetail)).toEqual(['/var/log · SSH', undefined]);
+    expect(ids({ tabs }, 'connected web-01')).toContain('tab:a');
   });
 });
 
