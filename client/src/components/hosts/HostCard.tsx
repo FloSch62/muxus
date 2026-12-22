@@ -105,9 +105,10 @@ const cardHeadSx = [
 ] as const;
 
 /**
- * What ends a card's line: its badges, what it offers while hovered, and its
+ * What ends a card's line: what it offers while hovered, its badges, and its
  * menu. They keep the gap of the sidebar's rows, which an action that is
- * folded away takes back.
+ * folded away takes back. Unfolding ahead of the badges, the actions do not
+ * push them away from the pointer.
  */
 function CardEnd({ children }: { children: ReactNode }) {
   return <Box sx={{ display: 'flex', alignItems: 'center', flexShrink: 0, gap: 0.75 }}>{children}</Box>;
@@ -385,13 +386,13 @@ export const HostCard = memo(function HostCard({
         </CardIcon>
         <CardText title={title} subtitle={address} count={connected} rex={running?.sessions?.rex} />
         <CardEnd>
-          <EnvironmentBadges hostKey={hostKey} />
           <RunningActions
             running={running}
             plainLabel="New session"
             onNew={() => onActivate(host, undefined, { newSession: true, repeat: false })}
             onPlain={() => onActivate(host, undefined, { newSession: true, repeat: false, plain: true })}
           />
+          <EnvironmentBadges hostKey={hostKey} />
           <IconButton
             className="host-card-menu"
             size="small"
@@ -473,8 +474,8 @@ export const RunCard = memo(function RunCard({
         <CardIcon live={liveTabs > 0 ? 'connected' : undefined}>{icon}</CardIcon>
         <CardText title={title} subtitle={subtitle} rex={running.sessions?.rex} note={note} />
         <CardEnd>
-          <EnvironmentBadges hostKey={environmentKey} />
           <RunningActions running={running} plainLabel={plainLabel} onNew={onOpen} onPlain={onPlain ?? onOpen} />
+          <EnvironmentBadges hostKey={environmentKey} />
           <IconButton
             className="host-card-menu"
             size="small"

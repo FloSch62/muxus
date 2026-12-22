@@ -9,7 +9,7 @@ import { cancelRexConnect, connectRexHost, keptServersLabel, rexAct } from '../.
 import { readAgo, type RexListing } from '../../sidebar-sessions.js';
 import { recordHasServer } from '../../state/rex-hosts.js';
 import { statusTextColor } from '../../theme.js';
-import { RowEndNote, RowEndNotes, rowNoteTextSx } from './session-row-parts.js';
+import { ROW_GAP, RowEndNote, RowEndNotes, rowNoteTextSx } from './session-row-parts.js';
 
 /** How often "read 5 min ago" is written again while it shows. */
 const AGO_TICK_MS = 30_000;
@@ -47,7 +47,11 @@ function unreachable(rex: RexListing): boolean {
 export const RexHostNotes = memo(function RexHostNotes({ rex }: { rex: RexListing }) {
   return (
     <RowEndNotes>
-      {unreachable(rex) ? <RowEndNote warning>Unreachable ·</RowEndNote> : null}
+      {unreachable(rex) ? (
+        <RowEndNote warning>
+          Unreachable<span className="row-note-joint"> ·</span>
+        </RowEndNote>
+      ) : null}
       {rexListingStale(rex) ? (
         <RowEndNote>
           <RexReadAgo at={rex.record.seenAt} />
@@ -59,8 +63,7 @@ export const RexHostNotes = memo(function RexHostNotes({ rex }: { rex: RexListin
 
 const stop = (event: MouseEvent) => event.stopPropagation();
 
-/** The gap the rows keep between their parts, and the space between two of a note's words. */
-const ROW_GAP = 6;
+/** The space between two of a note's words. */
 const WORD_SPACE = 3;
 
 /** A word on the row that is also the way out of the state it names. */

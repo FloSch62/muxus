@@ -316,7 +316,6 @@ export const SessionRow = memo(function SessionRow({
           </Box>
         ) : null}
       </Box>
-      {data.kind === 'rex-session' ? <RexMark server={sessionServer(data.session)} /> : null}
       {closeLabel ? (
         <RowAction label={closeLabel} onClick={() => onClose(node)}>
           <CloseIcon sx={{ fontSize: 15 }} />
@@ -333,6 +332,7 @@ export const SessionRow = memo(function SessionRow({
           <MoreVertIcon sx={{ fontSize: 15 }} />
         </RowAction>
       ) : null}
+      {data.kind === 'rex-session' ? <RexMark server={sessionServer(data.session)} /> : null}
     </ListItemButton>
   );
 });

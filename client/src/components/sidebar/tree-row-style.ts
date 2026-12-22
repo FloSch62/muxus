@@ -16,6 +16,8 @@ export const TREE_ROW_GAP = 1;
 export const TREE_ROW_PITCH = TREE_ROW_HEIGHT + TREE_ROW_GAP;
 export const TREE_INDENT_STEP = 18;
 export const TREE_BASE_INSET = 8;
+/** Padding after what ends a row. */
+export const TREE_ROW_END = 4;
 /**
  * Width of a folder's expand chevron plus the gap after it. Host rows have no
  * chevron and leave this much space instead, so a host's icon lines up with
@@ -102,12 +104,14 @@ export function treeRowSx(depth: number, railColor: string | undefined, railLeve
     height: TREE_ROW_HEIGHT,
     my: `${TREE_ROW_GAP}px`,
     py: 0.25,
-    pr: 0.5,
+    pr: `${TREE_ROW_END}px`,
     pl: `${indentPx(depth)}px`,
     position: 'relative',
     userSelect: 'none',
     contentVisibility: 'auto',
     containIntrinsicSize: `0 ${TREE_ROW_HEIGHT}px`,
+    // The dot that leads from a note to the mark behind it: a hovered row has its buttons in between.
+    '&:hover .row-note-joint': { visibility: 'hidden' },
     ...indentGuides(theme, depth, railColor, railLevel),
   });
 }

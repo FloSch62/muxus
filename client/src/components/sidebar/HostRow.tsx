@@ -40,6 +40,7 @@ import {
 import {
   TREE_BASE_INSET,
   TREE_CHEVRON_SLOT,
+  TREE_ROW_END,
   indentPx,
   treeLabelSx,
   treeRowSx,
@@ -47,8 +48,8 @@ import {
 import type { LiveCounts } from './useLiveHostCounts.js';
 import { WslRunAction } from './WslRunAction.js';
 
-/** How far the options button, an edge button, reaches past the row's padding. */
-const MENU_EDGE = 3;
+/** How far the button or mark at the row's end reaches past the padding of other rows. */
+const ROW_END_REACH = 3;
 
 export interface HostRowProps {
   row: VisibleNode;
@@ -247,6 +248,7 @@ export const HostRow = memo(function HostRow({
           treeRowSx(depth, flat ? undefined : row.railColor),
           {
             gap: 0.75,
+            pr: `${TREE_ROW_END - ROW_END_REACH}px`,
             opacity: dragging ? 0.45 : 1,
             cursor: draggable ? 'grab' : 'pointer',
             ...((match || sessionsOpen) && { bgcolor: 'action.selected' }),
@@ -332,8 +334,6 @@ export const HostRow = memo(function HostRow({
         ) : notedRex ? (
           <RexHostNotes rex={notedRex} />
         ) : null}
-        {stopped ? null : <EnvironmentBadges hostKey={managedHostKey(host)} />}
-        {rex ? <RexHostMark rex={rex} terse={!!notedRex} endInset={MENU_EDGE} /> : null}
         {match ? (
           <Typography
             component="span"
@@ -367,7 +367,6 @@ export const HostRow = memo(function HostRow({
         <IconButton
           className="host-row-menu"
           size="small"
-          edge="end"
           tabIndex={-1}
           aria-label={`Options for ${title}`}
           // Until the row is hovered it takes no width (nor the row's gap), which
@@ -390,6 +389,9 @@ export const HostRow = memo(function HostRow({
         >
           <MoreVertIcon sx={{ fontSize: 15 }} />
         </IconButton>
+        {/* The buttons unfold ahead of the marks, which stay where the pointer went for them. */}
+        {stopped ? null : <EnvironmentBadges hostKey={managedHostKey(host)} />}
+        {rex ? <RexHostMark rex={rex} terse={!!notedRex} endInset={ROW_END_REACH} /> : null}
       </ListItemButton>
     </Tooltip>
   );

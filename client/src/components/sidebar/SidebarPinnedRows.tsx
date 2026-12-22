@@ -249,8 +249,6 @@ export const LocalTerminalRows = memo(function LocalTerminalRows({
           <Box component="span" sx={rowNoteTextSx}>{sessions.liveTabs} open</Box>
         ) : null}
         {notedRex ? <RexHostNotes rex={notedRex} /> : null}
-        <EnvironmentBadges hostKey={LOCAL_ENVIRONMENT_KEY} />
-        {rex ? <RexHostMark rex={rex} terse={!!notedRex} /> : null}
         {rex || openTabs > 0 ? (
           <NewOnHost
             plainLabel="New terminal"
@@ -267,6 +265,8 @@ export const LocalTerminalRows = memo(function LocalTerminalRows({
             <CloseIcon sx={{ fontSize: 15 }} />
           </RowAction>
         ) : null}
+        <EnvironmentBadges hostKey={LOCAL_ENVIRONMENT_KEY} />
+        {rex ? <RexHostMark rex={rex} terse={!!notedRex} /> : null}
       </ListItemButton>
       {expanded
         ? launchers.map((profile) => (
@@ -401,29 +401,14 @@ export const UnsavedRexHosts = memo(function UnsavedRexHosts({
                       >
                         <DnsOutlinedIcon sx={{ fontSize: 16, color: host.color ?? 'text.secondary' }} />
                       </Box>
-                      <Box component="span" sx={rowNameSx}>
+                      {/* Gives way before "Save as host" does. */}
+                      <Box component="span" sx={{ ...rowNameSx, flexShrink: 1000 }}>
                         {host.label}
                       </Box>
                       {!expanded && sessions.liveTabs ? (
                         <Box component="span" sx={rowNoteTextSx}>{sessions.liveTabs} open</Box>
                       ) : null}
                       <RexHostNotes rex={rex} />
-                      {/* Beside a mark that is spelled out there is no room for a second one: the menu saves too. */}
-                      {rexHostMarkSpeaks(rex) ? null : (
-                        <span
-                          style={{ display: 'flex', flexShrink: 0 }}
-                          onMouseEnter={() => void loadHostEditorDialog()}
-                        >
-                          <MarkLink
-                            label={`Save ${host.label} as a host`}
-                            tooltip="Save it as a host of the sidebar, so it can go in a folder"
-                            onClick={() => onSave(host)}
-                          >
-                            Save as host
-                          </MarkLink>
-                        </span>
-                      )}
-                      <RexHostMark rex={rex} terse />
                       <NewOnHost
                         plainLabel="New session"
                         onNew={() => onConnect(host)}
@@ -447,6 +432,27 @@ export const UnsavedRexHosts = memo(function UnsavedRexHosts({
                       >
                         <MoreVertIcon sx={{ fontSize: 15 }} />
                       </RowAction>
+                      {/* Beside a mark that is spelled out there is no room for a second one: the menu saves too. */}
+                      {rexHostMarkSpeaks(rex) ? null : (
+                        <Box
+                          component="span"
+                          sx={{
+                            display: 'flex',
+                            minWidth: 0,
+                            '& > button': { flexShrink: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' },
+                          }}
+                          onMouseEnter={() => void loadHostEditorDialog()}
+                        >
+                          <MarkLink
+                            label={`Save ${host.label} as a host`}
+                            tooltip="Save it as a host of the sidebar, so it can go in a folder"
+                            onClick={() => onSave(host)}
+                          >
+                            Save as host
+                          </MarkLink>
+                        </Box>
+                      )}
+                      <RexHostMark rex={rex} terse />
                     </ListItemButton>
                     {expanded ? <SessionRows rows={rows} openGesture={openGesture} handlers={handlers} /> : null}
                   </List>
