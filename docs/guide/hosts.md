@@ -214,7 +214,8 @@ the last button below the sidebar search box. The tab stays in your [workspace](
 
 ## Import from MobaXterm
 
-1. Go to **Settings → Backup & import → Import sessions**.
+1. Go to **Settings → Backup & import → Import sessions**. While you have no hosts,
+   **Import sessions…** in the sidebar and the hosts tab leads there too.
 2. Choose `MobaXterm.ini`, `.mxtsessions`, `.mobaconf` or a text export.
    On Windows, **Find sessions** can read the local installation.
 3. Review the SSH, RDP and VNC bookmarks. Choose which to import, whether to

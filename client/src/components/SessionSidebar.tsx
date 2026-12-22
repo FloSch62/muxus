@@ -44,6 +44,7 @@ import type { HostSessionsMenuState } from './sidebar/HostSessionsMenu.js';
 import type { LocalShellMenuState } from './sidebar/LocalShellContextMenu.js';
 import { HostTree, type HostTreeHandle, type TreeSessionsBinding } from './sidebar/HostTree.js';
 import { HostViewBar } from './sidebar/HostViewBar.js';
+import { ImportSessionsButton } from './sidebar/ImportSessionsButton.js';
 import { SelectionBar } from './sidebar/SelectionBar.js';
 import type { RexHostMenuState, SessionRowMenuState } from './sidebar/SessionRowMenu.js';
 import {
@@ -524,6 +525,7 @@ export const SessionSidebar = memo(function SessionSidebar() {
             >
               Add your first host
             </Button>
+            <ImportSessionsButton />
           </Stack>
         )}
         {!empty && tree.hosts.length === 0 && !filtering && activeOnly && !pinnedFound ? (

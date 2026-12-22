@@ -224,10 +224,13 @@ export function EmptyState({
   title,
   action,
   onAction,
+  children,
 }: {
   title: string;
   action?: string;
   onAction: () => void;
+  /** Offered below the action. */
+  children?: ReactNode;
 }) {
   return (
     <Stack spacing={1.5} sx={{ alignItems: 'center', py: 6, textAlign: 'center' }}>
@@ -248,6 +251,7 @@ export function EmptyState({
           {action}
         </Button>
       ) : null}
+      {children}
     </Stack>
   );
 }
