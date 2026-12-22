@@ -98,7 +98,7 @@ function StatusBarContent() {
     );
   } else if (stats.status === 'error') {
     content = (
-      <Tooltip placement="top" title={stats.message}>
+      <Tooltip placement="top" title={stats.message} disableInteractive={false}>
         <Box component="span" sx={mutedSx}>
           Statistics unavailable
         </Box>

@@ -304,7 +304,7 @@ export function ForwardingPanel({ connId }: { connId?: string }) {
                   </Typography>
                 )}
                 {running?.status === 'reconnecting' && (
-                  <Tooltip title={running.error ?? ''}>
+                  <Tooltip title={running.error ?? ''} disableInteractive={false}>
                     <Typography
                       variant="caption"
                       sx={(theme) => ({ color: statusTextColor('warning')(theme), display: 'block' })}
@@ -315,7 +315,7 @@ export function ForwardingPanel({ connId }: { connId?: string }) {
                   </Tooltip>
                 )}
                 {running?.status === 'error' && running.error && (
-                  <Tooltip title={running.error}>
+                  <Tooltip title={running.error} disableInteractive={false}>
                     <Typography variant="caption" sx={{ color: 'error.main', display: 'block' }} noWrap>
                       {running.error}
                     </Typography>

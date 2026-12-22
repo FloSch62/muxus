@@ -259,7 +259,7 @@ const Row = memo(function Row({
       )}
       {!leaf && <Box sx={{ flex: 1 }} />}
       {error && (
-        <Tooltip title={error}>
+        <Tooltip title={error} disableInteractive={false}>
           <ErrorOutlineIcon sx={{ fontSize: 15, color: 'error.main', flexShrink: 0 }} />
         </Tooltip>
       )}
