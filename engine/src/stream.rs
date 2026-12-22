@@ -1,5 +1,7 @@
 //! Byte streams the engine runs over or bridges to: TCP, Unix sockets, Windows pipes, Pageant.
 
+#[cfg(any(windows, test))]
+use std::borrow::Cow;
 use std::io;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -83,6 +85,20 @@ pub async fn connect_local(endpoint: &str) -> io::Result<BoxedStream> {
     }
 }
 
+/// Windows reads `/` as a separator in a device path, and Pageant's `--openssh-config` writes
+/// its pipe as `//./pipe/NAME`. Give those the backslash form the rest of the Windows code
+/// expects. Everything else comes back as it was: a backslash pipe, `pageant`, the socket file
+/// of a Cygwin or MSYS program, a Unix path.
+#[cfg(any(windows, test))]
+fn normalize_pipe_path(endpoint: &str) -> Cow<'_, str> {
+    let lower = endpoint.to_ascii_lowercase();
+    if lower.starts_with("//./pipe/") || lower.starts_with("//?/pipe/") {
+        Cow::Owned(endpoint.replace('/', "\\"))
+    } else {
+        Cow::Borrowed(endpoint)
+    }
+}
+
 #[cfg(windows)]
 mod windows {
     use std::io;
@@ -90,7 +106,7 @@ mod windows {
 
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-    use super::BoxedStream;
+    use super::{BoxedStream, normalize_pipe_path};
 
     /// Another client holds every instance of the pipe; one frees up shortly.
     const ERROR_PIPE_BUSY: i32 = 231;
@@ -101,6 +117,8 @@ mod windows {
     }
 
     pub async fn connect(endpoint: &str) -> io::Result<BoxedStream> {
+        let endpoint = normalize_pipe_path(endpoint);
+        let endpoint = endpoint.as_ref();
         if endpoint.eq_ignore_ascii_case("pageant") {
             let stream = pageant::PageantStream::new()
                 .await
@@ -273,6 +291,36 @@ mod tests {
     use std::sync::Mutex;
 
     use super::*;
+
+    #[test]
+    fn pageant_pipe_with_forward_slashes_gets_backslashes() {
+        let name = "pageant.user.0123abcd";
+        assert_eq!(
+            normalize_pipe_path(&format!("//./pipe/{name}")),
+            format!(r"\\.\pipe\{name}")
+        );
+        assert_eq!(
+            normalize_pipe_path(&format!("//?/PIPE/{name}")),
+            format!(r"\\?\PIPE\{name}")
+        );
+    }
+
+    #[test]
+    fn other_endpoints_are_left_alone() {
+        for endpoint in [
+            r"\\.\pipe\openssh-ssh-agent",
+            r"\\?\pipe\openssh-ssh-agent",
+            "pageant",
+            "C:/Users/me/.ssh/agent.sock",
+            "//server/share/agent.sock",
+            "/tmp/agent.sock",
+            "",
+        ] {
+            assert!(
+                matches!(normalize_pipe_path(endpoint), Cow::Borrowed(same) if same == endpoint)
+            );
+        }
+    }
 
     #[tokio::test(start_paused = true)]
     async fn silence_for_two_intervals_is_suspect_until_bytes_arrive() {
