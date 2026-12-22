@@ -44,6 +44,7 @@ export function ManagementHostEditorContent({
   kind,
   draft,
   setDraft,
+  onCancel,
 }: ProfileEditorProps<ManagementHostDraft> & { kind: ManagementKind }) {
   const [section, setSection] = useState<Section>('general');
   const { shell, set } = useProfileEditor({
@@ -51,6 +52,7 @@ export function ManagementHostEditorContent({
     kind,
     draft,
     setDraft,
+    onCancel,
     problem: managementDraftProblem(draft, kind),
     toInput: (id) => managementDraftToInput(draft, kind, id),
     metadata: managementDraftMetadataPatch,

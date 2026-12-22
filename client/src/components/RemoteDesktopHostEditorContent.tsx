@@ -37,6 +37,7 @@ export function RemoteDesktopHostEditorContent({
   kind,
   draft,
   setDraft,
+  onCancel,
 }: ProfileEditorProps<DesktopHostDraft> & { kind: DesktopKind }) {
   const [section, setSection] = useState<Section>('general');
   const { shell, set } = useProfileEditor({
@@ -44,6 +45,7 @@ export function RemoteDesktopHostEditorContent({
     kind,
     draft,
     setDraft,
+    onCancel,
     problem: desktopDraftProblem(draft, kind),
     toInput: (id) => desktopDraftToInput(draft, kind, id),
     metadata: desktopDraftMetadataPatch,

@@ -203,5 +203,8 @@ Muxus flags and skips names the built-in SSH client doesn't support.
 The footer offers **Save** and **Save & connect**. The second persists the selected storage
 type and opens a session immediately.
 
+**Cancel**, ++esc++ and a click beside the dialog ask before they discard changes.
+Nothing is asked when nothing was changed.
+
 Duplicating a host keeps its storage type. Deleting an OpenSSH host removes only its block;
 deleting a Muxus-only host removes only its database profile.

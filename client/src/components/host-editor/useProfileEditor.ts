@@ -11,6 +11,8 @@ export interface ProfileEditorProps<Draft> {
   state: Exclude<HostEditorState, false>;
   draft: Draft;
   setDraft: Dispatch<SetStateAction<Draft>>;
+  /** Close without saving, asking first when something was changed. */
+  onCancel: () => void;
 }
 
 interface ProfileEditorOptions<Draft> extends ProfileEditorProps<Draft> {
@@ -24,7 +26,7 @@ interface ProfileEditorOptions<Draft> extends ProfileEditorProps<Draft> {
 
 /** Keep profile, metadata and optional logging writes in order before connecting. */
 export function useProfileEditor<Draft>({
-  state, kind, draft, setDraft, problem, toInput, metadata, savePolicy, savingPolicy,
+  state, kind, draft, setDraft, onCancel, problem, toInput, metadata, savePolicy, savingPolicy,
 }: ProfileEditorOptions<Draft>) {
   const setState = useUiStore((s) => s.setHostEditor);
   const close = () => setState(false);
@@ -68,7 +70,7 @@ export function useProfileEditor<Draft>({
       busy: saveProfile.isPending || updateMetadata.isPending || !!savingPolicy,
       onDelete: editing ? () => void remove() : undefined,
       deletePending: deleteProfile.isPending,
-      onClose: close,
+      onClose: onCancel,
       onSave: (connect: boolean) => void save(connect),
     },
   };

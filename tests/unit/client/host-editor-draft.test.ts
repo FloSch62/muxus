@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { savedHostHop, type SavedHostProfile, type SshHostEntry } from '@muxus/shared';
+import { draftChanged, hostDraftChanged } from '../../../client/src/components/host-editor/draft-changes.js';
 import {
   authChoice,
   blankDraft,
@@ -724,5 +725,47 @@ describe('a host that is opened and saved without a change', () => {
       expect(JSON.parse(JSON.stringify(draftToRequest(draft).options))).toEqual(options);
       expect(draft.passwordRef).toEqual(passwordRef);
     }
+  });
+});
+
+describe('changes that closing the editor would lose', () => {
+  const opened = draftFromEntry(entry, false);
+
+  it('finds none in a host that was only opened, or changed and changed back', () => {
+    expect(hostDraftChanged(opened, opened)).toBe(false);
+    expect(hostDraftChanged({ ...opened, user: 'ops' }, opened)).toBe(true);
+    expect(hostDraftChanged({ ...opened, user: opened.user, extras: [] }, opened)).toBe(false);
+  });
+
+  it('ignores the trace that trying another sign-in leaves', () => {
+    const plain: HostDraft = { ...opened, authMode: 'default', identitiesOnly: undefined };
+    const back = { ...plain, ...signInChoice('password'), ...signInChoice('default') };
+    expect(hostDraftChanged(back, plain)).toBe(false);
+    // For key files it decides whether the agent is offered too, so there it counts.
+    expect(hostDraftChanged({ ...opened, identitiesOnly: true }, opened)).toBe(true);
+  });
+
+  it('takes the main config file for the file a new host goes to by default', () => {
+    const fresh = blankDraft();
+    const root = '/home/test/.ssh/config';
+    expect(hostDraftChanged({ ...fresh, file: root }, fresh, root)).toBe(false);
+    expect(hostDraftChanged({ ...fresh, file: `${root}.d/work` }, fresh, root)).toBe(true);
+  });
+
+  it('counts text that is typed but not added yet', () => {
+    const fresh = blankDraft();
+    for (const typed of ['pendingKey', 'pendingCertificate', 'pendingJump', 'pendingFallback'] as const) {
+      expect(hostDraftChanged({ ...fresh, [typed]: 'x' }, fresh)).toBe(true);
+    }
+    const forward = fresh.pendingForward;
+    expect(hostDraftChanged({ ...fresh, pendingForward: { ...forward, bindPort: '8080' } }, fresh)).toBe(true);
+    expect(hostDraftChanged({ ...fresh, pendingForward: { ...forward, type: 'remote' } }, fresh)).toBe(false);
+  });
+
+  it('does not count steps that were switched off again', () => {
+    const fresh = blankDraft();
+    const steps = [{ id: 's', kind: 'send' as const, text: 'enable', enter: true }];
+    expect(draftChanged({ ...fresh, loginSequence: { mode: 'custom', steps } }, fresh)).toBe(true);
+    expect(draftChanged({ ...fresh, loginSequence: { mode: 'inherit', steps } }, fresh)).toBe(false);
   });
 });

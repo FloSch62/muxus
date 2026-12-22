@@ -38,11 +38,13 @@ export function RexHostEditorContent({
   state,
   typed,
   setTyped,
+  onCancel,
 }: {
   state: EditorState;
   /** What is in the host field; kept by the dialog across a change of connection type. */
   typed: string;
   setTyped: (text: string) => void;
+  onCancel: () => void;
 }) {
   const setState = useUiStore((s) => s.setHostEditor);
   const managed = useAllManagedHosts();
@@ -111,7 +113,7 @@ export function RexHostEditorContent({
       problem={problem ? null : typed.trim() && !chosen ? 'This is not a host or a destination like user@host.' : null}
       loading={busy ? `Connecting to ${chosen?.label ?? 'the host'}…` : !chosen ? 'Name the host the sessions run on.' : null}
       busy={busy}
-      onClose={() => setState(false)}
+      onClose={onCancel}
       onSave={() => void add()}
       saveLabel="Add"
       connectAction={false}

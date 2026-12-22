@@ -32,6 +32,7 @@ export function WebHostEditorContent({
   state,
   draft,
   setDraft,
+  onCancel,
 }: ProfileEditorProps<WebHostDraft>) {
   const [section, setSection] = useState<Section>('general');
   const { existing, shell, set } = useProfileEditor({
@@ -39,6 +40,7 @@ export function WebHostEditorContent({
     kind: 'web',
     draft,
     setDraft,
+    onCancel,
     problem: webDraftProblem(draft),
     toInput: (id) => webDraftToInput(draft, id),
     metadata: webDraftMetadataPatch,

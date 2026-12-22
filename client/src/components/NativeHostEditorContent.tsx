@@ -56,7 +56,13 @@ export function NativeHostEditorContent({
   kind,
   draft,
   setDraft,
-}: ProfileEditorProps<NativeHostDraft> & { kind: 'telnet' | 'serial' }) {
+  fillDraft,
+  onCancel,
+}: ProfileEditorProps<NativeHostDraft> & {
+  kind: 'telnet' | 'serial';
+  /** Completes the draft with what arrives after the editor opened. */
+  fillDraft: (fill: (draft: NativeHostDraft) => NativeHostDraft) => void;
+}) {
   const [section, setSection] = useState<NativeSection>('general');
   // The line-settings section only exists for serial; snap back if the
   // connection type flips underneath it.
@@ -72,6 +78,7 @@ export function NativeHostEditorContent({
     kind,
     draft,
     setDraft,
+    onCancel,
     problem: loading ? null : nativeDraftProblem(draft, kind),
     toInput: (id) => nativeDraftToInput(draft, kind, id),
     metadata: nativeDraftMetadataPatch,
@@ -84,7 +91,7 @@ export function NativeHostEditorContent({
 
   useEffect(() => {
     if (!loggingPolicy || draft.sessionLogging.loaded) return;
-    setDraft((current) => {
+    fillDraft((current) => {
       if (current.sessionLogging.loaded) return current;
       return {
         ...current,
@@ -94,7 +101,7 @@ export function NativeHostEditorContent({
         ),
       };
     });
-  }, [draft.sessionLogging.loaded, loggingPolicy, setDraft, state.mode]);
+  }, [draft.sessionLogging.loaded, fillDraft, loggingPolicy, state.mode]);
 
   const sections: EditorSectionDef<NativeSection>[] = [
     {
