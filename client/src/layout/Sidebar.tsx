@@ -609,7 +609,8 @@ function SidebarRail({
         transformOrigin={{ vertical: 'center', horizontal: side }}
         // Just past the rail's edge, level with the item it belongs to.
         slotProps={{
-          list: { 'aria-label': 'Appearance' },
+          // The previews are wider than an icon.
+          list: { 'aria-label': 'Appearance', sx: { '& .MuiListItemIcon-root': { mr: 1 } } },
           paper: { sx: { ml: side === 'left' ? '10px' : '-10px' } },
         }}
       >

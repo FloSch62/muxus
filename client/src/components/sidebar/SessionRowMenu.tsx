@@ -270,7 +270,6 @@ export function SessionRowMenu({
       onClose={onClose}
       anchorReference="anchorPosition"
       anchorPosition={menu?.position}
-      slotProps={{ list: { dense: true } }}
     >
       {items}
     </Menu>
@@ -318,7 +317,6 @@ export function RexHostMenu({
       onClose={onClose}
       anchorReference="anchorPosition"
       anchorPosition={menu?.position}
-      slotProps={{ list: { dense: true } }}
     >
       {rex
         ? [

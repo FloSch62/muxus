@@ -86,7 +86,6 @@ export function NewOnHost({
         onClose={() => setAt(null)}
         anchorReference="anchorPosition"
         anchorPosition={at ?? undefined}
-        slotProps={{ list: { dense: true } }}
         {...KEEP_FROM_ROW}
       >
         <MenuItem onClick={run(onPlain)}>{plainLabel}</MenuItem>

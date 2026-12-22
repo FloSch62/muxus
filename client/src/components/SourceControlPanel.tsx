@@ -245,7 +245,6 @@ export const SourceControlPanel = memo(function SourceControlPanel({ shown, tabI
           ...(item.divider && index > 0 ? [<Divider key={`${item.label}-divider`} />] : []),
           <MenuItem
             key={item.label}
-            dense
             disabled={item.disabled}
             onClick={() => {
               setMenu(undefined);

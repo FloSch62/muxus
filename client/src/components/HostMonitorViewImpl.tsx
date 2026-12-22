@@ -358,17 +358,15 @@ export function HostMonitorViewImpl({ visible }: { visible: boolean }) {
           return (
             <MenuItem
               key={column}
-              dense
               role="menuitemcheckbox"
               aria-checked={on}
               onClick={() => setPrefs({ monitorColumns: withMonitorColumn(columns, column, !on) })}
-              sx={{ py: 0 }}
             >
               <Checkbox size="small" checked={on} tabIndex={-1} disableRipple sx={{ p: 0.5, mr: 1 }} />
               <ListItemText
                 primary={MONITOR_COLUMN_LABELS[column]}
                 secondary={MONITOR_COLUMN_HINTS[column]}
-                slotProps={{ primary: { sx: { fontSize: 13 } }, secondary: { sx: { fontSize: 11 } } }}
+                slotProps={{ secondary: { sx: { fontSize: 11 } } }}
               />
             </MenuItem>
           );

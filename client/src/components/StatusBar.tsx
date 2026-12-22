@@ -188,7 +188,6 @@ function StatusBarContent() {
           return (
             <MenuItem
               key={item}
-              dense
               role="menuitemcheckbox"
               aria-checked={shown}
               // Stays open, so several items can be switched in one go.
@@ -207,7 +206,6 @@ function StatusBarContent() {
         })}
         <Divider />
         <MenuItem
-          dense
           onClick={() => {
             setMenu(null);
             setPrefs({ showStatusBar: false });

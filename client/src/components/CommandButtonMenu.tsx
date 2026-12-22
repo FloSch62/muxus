@@ -138,7 +138,7 @@ export function CommandButtonMenu() {
       anchorReference="anchorPosition"
       anchorPosition={anchorPosition}
       slotProps={{
-        list: { 'aria-label': 'Saved commands', dense: true },
+        list: { 'aria-label': 'Saved commands' },
         paper: { sx: { minWidth: 280, maxWidth: 420, maxHeight: 360 } },
       }}
     >
@@ -197,7 +197,7 @@ export function CommandButtonMenu() {
                   <Box component="span" sx={{ width: 8, flexShrink: 0 }} />
                 )
               ) : null}
-              <Typography variant="body2" noWrap sx={{ maxWidth: 340 }}>
+              <Typography variant="inherit" noWrap sx={{ maxWidth: 340 }}>
                 {commandButtonLabel(button)}
               </Typography>
               {shortcut ? (

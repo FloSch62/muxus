@@ -226,7 +226,7 @@ export const ActionBar = memo(function ActionBar({
         anchorOrigin={{ vertical: atBottom ? 'top' : 'bottom', horizontal: 'left' }}
         transformOrigin={{ vertical: atBottom ? 'bottom' : 'top', horizontal: 'left' }}
         slotProps={{
-          list: { dense: true, 'aria-label': 'Command groups' },
+          list: { 'aria-label': 'Command groups' },
           paper: { sx: { minWidth: 220, maxWidth: 320 } },
         }}
       >

@@ -97,7 +97,7 @@ export function SendSecretMenu() {
       anchorReference="anchorPosition"
       anchorPosition={anchorPosition}
       slotProps={{
-        list: { 'aria-label': 'Send secret', dense: true },
+        list: { 'aria-label': 'Send secret' },
         paper: { sx: { minWidth: 300, maxWidth: 420, maxHeight: 380 } },
       }}
     >
@@ -147,7 +147,7 @@ export function SendSecretMenu() {
           <ListItemIcon>
             <KeyOutlinedIcon fontSize="small" />
           </ListItemIcon>
-          <Typography variant="body2" noWrap sx={{ maxWidth: 260 }}>
+          <Typography variant="inherit" noWrap sx={{ maxWidth: 260 }}>
             {secret.name}
           </Typography>
           {secret.username ? (

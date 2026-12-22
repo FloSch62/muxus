@@ -62,7 +62,7 @@ export function FileViewMenu({
         open={anchor !== null}
         anchorEl={anchor}
         onClose={() => setAnchor(null)}
-        slotProps={{ list: { dense: true, 'aria-label': 'View' } }}
+        slotProps={{ list: { 'aria-label': 'View' } }}
       >
         <ListSubheader sx={{ lineHeight: '28px', bgcolor: 'transparent' }}>View</ListSubheader>
         {FILE_BROWSER_VIEWS.map((option) => {

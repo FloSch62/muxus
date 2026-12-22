@@ -59,7 +59,8 @@ import { terminalHandle } from '../terminal/terminal-registry.js';
 import { statusTextColor } from '../theme.js';
 import { ChordHint } from './ChordHint.js';
 import { TabViewIcon, tabPlacementItems } from './GroupControls.js';
-import { SpecialKeyMenuItem, TerminalMenu, TerminalSubmenu } from './TerminalMenu.js';
+import { NestedMenu, Submenu } from './NestedMenu.js';
+import { SpecialKeyMenuItem } from './TerminalMenu.js';
 
 const FLAGS = [
   ['Red', '#ef5350'], ['Orange', '#ffa726'], ['Yellow', '#ffee58'], ['Green', '#66bb6a'],
@@ -73,7 +74,7 @@ function TabFlags({ tab, onClose }: { tab: TerminalTab; onClose: () => void }) {
       component="li"
       role="none"
       direction="row"
-      sx={{ alignItems: 'center', pl: 1.25, pr: 0.75, py: 0.25, color: 'text.secondary' }}
+      sx={{ alignItems: 'center', pl: 1.25, pr: 0.75, color: 'text.secondary' }}
     >
       <FlagOutlinedIcon sx={{ fontSize: 17, mr: 0.75 }} />
       {FLAGS.map(([name, color], index) => (
@@ -99,7 +100,7 @@ function TabFlags({ tab, onClose }: { tab: TerminalTab; onClose: () => void }) {
               onClose();
             }}
             sx={{
-              flex: 1, p: 0, minWidth: 24, minHeight: 28, borderRadius: '6px', justifyContent: 'center',
+              flex: 1, p: 0, minWidth: 24, justifyContent: 'center',
               '&.Mui-focusVisible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: '-2px' },
             }}
           >
@@ -119,23 +120,6 @@ function TabFlags({ tab, onClose }: { tab: TerminalTab; onClose: () => void }) {
     </Stack>
   );
 }
-
-// Inset the highlights and dividers on both levels. Keep the special keys'
-// keycaps and the shortcuts in the app's normal keyboard hint typography.
-const listSx = {
-  '&, & [role="menu"]': { p: '5px' },
-  '& [role="menuitem"]': {
-    minHeight: 32, px: 1.25, py: 0.5, borderRadius: '6px',
-    '& .MuiListItemIcon-root': { minWidth: 28, '& svg': { fontSize: 17 } },
-    '& .MuiListItemText-primary': { fontSize: 13, fontWeight: 450, letterSpacing: -0.1 },
-    '&.Mui-focusVisible, &[aria-expanded="true"]': { bgcolor: 'action.selected' },
-  },
-  '&& .MuiDivider-root': { mx: 1, my: 0.625 },
-  '@media (max-height: 640px)': {
-    '& [role="menuitem"]': { minHeight: 28, py: 0.25 },
-    '&& .MuiDivider-root': { my: 0.375 },
-  },
-};
 
 interface TabContextMenuProps {
   tab: TerminalTab;
@@ -225,7 +209,7 @@ export function TabContextMenu({ tab, position, row, allTabs, sharedStrip, onRen
   }
   const logging = terminal && status === 'connected' && tab.loggingEnabled !== undefined;
   return (
-    <TerminalMenu
+    <NestedMenu
       open
       onClose={onClose}
       onContextMenu={(event) => event.preventDefault()}
@@ -235,7 +219,7 @@ export function TabContextMenu({ tab, position, row, allTabs, sharedStrip, onRen
       slotProps={{
         // A notification can cover the bottom rows or a flyout in a short window.
         root: { sx: { zIndex: (theme) => theme.zIndex.snackbar + 1 } },
-        list: { 'aria-label': `Tab actions for ${tabTitle(tab)}`, dense: true, sx: listSx },
+        list: { 'aria-label': `Tab actions for ${tabTitle(tab)}` },
         paper: { sx: { maxHeight: 'calc(100vh - 16px)' } },
       }}
     >
@@ -264,9 +248,9 @@ export function TabContextMenu({ tab, position, row, allTabs, sharedStrip, onRen
       <Divider />
       {placement?.primary}
       {placement && placement.layout.length > 1 ? (
-        <TerminalSubmenu label="Pane layout" icon={<ViewQuiltOutlinedIcon />}>
+        <Submenu label="Pane layout" icon={<ViewQuiltOutlinedIcon />}>
           {placement.layout}
-        </TerminalSubmenu>
+        </Submenu>
       ) : placement?.layout}
       {!sharedStrip && row.length > 1 && (
         <>
@@ -281,7 +265,7 @@ export function TabContextMenu({ tab, position, row, allTabs, sharedStrip, onRen
         </>
       )}
       {views.length > 0 || canOpenWindow ? (
-        <TerminalSubmenu label={views.length ? 'Tab views & windows' : 'New window'} icon={<TabViewIcon />}>
+        <Submenu label={views.length ? 'Tab views & windows' : 'New window'} icon={<TabViewIcon />}>
           {views}
           {views.length > 0 && <Divider />}
           {moveWindow}
@@ -293,7 +277,7 @@ export function TabContextMenu({ tab, position, row, allTabs, sharedStrip, onRen
               </ListItemText>
             </MenuItem>
           )}
-        </TerminalSubmenu>
+        </Submenu>
       ) : moveWindow}
       {(canBrowse || tab.systemOpenSsh || terminal || connection.length > 0) && <Divider />}
       {canBrowse ? (
@@ -318,7 +302,7 @@ export function TabContextMenu({ tab, position, row, allTabs, sharedStrip, onRen
         </MenuItem>
       )}
       {terminal || connection.length > 1 ? (
-        <TerminalSubmenu label="Session actions" icon={<TerminalIcon />}>
+        <Submenu label="Session actions" icon={<TerminalIcon />}>
           {connection}
           {connection.length > 0 && terminal && <Divider />}
           {isMultiExecTarget(tab) && (
@@ -368,7 +352,7 @@ export function TabContextMenu({ tab, position, row, allTabs, sharedStrip, onRen
               </MenuItem>
             </>
           )}
-        </TerminalSubmenu>
+        </Submenu>
       ) : connection}
       {canSendSpecialKey(tab) && <SpecialKeyMenuItem tab={tab} onClose={onClose} />}
       <Divider />
@@ -400,6 +384,6 @@ export function TabContextMenu({ tab, position, row, allTabs, sharedStrip, onRen
           <ListItemText>End terminal…</ListItemText>
         </MenuItem>
       )}
-    </TerminalMenu>
+    </NestedMenu>
   );
 }

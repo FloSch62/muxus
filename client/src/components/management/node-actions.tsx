@@ -237,7 +237,7 @@ export function NodeMenu({
       onClose={onClose}
       anchorReference="anchorPosition"
       anchorPosition={target ? { top: target.y, left: target.x } : undefined}
-      slotProps={{ list: { dense: true, sx: { minWidth: 240 } } }}
+      slotProps={{ list: { sx: { minWidth: 240 } } }}
     >
       <MenuItem disabled sx={{ opacity: '1 !important', fontFamily: '"JetBrains Mono", monospace', fontSize: 12 }}>
         {label}

@@ -51,7 +51,8 @@ import { terminalHandle } from '../terminal/terminal-registry.js';
 import { ChordHint, withChord } from '../components/ChordHint.js';
 import { keepFocusOnPress } from '../components/keep-focus.js';
 import { MultiExecControl } from '../components/MultiExecControl.js';
-import { SpecialKeyMenuItem, TerminalMenu } from '../components/TerminalMenu.js';
+import { NestedMenu } from '../components/NestedMenu.js';
+import { SpecialKeyMenuItem } from '../components/TerminalMenu.js';
 import { loadCommandButtonsDialog, loadWorkspaceDialog } from '../lazy-features.js';
 
 export const TopBar = memo(function TopBar() {
@@ -188,7 +189,7 @@ export const TopBar = memo(function TopBar() {
         </Tooltip>
       </Toolbar>
 
-      <TerminalMenu open={!!terminalMenu} anchorEl={terminalMenu} onClose={closeMenu}>
+      <NestedMenu open={!!terminalMenu} anchorEl={terminalMenu} onClose={closeMenu}>
         <MenuItem
           onClick={() => {
             closeMenu();
@@ -408,11 +409,11 @@ export const TopBar = memo(function TopBar() {
             setZoomTick((n) => n + 1);
           }}
         >
-          <ListItemIcon sx={{ fontSize: 12 }}>{`${handle()?.zoomPercent() ?? 100}%`}</ListItemIcon>
+          <ListItemIcon sx={{ fontSize: 10, letterSpacing: -0.3 }}>{`${handle()?.zoomPercent() ?? 100}%`}</ListItemIcon>
           <ListItemText>Reset zoom</ListItemText>
           <ChordHint chord={zoomResetChord} />
         </MenuItem>
-      </TerminalMenu>
+      </NestedMenu>
     </AppBar>
   );
 });

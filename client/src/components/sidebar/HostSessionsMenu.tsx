@@ -130,7 +130,6 @@ export function HostSessionsMenu({
         backdrop: { onMouseDown: (event) => event.preventDefault() },
         list: {
           'aria-label': `Open sessions on ${hostName}`,
-          dense: true,
           // Near the edge of the window the menu opens under the pointer, where
           // the second click of a double-click would pick whatever lies there.
           onClickCapture: (event: MouseEvent) => {
