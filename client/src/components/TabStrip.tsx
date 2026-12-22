@@ -285,7 +285,7 @@ export function TabStrip({
           return other.autoTitle && !name.includes(host) ? `${name} (${host})` : name;
         });
         const related = partners && `Tiled with ${partners.join(', ')}`;
-        const hint = [tabTitleHint(tab), related ?? (flat || headers ? 'Standalone tab' : '')].filter(Boolean).join('\n');
+        const hint = [tabTitleHint(tab), related].filter(Boolean).join('\n');
         const hasUnreadOutput = unreadOutputIds.has(tab.id);
         const closeLabel = closeButtonLabel(tab, closeAction, allTabs);
         const gone = tab.status === 'closed';

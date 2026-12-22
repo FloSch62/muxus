@@ -406,9 +406,10 @@ export function PasswordVaultSection() {
       ) : null}
 
       <Typography variant="caption" color="textSecondary" sx={{ mt: -1.5 }}>
-        “Never” stores the vault key in the operating-system credential store;
-        the other policies keep no usable vault key on disk. Two-factor codes
-        and private-key passphrases are never remembered.
+        {status.configured
+          ? '“Never” stores the vault key in the operating-system credential store; the other policies keep no usable vault key on disk. '
+          : null}
+        Two-factor codes and private-key passphrases are never remembered.
       </Typography>
 
       {dialogMode ? (

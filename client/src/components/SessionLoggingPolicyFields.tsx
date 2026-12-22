@@ -57,7 +57,7 @@ export function SessionLoggingPolicyFields({
           <Box>
             <Typography variant="body2">Log terminal sessions</Typography>
             <Typography variant="caption" color="textSecondary">
-              Store timestamped raw activity and a searchable normalized transcript.
+              Store timestamped raw activity and a searchable text copy.
             </Typography>
           </Box>
         }
@@ -103,7 +103,7 @@ export function SessionLoggingPolicyFields({
 
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
         <TextField
-          label="Rotate part at"
+          label="Start a new part at"
           type="number"
           value={Math.round(value.maxPartBytes / 1024 / 1024)}
           disabled={disabled || !value.enabled}

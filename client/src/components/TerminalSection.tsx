@@ -67,7 +67,7 @@ export function TerminalSection() {
 
   return (
     <SettingsPage
-      title="Terminal display"
+      title="Display"
       description="How terminals look. Changes apply to open terminals right away."
     >
       <SettingsGroup title="Terminal colors">

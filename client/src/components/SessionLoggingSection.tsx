@@ -341,7 +341,7 @@ function HistoryStorageSettings({ onDirtyChange }: { onDirtyChange: (dirty: bool
   return (
     <SettingsGroup
       title="Storage & retention"
-      description="The quota counts compressed recordings, the search database and its WAL. Cleanup removes the oldest unpinned finished sessions down to about 85% of the limit."
+      description="The quota counts compressed recordings and the search index. Cleanup removes the oldest unpinned finished sessions down to about 85% of the limit."
       flush
     >
       <SettingRow

@@ -12,7 +12,7 @@ export interface SettingsSearchEntry {
   section: SettingsSection;
   /** The row's label, or the group's title (without its "· count" suffix). */
   label: string;
-  /** The group the row sits in, shown beside the result. */
+  /** The group it belongs to, shown beside the result, and outlined where the page leaves the entry itself out. */
   group?: string;
   /** The result is the group itself. */
   kind?: 'group';
@@ -60,7 +60,7 @@ export const SETTINGS_SEARCH_INDEX: readonly SettingsSearchEntry[] = [
   // Keyboard
   { section: 'keyboard', group: 'Terminal input', label: 'Option key', keywords: ['meta', 'alt', 'option as meta', 'escape', 'readline', 'word', 'special characters', 'keyboard layout'], only: 'mac' },
 
-  // Terminal display
+  // Display
   { section: 'terminal', group: 'Terminal colors', label: 'Light terminal theme', keywords: ['color scheme', 'palette', 'colours'] },
   { section: 'terminal', group: 'Terminal colors', label: 'Dark terminal theme', keywords: ['color scheme', 'palette', 'colours'] },
   { section: 'terminal', group: 'Terminal colors', label: 'Text color', keywords: ['foreground', 'font color', 'colour'] },
@@ -122,8 +122,8 @@ export const SETTINGS_SEARCH_INDEX: readonly SettingsSearchEntry[] = [
   { section: 'passwords', group: 'Vault', label: 'Master password', keywords: ['change password'] },
   { section: 'passwords', group: 'Vault', label: 'Delete the vault', keywords: ['reset', 'forgot password', 'remove'] },
   { section: 'passwords', kind: 'group', label: 'Password managers', keywords: ['keepass', 'keepassxc', 'kdbx', '1password', 'bitwarden', 'vaultwarden', 'proton pass', 'lastpass', 'dashlane', 'pass', 'gopass', 'external'] },
-  { section: 'passwords', kind: 'group', label: 'Secrets', keywords: ['enable password', 'sudo', 'pin', 'send secret'] },
-  { section: 'passwords', kind: 'group', label: 'Saved SSH passwords', keywords: ['credentials', 'remembered passwords'] },
+  { section: 'passwords', kind: 'group', group: 'Vault', label: 'Secrets', keywords: ['enable password', 'sudo', 'pin', 'send secret'] },
+  { section: 'passwords', kind: 'group', group: 'Vault', label: 'Saved SSH passwords', keywords: ['credentials', 'remembered passwords'] },
 
   // History & logging
   { section: 'logging', group: 'Terminal history', label: 'Restore terminal history', keywords: ['scrollback', 'restore', 'output'] },

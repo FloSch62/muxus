@@ -10,7 +10,7 @@ into several sessions at once.
 ## Command buttons
 
 1. Click :material-flash: in the top bar. Give the button a label and a command.
-2. Leave **Run immediately** off to review the command at the prompt before
+2. Turn **Run immediately** off to review the command at the prompt before
    pressing ++enter++. You can also pick a colour or [shortcut](#button-shortcuts).
 3. Click the saved button to send it to the focused terminal.
 
@@ -165,7 +165,7 @@ selection, minus any session that has since closed.
 Pressed with nothing selected yet, it mirrors one session per split currently on screen.
 With fewer than two of those, it says so and leaves mirroring off.
 
-The chord is rebindable like every other, under **Terminal → Toggle multi-execution** in the
+You can change the shortcut like every other, under **Terminal → Toggle multi-execution** in the
 [keyboard sheet](../reference/keyboard-shortcuts.md).
 
 ### Saved groups

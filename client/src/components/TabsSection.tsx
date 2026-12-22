@@ -46,7 +46,7 @@ export function TabsSection() {
         <SettingRow
           label="Use one tab strip for all panes"
           labelFor="settings-group-tabs"
-          description="Tabs start ungrouped. Select “Show tab groups” to group them by target or session. Turn this setting off for a separate strip in each pane."
+          description="Tabs start ungrouped. “Show tab groups” at the right end of the tab strip groups them by target or session. Turn this setting off for a separate strip in each pane."
           control={<PreferenceSwitch id="settings-group-tabs" prefs={prefs} name="groupTabs" />}
         />
         <SettingRow

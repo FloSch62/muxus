@@ -94,7 +94,7 @@ the side that types characters takes priority.
   ![Finding a shortcut and checking for conflicts](../assets/screenshots/shortcuts-dark.png#only-dark){ .shadow }
 </figure>
 
-## Terminal display
+## Display { #terminal-display }
 
 - **Light terminal theme** and **Dark terminal theme** each follow the window
   theme by default. Choose a specific scheme to keep it when you switch themes
