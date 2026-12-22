@@ -21,7 +21,7 @@
     "@mui/material": "^9.6.0",
     "@muxus/shared": "workspace:*",
     "@novnc/novnc": "^1.7.0",
-    "@tanstack/react-query": "^5.108.7",
+    "@tanstack/react-query": "^5.108.9",
     "@xterm/addon-clipboard": "^0.3.0-beta.338",
     "@xterm/addon-fit": "^0.12.0-beta.336",
     "@xterm/addon-image": "^0.10.0-beta.335",
@@ -36,10 +36,10 @@
     "zustand": "^5.1.0"
   },
   "devDependencies": {
-    "@types/react": "~19.3.3",
+    "@types/react": "~19.3.4",
     "@types/react-dom": "~19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
-    "typescript": "^7.0.2",
-    "vite": "^8.4.2"
+    "typescript": "^7.1.2",
+    "vite": "^8.4.4"
   }
 }
