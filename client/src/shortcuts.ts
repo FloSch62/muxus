@@ -7,6 +7,7 @@ import { IS_MAC } from './platform.js';
 import { requestClosePane } from './session-actions.js';
 import { usePrefsStore, type CommandButton } from './state/prefs.js';
 import { useTabsStore } from './state/tabs.js';
+import { typingTarget } from './typing-target.js';
 import { runWebPageKey } from './web-page-views.js';
 
 let capturing = false;
@@ -63,24 +64,6 @@ export function swallowKeyUp(code: string): void {
   window.addEventListener('keyup', onKeyUp, true);
   window.addEventListener('keydown', onKeyDown, true);
   keyUpWaits.set(code, done);
-}
-
-/**
- * Text entry always wins: bindings never fire inside inputs or any editable
- * element. The terminal is the exception — its helper textarea is where
- * terminal chords are supposed to work — and Monaco only passes the commands
- * marked `inEditor`. A search field marked `data-app-shortcuts` keeps only the
- * chords that edit its text: a new tab puts the keyboard there by itself, and
- * no shortcut would work until it is clicked away.
- */
-function typingTarget(target: EventTarget | null): 'text' | 'search' | 'editor' | undefined {
-  if (!(target instanceof Element)) return undefined;
-  if (target.closest('.xterm')) return undefined;
-  if (target.closest('.monaco-editor')) return 'editor';
-  if (target.closest('[data-app-shortcuts]')) return 'search';
-  return target.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]')
-    ? 'text'
-    : undefined;
 }
 
 /** Keys that move the caret or change the text in every text field. */

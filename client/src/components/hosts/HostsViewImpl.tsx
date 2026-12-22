@@ -600,7 +600,7 @@ export function HostsViewImpl({ visible }: { visible: boolean }) {
             }
           }}
           slotProps={{
-            htmlInput: { 'aria-label': 'Search hosts or connect' },
+            htmlInput: { 'aria-label': 'Search hosts or connect', 'data-app-shortcuts': true },
             input: {
               startAdornment: (
                 <InputAdornment position="start">

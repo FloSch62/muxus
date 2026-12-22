@@ -566,7 +566,8 @@ export function TabStrip({
       {/* Nothing to press here: a click leaves the keyboard where it is. */}
       <Box
         onMouseDown={(event) => {
-          if (event.button === 0) event.preventDefault();
+          // The middle button would paste the selected text into the terminal on Linux.
+          if (event.button !== 1) event.preventDefault();
         }}
         sx={{ flex: 1, minWidth: 4 }}
       />

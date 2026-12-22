@@ -248,7 +248,7 @@ export function HostMonitorViewImpl({ visible }: { visible: boolean }) {
           }}
           sx={{ width: 200 }}
           slotProps={{
-            htmlInput: { 'aria-label': 'Filter hosts' },
+            htmlInput: { 'aria-label': 'Filter hosts', 'data-app-shortcuts': true },
             input: {
               startAdornment: (
                 <InputAdornment position="start">

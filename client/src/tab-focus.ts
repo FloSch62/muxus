@@ -2,6 +2,7 @@ import type { FocusEvent } from 'react';
 import { flushSync } from 'react-dom';
 import { useTabsStore } from './state/tabs.js';
 import { terminalHandle } from './terminal/terminal-registry.js';
+import { typingTarget } from './typing-target.js';
 
 /** What had the keyboard last in each tab, by the element the tab is shown in. */
 const lastFocused = new WeakMap<Element, HTMLElement>();
@@ -18,7 +19,10 @@ export function focusTab(tabId: string): void {
   if (!panel || panel.contains(document.activeElement)) return;
   terminalHandle(tabId)?.focus();
   // A terminal behind an open file is hidden and takes nothing.
-  if (!panel.contains(document.activeElement)) lastFocused.get(panel)?.focus({ preventScroll: true });
+  if (panel.contains(document.activeElement)) return;
+  const last = lastFocused.get(panel);
+  // In a plain text field no shortcut works, not even the one to the next tab.
+  if (last && typingTarget(last) !== 'text') last.focus({ preventScroll: true });
 }
 
 /** Give the keyboard to the focused tab once the change just made is on screen. */

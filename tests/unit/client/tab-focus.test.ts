@@ -10,24 +10,28 @@ import {
 } from '../../../client/src/tab-focus.js';
 import { registerTerminal, type TerminalHandle } from '../../../client/src/terminal/terminal-registry.js';
 
-interface Place {
-  name: string;
-  hidden?: boolean;
-  focus(): void;
+class Place {
+  hidden = false;
+  constructor(
+    readonly name: string,
+    private readonly matches = '',
+  ) {}
+  focus() {
+    give(this);
+  }
+  closest(selector: string): Place | null {
+    return this.matches && selector.includes(this.matches) ? this : null;
+  }
 }
 
 let focused: Place | undefined;
 let unregister = () => {};
 
-function place(name: string): Place {
-  const self: Place = {
-    name,
-    focus() {
-      if (!self.hidden) focused = self;
-    },
-  };
-  return self;
+function give(place: Place) {
+  if (!place.hidden) focused = place;
 }
+
+const place = (name: string, matches?: string) => new Place(name, matches);
 
 /** The element of the tab `tab-1` with these places in it. */
 function panelOf(...places: Place[]) {
@@ -49,6 +53,7 @@ const terminalAt = (input: Place) => {
 };
 
 beforeEach(() => {
+  vi.stubGlobal('Element', Place);
   focused = place('the tab in the strip');
 });
 
@@ -89,6 +94,19 @@ describe('the keyboard of a tab', () => {
     find.focus();
     focusTab('tab-1');
     expect(focused).toBe(find);
+  });
+
+  it('goes back to a search field that leaves the shortcuts to the app, and to no other text field', () => {
+    const strip = focused;
+    const field = place('address', 'input');
+    noted(panelOf(field), field);
+    focusTab('tab-1');
+    expect(focused).toBe(strip);
+
+    const filter = place('filter', '[data-app-shortcuts]');
+    noted(panelOf(filter), filter);
+    focusTab('tab-1');
+    expect(focused).toBe(filter);
   });
 
   it('does not go to a menu that was opened from the tab', () => {

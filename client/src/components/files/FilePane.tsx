@@ -597,7 +597,7 @@ export function FilePane({
               setFilter('');
             }}
             slotProps={{
-              htmlInput: { 'aria-label': 'Filter files by name' },
+              htmlInput: { 'aria-label': 'Filter files by name', 'data-app-shortcuts': true },
               input: {
                 startAdornment: (
                   <InputAdornment position="start">
