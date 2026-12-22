@@ -29,6 +29,7 @@ import {
   parseCommandLineLaunch,
   parseCommandLineLaunchData,
 } from './command-line.js';
+import { AlwaysOnTop } from './always-on-top.js';
 import { APP_USER_MODEL_ID, dockMenuEntries, jumpListCategories, recentLaunches } from './launch-menu.js';
 import { developmentUserDataPath, seedDevelopmentDatabase } from './development-database.js';
 import { purgeStaleLocalCopies } from './local-open.js';
@@ -119,6 +120,7 @@ let quitting = false;
 /** The person was asked about the edited files, and quitting goes ahead. */
 let quitAgreed = false;
 const unsavedFiles = new UnsavedFiles((win) => focusWindow(win as BrowserWindow));
+const alwaysOnTop = new AlwaysOnTop({ appWindows, current: () => lastFocusedWindow });
 let appUrl: string | undefined;
 const windowLaunches = new Map<number, AppWindowLaunch>();
 const commandLineLaunches = new Map<number, CommandLineLaunch>();
@@ -227,7 +229,20 @@ function buildMenu(): void {
         { role: 'togglefullscreen' },
       ],
     },
-    { role: 'windowMenu' },
+    // The stock menu and one item. Its bar shows on macOS only.
+    isMac
+      ? {
+          role: 'windowMenu',
+          submenu: [
+            { role: 'minimize' },
+            { role: 'zoom' },
+            { type: 'separator' },
+            alwaysOnTop.menuItem(),
+            { type: 'separator' },
+            { role: 'front' },
+          ],
+        }
+      : { role: 'windowMenu' },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
@@ -341,6 +356,7 @@ function createWindow(
     minWidth: 800,
     minHeight: 500,
     title: launch ? `${launch.title} — Muxus` : 'Muxus',
+    alwaysOnTop: alwaysOnTop.forNewWindow,
     ...appWindowOptions(),
   });
   managedWindows.add(win);
@@ -348,8 +364,10 @@ function createWindow(
   if (launch) windowLaunches.set(webContentsId, launch);
   if (commandLineLaunch) commandLineLaunches.set(webContentsId, commandLineLaunch);
   if (isPrimary) primaryWindow = win;
+  alwaysOnTop.watch(win);
   win.on('focus', () => {
     lastFocusedWindow = win;
+    alwaysOnTop.settle();
   });
   if (state.maximized && isPrimary) win.maximize();
   // The menu stays installed so its accelerators (zoom, reload, devtools,
@@ -372,6 +390,7 @@ function createWindow(
     unsavedFiles.forget(webContentsId);
     if (primaryWindow === win) primaryWindow = undefined;
     if (lastFocusedWindow === win) lastFocusedWindow = undefined;
+    alwaysOnTop.settle();
     // Settings or web pages outliving every app window would keep Muxus
     // running headless.
     if (appWindows().length === 0) {
@@ -649,6 +668,7 @@ function stopPageForward(forwardId: string): void {
     .catch(() => undefined);
 }
 
+alwaysOnTop.register();
 registerClientStateHandlers();
 registerClipboardHandlers();
 registerDesktopDialogs();

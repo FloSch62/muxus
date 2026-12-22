@@ -568,7 +568,9 @@ export function buildActionResults({
       label: command.title,
       detail: command.specialKey
         ? `${category} · ${specialKeyDescription(command.specialKey, activeSpecialKeys === 'libvirt')}`
-        : category,
+        : command.id === 'app.always-on-top' && window.muxusDesktop?.isAlwaysOnTop?.()
+          ? `${category} · On for this window`
+          : category,
       keywords: [...(command.keywords ?? []), ...chords, command.category, 'shortcut'],
       priority: -30,
       // It ends what runs in every session: "sessions" alone must not lead there first.

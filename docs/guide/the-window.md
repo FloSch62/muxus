@@ -32,6 +32,24 @@ Drag the top bar to move the desktop window.
 Once you save a [command button](commands.md), its bar can appear above or below
 the terminal. A button sends its command to the focused terminal.
 
+### Always on top { #always-on-top }
+
+To keep Muxus in front while you work in another program, open the
+[quick launcher](quick-launcher.md) and run **Toggle always on top**. On macOS it is also under
+**Window → Always on Top**. Run it again to turn it off. You can
+[give it a shortcut](settings.md#keyboard).
+
+It applies to one window and ends when that window closes. Settings and windows opened from
+the one on top stay in front with it. On macOS the window stays on its own desktop: it does
+not float over another app in full screen.
+
+??? info "On Linux with Wayland"
+
+    Wayland does not let a program keep its own window on top, so Muxus leaves the command
+    out. Use the desktop instead: on GNOME press ++alt+space++ and choose
+    **Always on Top**, on KDE Plasma right-click the window in the taskbar and look for
+    **Keep Above Others**. Under X11 the command is there.
+
 ## Sidebar
 
 Click an icon to open a panel. Click it again to keep just the icons.

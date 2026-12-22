@@ -156,6 +156,10 @@ declare global {
       ): void;
       /** Bring this native window to the foreground. */
       focusWindow(): void;
+      /** Whether this window stays above other programs. Absent where the system does not allow it (Wayland). */
+      isAlwaysOnTop?(): boolean;
+      /** Keep this window above other programs until it closes; absent like `isAlwaysOnTop`. */
+      setAlwaysOnTop?(on: boolean): void;
       /** Settings window: subscribe to sections other windows ask it to show; returns unsubscribe. */
       onSettingsTarget(callback: (target: { section?: string; item?: string }) => void): () => void;
       /** Subscribe to the OS close-window chord (Cmd/Ctrl+W); returns unsubscribe. */
