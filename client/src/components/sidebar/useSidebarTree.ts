@@ -1,7 +1,7 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react';
 import type { SavedHostProfile, SshHostEntry } from '@muxus/shared';
 import { useSavedHostProfiles, useSshConfig } from '../../api/queries.js';
-import { buildHostTree, folderSegments, type FolderNode } from '../../host-tree.js';
+import { buildHostTree, folderSegments, subtreeFolderKeys, type FolderNode } from '../../host-tree.js';
 import { bestManagedHostMatch, groupManagedHosts, managedHostKey, type ManagedHost } from '../../managed-hosts.js';
 import { buildHostListTree, buildHostScopeTree, isSectionKey } from '../../host-views.js';
 import { hostFolderLabel } from '../../hosts-table.js';
@@ -18,7 +18,7 @@ const EMPTY_HOSTS: SshHostEntry[] = [];
 const EMPTY_PROFILES: SavedHostProfile[] = [];
 const EMPTY_KEYS: ReadonlySet<string> = new Set();
 
-function updateCollapsed(current: Iterable<string>, keys: readonly string[], collapsed: boolean) {
+export function updateCollapsed(current: Iterable<string>, keys: readonly string[], collapsed: boolean) {
   const next = new Set(current);
   for (const key of keys) {
     if (collapsed) next.add(key);
@@ -246,18 +246,7 @@ export function useSidebarTree(filter: string, activeOnly: boolean) {
 
   /** Collapse a folder and everything nested inside it, in one write. */
   const collapseSubtree = useCallback(
-    (node: FolderNode) => {
-      const keys = [node.key];
-      const walk = (folder: FolderNode) => {
-        for (const child of folder.children) {
-          if (child.kind !== 'folder') continue;
-          keys.push(child.key);
-          walk(child);
-        }
-      };
-      walk(node);
-      setCollapsedKeys(keys, true);
-    },
+    (node: FolderNode) => setCollapsedKeys(subtreeFolderKeys(node), true),
     [setCollapsedKeys],
   );
 

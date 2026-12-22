@@ -18,7 +18,14 @@ import TerminalIcon from '@mui/icons-material/Terminal';
 import { useSavedHostProfiles, useSshConfig } from '../../api/queries.js';
 import { hostSections, type HostSection } from '../../host-sections.js';
 import { tabHostKey } from '../../host-sessions.js';
-import { buildHostTree, flattenSessionRows, type VisibleNode } from '../../host-tree.js';
+import {
+  buildHostTree,
+  flattenSessionRows,
+  narrowFolder,
+  subtreeFolderKeys,
+  type FolderNode,
+  type VisibleNode,
+} from '../../host-tree.js';
 import {
   HOST_KIND_LABELS,
   hostsTableRow,
@@ -52,8 +59,10 @@ import { usePrefsStore } from '../../state/prefs.js';
 import { useRexHostsStore } from '../../state/rex-hosts.js';
 import { useTabsStore } from '../../state/tabs.js';
 import { useUiStore } from '../../state/ui.js';
+import { FolderContextMenu } from '../sidebar/FolderContextMenu.js';
 import { HostContextMenu, type HostMenuState } from '../sidebar/HostContextMenu.js';
 import { HostSessionsMenu, type HostSessionsMenuState } from '../sidebar/HostSessionsMenu.js';
+import { LaunchGroupDialog } from '../sidebar/LaunchGroupDialog.js';
 import { LocalShellContextMenu, type LocalShellMenuState } from '../sidebar/LocalShellContextMenu.js';
 import { hostClickOutcome, type HostActivation } from '../sidebar/row-clicks.js';
 import { SelectionBar } from '../sidebar/SelectionBar.js';
@@ -65,12 +74,14 @@ import {
 } from '../sidebar/SessionRowMenu.js';
 import type { SessionRowHandlers } from '../sidebar/SidebarPinnedRows.js';
 import { useListedHosts } from '../sidebar/useAllManagedHosts.js';
+import { useFolderMenu } from '../sidebar/useFolderMenu.js';
 import { useFolderPrefs } from '../sidebar/useFolderPrefs.js';
 import { useHostActions } from '../sidebar/useHostActions.js';
 import { useLiveHostCounts } from '../sidebar/useLiveHostCounts.js';
 import { useSaveRexHost } from '../sidebar/useSaveRexHost.js';
 import { useSessionFolds } from '../sidebar/useSessionFolds.js';
 import { useSidebarSessions } from '../sidebar/useSidebarSessions.js';
+import { updateCollapsed } from '../sidebar/useSidebarTree.js';
 import { RunCard, type CardRunning } from './HostCard.js';
 import { useHostsDnd } from './useHostsDnd.js';
 import { TableHeader, RunTableRow, UnsavedRexHost } from './HostTable.js';
@@ -206,14 +217,39 @@ export function HostsViewImpl({ visible }: { visible: boolean }) {
     anchorRef.current = undefined;
     setSelection(EMPTY_KEYS);
   }, []);
-  const { editHosts, requestDelete, requestDeleteHosts, moveHosts, commitOrder, dropHosts, mutating } =
-    useHostActions(hostByKey, clearSelection);
+  const hostActions = useHostActions(hostByKey, clearSelection);
+  const { editHosts, requestDelete, requestDeleteHosts, moveHosts, commitOrder, dropHosts, mutating } = hostActions;
 
   const filtering = !!needle || kind !== 'all';
   // Cards always follow the folders; the table does until a column is picked.
   const arranged = mode === 'cards' || !sort.column;
   // Only the hosts' own order, whole, can take a drop that says where to go.
   const droppable = sshConfigReady && savedProfilesReady && !filtering && arranged && !mutating;
+
+  // Nothing folds here: the folders collapse where they do, in the sidebar.
+  const collapseSubtree = useCallback(
+    (node: FolderNode) => {
+      const collapsed = usePrefsStore.getState().sidebarCollapsedFolders;
+      setPrefs({ sidebarCollapsedFolders: [...updateCollapsed(collapsed, subtreeFolderKeys(node), true)] });
+    },
+    [setPrefs],
+  );
+  const { openFolderMenu, folderMenu, launch } = useFolderMenu({
+    tree,
+    allHosts,
+    folders,
+    reorderEnabled: droppable,
+    collapseSubtree,
+    hostActions,
+  });
+  // As in the sidebar, the menu acts on the hosts a search leaves of the folder.
+  const openSectionMenu = useCallback(
+    (section: HostSection, anchor: HTMLElement, position: { top: number; left: number }) => {
+      const node = tree.foldersByKey.get(section.key);
+      if (node) openFolderMenu(filtering ? narrowFolder(node, shows) : node, anchor, position);
+    },
+    [tree, filtering, shows, openFolderMenu],
+  );
 
   const shownSections = useMemo(
     () => sections.map((section) => ({ section, hosts: section.hosts.filter(shows) })),
@@ -548,6 +584,7 @@ export function HostsViewImpl({ visible }: { visible: boolean }) {
             iconId={style?.icon}
             accepting={accepting}
             table={mode === 'table'}
+            onMenu={openSectionMenu}
           />
         )}
         {mode === 'cards' ? (
@@ -856,6 +893,8 @@ export function HostsViewImpl({ visible }: { visible: boolean }) {
             : undefined
         }
       />
+      <FolderContextMenu {...folderMenu} />
+      <LaunchGroupDialog {...launch} />
       <HostSessionsMenu menu={sessionsMenu} placement="right" onClose={() => setSessionsMenu(null)} />
       <SessionRowMenu
         menu={sessionMenu}

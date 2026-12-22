@@ -15,23 +15,14 @@ import BoltIcon from '@mui/icons-material/Bolt';
 import ClearIcon from '@mui/icons-material/Clear';
 import DnsOutlinedIcon from '@mui/icons-material/DnsOutlined';
 import SearchIcon from '@mui/icons-material/Search';
-import { useQueryClient } from '@tanstack/react-query';
-import {
-  confirmRemoveSharedSessions,
-  refreshSharedSessionsNow,
-  sharedSessionsOrigin,
-  sharedSessionsState,
-  useDeleteSharedSessionSource,
-  useSharedSessionSources,
-  useSharedSessionsBeingRead,
-} from '../api/shared-sessions.js';
+import { sharedSessionsOrigin, sharedSessionsState, useSharedSessionSources } from '../api/shared-sessions.js';
 import { tabHostKey } from '../host-sessions.js';
 import {
   flattenSessionRows,
+  folderHosts,
   folderKey,
   folderParentPath,
   shareVisibleRows,
-  type ContainerNode,
   type VisibleNode,
 } from '../host-tree.js';
 import { inListOrder, managedHostKey, type ManagedHost } from '../managed-hosts.js';
@@ -55,7 +46,6 @@ import { openScriptsFor } from '../scripts/script-jobs.js';
 import { useUiStore } from '../state/ui.js';
 import { clickOpensRow, type HostActivation } from './sidebar/row-clicks.js';
 import { treeLabelSx, treeRowSx } from './sidebar/tree-row-style.js';
-import type { FolderMenuState } from './sidebar/FolderContextMenu.js';
 import type { HostMenuState } from './sidebar/HostContextMenu.js';
 import type { HostSessionsMenuState } from './sidebar/HostSessionsMenu.js';
 import type { LocalShellMenuState } from './sidebar/LocalShellContextMenu.js';
@@ -69,7 +59,6 @@ import {
   type SessionRowHandlers,
   type UnsavedRexHost,
 } from './sidebar/SidebarPinnedRows.js';
-import type { LaunchTarget } from './sidebar/LaunchGroupDialog.js';
 import { useSaveRexHost } from './sidebar/useSaveRexHost.js';
 import { useSessionFolds } from './sidebar/useSessionFolds.js';
 import { layout } from '../theme.js';
@@ -100,13 +89,11 @@ export const SessionSidebar = memo(function SessionSidebar() {
   const [filter, setFilter] = useState('');
   const [menu, setMenu] = useState<HostMenuState | null>(null);
   const [sessionsMenu, setSessionsMenu] = useState<HostSessionsMenuState | null>(null);
-  const [folderMenu, setFolderMenu] = useState<FolderMenuState | null>(null);
   const [panelMenu, setPanelMenu] = useState<{ top: number; left: number } | null>(null);
   const [addMenu, setAddMenu] = useState<HTMLElement | null>(null);
   const [shellMenu, setShellMenu] = useState<LocalShellMenuState | null>(null);
   const [sessionMenu, setSessionMenu] = useState<SessionRowMenuState | null>(null);
   const [rexHostMenu, setRexHostMenu] = useState<RexHostMenuState | null>(null);
-  const [launchTarget, setLaunchTarget] = useState<LaunchTarget | null>(null);
   /** Only the rows something runs on: a Rex session, or a tab of this window. */
   const [activeOnly, setActiveOnly] = useState(false);
 
@@ -115,19 +102,16 @@ export const SessionSidebar = memo(function SessionSidebar() {
     config, allHosts, liveByKey, wslLauncherHosts, wslShellProfiles, visibleLocalShellProfiles,
     normalizedFilter, savedMatch, bestMatch, matchKey, needle, filtering, tree, shownTree, hostView, hostGrouping,
     sessions, folders, hostDetail, scope, setScopePath, isExpandedShown, setExpandedShown,
-    collapseSubtree, empty, setPrefs,
+    empty, setPrefs,
   } = catalog;
   const {
     selection, setSelection, clearSelection, selectedHosts, editHosts, requestDelete,
     requestDeleteHosts, moveHosts, reorderEnabled, alphabetizeHosts, moveHostByKey, moveHost,
-    moveFolderByKey, moveFolder, dnd, deleteFolder, menuPosition, folderMenuPosition, folderMenuHostCount,
-  } = useSidebarTreeActions(catalog, menu, folderMenu);
+    moveFolder, dnd, menuPosition, openFolderMenu, launchNode, folderMenu, launch,
+  } = useSidebarTreeActions(catalog, menu);
 
   // Shared sessions links, by the folder each keeps its hosts in.
-  const queryClient = useQueryClient();
   const { data: sharedSessions } = useSharedSessionSources();
-  const sharedSessionsBeingRead = useSharedSessionsBeingRead();
-  const stopFollowing = useDeleteSharedSessionSource();
   const linkByFolderKey = useMemo(
     () => new Map((sharedSessions?.sources ?? []).map((source) => [folderKey(source.folder), source])),
     [sharedSessions],
@@ -147,7 +131,6 @@ export const SessionSidebar = memo(function SessionSidebar() {
     },
     [linkByFolderKey],
   );
-  const folderMenuLink = folderMenu ? linkByFolderKey.get(folderMenu.node.key) : undefined;
 
   const folderColor = useCallback(
     (key: string) => folders.folderStyle(key)?.color,
@@ -207,21 +190,6 @@ export const SessionSidebar = memo(function SessionSidebar() {
         return;
       }
       setSessionsMenu({ anchor, host, openedAt: performance.now() });
-    },
-    [],
-  );
-
-  const launchNode = useCallback(
-    (node: ContainerNode) =>
-      setLaunchTarget({ label: node.label, hosts: collectHosts(node) }),
-    [],
-  );
-
-  const openFolderMenu = useCallback(
-    (node: ContainerNode, anchor: HTMLElement, position?: { top: number; left: number }) => {
-      // ssh_config file groups are defined by the config file, not by Muxus.
-      if (node.kind !== 'folder') return;
-      setFolderMenu({ anchor, position, node });
     },
     [],
   );
@@ -621,10 +589,10 @@ export const SessionSidebar = memo(function SessionSidebar() {
 
       {(menu ||
         sessionsMenu ||
-        folderMenu ||
+        folderMenu.menu ||
         panelMenu ||
         shellMenu ||
-        launchTarget ||
+        launch.target ||
         addMenu ||
         sessionMenu ||
         rexHostMenu) && (
@@ -649,7 +617,7 @@ export const SessionSidebar = memo(function SessionSidebar() {
                 ? {
                     count: selectedHosts.length,
                     onOpen: () =>
-                      void openManagedHosts(inListOrder(selectedHosts, shownTree.roots.flatMap(collectHosts))),
+                      void openManagedHosts(inListOrder(selectedHosts, shownTree.roots.flatMap(folderHosts))),
                     onEdit: () => editHosts(selectedHosts),
                     onMove: () => moveHosts(selectedHosts),
                     onRunScript: () => openScriptsFor(selectedHosts, 'The selection'),
@@ -662,40 +630,7 @@ export const SessionSidebar = memo(function SessionSidebar() {
             placement: hoverPlacement,
             onClose: () => setSessionsMenu(null),
           }}
-          folder={{
-            menu: folderMenu,
-            onClose: () => setFolderMenu(null),
-            onNewHost: (node) => setHostEditor({ mode: 'new', group: node.path }),
-            onNewChild: (node) => setFolderDialog({ mode: 'new', parentPath: node.path }),
-            onEdit: (node) => setFolderDialog({ mode: 'edit', path: node.path }),
-            onLaunch: launchNode,
-            onEditHosts: (node) => editHosts(collectHosts(node)),
-            onRunScript: (node) => openScriptsFor(collectHosts(node), `“${node.label}”`),
-            onCollapseAll: collapseSubtree,
-            onDelete: deleteFolder,
-            onMove: (node, delta) => moveFolderByKey(node.key, delta),
-            onSortHosts: (node) =>
-              alphabetizeHosts(
-                node.children.flatMap((child) =>
-                  child.kind === 'host' ? [child.host] : [],
-                ),
-              ),
-            canMoveUp: reorderEnabled && folderMenuPosition.index > 0,
-            canMoveDown:
-              reorderEnabled &&
-              folderMenuPosition.index >= 0 &&
-              folderMenuPosition.index < folderMenuPosition.total - 1,
-            canSortHosts: reorderEnabled && folderMenuHostCount > 1,
-            link: folderMenuLink,
-            linkBusy: !!folderMenuLink && sharedSessionsBeingRead.has(folderMenuLink.id),
-            onRefreshLink: (link) => void refreshSharedSessionsNow(queryClient, link),
-            onEditLink: (link) => setSharedSessionsDialog({ mode: 'link', sourceId: link.id }),
-            onShare: (node) => setSharedSessionsDialog({ mode: 'share', path: node.path }),
-            onStopFollowing: (link) =>
-              void confirmRemoveSharedSessions(link).then((answer) => {
-                if (answer) stopFollowing.mutate({ id: link.id, keepHosts: answer.keepHosts });
-              }),
-          }}
+          folder={folderMenu}
           panel={{
             position: panelMenu,
             onClose: () => setPanelMenu(null),
@@ -735,7 +670,7 @@ export const SessionSidebar = memo(function SessionSidebar() {
             onSave: saveRexHost,
             onCloseTabs: (ids) => void requestCloseTabs(ids),
           }}
-          launch={{ target: launchTarget, onClose: () => setLaunchTarget(null) }}
+          launch={launch}
           add={{
             anchor: addMenu,
             onClose: () => setAddMenu(null),
@@ -753,16 +688,4 @@ export const SessionSidebar = memo(function SessionSidebar() {
 /** "13 hosts": what the bar above the tree says. */
 function hostSummary(total: number): string {
   return `${total} host${total === 1 ? '' : 's'}`;
-}
-
-function collectHosts(node: ContainerNode): ManagedHost[] {
-  const out: ManagedHost[] = [];
-  const walk = (container: ContainerNode) => {
-    for (const child of container.children) {
-      if (child.kind === 'host') out.push(child.host);
-      else if (child.kind === 'folder') walk(child);
-    }
-  };
-  walk(node);
-  return out;
 }

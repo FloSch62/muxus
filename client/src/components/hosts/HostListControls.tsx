@@ -1,4 +1,4 @@
-import { memo, type ReactNode } from 'react';
+import { memo, type MouseEvent, type ReactNode } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import ButtonBase from '@mui/material/ButtonBase';
@@ -96,6 +96,7 @@ export const SectionHeading = memo(function SectionHeading({
   iconId,
   accepting,
   table,
+  onMenu,
 }: {
   section: HostSection;
   count: number;
@@ -104,6 +105,8 @@ export const SectionHeading = memo(function SectionHeading({
   /** Dragged hosts are over this folder and would be filed in it. */
   accepting: boolean;
   table: boolean;
+  /** The menu of a folder; what is no folder has none. */
+  onMenu: (section: HostSection, anchor: HTMLElement, position: { top: number; left: number }) => void;
 }) {
   return (
     <Heading
@@ -114,6 +117,14 @@ export const SectionHeading = memo(function SectionHeading({
       color={color}
       accepting={accepting}
       table={table}
+      onContextMenu={
+        section.kind === 'folder'
+          ? (event) => {
+              event.preventDefault();
+              onMenu(section, event.currentTarget, { top: event.clientY, left: event.clientX });
+            }
+          : undefined
+      }
     />
   );
 });
@@ -127,6 +138,7 @@ export function Heading({
   color,
   accepting = false,
   table,
+  onContextMenu,
 }: {
   icon: typeof DnsOutlinedIcon;
   label: string;
@@ -135,9 +147,11 @@ export function Heading({
   color?: string;
   accepting?: boolean;
   table: boolean;
+  onContextMenu?: (event: MouseEvent<HTMLElement>) => void;
 }) {
   const heading = (
     <Box
+      onContextMenu={onContextMenu}
       sx={(theme) => ({
         display: 'flex',
         alignItems: 'center',

@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { SshHostEntry } from '@muxus/shared';
-import { groupManagedHosts } from '../../../client/src/managed-hosts.js';
+import { groupManagedHosts, managedHostDisplayName } from '../../../client/src/managed-hosts.js';
 import {
   ancestorPaths,
   buildHostTree,
   expandFolderPaths,
   flattenSessionRows,
   flattenVisibleTree,
+  folderHosts,
   folderKey,
   folderParentPath,
   folderSegments,
@@ -14,11 +15,13 @@ import {
   isDescendantPath,
   knownFolderPaths,
   moveFolderPath,
+  narrowFolder,
   normalizeGroupPath,
   renameFolderPath,
   sanitizeFolderName,
   shareVisibleRows,
   siblingHostKeys,
+  subtreeFolderKeys,
   TREE_ROOT_KEY,
   type FolderNode,
   type SessionRows,
@@ -514,5 +517,34 @@ describe('knownFolderPaths', () => {
 
   it('offers nothing when no host is grouped', () => {
     expect(knownFolderPaths([sshHost('a')], [])).toEqual([]);
+  });
+});
+
+describe('what a folder holds', () => {
+  const production = foldersByPath(
+    tree([
+      sshHost('bastion', 'Production'),
+      sshHost('web-01', 'Production/Web'),
+      sshHost('web-02', 'Production/Web'),
+      sshHost('edge', 'Production/Web/Edge'),
+      sshHost('ci', 'Lab'),
+    ]),
+  ).get('Production')!;
+  const names = (node: FolderNode) => folderHosts(node).map(managedHostDisplayName).toSorted();
+
+  it('takes in the folders inside it', () => {
+    expect(names(production)).toEqual(['bastion', 'edge', 'web-01', 'web-02']);
+    expect(subtreeFolderKeys(production).toSorted()).toEqual(
+      ['Production', 'Production/Web', 'Production/Web/Edge'].map(folderKey),
+    );
+  });
+
+  it('narrows to the hosts a search shows, and counts only those', () => {
+    const narrowed = narrowFolder(production, (host) => managedHostDisplayName(host).startsWith('web'));
+
+    expect(names(narrowed)).toEqual(['web-01', 'web-02']);
+    expect(narrowed.descendantHostCount).toBe(2);
+    // The folder in the tree stays whole.
+    expect(production.descendantHostCount).toBe(4);
   });
 });

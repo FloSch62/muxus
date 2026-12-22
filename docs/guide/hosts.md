@@ -207,6 +207,7 @@ the last button below the sidebar search box. The tab stays in your [workspace](
 - Filter by connection type or search for a host, tab or session. **This computer**
   lists local sessions. Under **Session hosts not saved**, choose **Save as host**
   to keep an address.
+- Right-click a folder heading for the same menu the folder has in the sidebar.
 - Drag cards or rows between folders, the sidebar and the hosts tab. Drop them on
   another pane or on a tab strip to open them there.
 - Clear filters and choose **Arrange by folder** before reordering hosts.
