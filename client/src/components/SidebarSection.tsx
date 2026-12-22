@@ -35,7 +35,7 @@ export function SidebarSection() {
       title="Sidebar & files"
       description="How the sidebar opens hosts and files, what it looks for on hosts, and its source control view."
     >
-      <SettingsGroup title="Sessions sidebar">
+      <SettingsGroup title="Hosts">
         <SettingRow
           label="Open hosts with"
           description="With double-click, a single click selects a host, as in a file manager. Local terminals open the same way, and Enter opens either way."

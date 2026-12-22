@@ -236,7 +236,7 @@ export function HostPicker({
               setAnchor(null);
               onSelect(host?.key);
             }}
-            sx={{ gap: 1.25, py: 1 }}
+            sx={{ gap: 1.25 }}
           >
             <HostChoice host={host} now={now} />
           </MenuItem>

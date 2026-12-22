@@ -169,7 +169,7 @@ window.WebSocket = class DemoSocket extends EventTarget {
     if (op !== 'connect' && op !== 'dial') return;
     this.name = profile.kind === 'local' ? 'local' : profile.target;
     if (this.name !== 'local' && !hosts.has(this.name)) {
-      return this.finish('Choose a sample host from Sessions. The demo cannot connect to other hosts.');
+      return this.finish('Choose a sample host from Hosts. The demo cannot connect to other hosts.');
     }
     if (this.name !== 'local') sessions.add(this);
     this.message({ op: 'session', terminalId: crypto.randomUUID() });

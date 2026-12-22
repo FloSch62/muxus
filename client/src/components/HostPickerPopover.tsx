@@ -175,7 +175,7 @@ export function HostPickerPopover({
             setHostEditor({ mode: 'new' });
           }}
         >
-          Add host
+          Add host…
         </Button>
       </Box>
     </Popover>

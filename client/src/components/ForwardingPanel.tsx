@@ -57,6 +57,10 @@ import { TunnelEditorDialog, type TunnelEditorState } from './TunnelEditorDialog
 import { PanelHeader } from './sidebar/PanelHeader.js';
 
 const MONO = { fontFamily: '"JetBrains Mono", monospace' } as const;
+const RULE_TEXT = { ...MONO, fontSize: 11, overflowWrap: 'anywhere' } as const;
+/** Room for the buttons of a forward beside its address, and beside the whole rule. */
+const BESIDE_ADDRESS = '@container (min-width: 266px) and (max-width: 440px)';
+const BESIDE_RULE = '@container (min-width: 440.1px)';
 const EMPTY_FORWARDS: ForwardInfo[] = [];
 /** Text that gets three lines before it is cut, and breaks inside a long word. */
 const CLAMPED = {
@@ -384,8 +388,13 @@ export function ForwardingPanel({ connId }: { connId?: string }) {
                 </Box>
               </Stack>
               <Box sx={{ pl: 2 }}>
-                <Typography variant="caption" color="textSecondary" sx={{ display: 'block', ...MONO, fontSize: 11, overflowWrap: 'anywhere' }}>
-                  {busy ?? <ForwardRule rule={running?.status === 'active' ? running : tunnel} active={running?.status === 'active'} />}
+                <Typography variant="caption" color="textSecondary" sx={{ display: 'block', ...RULE_TEXT }}>
+                  {busy ?? (
+                    <>
+                      <ForwardSource rule={running?.status === 'active' ? running : tunnel} active={running?.status === 'active'} />{' '}
+                      <ForwardTarget rule={running?.status === 'active' ? running : tunnel} />
+                    </>
+                  )}
                 </Typography>
                 <Typography variant="caption" color="textDisabled" sx={{ display: 'block', fontSize: 11, overflowWrap: 'anywhere' }}>
                   {describeTunnelConnection(tunnel)}
@@ -589,14 +598,10 @@ function describeTunnelConnection(tunnel: TunnelRecord): string {
   return `${endpoint} · ${route} · ${auth}`;
 }
 
-/** A rule as text. The address a running forward listens on here opens it in the browser. */
-function ForwardRule({ rule, active }: { rule: ConfigForward; active: boolean }) {
-  const text = describeForward(rule);
-  const address = forwardAddress(rule);
+/** What a forward listens on. The address of a running one opens it in the browser. */
+function ForwardSource({ rule, active }: { rule: ConfigForward; active: boolean }) {
+  const [source] = describeForward(rule).split(' → ');
   const url = active ? forwardUrl(rule) : undefined;
-  const rest = url ? text.slice(address.length) : text;
-  // A narrow panel breaks the line before the arrow and never inside a port.
-  const port = rest.lastIndexOf(':');
   return (
     <>
       <Box component="span" sx={{ whiteSpace: 'nowrap' }}>
@@ -615,14 +620,26 @@ function ForwardRule({ rule, active }: { rule: ConfigForward; active: boolean })
                 '&:hover': { textDecorationColor: 'currentColor' },
               }}
             >
-              {address}
+              {source}
             </Link>
           </Tooltip>
         )}
       </Box>
-      {rest.slice(0, port).replace('→ ', '→\u00a0')}
-      <Box component="span" sx={{ whiteSpace: 'nowrap' }}>{rest.slice(port)}</Box>
+      {url ? null : source}
     </>
+  );
+}
+
+/** Where it leads. That stays in one piece unless it is wider than the line, and its port always does. */
+function ForwardTarget({ rule }: { rule: ConfigForward }) {
+  const [, target] = describeForward(rule).split(' → ');
+  if (!target) return null;
+  const port = target.lastIndexOf(':');
+  return (
+    <Box component="span" sx={{ display: 'inline-block', maxWidth: '100%' }}>
+      {`→\u00a0${target.slice(0, port)}`}
+      <Box component="span" sx={{ whiteSpace: 'nowrap' }}>{target.slice(port)}</Box>
+    </Box>
   );
 }
 
@@ -723,7 +740,7 @@ function ConnectionGroup({
     setMenuOpen(true);
   };
   return (
-    <Box sx={{ pb: 0.5 }}>
+    <Box sx={{ pb: 0.5, containerType: 'inline-size' }}>
       <Stack direction="row" spacing={0.75} sx={{ px: 1.5, alignItems: 'center' }}>
         <Box sx={(theme) => ({ width: 7, height: 7, borderRadius: '50%', bgcolor: statusTextColor('success')(theme), flexShrink: 0 })} />
         <Typography variant="body2" noWrap sx={{ fontWeight: 600, flex: 1, minWidth: 0 }}>
@@ -759,12 +776,24 @@ function ConnectionGroup({
           }}
         >
           {/* As wide as an address with a long port: where even that has no room, the buttons go below. */}
-          <Typography variant="caption" sx={{ flex: '1 1 120px', minWidth: 0, ...MONO, fontSize: 11, overflowWrap: 'anywhere' }}>
-            <ForwardRule rule={f} active={f.status === 'active'} />
-            {f.error ? (
-              <Box component="span" sx={{ color: 'error.main' }}>{` — ${f.error}`}</Box>
-            ) : null}
+          <Typography variant="caption" sx={{ ...RULE_TEXT, flex: '1 1 120px', minWidth: 0, [BESIDE_RULE]: { flex: '0 1 auto' } }}>
+            <ForwardSource rule={f} active={f.status === 'active'} />
           </Typography>
+          {/* In the sidebar it has a line of its own, below the buttons. */}
+          {f.type !== 'dynamic' || f.error ? (
+            <Typography
+              variant="caption"
+              sx={{
+                ...RULE_TEXT, flex: '1 1 100%', minWidth: 0,
+                [BESIDE_ADDRESS]: { order: 1 }, [BESIDE_RULE]: { flex: '1 1 0' },
+              }}
+            >
+              <ForwardTarget rule={f} />
+              {f.error ? (
+                <Box component="span" sx={{ color: 'error.main' }}>{` — ${f.error}`}</Box>
+              ) : null}
+            </Typography>
+          ) : null}
           <Box sx={{ display: 'flex', alignItems: 'center', ml: 'auto' }}>
             {f.origin === 'config' ? (
               <Tooltip title="Declared in ssh config — starts and stops with this terminal">

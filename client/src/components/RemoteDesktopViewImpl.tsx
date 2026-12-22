@@ -618,10 +618,16 @@ export function RemoteDesktopViewImpl({
       {phase === 'connected' && (
         <Paper
           elevation={4}
+          // The pointer may rest on it from the start, while it shows by itself.
+          onMouseEnter={() => {
+            atTopEdgeRef.current = true;
+          }}
           sx={{
             position: 'absolute',
             top: 6,
             left: '50%',
+            width: 'max-content',
+            maxWidth: 'calc(100% - 12px)',
             transform: `translate(-50%, ${toolbarVisible ? '0' : '-4px'})`,
             opacity: toolbarVisible ? 1 : 0,
             pointerEvents: toolbarVisible ? 'auto' : 'none',
@@ -633,9 +639,12 @@ export function RemoteDesktopViewImpl({
             display: 'flex',
             alignItems: 'center',
             gap: 0.25,
+            '& > button': { flexShrink: 0 },
+            // Nobody presses a button they cannot see: it shows for the keyboard too.
+            '&:has(:focus-visible)': { opacity: 1, pointerEvents: 'auto', transform: 'translate(-50%, 0)' },
           }}
         >
-          <Typography variant="caption" color="textSecondary" sx={{ px: 1, whiteSpace: 'nowrap' }}>
+          <Typography variant="caption" color="textSecondary" noWrap sx={{ px: 1, minWidth: 0 }}>
             {profile.kind.toUpperCase()} · {address}
           </Typography>
           {!viewOnly && (

@@ -11,7 +11,7 @@ Split the window to watch a log while you work in another shell.
 | I want to | How |
 | --- | --- |
 | Open a second shell on this host | **Split right** at the end of the tab strip, or ++ctrl+shift+right++ (++cmd+shift+right++ on macOS) |
-| Browse files beside a shell | Right-click the tab → **Pane layout → Add pane to the right → SFTP** |
+| Browse files beside a shell | Right-click the tab → **Pane layout → Add pane to the right → File browser** |
 | Put two open hosts side by side | Drag one tab onto the side of the other's pane |
 | Go back to one host | Right-click its tab → **Pane layout → Show alone** |
 | Keep one tab in view while I switch between the others | Drag the tab to the left or right side of the window, or right-click it → **Tab views & windows → Move to a new tab view on the left** |

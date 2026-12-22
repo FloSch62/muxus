@@ -92,6 +92,11 @@ function jumpUnavailable(host: EnvironmentHost): boolean {
   return host.systemOpenSsh === true && !!host.profile?.profileId;
 }
 
+/** Whether the host editor opens to finish it, or it is added at once. */
+function addToHostsLabel(opensEditor: boolean): string {
+  return opensEditor ? 'Add to hosts…' : 'Add to hosts';
+}
+
 async function addGuestToHosts(
   host: HostEnvironmentsEntry,
   hosts: HostDirectory,
@@ -312,7 +317,7 @@ function ContainerLine({
         ? [{ label: 'Resume', onClick: () => lifecycle('unpause'), divider: true }]
         : canStart ? [{ label: 'Start', onClick: () => lifecycle('start'), divider: true }] : []),
     {
-      label: 'Add to hosts',
+      label: addToHostsLabel(!!host.profile),
       onClick: () => addEnvironmentToHosts(host, hosts, container.name, { kind: 'container', runtime, container: container.name }),
     },
     {
@@ -523,7 +528,7 @@ function LabLines({
                             ? [{ label: 'Copy management address', onClick: () => void copyToClipboard(node.ipv4!) }]
                             : []),
                           {
-                            label: 'Add to hosts',
+                            label: addToHostsLabel(ssh || !!host.profile),
                             disabled: ssh && jumpUnavailable(host),
                             onClick: () =>
                               ssh
@@ -696,7 +701,7 @@ export function ProxmoxSection({ environment, ...props }: SectionProps & { envir
                           ? []
                           : [
                               {
-                                label: 'Add to hosts',
+                                label: addToHostsLabel(true),
                                 disabled: jumpUnavailable(host),
                                 onClick: () =>
                                   void addGuestToHosts(
@@ -815,7 +820,7 @@ export function LibvirtSection({ environment, ...props }: SectionProps & { envir
                               ]
                             : canStart ? [{ label: 'Start', onClick: () => power(domain, 'start'), divider: true }] : []),
                           {
-                            label: 'Add to hosts',
+                            label: addToHostsLabel(true),
                             disabled: jumpUnavailable(host),
                             onClick: () =>
                               void addGuestToHosts(

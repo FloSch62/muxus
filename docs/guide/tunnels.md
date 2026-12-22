@@ -67,7 +67,7 @@ The lower section lists each connected host and the forwards running on it:
   [listening ports](environments.md#listening-ports), or by opening a
   [link to the host](#links-a-server-prints) in its terminal. Two actions make them
   durable:
-    - :material-content-save: **Save as tunnel** moves it into the persistent list, so it
+    - :material-content-save: **Save as tunnel** moves it into the list of tunnels, so it
       can be started later without a terminal;
     - :material-bookmark-plus: **Save to ssh config** writes it into that host's `Host`
       block, so every future connection starts it, including from `ssh` on the command

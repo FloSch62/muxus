@@ -17,7 +17,7 @@ Open a network device's configuration and state in a workbench tab.
 
 ## Adding a host
 
-Choose **Add host → gNMI** or **NETCONF**. Muxus stores both types in app data.
+Choose **Add host… → gNMI** or **NETCONF**. Muxus stores both types in app data.
 gNMI uses TLS by default.
 
 | Section | Setting |

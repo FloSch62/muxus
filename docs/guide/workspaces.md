@@ -36,8 +36,8 @@ In the workspace dialog you can also:
 | **Open** | Switch to another workspace |
 | **Startup workspace** | Choose the layout for new windows |
 
-To save a single split, choose **Layout → Save split as workspace…** or
-right-click a visible tab in the split and choose **Pane layout → Save split as workspace…**.
+To save a single split, open **Pane layout** at the end of the tab strip or in the
+right-click menu of a visible tab in the split, and choose **Save split as workspace…**.
 Give the copy a name and click **Save**.
 The copy keeps the panes in that split, their sizes and their positions.
 Your original workspace stays open.
@@ -47,7 +47,7 @@ the window. A locked workspace skips both automatic saves. Without a named
 workspace, Muxus can still restore the last layout.
 
 Search the list or sort by recent activity, name or creation date.
-A right-click on a workspace also offers **Rename…** and **Delete**.
+A right-click on a workspace also offers **Rename…** and **Delete…**.
 
 ## What restore does
 

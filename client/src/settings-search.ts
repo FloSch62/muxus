@@ -46,9 +46,9 @@ export const SETTINGS_SEARCH_INDEX: readonly SettingsSearchEntry[] = [
   { section: 'tabs', group: 'Split panes', label: 'Outline the focused pane', keywords: ['border', 'highlight', 'active pane'] },
 
   // Sidebar & files
-  { section: 'sidebar', group: 'Sessions sidebar', label: 'Open hosts with', keywords: ['single click', 'double-click', 'sidebar'] },
-  { section: 'sidebar', group: 'Sessions sidebar', label: 'Find containers, clusters and VMs', keywords: ['docker', 'podman', 'kubernetes', 'containerlab', 'proxmox', 'libvirt', 'virsh', 'discover', 'badges'] },
-  { section: 'sidebar', group: 'Sessions sidebar', label: 'Refresh containers, clusters and VMs', keywords: ['docker', 'kubernetes', 'containerlab', 'interval', 'poll', 'update'] },
+  { section: 'sidebar', group: 'Hosts', label: 'Open hosts with', keywords: ['single click', 'double-click', 'sidebar', 'sessions'] },
+  { section: 'sidebar', group: 'Hosts', label: 'Find containers, clusters and VMs', keywords: ['docker', 'podman', 'kubernetes', 'containerlab', 'proxmox', 'libvirt', 'virsh', 'discover', 'badges'] },
+  { section: 'sidebar', group: 'Hosts', label: 'Refresh containers, clusters and VMs', keywords: ['docker', 'kubernetes', 'containerlab', 'interval', 'poll', 'update'] },
   { section: 'sidebar', group: 'File browser', label: 'Open files and folders with', keywords: ['single click', 'double-click', 'sftp', 'files', 'editor', 'preview'] },
   { section: 'sidebar', group: 'Nokia SR configs', label: 'Check SR OS and SR Linux configs', keywords: ['nokia', 'sros', 'sr linux', 'srlinux', 'md-cli', 'yang', 'srpls', 'language server', 'lsp', 'completion', 'config', 'validate'] },
   { section: 'sidebar', group: 'Nokia SR configs', label: 'Downloaded for checking', keywords: ['nokia', 'yang models', 'srpls', 'download', 'disk space', 'remove'] },

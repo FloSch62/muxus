@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import ButtonBase from '@mui/material/ButtonBase';
@@ -79,6 +79,7 @@ import {
 import { TruncationTooltip } from './TruncationTooltip.js';
 import { ENVIRONMENTS_PANEL_LABEL } from '../panel-names.js';
 import { useSessionHostIcon } from './host-icon.js';
+import { HostName } from './HostName.js';
 import { UsageMeter } from './usage-meter.js';
 
 const ROW_HEIGHT = 30;
@@ -118,6 +119,8 @@ export function HostMonitorViewImpl({ visible }: { visible: boolean }) {
   /** Rows the user told to read although nothing ran a command there yet. */
   const [asked, setAsked] = useState<ReadonlySet<string>>(new Set());
   const [columnsAnchor, setColumnsAnchor] = useState<HTMLElement | null>(null);
+  /** The column that was just ticked: the table scrolls to it. */
+  const addedColumn = useRef<MonitorColumn>(undefined);
   const [keepAnchor, setKeepAnchor] = useState<HTMLElement | null>(null);
   const dialPrompts = useDialPrompts();
 
@@ -296,7 +299,8 @@ export function HostMonitorViewImpl({ visible }: { visible: boolean }) {
         </Button>
       </Stack>
 
-      <Box sx={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
+      {/* What it scrolls to stays clear of the pinned cells. */}
+      <Box sx={{ flex: 1, minHeight: 0, overflow: 'auto', scrollPaddingInline: '180px 88px' }}>
         {/* A real table, laid out as a grid so its columns can share the width. */}
         <Box
           component="table"
@@ -317,6 +321,11 @@ export function HostMonitorViewImpl({ visible }: { visible: boolean }) {
               {columns.map((column) => (
                 <HeaderCell
                   key={column}
+                  ref={(cell) => {
+                    if (!cell || addedColumn.current !== column) return;
+                    addedColumn.current = undefined;
+                    cell.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+                  }}
                   label={MONITOR_COLUMN_LABELS[column]}
                   hint={MONITOR_COLUMN_HINTS[column]}
                   sortKey={column}
@@ -361,7 +370,10 @@ export function HostMonitorViewImpl({ visible }: { visible: boolean }) {
               key={column}
               role="menuitemcheckbox"
               aria-checked={on}
-              onClick={() => setPrefs({ monitorColumns: withMonitorColumn(columns, column, !on) })}
+              onClick={() => {
+                addedColumn.current = on ? undefined : column;
+                setPrefs({ monitorColumns: withMonitorColumn(columns, column, !on) });
+              }}
             >
               <Checkbox size="small" checked={on} tabIndex={-1} disableRipple sx={{ p: 0.5, mr: 1 }} />
               <ListItemText
@@ -404,6 +416,7 @@ const headerSx = (theme: Theme) =>
   }) as const;
 
 function HeaderCell({
+  ref,
   label,
   hint,
   sortKey,
@@ -412,6 +425,7 @@ function HeaderCell({
   pinned = false,
   onSort,
 }: {
+  ref?: Ref<HTMLElement>;
   label: string;
   hint?: string;
   sortKey: MonitorSortKey;
@@ -425,6 +439,7 @@ function HeaderCell({
   const Arrow = sort.descending ? ArrowDropDownIcon : ArrowDropUpIcon;
   return (
     <Box
+      ref={ref}
       component="th"
       scope="col"
       aria-sort={sorted ? (sort.descending ? 'descending' : 'ascending') : 'none'}
@@ -663,7 +678,9 @@ const HostRow = memo(function HostRow({ row, columns, onReadAnyway, onKeep, onCo
   const pinColor = row.kept ? 'primary.main' : undefined;
   const menu: MenuEntry[] = [
     ...(tab ? [{ label: 'Go to its tab', onClick: () => activate(tab.id) }] : []),
-    ...(openTerminal ? [{ label: 'New terminal', onClick: openTerminal, divider: true }] : []),
+    ...(openTerminal
+      ? [{ label: 'New terminal', onClick: openTerminal, divider: !!row.source || !!row.address }]
+      : []),
     ...(row.source ? [{ label: ENVIRONMENTS_PANEL_LABEL, onClick: () => showHostEnvironments(row.source!) }] : []),
     ...(row.address ? [{ label: 'Copy address', onClick: () => void copyToClipboard(row.address!) }] : []),
   ];
@@ -714,9 +731,7 @@ const HostRow = memo(function HostRow({ row, columns, onReadAnyway, onKeep, onCo
               '&:hover': { color: 'primary.main' },
             }}
           >
-            <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
-              {row.label}
-            </Box>
+            <HostName name={row.label} sx={{}} />
           </ButtonBase>
         </Tooltip>
         {row.address ? (

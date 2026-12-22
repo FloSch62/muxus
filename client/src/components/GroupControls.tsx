@@ -198,7 +198,7 @@ export function SessionTabGroup({
     ? serverName(kept.kind) + ' session'
     : (connectionProtocol(tab.profile) ?? (tab.profile.kind === 'local' ? 'Local terminals' : 'SSH'));
   const hint = `${label} · ${kind}`;
-  const actionHint = visible ? `Hide ${label}` : `Show ${label} to the right`;
+  const actionHint = visible ? `Hide ${label}` : `Place ${label} right`;
   const store = useTabsStore.getState;
   return (
     <Stack

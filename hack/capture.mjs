@@ -332,7 +332,7 @@ add('grouped-panes', async () => {
   await page.getByRole('tablist', { name: 'Session tabs' }).getByRole('tab', { selected: true }).click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Pane layout' }).click();
   await page.getByRole('menuitem', { name: 'Add pane to the right', exact: true }).click();
-  await page.getByRole('button', { name: 'SFTP', exact: true }).click();
+  await page.getByRole('button', { name: 'File browser', exact: true }).click();
   await page.getByText('docker-compose.yml', { exact: true }).first().waitFor();
   const strip = await page.getByRole('tablist', { name: 'Session tabs' }).boundingBox();
   await shot(page, 'grouped-panes', { clip: { ...strip, width: VIEW.width - strip.x, height: 490 } });

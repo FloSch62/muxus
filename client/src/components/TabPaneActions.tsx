@@ -27,7 +27,7 @@ import { ChordHint, withChord } from './ChordHint.js';
 import { arrangeOpenTabs, openEmptyTab, requestClosePane, splitActivePane } from '../session-actions.js';
 import { VIEW_TAB_DETAILS, useTabsStore, type PaneDirection, type TabArrangement, type TerminalTab } from '../state/tabs.js';
 import { focusActiveTab } from '../tab-focus.js';
-import { tabTitle } from '../tab-titles.js';
+import { runningTabFolder, tabTitle } from '../tab-titles.js';
 import { useSessionHostIcon } from './host-icon.js';
 import { viewTabIcon } from './pane-icons.js';
 import { environmentTabIcon } from './host-kind-icon.js';
@@ -130,7 +130,8 @@ export function AllTabsMenu({
             </ListItemIcon>
             <ListItemText
               primary={tabTitle(tab)}
-              secondary={tabStatusLabel(tab)}
+              // The folder tells the terminals of one host apart.
+              secondary={runningTabFolder(tab) ?? tabStatusLabel(tab)}
               slotProps={{ primary: { noWrap: true }, secondary: { noWrap: true } }}
             />
             <ProgramStatusBadge tabId={tab.id} sx={{ ml: 1 }} />

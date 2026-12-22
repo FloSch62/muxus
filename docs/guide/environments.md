@@ -127,7 +127,7 @@ character. If your browser intercepts the shortcut, you can also use
 
 ## Adding to the sidebar
 
-**Add to hosts** in the :material-dots-horizontal: menu of a container, a lab node or a
+**Add to hosts…** in the :material-dots-horizontal: menu of a container, a lab node or a
 VM keeps it as a sidebar entry, so it opens again like any host:
 
 - A container, or a Linux lab node, on an SSH host opens the host editor with a copy of

@@ -5,7 +5,7 @@ icon: lucide/monitor
 
 # Remote desktop (RDP & VNC)
 
-Choose **Add host → RDP** or **VNC**, enter the address and save it.
+Choose **Add host… → RDP** or **VNC**, enter the address and save it.
 Click the host to open its desktop in a tab. You can
 [split the window](tabs-and-panes.md) to keep a terminal beside it.
 

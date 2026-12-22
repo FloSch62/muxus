@@ -80,7 +80,7 @@ Folders still open with one click.
 
 ### Create a series of hosts
 
-Choose **Duplicate…** on a host or **Add host** and enter a range in the alias.
+Choose **Duplicate…** on a host or **Add host…** and enter a range in the alias.
 
 - `grvdgmapp[2-10]` creates hosts numbered 2 through 10.
 - `web-[01-04]` keeps the leading zeros. You can also use `..` or `:` as the separator.
@@ -283,7 +283,7 @@ MobaXterm session file from a lab portal.
 
 ### Follow a list
 
-1. Choose **+ → Shared hosts link…** or **Follow shared hosts** in the quick launcher.
+1. Choose **+ → Shared hosts link…** or **Follow shared hosts…** in the quick launcher.
 2. Enter an HTTP or HTTPS URL, a local path, a network share or a `file://` URL.
 3. Choose a name, folder and refresh interval. Muxus checks at startup and can
    refresh every 15 minutes, hourly, daily or on demand.
@@ -325,7 +325,7 @@ stay on your computer.
 
 ### List formats
 
-- **Muxus session list** from **Share folder…** or a portal.
+- **Muxus host list** from **Share folder…** or a portal.
 - **MobaXterm `.mxtsessions`** with SSH, RDP and VNC bookmarks. The folder and name
   identify each session, so moving or renaming it creates a new host.
 - **Muxus backup** from **Create backup**. Only the hosts are read.

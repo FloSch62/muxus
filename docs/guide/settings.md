@@ -257,7 +257,7 @@ workspaces currently open in any window unchanged.
 
     Scripts and command buttons include their literal text, even a password
     typed into a command. Use [vault secrets](#passwords) to keep those values
-    out of backups. Personal shared session links are included too.
+    out of backups. Personal shared hosts links are included too.
 
     Only restore trusted files. A saved `ProxyCommand` runs the next time you
     open that connection.
