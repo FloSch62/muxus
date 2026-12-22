@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import CircularProgress from '@mui/material/CircularProgress';
@@ -40,7 +40,7 @@ import { tabDragHandlers } from './tab-drag-handlers.js';
 import { useTabDrop } from './useTabDrop.js';
 import { useTabViewport } from './useTabViewport.js';
 import { TabContextMenu } from './TabContextMenu.js';
-import { PinIcon, TabPaneActions, tabStatusLabel } from './TabPaneActions.js';
+import { AllTabsMenu, PinIcon, TabPaneActions, tabStatusLabel } from './TabPaneActions.js';
 
 /**
  * A tab shows its connection only when something is off: a ring in place of
@@ -123,6 +123,7 @@ export function TabStrip({
   });
   const [menu, setMenu] = useState<{ position: { top: number; left: number }; id: string } | null>(null);
   const [paneMenu, setPaneMenu] = useState<{ top: number; left: number } | null>(null);
+  const [allTabsMenu, setAllTabsMenu] = useState<{ top: number; left: number } | null>(null);
   const [renaming, setRenaming] = useState<TerminalTab | null>(null);
   const [renameValue, setRenameValue] = useState('');
   const renameInputRef = useRef<HTMLInputElement>(null);
@@ -139,6 +140,20 @@ export function TabStrip({
   const menuTab = menu && tabsById.get(menu.id);
   // Bulk close is scoped to the group under a group name, otherwise to the row.
   const menuGroup = menuTab && headers?.find(({ members }) => members.includes(menuTab));
+
+  /** For the two arrows: a right-click lists every tab of the row. */
+  const listAllTabs = {
+    'aria-haspopup': 'menu',
+    onMouseDown: (event: MouseEvent) => {
+      // The list gives the keyboard back to where it was.
+      if (event.button !== 0) event.preventDefault();
+    },
+    onContextMenu: (event: MouseEvent<HTMLElement>) => {
+      event.preventDefault();
+      const rect = event.currentTarget.getBoundingClientRect();
+      setAllTabsMenu({ top: Math.round(rect.bottom) + 3, left: Math.round(rect.left) });
+    },
+  } as const;
 
   const startRename = (tab: TerminalTab) => {
     setRenameValue(tabTitle(tab));
@@ -250,8 +265,9 @@ export function TabStrip({
             zIndex: 3,
           }}
         >
-          <Tooltip title="Earlier tabs">
+          <Tooltip title="Earlier tabs. Right-click lists all tabs.">
             <IconButton
+              {...listAllTabs}
               size="small"
               aria-label="Show earlier tabs"
               onClick={() => scrollTabs(-1)}
@@ -591,8 +607,9 @@ export function TabStrip({
         })}
       >
         {scrollState.canScrollRight ? (
-          <Tooltip title="Later tabs">
+          <Tooltip title="Later tabs. Right-click lists all tabs.">
             <IconButton
+              {...listAllTabs}
               size="small"
               aria-label="Show later tabs"
               onClick={() => scrollTabs(1)}
@@ -658,6 +675,16 @@ export function TabStrip({
           onClose={() => setMenu(null)}
         />
       )}
+
+      <AllTabsMenu
+        open={!!allTabsMenu}
+        // The arrow it was opened from is gone once the row has scrolled to its end.
+        anchorReference="anchorPosition"
+        anchorPosition={allTabsMenu ?? undefined}
+        onClose={() => setAllTabsMenu(null)}
+        tabs={groups ? tabsInStrip(groups, allTabs, !!headers) : tabs}
+        activeId={activeId}
+      />
 
       <Dialog open={!!renaming} onClose={endRename} maxWidth="xs" fullWidth>
         <DialogTitle>Rename tab</DialogTitle>

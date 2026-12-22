@@ -225,6 +225,7 @@ and ++left++ to return. On the flag row, these keys move between colours.
 | --- | --- |
 | Choose by number | Hold ++alt++ to see the numbers, then press 1–9. Use ++cmd++ on macOS. |
 | Next or previous tab | ++ctrl+page-down++ / ++ctrl+page-up++ |
+| Find a tab in a full strip | Right-click the arrow at either end of the strip to list all its tabs |
 | Reorder | Drag the tab or use ++ctrl+shift+page-up++ / ++ctrl+shift+page-down++ |
 | Rename | Double-click the title. Clear the name to restore the default. |
 | Duplicate | ++ctrl+shift+d++ opens another session on that host |
