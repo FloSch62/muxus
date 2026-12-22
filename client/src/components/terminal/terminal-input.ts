@@ -29,6 +29,7 @@ import type { TerminalClipboardPayload } from '../../terminal/clipboard-paste.js
 /** Type-ahead held for a session that has not finished connecting. */
 const PENDING_INPUT_LIMIT = 64 * 1024;
 const TRANSFER_PREPARE_TIMEOUT_MS = 5_000;
+const CTRL_C = '\x03';
 
 /**
  * The last non-blank lines at or above the cursor — usually the prompt and
@@ -335,7 +336,11 @@ export function attachTerminalInput({
     }
   }
 
-  function listen(mutedReplies: boolean, handleEndedSessionInput: (data: string) => void) {
+  function listen(
+    mutedReplies: boolean,
+    handleEndedSessionInput: (data: string) => void,
+    cancelConnecting: () => boolean,
+  ) {
     // onKey fires synchronously before onData and carries the DOM event that
     // produced the encoded bytes. Keep it only long enough to normalize that
     // one emission; protocol replies and programmatic input have no key event.
@@ -351,6 +356,7 @@ export function attachTerminalInput({
       // xterm's own paste of an unpaced paste, which mirrored terminals paste themselves.
       const pasted = suppressNextInputBroadcast;
       suppressNextInputBroadcast = false;
+      if (data === CTRL_C && !pasted && cancelConnecting()) return;
       const sent = pasted
         ? sendInput(
             term.modes.bracketedPasteMode

@@ -233,6 +233,9 @@ By default Muxus retries a few times, then waits for a key press.
 Turn off **Automatically reconnect remote sessions** under **Settings → SSH**
 to skip retries.
 
+While a terminal connects or waits for its next retry, ++ctrl+c++ in it gives up, on
+macOS too.
+
 | Tab menu | What happens |
 | --- | --- |
 | **Reconnect** | Retry the session |

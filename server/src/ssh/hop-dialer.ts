@@ -41,6 +41,9 @@ export function sshKeepaliveOptions(
   };
 }
 
+/** How an attempt ends that nobody waits for any more. */
+export const DIAL_CANCELLED = 'connection cancelled';
+
 export interface DialedHop {
   transport: SshTransport;
   facts: HandshakeFacts;
@@ -57,8 +60,14 @@ export class HopDialer {
   /**
    * Reach one hop and log in to it: over `tunnel` when it sits behind a jump
    * host, else through its ProxyCommand or a TCP connection of its own.
+   * `signal` gives the attempt up.
    */
-  async dial(hop: ChainHop, tunnel: SshTunnel | undefined, io: ConnectIo): Promise<DialedHop> {
+  async dial(
+    hop: ChainHop,
+    tunnel: SshTunnel | undefined,
+    io: ConnectIo,
+    signal: AbortSignal,
+  ): Promise<DialedHop> {
     const agentSocket = resolveAgentSocket(hop.resolved.identityAgent);
     const hopName = hop.hopLabel ?? hop.spec.host;
     let readyDeadline: PausableDeadline | undefined;
@@ -162,6 +171,8 @@ export class HopDialer {
       timedOut = true;
       transport.close();
     });
+    const giveUp = () => transport.close();
+    signal.addEventListener('abort', giveUp);
     try {
       const handshake = await transport.connect();
       await auth.login(transport);
@@ -175,7 +186,8 @@ export class HopDialer {
         compressionRequested: hop.resolved.compression === true,
         agentForwarding: !hop.resolved.forwardAgent ? 'off' : agentSocket ? 'on' : 'no-agent',
       };
-    } catch (err) {
+    } catch (cause) {
+      const err = signal.aborted ? new Error(DIAL_CANCELLED) : cause;
       readyDeadline.clear();
       auth.dispose();
       transport.close();
@@ -196,6 +208,9 @@ export class HopDialer {
         'ssh dial failed',
       );
       throw friendlyConnectError(failure, hop, auth.securityKeyProblem());
+    } finally {
+      // From here on the connection may be shared, and ends with its last user.
+      signal.removeEventListener('abort', giveUp);
     }
     readyDeadline.clear();
     this.log.debug(

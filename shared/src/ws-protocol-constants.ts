@@ -20,7 +20,7 @@ export const MAX_JUMP_FALLBACKS = 4;
 /** Hops in one ProxyJump chain. */
 export const MAX_JUMP_HOPS = 8;
 /** Failures that end the attempt instead of trying another route or gateway. */
-export const STOP_FALLBACK = /authentication cancelled|host key was not accepted|host key verification failed|host denied/i;
+export const STOP_FALLBACK = /(?:authentication|connection) cancelled|host key was not accepted|host key verification failed|host denied/i;
 
 /** The ServerAliveInterval fallback Muxus uses unless Settings say otherwise. */
 export const DEFAULT_SSH_KEEPALIVE_INTERVAL_SECONDS = 30;

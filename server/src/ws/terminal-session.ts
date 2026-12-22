@@ -34,6 +34,7 @@ export async function handleSession(
   connectMsg: Extract<TerminalClientMessage, { op: 'connect' | 'dial' }>,
 ): Promise<void> {
   const { terminalId } = socket;
+  const abandoned = new AbortController();
   const control = new ControlChannel();
   let writeInput: ((data: Buffer) => void) | undefined;
   let recorder: SessionRecorder | undefined;
@@ -77,6 +78,7 @@ export async function handleSession(
     }
   });
   socket.on('close', () => {
+    abandoned.abort();
     pastePacer.close();
     control.close();
     antiIdle?.close();
@@ -109,6 +111,7 @@ export async function handleSession(
       const reply = await control.next();
       return reply.op === 'host-key-response' && reply.accept;
     },
+    signal: abandoned.signal,
   };
 
   if (connectMsg.op === 'dial') return dialTransport(socket, ctx, app, io, connectMsg);
@@ -272,7 +275,7 @@ export async function handleSession(
     io.status(message, { transient: true });
     const transport = profile.kind === 'serial'
       ? await SerialTransport.connect(profile)
-      : await TelnetTransport.connect(profile, cols, rows);
+      : await TelnetTransport.connect(profile, cols, rows, io.signal);
     if (socket.readyState !== socket.OPEN) {
       transport.close();
       return;
@@ -495,6 +498,7 @@ async function dialTransport(
         },
         hostKey: () => Promise.resolve(!decline()),
         unattended: decline,
+        signal: io.signal,
       }
     : io;
   let dialLease: Awaited<ReturnType<typeof ctx.connections.connect>>;

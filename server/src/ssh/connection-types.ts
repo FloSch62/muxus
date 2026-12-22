@@ -40,6 +40,8 @@ export interface ConnectIo {
    * returning true leaves that step out.
    */
   unattended?(): boolean;
+  /** Aborted once whoever asked for the connection has given it up. */
+  signal?: AbortSignal;
 }
 
 /**

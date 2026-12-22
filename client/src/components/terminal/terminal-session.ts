@@ -56,6 +56,12 @@ import { attachTerminalInput } from './terminal-input.js';
 import { attachSnapshotWriter } from './snapshot-writer.js';
 import { openLinkedTerminalFile } from './open-linked-file.js';
 
+/**
+ * Mouse and focus reports and the Kitty keyboard off. A program that was cut
+ * off leaves them on, and the next move of the mouse would count as a key.
+ */
+const PLAIN_INPUT = '\x1b[?1003l\x1b[?1004l\x1b[=0u';
+
 interface TerminalSessionOptions {
   tab: SessionTab;
   mounted: ReturnType<TerminalDisplay['mount']>;
@@ -129,10 +135,17 @@ export function runTerminalSession({
   let waitingForTerminalOutput = false;
   let transportSuspect = false;
   let transientStatusVisible = false;
+  /** Ctrl+C ended the attempt to connect, or the wait before the next one. */
+  let cancelled = false;
   const clearTransientStatus = () => {
     if (!transientStatusVisible) return;
     transientStatusVisible = false;
     term.write('\r\x1b[2K');
+  };
+
+  /** The line that says what a key does while there is no session. */
+  const writeReconnectLine = (line: string) => {
+    term.write(`${PLAIN_INPUT}\x1b[1;36m${line}\x1b[0m\r\n`);
   };
 
   const reconnectFromTerminalInput = (): boolean => {
@@ -164,7 +177,8 @@ export function runTerminalSession({
     const settle = (text: string) => {
       if (disposed || controller.signal.aborted) return;
       diagnosis = undefined;
-      term.write(`\r\x1b[2K${text}\x1b[1;36m${reconnectPrompt(true)}\x1b[0m\r\n`);
+      term.write(`\r\x1b[2K${text}`);
+      writeReconnectLine(reconnectPrompt(true));
     };
     diagnoseConnection(profile, controller.signal).then(
       (report) => settle(formatConnectionDiagnostics(report)),
@@ -173,6 +187,54 @@ export function runTerminalSession({
         settle(`\x1b[31m[diagnostics failed: ${terminalNotice(message)}]\x1b[0m\r\n`);
       },
     );
+  };
+
+  const closeSocket = () => {
+    if (ws) {
+      ws.onopen = null;
+      ws.onmessage = null;
+      ws.onclose = null;
+      ws.onerror = null;
+      closeTerminalWebSocket(ws);
+    }
+    terminalInputReadyRef.current = false;
+    wsRef.current = null;
+  };
+
+  /**
+   * Ctrl+C while the terminal connects, as in ssh. Pressed again it does
+   * nothing: a key held a moment longer must not connect once more.
+   */
+  const cancelConnecting = (): boolean => {
+    if (tab.profile.kind === 'local') return false;
+    if (autoReconnectTimer !== undefined) {
+      clearTimeout(autoReconnectTimer);
+      autoReconnectTimer = undefined;
+    } else {
+      if (ready || !ws || currentTab()?.status === 'closed') return cancelled;
+      closeSocket();
+      if (rendererReattachTimer !== undefined) clearTimeout(rendererReattachTimer);
+      setAuthPrompt(null);
+      setHostKey(null);
+      diagnosable = canDiagnoseConnection(tab.profile.kind, 'failed');
+      updates.apply({
+        status: 'closed',
+        connId: undefined,
+        terminalId: undefined,
+        logFilePath: undefined,
+        failureReason: 'The connection attempt was cancelled.',
+        disconnectReason: 'failed',
+        loginSequence: undefined,
+      });
+    }
+    cancelled = true;
+    autoReconnectAttemptsRef.current = 0;
+    // What was being tried stays on screen above the note.
+    if (transientStatusVisible) term.write('\r\n');
+    transientStatusVisible = false;
+    term.write('\x1b[90mCancelled.\x1b[0m\r\n');
+    writeReconnectLine(reconnectPrompt(diagnosable));
+    return true;
   };
 
   const handleEndedSessionInput = (data: string) => {
@@ -265,9 +327,7 @@ export function runTerminalSession({
         0,
         autoReconnectAttemptsRef.current - 1,
       );
-      term.write(
-        `\x1b[1;36mAutomatic reconnect disabled. ${reconnectPrompt(diagnosable)}\x1b[0m\r\n`,
-      );
+      writeReconnectLine(`Automatic reconnect disabled. ${reconnectPrompt(diagnosable)}`);
     }
   });
 
@@ -693,12 +753,10 @@ export function runTerminalSession({
         diagnosable = canDiagnoseConnection(tab.profile.kind, reasonKind);
         loggingRef.current = redialDelay === undefined ? undefined : logging;
         if (redialDelay === undefined) {
-          term.write(`\x1b[1;36m${reconnectPrompt(diagnosable, tab.profile.kind)}\x1b[0m\r\n`);
+          writeReconnectLine(reconnectPrompt(diagnosable, tab.profile.kind));
         } else {
           autoReconnectAttemptsRef.current += 1;
-          term.write(
-            `\x1b[1;36m${autoReconnectNotice(redialDelay, autoReconnectAttemptsRef.current, diagnosable)}\x1b[0m\r\n`,
-          );
+          writeReconnectLine(autoReconnectNotice(redialDelay, autoReconnectAttemptsRef.current, diagnosable));
           autoReconnectTimer = setTimeout(() => {
             autoReconnectTimer = undefined;
             if (!usePrefsStore.getState().autoReconnectRemote) {
@@ -797,11 +855,11 @@ export function runTerminalSession({
     await replayed;
     if (disposed) return;
     term.write('\x1b[90m[restored session]\x1b[0m\r\n');
-    term.write('\x1b[1;36mPress any key to reconnect\x1b[0m\r\n');
+    writeReconnectLine('Press any key to reconnect');
   };
   void boot();
 
-  const stopInput = input.listen(!!mutedReplies, handleEndedSessionInput);
+  const stopInput = input.listen(!!mutedReplies, handleEndedSessionInput, cancelConnecting);
   return () => {
     disposed = true;
     updates.dispose();
@@ -820,15 +878,7 @@ export function runTerminalSession({
     if (rendererStableTimer !== undefined) clearTimeout(rendererStableTimer);
     if (autoReconnectTimer !== undefined) clearTimeout(autoReconnectTimer);
     diagnosis?.abort();
-    if (ws) {
-      ws.onopen = null;
-      ws.onmessage = null;
-      ws.onclose = null;
-      ws.onerror = null;
-      closeTerminalWebSocket(ws);
-    }
+    closeSocket();
     setPasteProgress(tab.id, undefined);
-    terminalInputReadyRef.current = false;
-    wsRef.current = null;
   };
 }

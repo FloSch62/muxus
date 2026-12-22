@@ -285,7 +285,8 @@ to disable status reporting.
 
 - Moving or resizing panes keeps the shells and their scrollback.
   Closing the last tab in a pane removes that pane.
-- Input typed while connecting reaches the session once it's ready.
+- Input typed while connecting reaches the session once it's ready. ++ctrl+c++
+  [gives up connecting](connecting.md#connection-loss) instead.
 - Closing a remote desktop, device workbench or console disconnects it.
   [Settings → Tabs & panes](settings.md#tabs-panes) has separate confirmation
   switches for these sessions and ordinary terminals.

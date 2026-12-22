@@ -51,6 +51,8 @@ function startServer(opts: {
   disconnectOnExec?: boolean;
   /** End the connection instead of serving its second forward. */
   dropOnSecondForward?: boolean;
+  /** Never answer forwards to this port, as while the target drops packets. */
+  silentForwardPort?: () => number | undefined;
 } = {}): Promise<FakeServer> {
   const stats: ServerStats = {
     connections: 0,
@@ -114,6 +116,7 @@ function startServer(opts: {
           conn.end();
           return;
         }
+        if (info.destPort === opts.silentForwardPort?.()) return;
         const socket = net.connect(info.destPort, info.destIP, () => {
           stats.forwards += 1;
           stats.forwardsByConnection[index] = (stats.forwardsByConnection[index] ?? 0) + 1;
@@ -324,6 +327,38 @@ describe('jump host reuse', () => {
     await manager.connect(ssh('cache'), makeIo().io);
     expect(jump.stats.connections).toBe(2);
     expect(jump.stats.forwardsByConnection).toEqual([1, 3]);
+  }, 15_000);
+
+  it('gives up a target the jump host cannot reach, without touching who else uses the jump host', async () => {
+    let silent: number | undefined;
+    const jump = await start({ silentForwardPort: () => silent });
+    const app = await start();
+    const gone = await closedPort();
+    manager = makeManager(writeConfig(jump.port, { app: app.port, gone }));
+
+    const opener = new AbortController();
+    const first = await manager.connect(ssh('app'), { ...makeIo().io, signal: opener.signal });
+    const second = await manager.connect(ssh('app'), makeIo().io);
+    silent = gone;
+    const stop = new AbortController();
+    const statuses: string[] = [];
+    const dial = manager.connect(ssh('gone'), {
+      ...makeIo().io,
+      status: (message) => statuses.push(message),
+      signal: stop.signal,
+    });
+    dial.catch(() => undefined);
+    await vi.waitFor(() => expect(statuses.at(-1)).toContain('via bastion over its open connection'));
+    stop.abort();
+    await expect(dial).rejects.toThrow('connection cancelled');
+    expect(jump.stats).toMatchObject({ connections: 1, live: 1 });
+
+    // Closing the terminal that dialed leaves the connection to the other one.
+    opener.abort();
+    first.release();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(second.connection.transport.closed).toBe(false);
+    expect(app.stats.live).toBe(1);
   }, 15_000);
 
   it('names the jump hosts in the session summary', async () => {
