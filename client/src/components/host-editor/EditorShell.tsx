@@ -1,4 +1,4 @@
-import type { ReactElement, ReactNode } from 'react';
+import { useEffect, type ReactElement, type ReactNode } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import DialogActions from '@mui/material/DialogActions';
@@ -28,6 +28,9 @@ export interface EditorSectionDef<S extends string> {
   /** Shown as "Label (n)" when > 0, matching the SSH editor's rail. */
   count?: number;
 }
+
+/** Set while the editor on the screen saves: nothing closes its dialog midway. */
+export const editorSaving = { current: false };
 
 /**
  * The one dialog anatomy every host editor renders into: title with a storage
@@ -80,6 +83,12 @@ export function EditorShell<S extends string>({
 }) {
   const tabLabel = (label: string, count?: number) =>
     count && count > 0 ? `${label} (${count})` : label;
+  useEffect(() => {
+    editorSaving.current = busy;
+    return () => {
+      editorSaving.current = false;
+    };
+  }, [busy]);
 
   return (
     <>
@@ -169,7 +178,7 @@ export function EditorShell<S extends string>({
           </Typography>
         ) : null}
         <Box sx={{ flex: 1 }} />
-        <Button onClick={onClose}>Cancel</Button>
+        <Button disabled={busy} onClick={onClose}>Cancel</Button>
         <Button
           variant={connectAction ? undefined : 'contained'}
           disabled={!!problem || !!loading || busy}

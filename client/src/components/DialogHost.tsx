@@ -156,12 +156,12 @@ function ConfirmBody({
   onResolve: (value: boolean) => void;
 }) {
   const [checked, setChecked] = useState(false);
-  const confirmRef = useRef<HTMLButtonElement>(null);
+  const enterRef = useRef<HTMLButtonElement>(null);
 
   // A confirmation is often reached from the keyboard, so the keyboard has to
   // be able to finish it: Enter commits, Escape keeps things as they are.
   useEffect(() => {
-    const frame = requestAnimationFrame(() => confirmRef.current?.focus());
+    const frame = requestAnimationFrame(() => enterRef.current?.focus());
     return () => cancelAnimationFrame(frame);
   }, []);
 
@@ -182,11 +182,15 @@ function ConfirmBody({
   ) : request.description;
   const buttons = (
     <>
-      <Button color={request.compact ? 'inherit' : 'primary'} onClick={() => onResolve(false)}>
+      <Button
+        ref={request.enterCancels ? enterRef : undefined}
+        color={request.compact ? 'inherit' : 'primary'}
+        onClick={() => onResolve(false)}
+      >
         {request.cancelLabel ?? 'Cancel'}
       </Button>
       <Button
-        ref={confirmRef}
+        ref={request.enterCancels ? undefined : enterRef}
         variant="contained"
         disableElevation={request.compact}
         color={request.destructive ? 'error' : 'primary'}

@@ -1,9 +1,12 @@
 import { chooseUnsavedFile, confirmAction } from '../state/dialogs.js';
 import { useTabsStore } from '../state/tabs.js';
+import { tabTitle } from '../tab-titles.js';
 
 /** An open file with edits that are not saved. */
 export interface UnsavedFile {
   name: string;
+  /** The folder it is in. */
+  folder: string;
   /**
    * Writes the file and says whether that worked; when it did not, the file is
    * in front with the reason. Absent while the file cannot be written.
@@ -40,14 +43,16 @@ export async function confirmUnsavedFile({ name, save }: UnsavedFile): Promise<b
     description: 'This file has unsaved changes. Closing it now loses those edits.',
     confirmLabel: 'Discard changes',
     destructive: true,
+    enterCancels: true,
   });
 }
 
 /** One deliberate question covers every dirty file in the requested tab set. */
 export async function confirmDiscardRemoteEditors(tabIds: string[]): Promise<boolean> {
   const dirty = tabIds.flatMap((tabId) =>
-    (handles.get(tabId)?.unsaved() ?? []).map(({ name, save }) => ({
-      name,
+    (handles.get(tabId)?.unsaved() ?? []).map(({ save, ...file }) => ({
+      ...file,
+      tabId,
       save: save && (async () => {
         const saved = await save();
         // The reason is shown in the file's own tab, which may be behind another.
@@ -61,10 +66,22 @@ export async function confirmDiscardRemoteEditors(tabIds: string[]): Promise<boo
   if (dirty.length === 1) return confirmUnsavedFile(first);
   return confirmAction({
     title: 'Discard unsaved files?',
-    description: `${nameFiles(dirty.map(({ name }) => name))} have unsaved changes. Closing them now loses those edits.`,
+    description: `${nameFiles(dirty.map((file) => toldApart(file, dirty)))} have unsaved changes. Closing them now loses those edits.`,
     confirmLabel: 'Discard changes',
     destructive: true,
+    enterCancels: true,
   });
+}
+
+type FileInTab = Pick<UnsavedFile, 'name' | 'folder'> & { tabId: string };
+
+/** The name of a file, with its tab or its folder where another one has the same. */
+function toldApart({ name, folder, tabId }: FileInTab, files: readonly FileInTab[]): string {
+  const namesakes = files.filter((file) => file.name === name);
+  if (namesakes.length === 1) return name;
+  if (namesakes.filter((file) => file.tabId === tabId).length > 1) return `${name} (${folder})`;
+  const tab = useTabsStore.getState().tabs.find(({ id }) => id === tabId);
+  return tab ? `${name} (${tabTitle(tab)})` : name;
 }
 
 function nameFiles(names: string[]): string {

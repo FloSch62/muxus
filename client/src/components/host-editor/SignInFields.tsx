@@ -1,17 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useRef } from 'react';
 import MenuItem from '@mui/material/MenuItem';
 import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import type { SshKeysResponse } from '@muxus/shared';
 import { HostPasswordEntry, KeyFilesField } from './AuthSection.js';
-import {
-  severalKeyFiles,
-  signInChoice,
-  signInHelp,
-  signInWay,
-  type HostDraft,
-  type SignInWay,
-} from './draft.js';
+import { signInChoice, signInHelp, signInWay, type HostDraft, type SignInWay } from './draft.js';
 
 /** How to sign in, as one choice. The Authentication page holds the same fields in detail. */
 export function SignInFields({
@@ -23,9 +16,15 @@ export function SignInFields({
   set: (patch: Partial<HostDraft>) => void;
   keys: SshKeysResponse | undefined;
 }) {
-  // Until an entry is chosen, the draft cannot tell this way from a plain password.
-  const [entryWanted, setEntryWanted] = useState(() => signInWay(draft) === 'entry');
-  const way = entryWanted && draft.authMode === 'password' ? 'entry' : signInWay(draft);
+  const way = signInWay(draft);
+  // What the choice asks for next appears below it, which in a small window
+  // is below what can be seen.
+  const next = useRef<HTMLDivElement>(null);
+  const chosen = useRef(false);
+  useEffect(() => {
+    if (chosen.current) next.current?.scrollIntoView({ block: 'nearest' });
+    chosen.current = false;
+  }, [way]);
 
   return (
     <Stack spacing={1.5}>
@@ -34,9 +33,8 @@ export function SignInFields({
         label="Sign in with"
         value={way}
         onChange={(event) => {
-          const next = event.target.value as SignInWay;
-          setEntryWanted(next === 'entry');
-          set(signInChoice(next));
+          chosen.current = true;
+          set(signInChoice(event.target.value as SignInWay));
         }}
         helperText={signInHelp(way, draft)}
         fullWidth
@@ -46,10 +44,17 @@ export function SignInFields({
         <MenuItem value="password">Password</MenuItem>
         <MenuItem value="entry">An entry of a password manager…</MenuItem>
       </TextField>
-      {way === 'key' && (draft.identityFiles.length === 0 || !severalKeyFiles(draft)) ? (
-        <KeyFilesField draft={draft} set={set} keys={keys} />
+      {/* Certificates belong to the keys, and only Authentication shows both. */}
+      {way === 'key' && (draft.identityFiles.length === 0 || draft.certificateFiles.length === 0) ? (
+        <Stack ref={next} spacing={1}>
+          <KeyFilesField draft={draft} set={set} keys={keys} />
+        </Stack>
       ) : null}
-      {way === 'entry' ? <HostPasswordEntry draft={draft} set={set} /> : null}
+      {way === 'entry' ? (
+        <div ref={next}>
+          <HostPasswordEntry draft={draft} set={set} />
+        </div>
+      ) : null}
     </Stack>
   );
 }

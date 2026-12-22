@@ -20,8 +20,10 @@ export interface ConfirmOptions {
   description?: ReactNode;
   confirmLabel?: string;
   cancelLabel?: string;
-  /** Paints the confirm button as destructive and keeps Cancel the safe default. */
+  /** Paints the confirm button as destructive. */
   destructive?: boolean;
+  /** Enter cancels: for a question that looks like one where Enter saves. */
+  enterCancels?: boolean;
   checkbox?: ConfirmOption;
   /** A short message with the optional checkbox alongside the actions. */
   compact?: boolean;
@@ -88,6 +90,11 @@ export function confirmAction(options: ConfirmOptions): Promise<boolean> {
   return new Promise((resolve) => {
     useDialogStore.getState().push({ id: nextId++, kind: 'confirm', resolve, ...options });
   });
+}
+
+/** Ask before something that was typed is thrown away. */
+export function confirmDiscard(description: string): Promise<boolean> {
+  return confirmAction({ title: 'Discard changes?', description, confirmLabel: 'Discard', destructive: true });
 }
 
 /** Only an explicit choice can end a terminal. Dismissal leaves the tab open. */

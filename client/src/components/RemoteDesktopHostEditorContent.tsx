@@ -126,13 +126,13 @@ function GeneralSection({ kind, draft, set, isNew }: SectionProps & { isNew: boo
         />
       </Stack>
       <UserNameField kind={kind} draft={draft} set={set} />
-      <ProfileMetadataFields kind={kind} draft={draft} set={set} example="Lab/Windows" />
       {kind === 'vnc' && !draft.sshGateway && (
         <Alert severity="warning">
           Most VNC servers do not encrypt their traffic. Outside a trusted network, reach the host through an SSH
           gateway (Connection route).
         </Alert>
       )}
+      <ProfileMetadataFields kind={kind} draft={draft} set={set} example="Lab/Windows" />
     </Stack>
   );
 }

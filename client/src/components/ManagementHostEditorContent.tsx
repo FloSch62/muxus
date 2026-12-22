@@ -141,12 +141,12 @@ function GeneralSection({ kind, draft, set, isNew }: SectionProps & { isNew: boo
         />
       </Stack>
       <UserNameField kind={kind} draft={draft} set={set} />
-      <ProfileMetadataFields kind={kind} draft={draft} set={set} example="Lab/Fabric" />
       <Typography variant="body2" color="textSecondary">
         {kind === 'gnmi'
           ? 'gNMI runs over gRPC, usually on port 57400 (SR Linux, Arista EOS) or 9339 (the IANA port). The session opens a workbench to browse, get, set and stream telemetry.'
           : 'NETCONF runs over SSH on port 830. The session opens a workbench to browse configuration and state, edit the candidate and commit.'}
       </Typography>
+      <ProfileMetadataFields kind={kind} draft={draft} set={set} example="Lab/Fabric" />
     </Stack>
   );
 }

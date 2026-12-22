@@ -51,7 +51,7 @@ import {
   hostSessionLoggingDraft,
   sessionLoggingPolicyInput,
 } from '../session-logging-policy.js';
-import { confirmAction } from '../state/dialogs.js';
+import { confirmDiscard } from '../state/dialogs.js';
 import { usePrefsStore } from '../state/prefs.js';
 import { showToast } from '../state/toast.js';
 import { useUiStore, type HostEditorState } from '../state/ui.js';
@@ -72,7 +72,7 @@ import {
   type HostDraft,
 } from './host-editor/draft.js';
 import { draftChanged, hostDraftChanged } from './host-editor/draft-changes.js';
-import { EditorShell, type EditorSectionDef } from './host-editor/EditorShell.js';
+import { EditorShell, editorSaving, type EditorSectionDef } from './host-editor/EditorShell.js';
 import { ForwardsSection } from './host-editor/ForwardsSection.js';
 import { GeneralSection } from './host-editor/GeneralSection.js';
 import { HighlightingSection } from './host-editor/HighlightingSection.js';
@@ -126,9 +126,6 @@ type SshEditorState = Extract<
   { mode: 'new' | 'duplicate' | 'edit' | 'duplicate-profile' | 'edit-profile' }
 >;
 
-/** Set while a range save runs, so nothing can close its dialog midway. */
-const rangeSaveRunning = { current: false };
-
 export function HostEditorDialog() {
   const state = useUiStore((s) => s.hostEditor);
   const setState = useUiStore((s) => s.setHostEditor);
@@ -136,19 +133,8 @@ export function HostEditorDialog() {
   if (!state) return null;
 
   const cancel = async () => {
-    // A range save keeps running after its dialog is gone; keep it open.
-    if (rangeSaveRunning.current) return;
-    if (
-      unsaved.current &&
-      !(await confirmAction({
-        title: 'Discard changes?',
-        description: 'The host has unsaved changes.',
-        confirmLabel: 'Discard',
-        destructive: true,
-      }))
-    ) {
-      return;
-    }
+    if (editorSaving.current) return;
+    if (unsaved.current && !(await confirmDiscard('The host has unsaved changes.'))) return;
     // A save that was under way may have closed this editor behind the question.
     if (useUiStore.getState().hostEditor === state) setState(false);
   };
@@ -552,12 +538,10 @@ function SshHostEditorContent({
 
   const set = (patch: Partial<HostDraft>) => setDraft((d) => ({ ...d, ...patch }));
   const saveRange = async (drafts: HostDraft[], connect: boolean) => {
-    rangeSaveRunning.current = true;
     let report;
     try {
       report = await saveHostRange(drafts, rangeSaveSteps, setRangeProgress);
     } finally {
-      rangeSaveRunning.current = false;
       setRangeProgress(null);
       void queryClient.invalidateQueries({ queryKey: ['ssh-config'] });
       void queryClient.invalidateQueries({ queryKey: ['saved-host-profiles'] });

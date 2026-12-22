@@ -73,7 +73,7 @@ describe('closing tabs with edited files', () => {
     const activate = vi.spyOn(useTabsStore.getState(), 'activate').mockImplementation(() => undefined);
     const save = vi.fn(async () => true);
     edited('a');
-    edited('b', { name: 'nginx.conf', save });
+    edited('b', { name: 'nginx.conf', folder: '/etc/nginx', save });
 
     let closing = confirmDiscardRemoteEditors(['a', 'b']);
     expect(question()).toMatchObject({ kind: 'unsaved-file', name: 'nginx.conf' });
@@ -91,7 +91,7 @@ describe('closing tabs with edited files', () => {
 
   it('discards a single file only when told to, and keeps it on Escape', async () => {
     const save = vi.fn(async () => true);
-    edited('a', { name: 'nginx.conf', save });
+    edited('a', { name: 'nginx.conf', folder: '/etc/nginx', save });
     let closing = confirmDiscardRemoteEditors(['a']);
     answer('discard');
     expect(await closing).toBe(true);
@@ -102,7 +102,7 @@ describe('closing tabs with edited files', () => {
   });
 
   it('does not offer to save what cannot be written now', async () => {
-    edited('a', { name: 'nginx.conf' });
+    edited('a', { name: 'nginx.conf', folder: '/etc/nginx' });
     const closing = confirmDiscardRemoteEditors(['a']);
     expect(question()).toMatchObject({ kind: 'confirm', title: 'Discard changes to nginx.conf?' });
     answer(true);
@@ -110,7 +110,7 @@ describe('closing tabs with edited files', () => {
   });
 
   it('names several files, and counts those after the fifth', async () => {
-    const files = (count: number) => Array.from({ length: count }, (_, i) => ({ name: `f${i + 1}` }));
+    const files = (count: number) => Array.from({ length: count }, (_, i) => ({ name: `f${i + 1}`, folder: '/srv' }));
     const description = async (count: number) => {
       const unregister = registerRemoteEditor('many', { closeActive: () => false, unsaved: () => files(count) });
       const closing = confirmDiscardRemoteEditors(['many']);
@@ -123,5 +123,26 @@ describe('closing tabs with edited files', () => {
     expect(await description(2)).toMatch(/^f1 and f2 have unsaved changes\./);
     expect(await description(5)).toMatch(/^f1, f2, f3, f4 and f5 have/);
     expect(await description(8)).toMatch(/^f1, f2, f3, f4, f5 and 3 more have/);
+  });
+
+  it('tells files with one name apart by their tab, or by their folder in the same tab', async () => {
+    const readme = (folder: string): UnsavedFile => ({ name: 'README.md', folder });
+    const asked = async (...tabIds: string[]) => {
+      const closing = confirmDiscardRemoteEditors(tabIds);
+      const request = question();
+      answer(false);
+      await closing;
+      // Enter keeps the files: with a single one it would save.
+      expect(request).toMatchObject({ kind: 'confirm', enterCancels: true });
+      return request?.kind === 'confirm' ? request.description : undefined;
+    };
+    const web = useTabsStore.getState().open({ kind: 'ssh', target: 'web-01' }, 'web-01');
+    const db = useTabsStore.getState().open({ kind: 'ssh', target: 'db-01' }, 'db-01');
+    edited(web, readme('/srv'), { name: 'app.ini', folder: '/etc' });
+    edited(db, readme('/srv'));
+    expect(await asked(web, db)).toMatch(/^README\.md \(web-01\), app\.ini and README\.md \(db-01\) have/);
+
+    edited(web, readme('/srv'), readme('/opt'));
+    expect(await asked(web, db)).toMatch(/^README\.md \(\/srv\), README\.md \(\/opt\) and README\.md \(db-01\) have/);
   });
 });

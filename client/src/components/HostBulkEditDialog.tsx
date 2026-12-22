@@ -31,12 +31,12 @@ import {
 } from '../host-bulk-edit.js';
 import { managedHostDisplayName, managedHostKey } from '../managed-hosts.js';
 import { hostSessionLoggingDraft } from '../session-logging-policy.js';
-import { confirmAction } from '../state/dialogs.js';
+import { confirmDiscard } from '../state/dialogs.js';
 import { useUiStore } from '../state/ui.js';
 import { FolderPathField } from './FolderPathField.js';
 import { HostColorPicker } from './HostColorPicker.js';
 import { HostIconPicker } from './HostIconPicker.js';
-import { EditorShell, type EditorSectionDef } from './host-editor/EditorShell.js';
+import { EditorShell, editorSaving, type EditorSectionDef } from './host-editor/EditorShell.js';
 import { useAllManagedHosts } from './sidebar/useAllManagedHosts.js';
 import {
   MULTIPLE_VALUES,
@@ -120,17 +120,8 @@ export function HostBulkEditDialog() {
   if (!hostKeys) return null;
   const close = () => setHostBulkEditor(false);
   const cancel = async () => {
-    if (
-      unsaved.current &&
-      !(await confirmAction({
-        title: 'Discard changes?',
-        description: 'The changes are not applied to the hosts yet.',
-        confirmLabel: 'Discard',
-        destructive: true,
-      }))
-    ) {
-      return;
-    }
+    if (editorSaving.current) return;
+    if (unsaved.current && !(await confirmDiscard('The changes are not applied to the hosts yet.'))) return;
     // Applying may have closed this editor behind the question.
     if (useUiStore.getState().hostBulkEditor === hostKeys) close();
   };

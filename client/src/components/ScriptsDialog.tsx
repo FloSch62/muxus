@@ -51,7 +51,7 @@ import {
   type HostRun,
   type ScriptTarget,
 } from '../scripts/script-jobs.js';
-import { confirmAction } from '../state/dialogs.js';
+import { confirmAction, confirmDiscard } from '../state/dialogs.js';
 import { showErrorToast, showToast } from '../state/toast.js';
 import { useUiStore } from '../state/ui.js';
 
@@ -116,9 +116,7 @@ export function ScriptsDialog() {
     if (state && state.hostKeys) setChosen(state.hostKeys);
   }, [state]);
   const choose = async (id: string) => {
-    if (dirty && !(await confirmAction({ title: 'Discard changes?', description: 'The script has unsaved changes.', confirmLabel: 'Discard', destructive: true }))) {
-      return;
-    }
+    if (dirty && !(await confirmDiscard('The script has unsaved changes.'))) return;
     pick(id);
   };
 
@@ -184,17 +182,7 @@ export function ScriptsDialog() {
   };
   // Closing throws away an unsaved script, so ask first, as switching does.
   const close = async () => {
-    if (
-      dirty &&
-      !(await confirmAction({
-        title: 'Discard changes?',
-        description: 'The script has unsaved changes.',
-        confirmLabel: 'Discard',
-        destructive: true,
-      }))
-    ) {
-      return;
-    }
+    if (dirty && !(await confirmDiscard('The script has unsaved changes.'))) return;
     setState(false);
   };
 

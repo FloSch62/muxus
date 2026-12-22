@@ -668,6 +668,7 @@ describe('signing in as one choice', () => {
     expect(signInWay({ ...draft, authMode: 'key' })).toBe('key');
     expect(signInWay({ ...draft, authMode: 'password' })).toBe('password');
     expect(signInWay({ ...draft, authMode: 'password', passwordRef })).toBe('entry');
+    expect(signInWay({ ...draft, authMode: 'password', pendingEntry: true })).toBe('entry');
     // Keys first and an entry as well: the entry only answers when no key is accepted.
     const both = { ...draft, passwordRef };
     expect(signInWay(both)).toBe('default');
@@ -693,9 +694,20 @@ describe('signing in as one choice', () => {
     expect(pick(linked, 'key').passwordRef).toEqual(passwordRef);
   });
 
-  it('promises one exact key only where that is what happens, and names several', () => {
+  it('stays on the entry until there is one, and does not save without it', () => {
+    const chosen = pick({ ...blankDraft('web-01'), hostname: 'web-01.test' }, 'entry');
+    expect(signInWay(chosen)).toBe('entry');
+    expect(draftProblem(chosen)).toContain('password manager entry');
+    expect(draftProblem({ ...chosen, passwordRef, pendingEntry: false })).toBeNull();
+    expect(draftProblem(pick(chosen, 'password'))).toBeNull();
+    expect(signInWay({ ...chosen, ...authChoice({ authMode: 'password' }) })).toBe('password');
+  });
+
+  it('promises exactly the chosen keys only where that is what happens, and names them beside a certificate', () => {
     const one = { ...blankDraft('web-01'), authMode: 'key' as const, identityFiles: ['~/.ssh/web'] };
+    expect(signInHelp('key', { ...one, identityFiles: [] })).toBe('Choose the key below');
     expect(signInHelp('key', one)).toBe('Offers exactly this key');
+    expect(signInHelp('key', { ...one, identityFiles: ['~/.ssh/web', '~/.ssh/ops'] })).toBe('Offers exactly these keys');
     expect(signInHelp('key', { ...one, identitiesOnly: undefined })).toContain('SSH agent');
     const help = signInHelp('key', {
       ...one,

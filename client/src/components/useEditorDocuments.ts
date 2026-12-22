@@ -48,6 +48,10 @@ export function baseName(path: string): string {
   return path.slice(path.lastIndexOf('/') + 1) || path;
 }
 
+function folderOf(path: string): string {
+  return path.slice(0, path.lastIndexOf('/')) || '/';
+}
+
 interface EditorFiles {
   tabId: string;
   sourceKind: EditorSourceKind;
@@ -333,12 +337,27 @@ export function useEditorDocuments({
   // The question stays open for a while; what is saved is the file as it is by then.
   const saveRef = useRef(save);
   saveRef.current = save;
+  const documentsRef = useRef(documents);
+  documentsRef.current = documents;
+  const documentsWaits = useRef<Array<() => void>>([]);
+  useEffect(() => {
+    for (const goOn of documentsWaits.current.splice(0)) goOn();
+  }, [documents]);
+  /** Once no save of the file is on its way, whether it has changes left. */
+  const settledDirty = async (path: string): Promise<boolean> => {
+    while (documentsRef.current[path]?.saving) {
+      await new Promise<void>((goOn) => documentsWaits.current.push(goOn));
+    }
+    const document = documentsRef.current[path];
+    return !!document && document.content !== document.savedContent;
+  };
   const unsavedFile = (path: string): UnsavedFile => ({
     name: baseName(path),
+    folder: folderOf(path),
     ...(available && !documents[path]?.loading && !documents[path]?.error
       ? {
           save: async () => {
-            const saved = await saveRef.current(path);
+            const saved = !(await settledDirty(path)) || (await saveRef.current(path));
             if (!saved) onActivate(path);
             return saved;
           },

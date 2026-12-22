@@ -373,7 +373,7 @@ export function HostPasswordEntry({
   return (
     <PasswordEntryField
       value={draft.passwordRef}
-      onChange={(passwordRef) => set({ passwordRef })}
+      onChange={(passwordRef) => set({ passwordRef, pendingEntry: false })}
       suggestion={draft.hostname || draft.aliasText}
       helperText={
         draft.systemOpenSsh
