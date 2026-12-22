@@ -674,7 +674,7 @@ export const KEY_COMMANDS: readonly KeyCommand[] = [
     title: 'Run a script on hosts…',
     category: 'app',
     defaultChords: [],
-    keywords: ['script', 'batch', 'bulk', 'run', 'many hosts', 'parallel', 'ansible'],
+    keywords: ['scripts', 'batch', 'bulk', 'run', 'many hosts', 'parallel', 'ansible'],
     run: () => {
       useUiStore.getState().setScriptsDialog({});
       return true;

@@ -21,6 +21,7 @@ import { commandButtonInk } from '../command-buttons.js';
 import { managedHostIcon } from './host-icon.js';
 import { LocalShellIcon } from './LocalShellIcon.js';
 import { ENVIRONMENT_KINDS, EnvironmentLogo } from './environments/environment-icons.js';
+import { SourceControlIcon } from './source-control-icon.js';
 import { chordSx } from './chord-style.js';
 import type { LauncherResult } from './quick-launcher-results.js';
 
@@ -86,11 +87,11 @@ export function ResultIcon({ result }: { result: LauncherResult }) {
   }
   if (result.kind === 'keymap') return <KeyboardOutlinedIcon {...props} />;
   if (result.action === 'environments') return <ViewInArOutlinedIcon {...props} />;
+  if (result.action === 'source-control') return <SourceControlIcon {...props} />;
   if (result.action === 'settings') return <SettingsOutlinedIcon {...props} />;
   if (result.action === 'workspaces') return <WorkspacesOutlinedIcon {...props} />;
   if (result.action === 'history') return <HistoryOutlinedIcon {...props} />;
   if (result.action === 'commands') return <BoltOutlinedIcon {...props} />;
-  if (result.action === 'scripts') return <TerminalOutlinedIcon {...props} />;
   if (result.action === 'tunnels') return <SwapHorizOutlinedIcon {...props} />;
   if (result.action === 'sftp') return <FolderOutlinedIcon {...props} />;
   if (result.action === 'new-host') return <DnsOutlinedIcon {...props} />;

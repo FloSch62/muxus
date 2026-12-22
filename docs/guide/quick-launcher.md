@@ -29,7 +29,7 @@ to use the highlighted result. For example, `prod db` finds `db-01` in
 | **Tunnels** | Start or stop it in place |
 | **Session history** | Open the retained session |
 | **App actions** (settings, history, workspaces, shortcuts) | Open it |
-| **Anything that looks like a target** | Connect ad-hoc to `user@host:port` |
+| **Anything that looks like a target** | Connect ad-hoc to `user@host:port`. For a single word, the hosts, tabs, panels and commands with that name come first. |
 
 Every search word must match somewhere in the entry. Check the action beside
 the result before pressing ++enter++.
