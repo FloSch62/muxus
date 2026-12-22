@@ -16,7 +16,6 @@ import ClearIcon from '@mui/icons-material/Clear';
 import DnsOutlinedIcon from '@mui/icons-material/DnsOutlined';
 import SearchIcon from '@mui/icons-material/Search';
 import { sharedSessionsOrigin, sharedSessionsState, useSharedSessionSources } from '../api/shared-sessions.js';
-import { tabHostKey } from '../host-sessions.js';
 import {
   flattenSessionRows,
   folderHosts,
@@ -27,13 +26,7 @@ import {
 } from '../host-tree.js';
 import { inListOrder, managedHostKey, type ManagedHost } from '../managed-hosts.js';
 import { canMoveSessionRow, closeSessionRow, moveSessionRow, openSessionRow } from '../session-row-actions.js';
-import {
-  connectManagedHost,
-  connectTarget,
-  isQuickConnectTarget,
-  openManagedHosts,
-  requestCloseTabs,
-} from '../session-actions.js';
+import { connectTarget, isQuickConnectTarget, openManagedHosts, requestCloseTabs } from '../session-actions.js';
 import type { SessionNode } from '../sidebar-sessions.js';
 import { loadHostEditorDialog, loadSidebarMenus, loadTerminalViewImpl } from '../lazy-features.js';
 import { lazyReady } from '../lazy-ready.js';
@@ -41,9 +34,9 @@ import { LOCAL_ENVIRONMENT_KEY, type EnvironmentHost } from '../state/environmen
 import { usePrefsStore, type LocalShellProfileConfig } from '../state/prefs.js';
 import { useRexHostsStore } from '../state/rex-hosts.js';
 import { useTabsStore } from '../state/tabs.js';
-import { focusActiveTab } from '../tab-focus.js';
 import { openScriptsFor } from '../scripts/script-jobs.js';
 import { useUiStore } from '../state/ui.js';
+import { openHost, sessionsUnderSearch } from './sidebar/open-host.js';
 import { clickOpensRow, type HostActivation } from './sidebar/row-clicks.js';
 import { treeLabelSx, treeRowSx } from './sidebar/tree-row-style.js';
 import type { HostMenuState } from './sidebar/HostContextMenu.js';
@@ -141,13 +134,23 @@ export const SessionSidebar = memo(function SessionSidebar() {
     [folders],
   );
 
+  // Hover cards open toward the panes, wherever the sidebar docks.
+  const onRight = sidebarPosition === 'right';
+  const hoverPlacement = onRight ? 'left' : 'right';
+
   const quickConnectable = !!normalizedFilter && !savedMatch && isQuickConnectTarget(filter);
 
-  const onEnter = () => {
-    if (bestMatch) connectManagedHost(bestMatch);
-    else if (quickConnectable) connectTarget(filter.trim());
+  const onEnter = (field: HTMLElement, newSession: boolean) => {
+    const clear = () => setFilter('');
+    if (bestMatch) {
+      const opened = openHost(bestMatch, { newSession, repeat: false }, () =>
+        setSessionsMenu(sessionsUnderSearch(bestMatch, field, hoverPlacement, clear)),
+      );
+      // While the list asks which session, the search still shows whose they are.
+      if (!opened) return;
+    } else if (quickConnectable) connectTarget(filter.trim());
     else return;
-    setFilter('');
+    clear();
   };
 
   const openMenu = useCallback(
@@ -167,29 +170,11 @@ export const SessionSidebar = memo(function SessionSidebar() {
     [],
   );
 
-  /**
-   * A host that already has tabs in this window lists them first, so a click
-   * lands on the session you had instead of stacking up duplicates. A
-   * middle-click, and any host with nothing open, connect straight away.
-   */
   const activateHost = useCallback(
     (host: ManagedHost, anchor: HTMLElement | undefined, gesture: HostActivation) => {
-      const key = managedHostKey(host);
-      const hasSessions = useTabsStore.getState().tabs.some((tab) => tabHostKey(tab) === key);
-      // The second click of a double-click on a host that had nothing open
-      // finds the tab the first click just made; connecting again lets the
-      // launch guard swallow it rather than answering with a menu.
-      if (gesture.plain) {
-        connectManagedHost(host, undefined, { plain: true });
-        return;
-      }
-      if (!anchor || !hasSessions || gesture.newSession || gesture.repeat) {
-        connectManagedHost(host);
-        // The first click has opened the tab, and the second has put the keyboard on the row.
-        if (gesture.repeat) focusActiveTab();
-        return;
-      }
-      setSessionsMenu({ anchor, host, openedAt: performance.now() });
+      openHost(host, gesture, () => {
+        if (anchor) setSessionsMenu({ anchor, host, openedAt: performance.now() });
+      });
     },
     [],
   );
@@ -305,9 +290,6 @@ export const SessionSidebar = memo(function SessionSidebar() {
   // What a search or the narrowing to what runs found above the tree.
   const pinnedFound =
     unsavedHosts.length > 0 || (localShown && (localSessions?.rows.length ?? 0) > 0);
-  // Hover cards open toward the panes, wherever the sidebar docks.
-  const onRight = sidebarPosition === 'right';
-  const hoverPlacement = onRight ? 'left' : 'right';
 
   return (
     <Box
@@ -349,7 +331,7 @@ export const SessionSidebar = memo(function SessionSidebar() {
             if (next.trim()) void loadTerminalViewImpl();
           }}
           onKeyDown={(e) => {
-            if (e.key === 'Enter') onEnter();
+            if (e.key === 'Enter') onEnter(e.currentTarget, e.shiftKey);
             if (e.key === 'Escape') setFilter('');
             if (e.key === 'ArrowDown') {
               // Hand off to the tree rather than moving the text cursor.

@@ -17,7 +17,6 @@ import TableRowsOutlinedIcon from '@mui/icons-material/TableRowsOutlined';
 import TerminalIcon from '@mui/icons-material/Terminal';
 import { useSavedHostProfiles, useSshConfig } from '../../api/queries.js';
 import { hostSections, type HostSection } from '../../host-sections.js';
-import { tabHostKey } from '../../host-sessions.js';
 import {
   buildHostTree,
   flattenSessionRows,
@@ -45,7 +44,6 @@ import {
 } from '../../managed-hosts.js';
 import { openScriptsFor } from '../../scripts/script-jobs.js';
 import {
-  connectManagedHost,
   connectTarget,
   isQuickConnectTarget,
   openLocalTerminal,
@@ -57,13 +55,13 @@ import { localRowMatches, type SessionNode } from '../../sidebar-sessions.js';
 import { LOCAL_ENVIRONMENT_KEY, type EnvironmentHost } from '../../state/environments.js';
 import { usePrefsStore } from '../../state/prefs.js';
 import { useRexHostsStore } from '../../state/rex-hosts.js';
-import { useTabsStore } from '../../state/tabs.js';
 import { useUiStore } from '../../state/ui.js';
 import { FolderContextMenu } from '../sidebar/FolderContextMenu.js';
 import { HostContextMenu, type HostMenuState } from '../sidebar/HostContextMenu.js';
 import { HostSessionsMenu, type HostSessionsMenuState } from '../sidebar/HostSessionsMenu.js';
 import { LaunchGroupDialog } from '../sidebar/LaunchGroupDialog.js';
 import { LocalShellContextMenu, type LocalShellMenuState } from '../sidebar/LocalShellContextMenu.js';
+import { openHost, sessionsUnderSearch } from '../sidebar/open-host.js';
 import { hostClickOutcome, type HostActivation } from '../sidebar/row-clicks.js';
 import { SelectionBar } from '../sidebar/SelectionBar.js';
 import {
@@ -405,7 +403,7 @@ export function HostsViewImpl({ visible }: { visible: boolean }) {
   /**
    * The sidebar's click rules: Ctrl/Cmd-click toggles, Shift-click selects a
    * range, and a plain click connects — or selects, where hosts open on a
-   * double-click. A host with tabs in this window lists them first.
+   * double-click.
    */
   const activate = useCallback(
     (host: ManagedHost, anchor: HTMLElement | undefined, gesture: HostActivation) => {
@@ -430,13 +428,10 @@ export function HostsViewImpl({ visible }: { visible: boolean }) {
           return;
         case 'open': {
           if ((gesture.clicks ?? 0) > 0) anchorRef.current = key;
-          const hasSessions = useTabsStore
-            .getState()
-            .tabs.some((tab) => tabHostKey(tab) === key);
           const repeat = gestureRef.current === 'click' && gesture.repeat;
-          if (gesture.plain) connectManagedHost(host, undefined, { plain: true });
-          else if (!anchor || !hasSessions || gesture.newSession || repeat) connectManagedHost(host);
-          else setSessionsMenu({ anchor, position: gesture.position, host, openedAt: performance.now() });
+          openHost(host, { ...gesture, repeat }, () => {
+            if (anchor) setSessionsMenu({ anchor, position: gesture.position, host, openedAt: performance.now() });
+          });
           return;
         }
         case 'ignore':
@@ -529,11 +524,17 @@ export function HostsViewImpl({ visible }: { visible: boolean }) {
   const bestKey = bestMatch && managedHostKey(bestMatch);
   // The name of a host that is not listed is no address, nor is a bare word among other kinds than SSH.
   const dials = !savedMatch && (kind === 'all' || kind === 'ssh' || query.includes('@'));
-  const onSearchEnter = () => {
-    if (bestMatch) connectManagedHost(bestMatch);
-    else if (dials && isQuickConnectTarget(query)) connectTarget(query.trim());
+  const onSearchEnter = (field: HTMLElement, newSession: boolean) => {
+    const clear = () => setQuery('');
+    if (bestMatch) {
+      const opened = openHost(bestMatch, { newSession, repeat: false }, () =>
+        setSessionsMenu(sessionsUnderSearch(bestMatch, field, 'right', clear)),
+      );
+      // While the list asks which session, the search still shows whose they are.
+      if (!opened) return;
+    } else if (dials && isQuickConnectTarget(query)) connectTarget(query.trim());
     else return;
-    setQuery('');
+    clear();
   };
 
   const total = allHosts.length;
@@ -631,7 +632,7 @@ export function HostsViewImpl({ visible }: { visible: boolean }) {
             if (event.target.value.trim()) void loadTerminalViewImpl();
           }}
           onKeyDown={(event) => {
-            if (event.key === 'Enter') onSearchEnter();
+            if (event.key === 'Enter') onSearchEnter(event.currentTarget, event.shiftKey);
             if (event.key === 'Escape' && query) {
               event.stopPropagation();
               setQuery('');

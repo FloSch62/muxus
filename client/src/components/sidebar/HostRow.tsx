@@ -26,6 +26,7 @@ import { requestCloseTabs } from '../../session-actions.js';
 import type { HostSessions } from '../../sidebar-sessions.js';
 import { hostDetailLines } from './host-details.js';
 import { NewOnHost } from './NewOnHost.js';
+import { onShiftEnter } from './open-host.js';
 import { RexHostMark, RexHostNotes, rexListingStale } from './RexHostMark.js';
 import type { HostActivation } from './row-clicks.js';
 import {
@@ -229,6 +230,7 @@ export const HostRow = memo(function HostRow({
           });
         }}
         onKeyDown={(event) => {
+          onShiftEnter(event, (gesture) => onActivate(host, event.currentTarget, gesture));
           if (!reorderEnabled || !event.altKey) return;
           if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
           event.preventDefault();

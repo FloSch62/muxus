@@ -19,6 +19,7 @@ import { EnvironmentBadges } from '../environments/EnvironmentBadges.js';
 import { managedHostIcon } from '../host-icon.js';
 import { claimMiddleClick } from '../keep-focus.js';
 import { NewOnHost } from '../sidebar/NewOnHost.js';
+import { onShiftEnter } from '../sidebar/open-host.js';
 import { RexHostMark, RexHostNotes, rexListingStale } from '../sidebar/RexHostMark.js';
 import type { HostActivation } from '../sidebar/row-clicks.js';
 import { RowAction, revealRowActionsSx } from '../sidebar/session-row-parts.js';
@@ -367,6 +368,7 @@ export const HostCard = memo(function HostCard({
           event.preventDefault();
           onActivate(host, event.currentTarget, { newSession: true, repeat: false });
         }}
+        onKeyDown={(event) => onShiftEnter(event, (gesture) => onActivate(host, event.currentTarget, gesture))}
         onContextMenu={(event) => {
           event.preventDefault();
           event.stopPropagation();

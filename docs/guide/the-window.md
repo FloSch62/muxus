@@ -55,7 +55,7 @@ while an icon has focus.
 
 ### Sessions
 
-- Click a host to connect.
+- Click a host to connect, or to go to its tab if it is open.
   Expand a host to see [its tabs and sessions](hosts.md#what-runs-on-a-host).
 - Type a name to filter the list or use [quick connect](hosts.md#search-and-quick-connect)
   with `user@host:port`.

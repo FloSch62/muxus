@@ -437,7 +437,7 @@ export function HostTree({
             return;
           }
           // The second click of a double-click is the first activation here,
-          // so a host with open tabs still lists them.
+          // so a host with several sessions still lists them.
           onActivate(host, anchor, { ...gesture, repeat: false });
           return;
         case 'ignore':

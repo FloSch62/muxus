@@ -25,6 +25,15 @@ export function focusTab(tabId: string): void {
   if (last && typingTarget(last) !== 'text') last.focus({ preventScroll: true });
 }
 
+/** Bring a tab to the front, connect it again if it had ended, and give it the keyboard. */
+export function goToTab(tabId: string): void {
+  const state = useTabsStore.getState();
+  state.activate(tabId);
+  if (state.tabs.find((tab) => tab.id === tabId)?.status === 'closed') state.reconnect([tabId]);
+  // Once the change is on screen, and a menu it was picked in has let go of the focus.
+  requestAnimationFrame(() => focusTab(tabId));
+}
+
 /** Give the keyboard to the focused tab once the change just made is on screen. */
 export function focusActiveTab(): void {
   const { activeId } = useTabsStore.getState();

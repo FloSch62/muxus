@@ -23,6 +23,7 @@ import type { EnvironmentHost } from '../../state/environments.js';
 import { EnvironmentBadges } from '../environments/EnvironmentBadges.js';
 import { managedHostIcon } from '../host-icon.js';
 import { claimMiddleClick } from '../keep-focus.js';
+import { onShiftEnter } from '../sidebar/open-host.js';
 import { MarkLink, rexHostMarkSpeaks } from '../sidebar/RexHostMark.js';
 import type { HostActivation } from '../sidebar/row-clicks.js';
 import { revealRowActionsSx } from '../sidebar/session-row-parts.js';
@@ -435,6 +436,7 @@ export const HostTableRow = memo(function HostTableRow({
           event.preventDefault();
           onActivate(host, event.currentTarget, { newSession: true, repeat: false });
         }}
+        onKeyDown={(event) => onShiftEnter(event, (gesture) => onActivate(host, event.currentTarget, gesture))}
         onContextMenu={(event) => {
           event.preventDefault();
           event.stopPropagation();

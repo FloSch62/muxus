@@ -16,7 +16,7 @@ import {
 } from '../../managed-hosts.js';
 import { connectManagedHost } from '../../session-actions.js';
 import { windowTabs, useTabsStore, type SessionTab } from '../../state/tabs.js';
-import { focusTab } from '../../tab-focus.js';
+import { goToTab } from '../../tab-focus.js';
 import { tabTitle } from '../../tab-titles.js';
 import { terminalHandle } from '../../terminal/terminal-registry.js';
 import { useSessionHostIcon } from '../host-icon.js';
@@ -28,6 +28,8 @@ export interface HostSessionsMenuState {
   host: ManagedHost;
   /** `performance.now()` when the row was clicked. */
   openedAt: number;
+  /** A session was picked or another one started: not when the list is merely closed. */
+  onChosen?: () => void;
 }
 
 /**
@@ -63,7 +65,7 @@ function statusDetail(tab: SessionTab): string | undefined {
 }
 
 /**
- * Clicking a host that already has sessions in this window lists them, the way
+ * Clicking a host that has several sessions in this window lists them, the way
  * a taskbar button lists an app's open windows: pick one to jump to it, or
  * start another. Middle-click on the row skips the list.
  */
@@ -93,13 +95,10 @@ export function HostSessionsMenu({
   // The numbers the tab strips show, which Alt+N also answers to.
   const tabNumbers = useMemo(() => new Map(ordered.map((tab, index) => [tab.id, index + 1])), [ordered]);
 
-  const jumpTo = (tab: SessionTab) => {
+  const choose = (action: () => void) => {
     onClose();
-    const state = useTabsStore.getState();
-    state.activate(tab.id);
-    if (tab.status === 'closed') state.reconnect([tab.id]);
-    // After the menu hands focus back to the row it was opened from.
-    requestAnimationFrame(() => focusTab(tab.id));
+    menu?.onChosen?.();
+    action();
   };
 
   const toward = placement === 'right' ? 'right' : 'left';
@@ -161,7 +160,7 @@ export function HostSessionsMenu({
             key={tab.id}
             selected={current}
             aria-current={current ? 'page' : undefined}
-            onClick={() => jumpTo(tab)}
+            onClick={() => choose(() => goToTab(tab.id))}
             sx={{ alignItems: 'flex-start', gap: 1.25, py: 0.75 }}
           >
             <Box sx={{ position: 'relative', display: 'flex', flexShrink: 0, mt: '2px' }}>
@@ -241,9 +240,7 @@ export function HostSessionsMenu({
       <Divider />
       <MenuItem
         onClick={() => {
-          const host = menu?.host;
-          onClose();
-          if (host) connectManagedHost(host);
+          if (menu) choose(() => connectManagedHost(menu.host));
         }}
         sx={{ gap: 1.25 }}
       >

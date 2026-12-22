@@ -19,7 +19,7 @@ Type in the sidebar search box and press ++enter++.
 
 | Type | What happens |
 | --- | --- |
-| `web-01` | Connect to the highlighted host. Exact names rank first, then prefixes and partial matches. |
+| `web-01` | Connect to the highlighted host, or go to its open tab. Exact names rank first, then prefixes and partial matches. |
 | `prod db` | Find hosts matching both words, such as `db-01` in `Production`. |
 | `user@host`, `host:port` or `user@host:port` | If no saved host matches, connect directly. |
 
@@ -43,8 +43,8 @@ jump hosts, key, password setting and number of automatic forwards.
 
 | Action | How |
 | --- | --- |
-| Return to an open session | Click the host, then pick a tab by title, directory or recent output |
-| Start another session | Click **+** on the host, choose **New session** or middle-click the row |
+| Return to an open session | Click the host. With several sessions open, pick a tab by title, directory or recent output. |
+| Start another session | Click **+** on the host, middle-click the row or press ++shift+enter++ on it |
 | Edit the connection | Right-click → [**Edit host…**](adding-hosts.md) |
 | Copy the SSH command | Right-click → **Copy ssh command** |
 | Show only busy hosts | Click **_n_ active** below search. Click again to show all hosts. |
@@ -74,7 +74,7 @@ quick launcher.
 ### Opening with a double-click
 
 Set **Settings → Sidebar & files → Open hosts with** to **Double-click**.
-One click now selects a host. Double-click to connect, including on **Local terminal**.
+One click now selects a host. Double-click to open it, including on **Local terminal**.
 Folders still open with one click.
 
 ### Create a series of hosts
