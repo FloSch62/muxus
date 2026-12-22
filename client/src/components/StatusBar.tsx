@@ -33,6 +33,7 @@ import { useTabsStore, type SessionTab, type TerminalTab } from '../state/tabs.j
 import { canSendSpecialKey, CONSOLE_ESCAPE, isLibvirtConsole, sendSpecialKey } from '../terminal/special-keys.js';
 import { terminalHandle } from '../terminal/terminal-registry.js';
 import { keycapSx } from './chord-style.js';
+import { keepFocusOnPress } from './keep-focus.js';
 import { UsageMeter } from './usage-meter.js';
 
 export const STATUS_BAR_HEIGHT = 26;
@@ -111,14 +112,13 @@ function StatusBarContent() {
           display: 'flex',
           alignItems: 'center',
           gap: 2,
+          flex: 1,
           minWidth: 0,
-          // Keep the last reading whole when the console button needs the space.
-          ...(consoleTab && {
-            flexWrap: 'wrap',
-            height: STATUS_BAR_HEIGHT,
-            overflow: 'hidden',
-            '& > *': { height: STATUS_BAR_HEIGHT },
-          }),
+          // A reading without room wraps out of sight instead of being cut in half.
+          flexWrap: 'wrap',
+          height: STATUS_BAR_HEIGHT,
+          overflow: 'hidden',
+          '& > *': { height: STATUS_BAR_HEIGHT },
           opacity: stats.stale ? 0.55 : 1,
           transition: 'opacity 200ms',
         }}
@@ -134,6 +134,7 @@ function StatusBarContent() {
     <Box
       component="footer"
       aria-label="Status bar"
+      onMouseDown={keepFocusOnPress}
       onContextMenu={(event) => {
         event.preventDefault();
         setMenu({ top: event.clientY, left: event.clientX });
@@ -276,14 +277,14 @@ function Stat({
   label,
   tooltip,
   meter,
-  shrink,
+  flex,
   children,
 }: {
   label?: string;
   tooltip: ReactNode;
   meter?: number;
-  /** Long free text (a host or system name) gives way first when space runs out. */
-  shrink?: boolean;
+  /** For long free text (a host or system name): how it grows, up to its own width, into the space the readings leave. */
+  flex?: string;
   children: ReactNode;
 }) {
   return (
@@ -293,8 +294,8 @@ function Stat({
           display: 'inline-flex',
           alignItems: 'center',
           gap: 0.75,
-          flexShrink: shrink ? 1 : 0,
-          minWidth: shrink ? 24 : undefined,
+          flex: flex ?? 'none',
+          ...(flex && { minWidth: 0, maxWidth: 'max-content' }),
         }}
       >
         {label ? (
@@ -324,14 +325,24 @@ function StatItem({ item, view }: { item: StatusBarItem; view: HostStatsView }) 
   switch (item) {
     case 'hostname':
       return sample.hostname ? (
-        <Stat shrink tooltip={details(sample.hostname, sample.kernel)}>
+        <Stat flex="1000 0 80px" tooltip={details(sample.hostname, sample.kernel)}>
           {sample.hostname}
         </Stat>
       ) : null;
     case 'os':
       return sample.os ? (
-        <Stat shrink tooltip={sample.kernel ?? sample.os}>
-          <Box component="span" sx={{ color: 'text.secondary' }}>
+        <Stat flex="1 1 0px" tooltip={sample.kernel ?? sample.os}>
+          <Box
+            component="span"
+            sx={{
+              display: 'block',
+              // Below 24px nothing, rather than a lone letter.
+              maxWidth: 'calc((100% - 24px) * 999)',
+              color: 'text.secondary',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+            }}
+          >
             {sample.os}
           </Box>
         </Stat>

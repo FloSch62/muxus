@@ -359,7 +359,9 @@ export const KEY_COMMANDS: readonly KeyCommand[] = [
     run: () => {
       const handle = activeTerminal();
       if (!handle?.hasSelection()) return false;
-      void copyToClipboard(handle.getSelection());
+      void copyToClipboard(handle.getSelection()).then((ok) => {
+        if (ok) handle.clearSelection();
+      });
       return true;
     },
   },
@@ -672,7 +674,7 @@ export const KEY_COMMANDS: readonly KeyCommand[] = [
     title: 'Run a script on hosts…',
     category: 'app',
     defaultChords: [],
-    keywords: ['script', 'batch', 'bulk', 'run', 'many hosts', 'parallel', 'ansible'],
+    keywords: ['scripts', 'batch', 'bulk', 'run', 'many hosts', 'parallel', 'ansible'],
     run: () => {
       useUiStore.getState().setScriptsDialog({});
       return true;

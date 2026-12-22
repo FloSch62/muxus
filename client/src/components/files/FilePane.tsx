@@ -12,6 +12,7 @@ import {
 } from 'react';
 import Box from '@mui/material/Box';
 import Checkbox from '@mui/material/Checkbox';
+import Divider from '@mui/material/Divider';
 import FormControlLabel from '@mui/material/FormControlLabel';
 import IconButton from '@mui/material/IconButton';
 import InputAdornment from '@mui/material/InputAdornment';
@@ -29,6 +30,7 @@ import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import ArrowForwardIcon from '@mui/icons-material/ArrowForward';
 import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
 import CompareArrowsIcon from '@mui/icons-material/CompareArrows';
+import ContentCopyOutlinedIcon from '@mui/icons-material/ContentCopyOutlined';
 import CreateNewFolderOutlinedIcon from '@mui/icons-material/CreateNewFolderOutlined';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlined';
 import DownloadOutlinedIcon from '@mui/icons-material/DownloadOutlined';
@@ -43,6 +45,7 @@ import UploadFileOutlinedIcon from '@mui/icons-material/UploadFileOutlined';
 import VisibilityOffOutlinedIcon from '@mui/icons-material/VisibilityOffOutlined';
 import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined';
 import { localNativePath } from '@muxus/shared';
+import { copyToClipboard } from '../../clipboard.js';
 import { openCompare, remoteFileCompareText } from '../../compare-sources.js';
 import { editorFileUrl, READ_AHEAD_MAX_BYTES, readEditorFileAhead } from '../../editor-files.js';
 import { filePreviewFormat } from '../../file-preview.js';
@@ -57,12 +60,13 @@ import { EMPTY_SFTP_SELECTION, selectAllSftpEntries, sftpContextSelection } from
 import { collectDrop } from '../../sftp-upload.js';
 import { rowParentPath, type FileRow } from '../../sftp-view.js';
 import { usePrefsStore } from '../../state/prefs.js';
-import { showErrorToast } from '../../state/toast.js';
+import { showErrorToast, showToast } from '../../state/toast.js';
 import { SYSTEM_OPENSSH_UNAVAILABLE } from '../../system-openssh.js';
 import { TransferProgress } from '../TransferProgress.js';
+import { useSelectOnFocus } from '../useSelectOnFocus.js';
 import { FileListing } from './FileListing.js';
 import { FilePaneTitle } from './FilePaneTitle.js';
-import type { FileTarget } from './file-targets.js';
+import { copiedPaths, type FileTarget } from './file-targets.js';
 import { FileViewMenu } from './FileViewMenu.js';
 import { useFileListing } from './useFileListing.js';
 import { useFileOperations } from './useFileOperations.js';
@@ -170,6 +174,7 @@ export function FilePane({
   const [dragOver, setDragOver] = useState<{ kind: 'files' | 'entries'; from?: string; dropKey?: string }>();
   const dragDepthRef = useRef(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const selectPath = useSelectOnFocus();
   const openGesture = usePrefsStore((state) => state.fileBrowserOpenGesture);
   const setPrefs = usePrefsStore((state) => state.set);
   const {
@@ -332,6 +337,11 @@ export function FilePane({
   const menuDownloads = local ? [] : menuTargets.filter(downloadable);
   const menuCopies = peer ? menuTargets.filter(copyable) : [];
   const closeMenu = () => setMenu(null);
+  const copyPaths = (targets: readonly FileRow[]) => {
+    void copyToClipboard(copiedPaths(targets, local && windowsFiles)).then((ok) => {
+      if (ok) showToast('success', targets.length > 1 ? `Copied ${targets.length} paths.` : 'Copied the path.');
+    });
+  };
   const dropFolder = dragOver?.dropKey === undefined ? undefined : rowsByKey.get(dragOver.dropKey);
   const dropInto = dropFolder?.path ?? currentPath;
   const CopyArrow = peer?.position === 'after' ? ArrowForwardIcon : ArrowBackIcon;
@@ -426,14 +436,21 @@ export function FilePane({
           inputRef={pathInputRef}
           value={pathInput}
           onChange={(event) => setPathInput(event.target.value)}
+          onFocus={selectPath.onFocus}
           onKeyDown={(event) => {
-            if (event.key === 'Enter' && pathInput.trim()) navigate(pathInput.trim());
+            if (event.key === 'Enter' && pathInput.trim()) {
+              navigate(pathInput.trim());
+            } else if (event.key === 'Escape' && pathInput !== currentPath) {
+              event.preventDefault();
+              setPathInput(currentPath);
+            }
           }}
           slotProps={{
             htmlInput: {
               'aria-label': 'Folder',
               spellCheck: false,
               onBlur: (event: FocusEvent<HTMLInputElement>) => {
+                selectPath.onBlur(event);
                 event.currentTarget.scrollLeft = event.currentTarget.scrollWidth;
               },
             },
@@ -580,7 +597,7 @@ export function FilePane({
               setFilter('');
             }}
             slotProps={{
-              htmlInput: { 'aria-label': 'Filter files by name' },
+              htmlInput: { 'aria-label': 'Filter files by name', 'data-app-shortcuts': true },
               input: {
                 startAdornment: (
                   <InputAdornment position="start">
@@ -882,6 +899,18 @@ export function FilePane({
           <ListItemText>
             {menuTargets.length > 1 ? `Delete ${menuTargets.length} items` : 'Delete'}
           </ListItemText>
+        </MenuItem>
+        <Divider />
+        <MenuItem
+          onClick={() => {
+            copyPaths(menuTargets);
+            closeMenu();
+          }}
+        >
+          <ListItemIcon>
+            <ContentCopyOutlinedIcon fontSize="small" />
+          </ListItemIcon>
+          <ListItemText>Copy path</ListItemText>
         </MenuItem>
       </Menu>
       {openWith.dialog}

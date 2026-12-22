@@ -41,6 +41,7 @@ import {
 import { useQueryClient } from '@tanstack/react-query';
 import { connectionsQuery, tunnelsQuery, useAppInfo, useForwards } from '../api/queries.js';
 import { ErrorBoundary } from '../components/ErrorBoundary.js';
+import { keepFocusOnPress } from '../components/keep-focus.js';
 import { PanelResizeHandle } from '../components/PanelResizeHandle.js';
 import { SessionSidebar } from '../components/SessionSidebar.js';
 import {
@@ -86,7 +87,7 @@ import {
   maxSidebarWidth,
   MIN_SIDEBAR_WIDTH,
 } from '../sidebar-width.js';
-import { ENVIRONMENTS_PANEL_LABEL, SESSIONS_PANEL_LABEL } from '../panel-names.js';
+import { ENVIRONMENTS_PANEL_LABEL, SESSIONS_PANEL_LABEL, SOURCE_CONTROL_PANEL_LABEL } from '../panel-names.js';
 import { ALL_APP_THEMES, themeForMode, themeLabel, themePreference } from '../appearance.js';
 import { usePrefsStore } from '../state/prefs.js';
 import type { SftpPlace } from '../sftp-panel-state.js';
@@ -124,7 +125,7 @@ const VIEW_META: Record<SidebarView, { label: string; icon: ReactNode; preload?:
   hosts: { label: SESSIONS_PANEL_LABEL, icon: <DnsOutlinedIcon />, drag: 'pane' },
   files: { label: 'File browser', icon: <FolderOutlinedIcon />, preload: () => void loadSftpPanel(), drag: 'files' },
   'source-control': {
-    label: 'Source control',
+    label: SOURCE_CONTROL_PANEL_LABEL,
     icon: <SourceControlIcon />,
     preload: () => void loadSourceControlPanel(),
     drag: 'git',
@@ -473,6 +474,7 @@ function SidebarRail({
       aria-label="Sidebar"
       data-sidebar-rail
       data-pinned={pinned}
+      onMouseDown={keepFocusOnPress}
       sx={{
         width: pinned ? RAIL_PINNED_WIDTH : RAIL_WIDTH,
         flexShrink: 0,

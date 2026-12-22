@@ -2,12 +2,14 @@ import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, ty
 import { flushSync } from 'react-dom';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
+import IconButton from '@mui/material/IconButton';
 import InputAdornment from '@mui/material/InputAdornment';
 import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import Tooltip from '@mui/material/Tooltip';
 import { alpha } from '@mui/material/styles';
 import AddIcon from '@mui/icons-material/Add';
+import ClearIcon from '@mui/icons-material/Clear';
 import DnsOutlinedIcon from '@mui/icons-material/DnsOutlined';
 import GridViewOutlinedIcon from '@mui/icons-material/GridViewOutlined';
 import SearchIcon from '@mui/icons-material/Search';
@@ -396,7 +398,7 @@ export function HostsViewImpl({ visible }: { visible: boolean }) {
           const repeat = gestureRef.current === 'click' && gesture.repeat;
           if (gesture.plain) connectManagedHost(host, undefined, { plain: true });
           else if (!anchor || !hasSessions || gesture.newSession || repeat) connectManagedHost(host);
-          else setSessionsMenu({ anchor, host, openedAt: performance.now() });
+          else setSessionsMenu({ anchor, position: gesture.position, host, openedAt: performance.now() });
           return;
         }
         case 'ignore':
@@ -474,13 +476,24 @@ export function HostsViewImpl({ visible }: { visible: boolean }) {
     focusKey(next);
   };
 
-  const bestMatch = useMemo(
+  const savedMatch = useMemo(
     () => bestManagedHostMatch(allHosts, normalizedQuery),
     [allHosts, normalizedQuery],
   );
+  // Of the hosts that are listed, that is.
+  const bestMatch = useMemo(
+    () =>
+      kind === 'all'
+        ? savedMatch
+        : bestManagedHostMatch(allHosts.filter((host) => managedHostKind(host) === kind), normalizedQuery),
+    [allHosts, kind, normalizedQuery, savedMatch],
+  );
+  const bestKey = bestMatch && managedHostKey(bestMatch);
+  // The name of a host that is not listed is no address, nor is a bare word among other kinds than SSH.
+  const dials = !savedMatch && (kind === 'all' || kind === 'ssh' || query.includes('@'));
   const onSearchEnter = () => {
     if (bestMatch) connectManagedHost(bestMatch);
-    else if (isQuickConnectTarget(query)) connectTarget(query.trim());
+    else if (dials && isQuickConnectTarget(query)) connectTarget(query.trim());
     else return;
     setQuery('');
   };
@@ -561,7 +574,10 @@ export function HostsViewImpl({ visible }: { visible: boolean }) {
   const RunItem = cards ? RunCard : RunTableRow;
 
   return (
-    <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column', bgcolor: 'background.default' }}>
+    <Box
+      data-muxus-hosts-tab=""
+      sx={{ height: '100%', display: 'flex', flexDirection: 'column', bgcolor: 'background.default' }}
+    >
       <Stack
         direction="row"
         useFlexGap
@@ -583,17 +599,36 @@ export function HostsViewImpl({ visible }: { visible: boolean }) {
             }
             if (event.key === 'ArrowDown') {
               event.preventDefault();
-              focusKey(orderedKeys[0]);
+              focusKey(bestKey && orderedKeys.includes(bestKey) ? bestKey : orderedKeys[0]);
             }
           }}
           slotProps={{
-            htmlInput: { 'aria-label': 'Search hosts or connect' },
+            htmlInput: { 'aria-label': 'Search hosts or connect', 'data-app-shortcuts': true },
             input: {
               startAdornment: (
                 <InputAdornment position="start">
                   <SearchIcon fontSize="small" />
                 </InputAdornment>
               ),
+              endAdornment: query ? (
+                <InputAdornment position="end">
+                  <Tooltip title="Clear search">
+                    <IconButton
+                      edge="end"
+                      size="small"
+                      // Escape does this from the keyboard, and Enter here would also connect.
+                      tabIndex={-1}
+                      aria-label="Clear search"
+                      onClick={() => {
+                        setQuery('');
+                        searchRef.current?.focus();
+                      }}
+                    >
+                      <ClearIcon sx={{ fontSize: 15 }} />
+                    </IconButton>
+                  </Tooltip>
+                </InputAdornment>
+              ) : undefined,
             },
           }}
           sx={{ flex: '1 1 240px', maxWidth: 360 }}

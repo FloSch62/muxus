@@ -41,9 +41,9 @@ input.
 
 ## Searching and reading
 
-The history dialog searches the normalized transcript, which is the text with escape
-sequences removed, using debounced cursor-paged queries. Filters are **host**, **connection
-type** (SSH, local, serial, Telnet) and **date range**.
+The history dialog searches a text copy of the output, with escape sequences removed,
+using debounced cursor-paged queries. Filters are **host**, **connection type** (SSH,
+local, serial, Telnet) and **date range**.
 
 Opening a session displays its transcript, and allows copying the complete clean log,
 renaming the session, pinning the session so it is never evicted, or deleting it.
@@ -121,6 +121,10 @@ choose **Session actions → Log session to file…**. Muxus suggests a free nam
 log folder. The desktop app shows the system save dialog.
 An existing file is added to, never replaced. **Stop logging to file** closes the file, as
 does the end of the session, and in the desktop app **Show log file** opens its folder.
+
+When a dropped session reconnects by itself, or you reconnect it during the wait, recording
+and log files go on as you left them: a pause stays, and a log file is added to. A new tab
+or any other reconnect starts with the logging settings again.
 
 To log every session, turn on **Write log files** in the default policy, the local terminal
 policy or a host's [logging settings](adding-hosts.md#session-logging-highlighting). Each

@@ -1,5 +1,5 @@
 import type { QueryClient } from '@tanstack/react-query';
-import type { TerminalServerMessage } from '@muxus/shared';
+import type { CarriedLogging, TerminalServerMessage } from '@muxus/shared';
 import { isKeptTarget, wslWindowsPath } from '@muxus/shared';
 import { closeTerminalWebSocket, wsProtocols, wsUrl } from '../../api/http.js';
 import { WSL_DISTRIBUTIONS_KEY } from '../../api/queries.js';
@@ -68,6 +68,7 @@ interface TerminalSessionOptions {
   carryBufferRef: React.RefObject<string | null>;
   snapshotFetchedRef: React.RefObject<boolean>;
   announceLogFileRef: React.RefObject<boolean>;
+  loggingRef: React.RefObject<CarriedLogging | undefined>;
   setAuthPrompt: (prompt: AuthPromptRequest | null) => void;
   setHostKey: (prompt: HostKeyRequest | null) => void;
   cancelLoginSequence: () => boolean;
@@ -86,6 +87,7 @@ export function runTerminalSession({
   carryBufferRef,
   snapshotFetchedRef,
   announceLogFileRef,
+  loggingRef,
   setAuthPrompt,
   setHostKey,
   cancelLoginSequence,
@@ -97,6 +99,10 @@ export function runTerminalSession({
   const updates = tabUpdates(tab.id);
   const currentTab = () => useTabsStore.getState().tabs.find((entry) => entry.id === tab.id);
   const unattended = tab.reconnectRequest === 0 ? tab.restored === true : tab.reconnectUnattended === true;
+  // Left by the wait after a drop. Any other connection starts by the stored settings.
+  const carriedLogging = loggingRef.current;
+  loggingRef.current = undefined;
+  let logging = carriedLogging;
   // A tmux/screen reattach brings back its own directory instead.
   const reconnectCwd =
     tab.profile.kind === 'ssh' && tab.reconnectRequest > 0 && !tab.reconnectMode
@@ -321,6 +327,7 @@ export function runTerminalSession({
               // Back by itself, with its workspace or after a drop: a Rex
               // terminal is then attached to as it is, and nothing is started.
               ...(unattended ? { unattended: true } : {}),
+              logging: carriedLogging,
               cols: term.cols,
               rows: term.rows,
             },
@@ -545,6 +552,12 @@ export function runTerminalSession({
           break;
         }
         case 'logging-state':
+          logging = {
+            enabled: ctl.enabled,
+            paused: ctl.paused,
+            captureInput: ctl.captureInput,
+            logFilePath: ctl.filePath,
+          };
           updates.announce({
             loggingEnabled: ctl.enabled,
             sessionLogId: ctl.sessionId,
@@ -674,10 +687,11 @@ export function runTerminalSession({
         });
         term.write(
           `\r\n\x1b[${reasonKind === 'completed' ? '33' : '31'}m[${
-            sessionEndHeading(tab.profile.kind, reasonKind)
+            sessionEndHeading(tab.profile.kind, reasonKind, ready)
           }: ${terminalNotice(reason)}]\x1b[0m\r\n`,
         );
         diagnosable = canDiagnoseConnection(tab.profile.kind, reasonKind);
+        loggingRef.current = redialDelay === undefined ? undefined : logging;
         if (redialDelay === undefined) {
           term.write(`\x1b[1;36m${reconnectPrompt(diagnosable, tab.profile.kind)}\x1b[0m\r\n`);
         } else {
@@ -721,7 +735,7 @@ export function runTerminalSession({
             exit: exitMessage,
           })
         ) {
-          void requestCloseTabs([tab.id]);
+          void requestCloseTabs([tab.id], { unattended: true });
         }
       };
 
@@ -730,6 +744,9 @@ export function runTerminalSession({
         return;
       }
 
+      // Reconnected by itself or by hand during the wait, the session goes on
+      // as it was left, a pause above all.
+      loggingRef.current = logging;
       updates.apply({
         status: 'interrupted',
         connId: undefined,

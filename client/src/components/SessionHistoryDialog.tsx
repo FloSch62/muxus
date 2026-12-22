@@ -63,6 +63,7 @@ import { exportFilename, saveTextFile } from '../save-file.js';
 import { findTranscriptMatchesInChunks } from '../session-history-matches.js';
 import { showToast } from '../state/toast.js';
 import { useUiStore } from '../state/ui.js';
+import { formatTimestamp } from '../time-format.js';
 
 const MAX_PREVIEW_EVENTS = 5_000;
 /** Highlighting stops here so a one-letter query cannot flood the preview. */
@@ -139,9 +140,13 @@ export function SessionHistoryDialog() {
   const previewRef = useRef<HTMLPreElement>(null);
   useEffect(() => {
     if (!matches.length) return;
-    previewRef.current
-      ?.querySelector(`[data-match="${activeMatch}"]`)
-      ?.scrollIntoView({ block: 'center' });
+    const transcript = previewRef.current;
+    const match = transcript?.querySelector(`[data-match="${activeMatch}"]`)?.getBoundingClientRect();
+    if (!transcript || !match) return;
+    // Not scrollIntoView: in a narrow window the dialog scrolls too, and the
+    // field being typed in would leave the screen.
+    const { top, height } = transcript.getBoundingClientRect();
+    transcript.scrollTop += match.top + match.height / 2 - (top + height / 2);
   }, [matches, activeMatch]);
 
   const previewContent = useMemo<ReactNode>(() => {
@@ -176,31 +181,45 @@ export function SessionHistoryDialog() {
     >
       <DialogTitle sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
         Session history
-        <Chip
-          size="small"
-          label={`${data?.sessions.length ?? 0}${hasNextPage ? '+' : ''} loaded`}
-          variant="outlined"
-        />
+        {data ? (
+          <Chip
+            size="small"
+            label={`${data.sessions.length}${hasNextPage ? '+' : ''} ${
+              data.sessions.length === 1 ? 'session' : 'sessions'
+            }`}
+            variant="outlined"
+          />
+        ) : null}
       </DialogTitle>
       <DialogContent
         dividers
         sx={{
           p: 0,
           display: 'grid',
-          gridTemplateColumns: { xs: '1fr', md: '340px minmax(0, 1fr)' },
+          gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: '340px minmax(0, 1fr)' },
+          // One above the other, both keep the height they need and the dialog scrolls.
+          gridTemplateRows: { xs: 'auto 1fr', md: 'none' },
           minHeight: 0,
         }}
       >
         <Box
           sx={{
-            minHeight: 0,
+            minHeight: { md: 0 },
             display: 'flex',
             flexDirection: 'column',
-            borderRight: { md: 1 },
+            borderStyle: 'solid',
             borderColor: 'divider',
+            borderWidth: { xs: '0 0 1px', md: '0 1px 0 0' },
           }}
         >
-          <Box sx={{ p: 1.5, display: 'grid', gap: 1 }}>
+          <Box
+            sx={{
+              p: 1.5,
+              display: 'grid',
+              gridTemplateColumns: { sm: 'repeat(2, minmax(0, 1fr))', md: 'none' },
+              gap: 1,
+            }}
+          >
             <TextField
               fullWidth
               size="small"
@@ -222,12 +241,17 @@ export function SessionHistoryDialog() {
             />
             <Box
               sx={{
+                gridColumn: '1 / -1',
                 display: 'grid',
-                gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+                gridTemplateColumns: {
+                  xs: 'repeat(2, minmax(0, 1fr))',
+                  sm: 'repeat(3, minmax(0, 1fr))',
+                  md: 'repeat(2, minmax(0, 1fr))',
+                },
                 gap: 1,
               }}
             >
-              <FormControl size="small" sx={{ gridColumn: '1 / -1' }}>
+              <FormControl size="small" sx={{ gridColumn: { xs: '1 / -1', sm: 'auto', md: '1 / -1' } }}>
                 <InputLabel id="history-kind-label">Connection</InputLabel>
                 <Select
                   labelId="history-kind-label"
@@ -261,7 +285,7 @@ export function SessionHistoryDialog() {
             </Box>
           </Box>
           <Divider />
-          <List dense disablePadding sx={{ overflowY: 'auto', minHeight: 0 }}>
+          <List dense disablePadding sx={{ overflowY: 'auto', minHeight: 0, maxHeight: { xs: 180, md: 'none' } }}>
             {data?.sessions.map((session) => (
               <HistoryListItem
                 key={session.id}
@@ -298,7 +322,7 @@ export function SessionHistoryDialog() {
         <Box
           sx={{
             minWidth: 0,
-            minHeight: 0,
+            minHeight: { md: 0 },
             p: 2,
             display: 'flex',
             flexDirection: 'column',
@@ -317,7 +341,7 @@ export function SessionHistoryDialog() {
                     {selected.label && selected.title !== selected.host
                       ? `${selected.title} · `
                       : null}
-                    {selected.host} · {formatDate(selected.startedAt)} ·{' '}
+                    {selected.host} · {formatTimestamp(selected.startedAt)} ·{' '}
                     {formatBytes(selected.rawBytes)} raw
                   </Typography>
                 </Box>
@@ -439,7 +463,7 @@ export function SessionHistoryDialog() {
                 sx={{
                   m: 0,
                   p: 1.5,
-                  flex: 1,
+                  flex: { xs: '1 1 0', md: 1 },
                   minHeight: 180,
                   overflow: 'auto',
                   whiteSpace: 'pre-wrap',
@@ -499,12 +523,7 @@ function HistoryListItem({
         secondary={
           <>
             {session.label ? `${session.title} · ` : null}
-            {formatDate(session.startedAt)} · {formatBytes(session.rawBytes)}
-            {session.matchCount
-              ? ` · ${session.matchCount.toLocaleString()} ${
-                  session.matchCount === 1 ? 'matching chunk' : 'matching chunks'
-                }`
-              : null}
+            {formatTimestamp(session.startedAt)} · {formatBytes(session.rawBytes)}
             {session.snippet ? (
               <Box
                 component="span"
@@ -697,24 +716,6 @@ function snippetNodes(snippet: string): ReactNode[] {
     );
   });
   return nodes;
-}
-
-// One formatter for the whole list, and each timestamp rendered once: the
-// list re-renders on every keystroke, selection, and background refetch.
-const DATE_FORMAT = new Intl.DateTimeFormat(undefined, {
-  dateStyle: 'short',
-  timeStyle: 'medium',
-});
-const dateLabels = new Map<string, string>();
-
-function formatDate(value: string): string {
-  const cached = dateLabels.get(value);
-  if (cached !== undefined) return cached;
-  const date = new Date(value);
-  const label = Number.isNaN(date.valueOf()) ? value : DATE_FORMAT.format(date);
-  if (dateLabels.size > 1_000) dateLabels.clear();
-  dateLabels.set(value, label);
-  return label;
 }
 
 function formatBytes(value: number): string {

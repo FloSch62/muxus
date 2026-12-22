@@ -8,6 +8,7 @@ import Snackbar from '@mui/material/Snackbar';
 import CloseIcon from '@mui/icons-material/Close';
 import { copyToClipboard } from '../clipboard.js';
 import { useToastStore } from '../state/toast.js';
+import { keepFocusOnPress } from './keep-focus.js';
 
 /** The single snackbar for all `showToast` notifications; mounted once in App. */
 export function ToastHost() {
@@ -40,6 +41,7 @@ export function ToastHost() {
       <Alert
         severity={toast?.severity ?? 'info'}
         variant="filled"
+        onMouseDown={keepFocusOnPress}
         sx={{ maxWidth: 560 }}
         action={
           <>

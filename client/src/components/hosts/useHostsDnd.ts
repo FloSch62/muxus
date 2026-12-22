@@ -62,6 +62,7 @@ export function useHostsDnd({
 }: HostsDndOptions) {
   const source = useHostDragStore((state) => state.source);
   const setSource = useHostDragStore((state) => state.setSource);
+  const overCanvas = useHostDragStore((state) => state.overCanvas);
   const [target, setTarget] = useState<SectionDropTarget | null>(null);
   const [indicator, setIndicator] = useState<DropIndicator | null>(null);
   const treeRef = useRef(tree);
@@ -96,8 +97,8 @@ export function useHostsDnd({
 
   // The drag may end over the sidebar, or be cancelled with Escape.
   useEffect(() => {
-    if (!source) clearTarget();
-  }, [source, clearTarget]);
+    if (!source || overCanvas) clearTarget();
+  }, [source, overCanvas, clearTarget]);
 
   const onDragStart = useCallback(
     (event: DragEvent<HTMLElement>, hostKey: string) => {

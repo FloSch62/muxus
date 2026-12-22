@@ -1,4 +1,5 @@
 import type {
+  CarriedLogging,
   SessionLineTimestamp,
   SessionLogDirection,
   SessionLogStatus,
@@ -96,6 +97,7 @@ export class SessionRecorder {
     logger: FastifyBaseLogger,
     profile: TerminalProfile,
     title?: string,
+    carried?: CarriedLogging,
   ): SessionRecorder {
     const identity = sessionProfileIdentity(profile);
     const policy = database.sessionLoggingPolicy(identity.profileKey);
@@ -113,11 +115,12 @@ export class SessionRecorder {
       {
         enabled: false,
         paused: false,
-        captureInput: policy.captureInput,
+        captureInput: (carried ?? policy).captureInput,
       },
     );
-    if (policy.enabled) recorder.startLogging();
-    if (policy.logToFile) recorder.startFileLog();
+    if ((carried ?? policy).enabled) recorder.startLogging();
+    if (carried ? carried.logFilePath : policy.logToFile) recorder.startFileLog(carried?.logFilePath);
+    if (carried?.paused) recorder.setState({ paused: true });
     return recorder;
   }
 

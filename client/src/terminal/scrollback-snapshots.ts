@@ -151,7 +151,11 @@ export function watchSnapshotChanges(
   };
 }
 
+/** Saves under way, by tab: a tab opened again while its last one is written reads that one. */
+const saving = new Map<string, Promise<unknown>>();
+
 export async function fetchTerminalSnapshot(tabId: string): Promise<string | null> {
+  await saving.get(tabId)?.catch(() => undefined);
   try {
     const { snapshot } = await apiFetch<{ snapshot: TerminalSnapshotRecord | null }>(
       `/api/terminal-snapshots/${encodeURIComponent(tabId)}`,
@@ -176,11 +180,17 @@ export async function putTerminalSnapshot(
   const body = snapshotRequestBody(data);
   try {
     if (!options.keepalive) {
-      await apiFetch(path, {
+      const save = apiFetch(path, {
         method: 'PUT',
         headers: { 'content-type': 'application/json' },
         body,
       });
+      saving.set(tabId, save);
+      try {
+        await save;
+      } finally {
+        if (saving.get(tabId) === save) saving.delete(tabId);
+      }
       return true;
     }
     // A closing window cancels its in-flight requests; keepalive lets this

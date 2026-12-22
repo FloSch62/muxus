@@ -15,6 +15,8 @@ import { statusTextColor } from '../theme.js';
 export interface SettingsFocusTarget {
   label: string;
   kind: 'row' | 'group';
+  /** The group outlined instead where the page leaves the setting out. */
+  group?: string;
   /** Changes on every pick, so picking the same setting again outlines it again. */
   nonce: number;
 }
@@ -27,19 +29,21 @@ const FOCUS_HIGHLIGHT_SX = { outline: 2, outlineColor: 'primary.main', outlineOf
 /** Scroll the picked setting into view once it renders, and outline it for a moment. */
 function useSettingsFocus(kind: SettingsFocusTarget['kind'], label: string | undefined) {
   const target = useContext(SettingsFocusContext);
+  const standsIn = kind === 'group' && target?.group === label;
   const nonce =
-    target && label !== undefined && target.kind === kind && target.label === label
+    target && label !== undefined && ((target.kind === kind && target.label === label) || standsIn)
       ? target.nonce
       : undefined;
   const ref = useRef<HTMLDivElement>(null);
   const [highlighted, setHighlighted] = useState<number>();
   useEffect(() => {
-    if (nonce === undefined) return;
+    if (!target || nonce === undefined) return;
+    if (standsIn && document.querySelector(`[data-setting="${CSS.escape(target.label)}"]`)) return;
     ref.current?.scrollIntoView({ block: kind === 'row' ? 'center' : 'start' });
     setHighlighted(nonce);
     const timer = window.setTimeout(() => setHighlighted(undefined), FOCUS_HIGHLIGHT_MS);
     return () => window.clearTimeout(timer);
-  }, [kind, nonce]);
+  }, [kind, nonce, standsIn, target]);
   return { ref, highlighted: highlighted !== undefined && highlighted === nonce };
 }
 
@@ -95,7 +99,7 @@ export function SettingsGroup({
 }) {
   const focus = useSettingsFocus('group', title ? settingsTitleKey(title) : undefined);
   return (
-    <Box component="section" ref={focus.ref}>
+    <Box component="section" ref={focus.ref} data-setting={title && settingsTitleKey(title)}>
       {title || action ? (
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minHeight: 28, mb: 0.75 }}>
           {title ? (
@@ -172,6 +176,7 @@ export function SettingRow({
   return (
     <Box
       ref={focus.ref}
+      data-setting={typeof label === 'string' ? label : undefined}
       className="settings-row"
       sx={{ px: 2, py: dense ? 0.75 : 1.5, ...(focus.highlighted ? FOCUS_HIGHLIGHT_SX : {}) }}
     >

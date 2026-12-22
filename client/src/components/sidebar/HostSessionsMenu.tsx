@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, type MouseEvent } from 'react';
 import Box from '@mui/material/Box';
 import Divider from '@mui/material/Divider';
 import ListItemIcon from '@mui/material/ListItemIcon';
@@ -16,12 +16,15 @@ import {
 } from '../../managed-hosts.js';
 import { connectManagedHost } from '../../session-actions.js';
 import { windowTabs, useTabsStore, type SessionTab } from '../../state/tabs.js';
+import { focusTab } from '../../tab-focus.js';
 import { tabTitle } from '../../tab-titles.js';
 import { terminalHandle } from '../../terminal/terminal-registry.js';
 import { useSessionHostIcon } from '../host-icon.js';
 
 export interface HostSessionsMenuState {
   anchor: HTMLElement;
+  /** Opens here instead of beside the anchor. */
+  position?: { top: number; left: number };
   host: ManagedHost;
   /** `performance.now()` when the row was clicked. */
   openedAt: number;
@@ -96,7 +99,7 @@ export function HostSessionsMenu({
     state.activate(tab.id);
     if (tab.status === 'closed') state.reconnect([tab.id]);
     // After the menu hands focus back to the row it was opened from.
-    requestAnimationFrame(() => terminalHandle(tab.id)?.focus());
+    requestAnimationFrame(() => focusTab(tab.id));
   };
 
   const toward = placement === 'right' ? 'right' : 'left';
@@ -107,6 +110,8 @@ export function HostSessionsMenu({
     <Menu
       open={!!menu}
       anchorEl={menu?.anchor}
+      anchorReference={menu?.position ? 'anchorPosition' : 'anchorEl'}
+      anchorPosition={menu?.position}
       anchorOrigin={{ vertical: 'top', horizontal: toward }}
       transformOrigin={{ vertical: 'top', horizontal: away }}
       onClose={(_event, reason) => {
@@ -123,7 +128,15 @@ export function HostSessionsMenu({
         // Pressing on the backdrop would drop focus to the page, leaving a menu
         // kept open by the grace period above deaf to Escape and arrow keys.
         backdrop: { onMouseDown: (event) => event.preventDefault() },
-        list: { 'aria-label': `Open sessions on ${hostName}`, dense: true },
+        list: {
+          'aria-label': `Open sessions on ${hostName}`,
+          dense: true,
+          // Near the edge of the window the menu opens under the pointer, where
+          // the second click of a double-click would pick whatever lies there.
+          onClickCapture: (event: MouseEvent) => {
+            if (event.detail > 1) event.stopPropagation();
+          },
+        },
         paper: { sx: { minWidth: 260, maxWidth: 380, maxHeight: 'min(560px, 80vh)' } },
       }}
     >

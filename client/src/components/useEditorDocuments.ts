@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { EditorFileSaveResponse } from '@muxus/shared';
+import { useQueryClient } from '@tanstack/react-query';
+import { LOCAL_FILES_CONNECTION, type EditorFileSaveResponse } from '@muxus/shared';
 import { ApiError, apiFetch } from '../api/http.js';
 import { downloadBlobWithProgress, downloadMtimeMs } from '../api/transfers.js';
 import { registerRemoteEditor } from '../editor/remote-editor-registry.js';
@@ -67,6 +68,7 @@ export function useEditorDocuments({
 }: EditorFiles) {
   const available = sourceKind === 'local' || !!connId;
   const local = sourceKind === 'local';
+  const queryClient = useQueryClient();
   const [documents, setDocuments] = useState<Record<string, EditorDocument>>({});
   const [languageOverrides, setLanguageOverrides] = useState<Record<string, string>>({});
   const [previews, setPreviews] = useState<Record<string, FilePreviewState>>({});
@@ -295,6 +297,8 @@ export function useEditorDocuments({
           error: undefined,
         },
       }));
+      // The size and the time beside the file are no longer what the browser listed.
+      void queryClient.invalidateQueries({ queryKey: ['sftp-list', local ? LOCAL_FILES_CONNECTION : connId] });
       if (notify) showToast('success', `Saved ${baseName(path)}`);
       return true;
     } catch (error) {

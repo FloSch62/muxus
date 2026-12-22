@@ -1,4 +1,16 @@
-import { Fragment, useId, useState, type ComponentType, type MouseEvent, type ReactNode } from 'react';
+import {
+  createContext,
+  Fragment,
+  useContext,
+  useId,
+  useImperativeHandle,
+  useRef,
+  useState,
+  type ComponentType,
+  type MouseEvent,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import Box from '@mui/material/Box';
 import ButtonBase from '@mui/material/ButtonBase';
 import IconButton from '@mui/material/IconButton';
@@ -52,6 +64,22 @@ function HintCard({ title, hint }: { title: string; hint: LineHint }) {
   );
 }
 
+type OpenLineMenu = (position: { top: number; left: number }) => void;
+
+/** Where the `LineMenu` of a line leaves what opens it at the pointer. */
+export const LineMenuContext = createContext<RefObject<OpenLineMenu | null> | null>(null);
+
+/** A right-click anywhere on a line opens the "…" menu it has, if it has one. */
+export function useLineContextMenu() {
+  const openMenu = useRef<OpenLineMenu>(null);
+  const onContextMenu = (event: MouseEvent) => {
+    if (!openMenu.current) return;
+    event.preventDefault();
+    openMenu.current({ top: event.clientY, left: event.clientX });
+  };
+  return { openMenu, onContextMenu };
+}
+
 /**
  * One line of the panel's tree: chevron, icon, name with a dim detail, a
  * status column, and the line's own actions. Hosts, providers, groups and
@@ -99,6 +127,7 @@ export function TreeLine({
   hint?: LineHint;
 }) {
   const descriptionId = useId();
+  const { openMenu, onContextMenu } = useLineContextMenu();
   const expandable = open !== undefined;
   const stacked = !expandable && typeof status === 'string';
   const name = label ?? (typeof title === 'string' ? title : undefined);
@@ -123,6 +152,7 @@ export function TreeLine({
       tabIndex={0}
       onClick={expandable ? onToggle : undefined}
       onDoubleClick={onOpen}
+      onContextMenu={onContextMenu}
       onKeyDown={(event) => {
         if (event.target !== event.currentTarget) return;
         if (event.key === 'Enter' && onOpen) {
@@ -265,7 +295,7 @@ export function TreeLine({
           onDoubleClick={(event) => event.stopPropagation()}
           sx={{ display: 'flex', flexShrink: 0, opacity: { xs: 1, md: 0.55 }, transition: 'opacity 120ms ease' }}
         >
-          {actions}
+          <LineMenuContext value={openMenu}>{actions}</LineMenuContext>
         </Box>
       ) : null}
     </Box>
@@ -307,12 +337,26 @@ export interface MenuEntry {
 
 /** The "…" button with the rest of a line's actions. */
 export function LineMenu({ label, entries }: { label: string; entries: readonly MenuEntry[] }) {
-  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
-  if (entries.length === 0) return null;
+  const [menu, setMenu] = useState<{ anchor?: HTMLElement; position?: { top: number; left: number } } | null>(null);
+  const empty = entries.length === 0;
+  useImperativeHandle<OpenLineMenu | null, OpenLineMenu | null>(
+    useContext(LineMenuContext),
+    () => (empty ? null : (position) => setMenu({ position })),
+    [empty],
+  );
+  if (empty) return null;
   return (
     <>
-      <LineAction label={label} Icon={MoreHorizIcon} onClick={(event) => setAnchor(event.currentTarget)} />
-      <Menu anchorEl={anchor} open={!!anchor} onClose={() => setAnchor(null)}>
+      <LineAction label={label} Icon={MoreHorizIcon} onClick={(event) => setMenu({ anchor: event.currentTarget })} />
+      <Menu
+        anchorEl={menu?.anchor}
+        anchorReference={menu?.position ? 'anchorPosition' : 'anchorEl'}
+        anchorPosition={menu?.position}
+        open={!!menu}
+        onClose={() => setMenu(null)}
+        // Drawn elsewhere, it still belongs to the line, which would open it once more.
+        onContextMenu={(event) => event.stopPropagation()}
+      >
         {entries.map((entry) => (
           <MenuItem
             key={entry.label}
@@ -320,7 +364,7 @@ export function LineMenu({ label, entries }: { label: string; entries: readonly 
             divider={entry.divider}
             disabled={entry.disabled}
             onClick={() => {
-              setAnchor(null);
+              setMenu(null);
               entry.onClick();
             }}
             sx={entry.destructive ? { color: statusTextColor('error') } : undefined}

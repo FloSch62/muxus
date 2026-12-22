@@ -1,4 +1,4 @@
-import { memo, type DragEvent, type ReactNode } from 'react';
+import { memo, useRef, type DragEvent, type ReactNode } from 'react';
 import Box from '@mui/material/Box';
 import ButtonBase from '@mui/material/ButtonBase';
 import IconButton from '@mui/material/IconButton';
@@ -22,6 +22,7 @@ import type { RexListing } from '../../sidebar-sessions.js';
 import type { EnvironmentHost } from '../../state/environments.js';
 import { EnvironmentBadges } from '../environments/EnvironmentBadges.js';
 import { managedHostIcon } from '../host-icon.js';
+import { claimMiddleClick } from '../keep-focus.js';
 import { MarkLink, rexHostMarkSpeaks } from '../sidebar/RexHostMark.js';
 import type { HostActivation } from '../sidebar/row-clicks.js';
 import { revealRowActionsSx } from '../sidebar/session-row-parts.js';
@@ -398,6 +399,7 @@ export const HostTableRow = memo(function HostTableRow({
   registerRef,
   running,
 }: HostTableRowProps) {
+  const nameRef = useRef<HTMLElement>(null);
   const Icon = managedHostIcon(host);
   const color = host.entry.metadata?.color;
   const connected = live?.connected ?? 0;
@@ -416,17 +418,18 @@ export const HostTableRow = memo(function HostTableRow({
         onDragStart={(event: DragEvent<HTMLElement>) => onDragStart(event, hostKey)}
         onDragEnd={onDragEnd}
         onClick={(event) =>
-          onActivate(host, event.currentTarget, {
+          onActivate(host, nameRef.current ?? undefined, {
             newSession: event.shiftKey && event.detail === 0,
             repeat: event.detail > 1,
             clicks: event.detail,
             toggleSelection: event.ctrlKey || event.metaKey,
             extendSelection: event.shiftKey,
+            // From the keyboard there is no pointer: the sessions are listed at the name.
+            position: event.detail > 0 ? { top: event.clientY, left: event.clientX } : undefined,
           })
         }
-        onMouseDown={(event) => {
-          if (event.button === 1) event.preventDefault();
-        }}
+        onMouseDown={claimMiddleClick}
+        onMouseUp={claimMiddleClick}
         onAuxClick={(event) => {
           if (event.button !== 1) return;
           event.preventDefault();
@@ -444,7 +447,7 @@ export const HostTableRow = memo(function HostTableRow({
           <TableIcon live={connected > 0 ? 'connected' : open ? 'connecting' : undefined}>
             <Icon sx={{ fontSize: 16, color: color ?? 'text.secondary' }} />
           </TableIcon>
-          <Box component="span" sx={{ ...cellSx, pr: 0, fontWeight: 450, color: 'sidebarInk' }}>
+          <Box component="span" ref={nameRef} sx={{ ...cellSx, pr: 0, fontWeight: 450, color: 'sidebarInk' }}>
             {row.name}
           </Box>
           <EnvironmentBadges hostKey={hostKey} />

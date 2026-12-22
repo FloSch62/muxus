@@ -5,6 +5,7 @@ import {
   commandChords,
   commandsForChord,
   commandsForEvent,
+  commandsSharingChords,
   conflictingCommandIds,
   isCommandCustomized,
 } from '../../../client/src/keymap/bindings.js';
@@ -19,6 +20,7 @@ import {
   parseChord,
   sendsControlCharacter,
 } from '../../../client/src/keymap/chords.js';
+import { shortcutGestures } from '../../../client/src/components/ShortcutEditor.js';
 import { KEY_COMMANDS, keyCommand } from '../../../client/src/keymap/commands.js';
 import { useMultiExecStore } from '../../../client/src/state/multi-exec.js';
 import { useTabsStore } from '../../../client/src/state/tabs.js';
@@ -175,6 +177,28 @@ describe('default bindings', () => {
     expect(useUiStore.getState().commandButtonMenuOpen).toBe(true);
 
     useUiStore.getState().setCommandButtonMenuOpen(false);
+  });
+
+  it('drops the selection once Copy selection has copied it', async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+    const clearSelection = vi.fn();
+    const unregister = registerTerminal('tab-copy', {
+      hasSelection: () => true,
+      getSelection: () => 'uptime',
+      clearSelection,
+    } as unknown as TerminalHandle);
+    useTabsStore.setState({ activeId: 'tab-copy' });
+    try {
+      expect(keyCommand('terminal.copy')?.run()).toBe(true);
+      expect(writeText).toHaveBeenCalledWith('uptime');
+      expect(clearSelection).not.toHaveBeenCalled();
+      await vi.waitFor(() => expect(clearSelection).toHaveBeenCalledOnce());
+    } finally {
+      unregister();
+      useTabsStore.setState({ activeId: null });
+      vi.unstubAllGlobals();
+    }
   });
 
   it('opens the Send secret picker with its own chord, only beside a terminal', () => {
@@ -456,6 +480,35 @@ describe('Option on macOS', () => {
   });
 });
 
+describe('shortcut sheet', () => {
+  it('names every other command a shortcut is shared with', () => {
+    const overrides = { 'pane.focus.previous': ['Mod+Shift+F', 'Mod+Shift+T'] };
+    const shared = (id: string) => commandsSharingChords(keyCommand(id)!, overrides).map(({ title }) => title);
+
+    expect(shared('pane.focus.previous')).toEqual(['Find in terminal', 'New tab']);
+    expect(shared('terminal.find')).toEqual(['Focus previous pane']);
+    expect(shared('pane.zoom')).toEqual([]);
+  });
+
+  it('describes the gestures the settings make work', () => {
+    const gestures = (settings: Partial<Parameters<typeof shortcutGestures>[0]>) =>
+      Object.fromEntries(shortcutGestures({ terminalFileLinkActivation: 'alt', groupTabs: true, ...settings }));
+    const path = 'Open a terminal path in the editor';
+
+    expect(gestures({})).toMatchObject({
+      [path]: 'Alt+Click the underlined path',
+      'Pane actions (split, show alone, hide)': 'Right-click a tab',
+    });
+    expect(gestures({ terminalFileLinkActivation: 'ctrl' })[path]).toBe('Ctrl+Click the underlined path');
+    expect(gestures({ terminalFileLinkActivation: 'direct' })[path]).toBe('Click the underlined path');
+    // A backup made on a Mac opens paths with Alt here.
+    expect(gestures({ terminalFileLinkActivation: 'meta' })[path]).toBe('Alt+Click the underlined path');
+    expect(gestures({ groupTabs: false })).toMatchObject({
+      'Pane actions (split, zoom, close)': 'Right-click the tab strip',
+    });
+  });
+});
+
 describe('tab arrangement', () => {
   const arrangements = ['pane.tile.vertical', 'pane.tile.horizontal', 'pane.tabs'];
 
@@ -508,6 +561,7 @@ describe('tab arrangement', () => {
     const unregister = registerTerminal(focusedId, { focus } as unknown as TerminalHandle);
     const frames: FrameRequestCallback[] = [];
     vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => frames.push(callback));
+    vi.stubGlobal('document', { getElementById: () => ({ contains: () => false }) });
     const nextFrame = () => {
       for (const callback of frames.splice(0)) callback(0);
     };

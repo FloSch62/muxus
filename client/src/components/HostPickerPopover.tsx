@@ -114,7 +114,11 @@ export function HostPickerPopover({
           value={filter}
           onChange={(event) => setFilter(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key === 'Enter') connectFirst();
+            if (event.key === 'Enter') {
+              // The terminal that gets the keyboard back must not get this key.
+              event.preventDefault();
+              connectFirst();
+            }
             if (event.key === 'Escape') onClose();
           }}
           slotProps={{

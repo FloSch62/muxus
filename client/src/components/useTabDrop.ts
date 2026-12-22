@@ -14,6 +14,7 @@ import { useTabsStore, type TerminalTab } from '../state/tabs.js';
 import type { StripDropAction } from './GroupControls.js';
 import { groupKey, type TabLabel } from '../state/tab-groups.js';
 import { activeTabTransfer, endTabDrag, hasTabTransfer, readTabTransfer } from '../tab-drag.js';
+import { focusActiveTab } from '../tab-focus.js';
 import type { StripGroup, TabGroup } from '../state/tab-groups.js';
 import { TAB_SCROLL_EDGE } from './useTabViewport.js';
 
@@ -182,6 +183,8 @@ export function useTabDrop({
         if (target) state.reorderTab(local.tabId, target, edge);
       } else state.moveTabToPane(local.tabId, paneId, targetId, edge);
       endTabDrag(transferId);
+      // The tab may have left the row it was dragged from, and hears no end of the drag there.
+      focusActiveTab();
       void loadTabTransfer().then((module) => module.finishLocalTabTransfer(transferId));
       return;
     }

@@ -123,7 +123,10 @@ function Choices({
           value={filter}
           onChange={(event) => setFilter(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key === 'Enter' && first) choose(first)();
+            if (event.key !== 'Enter' || !first) return;
+            // The terminal that gets the keyboard back must not get this key.
+            event.preventDefault();
+            choose(first)();
           }}
           slotProps={{
             input: {

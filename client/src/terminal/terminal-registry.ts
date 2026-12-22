@@ -24,6 +24,8 @@ export interface TerminalHandle {
   selectAll(): void;
   hasSelection(): boolean;
   getSelection(): string;
+  /** Drop the selection; one that Find made stays for the next search to go on from. */
+  clearSelection(): void;
   /** Plain-text scrollback + screen contents. */
   bufferText(): string;
   /** Up to `count` of the latest non-blank lines, ending at the cursor. */

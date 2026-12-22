@@ -20,6 +20,18 @@ export interface QuickLauncherItem {
   keywords?: readonly string[];
   /** Higher values win when the query matches equally well. */
   priority: number;
+  /**
+   * Replaces `priority` once something is typed. What Enter runs at once, such
+   * as a saved command, is so far below zero that any tab, host or workspace
+   * with the word in its name comes first: that one Enter only opens.
+   */
+  typedPriority?: number;
+  /** Meant only when nothing else matches what is typed. */
+  lastResort?: boolean;
+  /** Enter sends something to the session in front. */
+  typesIntoSession?: boolean;
+  /** Why it cannot be used now. */
+  disabledReason?: string;
   /** Initial suggestions stay deliberately small and task-oriented. */
   showWhenEmpty: boolean;
 }
@@ -96,9 +108,25 @@ function scoreItem(
   if (label === query) relevance = 1_000;
   else if (label.startsWith(query)) relevance = 800;
   else if (words.some((word) => word.startsWith(query))) relevance = 650;
-  else if (label.includes(query)) relevance = 500;
-  else if (tokens.every((token) => label.includes(token))) relevance = 350;
-  return relevance + item.priority;
+  else if (label.includes(query)) relevance = 450;
+  else if (tokens.every((token) => label.includes(token))) relevance = 300;
+  return relevance + (item.typedPriority ?? item.priority) - 10_000 * stepsDown(item, relevance > 100);
+}
+
+/**
+ * How many steps a result stands below the others, however well it matches:
+ * Enter takes the first one.
+ */
+function stepsDown(item: QuickLauncherItem, named: boolean): number {
+  // These arrive after the others. One that moved to the top would take an
+  // Enter meant for the result that was there.
+  if (item.kind === 'history') return 4;
+  // Enter runs these at once, or does nothing at all, and the word is not in their name.
+  const atOnce = item.kind === 'command' || item.kind === 'tunnel' || item.typesIntoSession;
+  if (!named && (atOnce || item.disabledReason)) return 3;
+  if (item.lastResort) return 2;
+  if (item.disabledReason) return 1;
+  return 0;
 }
 
 function normalize(value: string): string {

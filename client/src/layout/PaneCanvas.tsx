@@ -12,6 +12,7 @@ import Box from '@mui/material/Box';
 import { alpha } from '@mui/material/styles';
 import { isDesktopProfile, isManagementProfile, isTerminalProfile, isWebProfile } from '@muxus/shared';
 import { paneFocusOpacity, usePrefsStore } from '../state/prefs.js';
+import { useHostDragStore } from '../state/host-drag.js';
 import { multiExecPaneIds, useMultiExecStore } from '../state/multi-exec.js';
 import { useTabsStore, tabsInOrder, type PaneLeaf, type PaneNode, type TerminalTab } from '../state/tabs.js';
 import { endTabDrag, readTabTransfer } from '../tab-drag.js';
@@ -23,6 +24,7 @@ import {
   canvasZoneAt,
   dropOnCanvas,
   endRailDrag,
+  leftToHostsTab,
   offersTabView,
   type CanvasAim,
 } from '../canvas-drop.js';
@@ -54,6 +56,14 @@ import { HostMonitorView } from '../components/HostMonitorView.js';
 import { HostsView } from '../components/hosts/HostsView.js';
 import { loadRemoteEditorWorkspace } from '../lazy-features.js';
 import { lazyReady } from '../lazy-ready.js';
+import {
+  bringToFront,
+  comeToFront,
+  focusActiveTab,
+  leavesKeyboard,
+  noteTabFocus,
+  tabArrival,
+} from '../tab-focus.js';
 import { layout, sheet } from '../theme.js';
 import { HALF_GAP, positionDivider, SplitDivider } from './SplitDivider.js';
 
@@ -67,7 +77,9 @@ const RemoteEditorWorkspace = lazyReady(loadRemoteEditorWorkspace, (module) => m
  */
 export const PaneCanvas = memo(function PaneCanvas({ hideChrome }: { hideChrome: boolean }) {
   const tabs = useTabsStore((state) => state.tabs);
+  const restoreCount = useTabsStore((state) => state.restoreCount);
   const root = useTabsStore((state) => state.root);
+  const activeId = useTabsStore((state) => state.activeId);
   const activePaneId = useTabsStore((state) => state.activePaneId);
   const zoomedPaneId = useTabsStore((state) => state.zoomedPaneId);
   const setHostEditor = useUiStore((state) => state.setHostEditor);
@@ -205,6 +217,11 @@ export const PaneCanvas = memo(function PaneCanvas({ hideChrome }: { hideChrome:
   useLayoutEffect(() => {
     applyLayout(root);
   }, [applyLayout, root, tabs]);
+  // A tab that comes to the front has the keyboard where it was in it. A press
+  // in it gives the keyboard to what was pressed.
+  useEffect(() => {
+    if (tabArrival() !== 'pressed' && !leavesKeyboard()) focusActiveTab();
+  }, [activeId]);
   const outlineHighlighted = activePaneBorder && inView.size > 1;
 
   // Whatever is dragged over the canvas lands by one set of rules: a side of a
@@ -236,17 +253,20 @@ export const PaneCanvas = memo(function PaneCanvas({ hideChrome }: { hideChrome:
       (side) => offersTabView(drag, side),
       drag.kind === 'tab' ? drag.tabId : undefined,
     );
+    if (leftToHostsTab(drag, zone, event.target as HTMLElement)) return undefined;
     const found = aimCanvasDrop(drag, zone);
     return found && { drag, aim: found };
   };
   const aiming = !!aim;
   useEffect(() => {
     if (!aiming) return undefined;
+    useHostDragStore.setState({ overCanvas: true });
     // A drag that ends anywhere else leaves no highlight behind.
     const clear = () => setAim(null);
     window.addEventListener('dragend', clear, true);
     window.addEventListener('drop', clear, true);
     return () => {
+      useHostDragStore.setState({ overCanvas: false });
       window.removeEventListener('dragend', clear, true);
       window.removeEventListener('drop', clear, true);
     };
@@ -327,6 +347,8 @@ export const PaneCanvas = memo(function PaneCanvas({ hideChrome }: { hideChrome:
           if (drag.kind === 'rail') endRailDrag();
           if (drag.kind !== 'tab') return;
           endTabDrag(drag.transferId);
+          // A tab that moved to another row is not there to hear the drag end.
+          focusActiveTab();
           void import('../tab-transfer.js').then((module) => module.finishLocalTabTransfer(drag.transferId));
         }}
       >
@@ -361,13 +383,15 @@ export const PaneCanvas = memo(function PaneCanvas({ hideChrome }: { hideChrome:
         const upper = headerHeightOf(tab.paneId) === 0 ? INNER_RADIUS : 0;
         return (
           <Box
-            key={tab.id}
+            // A restored tab may have the id of one that is open: its view starts over with it.
+            key={`${restoreCount}:${tab.id}`}
             id={`tab-panel-${tab.id}`}
             ref={(element: HTMLDivElement | null) => registerBox(tabRefs.current, tab.id, element)}
             data-pane-id={tab.paneId}
             data-pane-focused={tab.paneId === activePaneId ? 'true' : 'false'}
             data-pane-highlighted={highlightedPaneIds.has(tab.paneId) ? 'true' : 'false'}
-            onPointerDown={() => focusPane(tab.paneId)}
+            onPointerDown={() => comeToFront('pressed', () => focusPane(tab.paneId))}
+            onFocus={noteTabFocus}
             sx={{
               position: 'absolute',
               minWidth: 0,
@@ -652,7 +676,7 @@ function PaneChrome({
   return (
     <Box
       ref={register}
-      onPointerDown={() => focusPane(pane.id)}
+      onPointerDown={() => bringToFront(() => focusPane(pane.id))}
       data-pane-focused={focused ? 'true' : 'false'}
       data-pane-outlined={outlined ? 'true' : undefined}
       sx={(theme) => ({

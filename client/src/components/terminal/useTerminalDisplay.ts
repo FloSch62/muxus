@@ -36,6 +36,7 @@ import {
   type KeywordHighlighter,
 } from '../../terminal/keyword-highlighting.js';
 import { altClickMovesCursorForFileLinkActivation } from '../../terminal/file-link-activation.js';
+import { attachFindHighlights, type FindHighlights } from '../../terminal/find-highlights.js';
 import { hostPastePacing } from '../../terminal/paste-pacing.js';
 import { hostTerminalInputModes, type TerminalInputModes } from '../../terminal/input-modes.js';
 import { shouldFitTerminal } from '../../terminal/terminal-fit.js';
@@ -86,7 +87,7 @@ export function useTerminalDisplay(tab: SessionTab) {
   const pinRef = useRef<{ cols: number; rows: number } | null>(null);
   /** The size last asked of the server on the socket that is open. */
   const wantedRef = useRef<{ cols: number; rows: number } | null>(null);
-  const searchRef = useRef<SearchAddon | null>(null);
+  const findHighlightsRef = useRef<FindHighlights | null>(null);
   const imageRef = useRef<ImageAddon | null>(null);
   const webglAddonRef = useRef<WebglAddon | null>(null);
   const keywordHighlighterRef = useRef<KeywordHighlighter | null>(null);
@@ -307,8 +308,8 @@ export function useTerminalDisplay(tab: SessionTab) {
     imageRef.current = image;
     term.loadAddon(image);
     const search = new SearchAddon();
-    searchRef.current = search;
     term.loadAddon(search);
+    findHighlightsRef.current = attachFindHighlights(term, search);
     const serialize = new SerializeAddon();
     term.loadAddon(serialize);
     const onSearchResults = search.onDidChangeResults(setSearchResult);
@@ -386,9 +387,10 @@ export function useTerminalDisplay(tab: SessionTab) {
         el.removeEventListener('wheel', onWheel, true);
         onResize.dispose();
         onSearchResults.dispose();
+        findHighlightsRef.current?.dispose();
         keywordHighlighterRef.current?.dispose();
         term.dispose();
-        searchRef.current = null;
+        findHighlightsRef.current = null;
         imageRef.current = null;
         webglAddonRef.current = null;
         keywordHighlighterRef.current = null;
@@ -421,7 +423,7 @@ export function useTerminalDisplay(tab: SessionTab) {
   }
 
   return {
-    containerRef, termRef, searchRef, wsRef, rexColorsRef, zoomRef, sshHostsRef,
+    containerRef, termRef, findHighlightsRef, wsRef, rexColorsRef, zoomRef, sshHostsRef,
     webglAddonRef, keywordHighlighterRef,
     pinned, searchResult, setSearchResult, implicitCr, keywordHighlights, terminalTheme,
     currentPastePacing, currentInputModes, mount, fitTerminal, dropWebglAddon, applyZoom,

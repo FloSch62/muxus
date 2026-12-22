@@ -62,7 +62,7 @@ export function isMultiExecTarget(tab: TerminalTab): boolean {
   return !tab.tool && !!tab.profile && tab.status === 'connected' && isTerminalProfile(tab.profile);
 }
 
-/** Whether the tab's session lost its connection, which its terminal reports as "connection lost". */
+/** Whether the tab's session lost its connection or never had one. */
 export function tabLostConnection(tabs: readonly TerminalTab[], tabId: string): boolean {
   const reason = tabs.find((tab) => tab.id === tabId)?.disconnectReason;
   return reason !== undefined && reason !== 'completed';
@@ -142,6 +142,7 @@ type SessionActions = Pick<TabsState,
   | 'closeEditor'
   | 'showTerminal'
   | 'restore'
+  | 'restoreCount'
   | 'launchSet'
   | 'reconnect'
   | 'reconnectAll'
@@ -437,6 +438,7 @@ export function createSessionActions(
           ),
         };
       }),
+    restoreCount: 0,
     restore: (layout, options) =>
       set((state) => {
         if (!layout.root) {
@@ -456,6 +458,7 @@ export function createSessionActions(
         if (!restored) return state;
         const patch = {
           ...restored,
+          restoreCount: state.restoreCount + 1,
           zoomedPaneId: null,
           unreadOutputIds: new Set<string>(),
           tabs: restored.tabs.map((tab): TerminalTab => {

@@ -63,7 +63,9 @@ export function Notice({
         {
           display: 'flex',
           alignItems: 'center',
-          gap: 0.75,
+          // The buttons go below the text where a narrow panel has no room beside it.
+          flexWrap: 'wrap',
+          columnGap: 0.75,
           height: 'auto',
           minHeight: 26,
           listStyle: 'none',
@@ -81,7 +83,7 @@ export function Notice({
         <Typography
           variant="caption"
           sx={{
-            flex: 1,
+            flex: '1 1 120px',
             minWidth: 0,
             color: 'inherit',
             overflowWrap: 'anywhere',
@@ -90,19 +92,28 @@ export function Notice({
           {text}
         </Typography>
       </Tooltip>
-      {actions.map((action) => (
-        <Button
-          key={action.label}
-          size="small"
-          sx={{ py: 0, px: 0.75, minWidth: 0, fontSize: 12, flexShrink: 0 }}
-          onClick={action.run}
-        >
-          {action.label}
-        </Button>
-      ))}
+      {actions.length > 0 && (
+        <Box sx={{ display: 'flex', gap: 0.75, flexShrink: 0, ml: 'auto' }}>
+          {actions.map((action) => (
+            <Button
+              key={action.label}
+              size="small"
+              sx={{ py: 0, px: 0.75, minWidth: 0, fontSize: 12 }}
+              onClick={action.run}
+            >
+              {action.label}
+            </Button>
+          ))}
+        </Box>
+      )}
     </Box>
   );
 }
+
+/** On the row: its buttons leave their room to the name until they show. `gap` is the row's own. */
+const roomForNameSx = (gap: number) => ({
+  '&:not(:hover) .row-action:not(:focus-visible)': { width: 0, p: 0, ml: -gap },
+});
 
 /** The buttons a row shows while the pointer is over it, or while one of them has focus. */
 function RowActions({ actions }: { actions: readonly RowAction[] }) {
@@ -169,7 +180,9 @@ export function FoldRow({
         treeRowSx(depth, undefined),
         {
           gap: 0.5,
-          ...(totals ? { height: 'auto', minHeight: TREE_ROW_HEIGHT } : {}),
+          // The totals wrap beneath the name when room is short: buttons that made
+          // room for themselves on hover would change the height of the row.
+          ...(totals ? { height: 'auto', minHeight: TREE_ROW_HEIGHT } : roomForNameSx(0.5)),
           '&:hover .row-action, & .row-action:focus-visible': { opacity: 1 },
         },
       ]}
@@ -350,6 +363,7 @@ export const ChangeRow = memo(function ChangeRow({
           treeRowSx(depth, undefined),
           {
             gap: 0.75,
+            ...roomForNameSx(0.75),
             '&:hover .row-action, & .row-action:focus-visible': { opacity: 1 },
           },
         ]}

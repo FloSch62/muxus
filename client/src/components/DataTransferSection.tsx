@@ -199,7 +199,7 @@ export function DataTransferSection({
 
   return (
     <SettingsPage
-      title="Backup & data"
+      title="Backup & import"
       description="Keep one portable copy of your Muxus setup and restore everything or only the parts you need, or bring sessions over from another client."
     >
       <SettingsGroup title="Backup & restore">

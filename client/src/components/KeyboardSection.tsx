@@ -1,7 +1,7 @@
 import { IS_MAC } from '../platform.js';
 import { usePrefsStore, type MacOptionAsMeta } from '../state/prefs.js';
 import { RowSelect, SettingRow, SettingsGroup, SettingsPage } from './SettingsLayout.js';
-import { ShortcutSettings } from './ShortcutEditor.js';
+import { SHORTCUTS_DESCRIPTION, ShortcutSettings } from './ShortcutEditor.js';
 
 /** Every shortcut, editable in place, and on a Mac what the Option key sends. */
 export function KeyboardSection() {
@@ -11,7 +11,7 @@ export function KeyboardSection() {
   return (
     <SettingsPage
       title="Keyboard"
-      description="Every shortcut, by what it acts on. Click a chord to record another, + adds a second one, and the arrow restores the default."
+      description={SHORTCUTS_DESCRIPTION}
     >
       {IS_MAC && (
         <SettingsGroup title="Terminal input">

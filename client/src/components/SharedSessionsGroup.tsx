@@ -26,7 +26,7 @@ import { SettingsGroup, StatusText } from './SettingsLayout.js';
 import { SHARED_SESSIONS_REFRESH_CHOICES, SharedSessionsDialog } from './SharedSessionsDialog.js';
 
 /**
- * Settings → Backup & data: every session list Muxus follows. The same
+ * Settings → Backup & import: every session list Muxus follows. The same
  * actions sit on each link's folder in the sidebar; this is the overview.
  */
 export function SharedSessionsGroup() {

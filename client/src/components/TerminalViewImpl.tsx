@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import CircularProgress from '@mui/material/CircularProgress';
@@ -15,11 +15,14 @@ import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown';
 import KeyboardArrowUpIcon from '@mui/icons-material/KeyboardArrowUp';
 import SearchIcon from '@mui/icons-material/Search';
 import type { ISearchOptions } from '@xterm/addon-search';
+import type { CarriedLogging } from '@muxus/shared';
 import '@xterm/xterm/css/xterm.css';
 import { copyToClipboard } from '../clipboard.js';
 import { usePasteProgressStore } from '../state/paste-progress.js';
 import { usePrefsStore } from '../state/prefs.js';
 import { useTabsStore, type SessionTab } from '../state/tabs.js';
+import { focusTab, tabArrival } from '../tab-focus.js';
+import { canSearchFor } from '../terminal/find-highlights.js';
 import { terminalSelectionText } from '../terminal/selection-text.js';
 import { AuthPromptDialog, type AuthPromptRequest, type AuthPromptResult } from './AuthPromptDialog.js';
 import { HostKeyDialog, type HostKeyRequest } from './HostKeyDialog.js';
@@ -38,7 +41,7 @@ const SEARCH_DECORATIONS: ISearchOptions['decorations'] = {
 export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; active: boolean }) {
   const display = useTerminalDisplay(tab);
   const {
-    containerRef, termRef, wsRef, searchRef, searchResult, setSearchResult,
+    containerRef, termRef, wsRef, findHighlightsRef, searchResult, setSearchResult,
     fitTerminal, terminalTheme, pinned, updateStorageLimit,
   } = display;
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -51,6 +54,8 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
   const snapshotFetchedRef = useRef(false);
   /** A log file was asked for here, so its start is worth confirming. */
   const announceLogFileRef = useRef(false);
+  /** How a dropped session was logged, for the reconnect its countdown leads to. */
+  const loggingRef = useRef<CarriedLogging | undefined>(undefined);
   const [authPrompt, setAuthPrompt] = useState<AuthPromptRequest | null>(null);
   const [hostKey, setHostKey] = useState<HostKeyRequest | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -74,6 +79,7 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
     (s) => s.tabs.find((candidate) => candidate.id === tab.id)?.loginSequence,
   );
   const pasting = usePasteProgressStore((s) => tab.id in s.byTab);
+  const canSearch = canSearchFor(searchQuery, searchRegex);
   const searchOptions = useMemo<ISearchOptions>(
     () => ({
       caseSensitive: searchCase,
@@ -89,6 +95,8 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
     lastReconnectRequestRef.current = reconnectRequest;
     setGeneration((current) => current + 1);
   }, [reconnectRequest]);
+
+  const focusTerminal = useCallback(() => termRef.current?.focus(), [termRef]);
 
   // A renamed tab renames the session history record it is logging to.
   const titleRef = useRef(tab.title);
@@ -138,6 +146,7 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
     // in the capture phase, and anything it declines is encoded for the shell
     // (kitty keyboard protocol included) exactly as if Muxus had no bindings.
     const onSelection = term.onSelectionChange(() => {
+      if (findHighlightsRef.current?.searching()) return;
       if (usePrefsStore.getState().copyOnSelect && term.hasSelection()) {
         void copyToClipboard(terminalSelectionText(term));
       }
@@ -155,16 +164,20 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
 
     const stopSession = runTerminalSession({
       tab, mounted, display, clipboard, shouldConnect, queryClient, titleRef,
-      autoReconnectAttemptsRef, carryBufferRef, snapshotFetchedRef, announceLogFileRef,
+      autoReconnectAttemptsRef, carryBufferRef, snapshotFetchedRef, announceLogFileRef, loggingRef,
       setAuthPrompt, setHostKey, cancelLoginSequence,
     });
 
+    const input = term.textarea;
     return () => {
       stopSession();
       el.removeEventListener('paste', onNativePaste, true);
       onSelection.dispose();
       el.removeEventListener('copy', onNativeCopy, { capture: true });
       mounted.dispose();
+      // A dialog or menu that was opened from here gives the keyboard back to this input when it
+      // closes. If the session has reconnected meanwhile, the new terminal takes it.
+      if (input) input.focus = focusTerminal;
     };
     // Connection options are captured once. Live preferences and title changes have separate effects.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -172,37 +185,50 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
 
   useLiveTerminalDisplay(display, generation);
   useEffect(() => {
-    if (!searchOpen) return;
-    requestAnimationFrame(() => searchInputRef.current?.focus());
-  }, [searchOpen]);
-
-  useEffect(() => {
     if (searchRequest === lastSearchRequestRef.current) return;
     lastSearchRequestRef.current = searchRequest;
     setSearchOpen(true);
   }, [searchRequest]);
 
+  // Asked for again while it is open, Find takes the keyboard back. A new word replaces the last one.
   useEffect(() => {
-    const search = searchRef.current;
-    if (!search) return;
-    if (!searchOpen || !searchQuery) {
-      search.clearDecorations();
+    if (!searchOpen) return;
+    requestAnimationFrame(() => {
+      searchInputRef.current?.focus();
+      searchInputRef.current?.select();
+    });
+  }, [searchOpen, searchRequest]);
+
+  useEffect(() => {
+    const find = findHighlightsRef.current;
+    if (!find) return;
+    if (!searchOpen || !canSearch) {
+      find.clear();
       setSearchResult({ resultIndex: -1, resultCount: 0 });
       return;
     }
-    search.findNext(searchQuery, { ...searchOptions, incremental: true });
-  }, [searchOpen, searchQuery, searchOptions, searchRef, setSearchResult]);
+    find.start(searchQuery, searchOptions);
+  }, [searchOpen, searchQuery, canSearch, searchOptions, generation, findHighlightsRef, setSearchResult]);
 
   // Refit when this tab becomes visible (display:none panes have zero size).
+  const wasActiveRef = useRef(false);
   useEffect(() => {
+    // What was pressed in the pane keeps the keyboard, as does a field someone is typing in
+    // when the terminal comes to the front or reconnects by itself.
+    const polite = !!tabArrival() || (wasActiveRef.current && tab.reconnectUnattended);
+    wasActiveRef.current = active;
     updateStorageLimit(active);
-    if (active) {
-      requestAnimationFrame(() => {
-        fitTerminal();
-        termRef.current?.focus();
-      });
-    }
-  }, [active, generation, updateStorageLimit, termRef, fitTerminal]);
+    if (!active) return;
+    // Another pane can take the keyboard before the frame runs, and keeps it.
+    let current = true;
+    requestAnimationFrame(() => {
+      fitTerminal();
+      if (current && (!polite || document.activeElement === document.body)) focusTab(tab.id);
+    });
+    return () => {
+      current = false;
+    };
+  }, [active, generation, tab.id, tab.reconnectUnattended, updateStorageLimit, fitTerminal]);
 
   const answerAuth = (response: AuthPromptResult | null) => {
     setAuthPrompt(null);
@@ -226,6 +252,11 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
     ws.send(JSON.stringify({ op: 'cancel-login-sequence' }));
     return true;
   }
+
+  const closeSearch = () => {
+    setSearchOpen(false);
+    focusTerminal();
+  };
 
   const answerHostKey = (accept: boolean) => {
     setHostKey(null);
@@ -285,12 +316,17 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
             zIndex: 6,
             top: 8,
             right: 12,
+            maxWidth: 'calc(100% - 24px)',
             display: 'flex',
+            flexWrap: 'wrap',
             alignItems: 'center',
             gap: 0.25,
             p: 0.5,
             border: 1,
             borderColor: 'divider',
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') closeSearch();
           }}
         >
           <TextField
@@ -300,13 +336,9 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
             value={searchQuery}
             onChange={(event) => setSearchQuery(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key === 'Escape') {
-                setSearchOpen(false);
-                termRef.current?.focus();
-              } else if (event.key === 'Enter' && searchQuery) {
-                if (event.shiftKey) searchRef.current?.findPrevious(searchQuery, searchOptions);
-                else searchRef.current?.findNext(searchQuery, searchOptions);
-              }
+              if (event.key !== 'Enter' || !canSearch) return;
+              if (event.shiftKey) findHighlightsRef.current?.previous(searchQuery, searchOptions);
+              else findHighlightsRef.current?.next(searchQuery, searchOptions);
             }}
             slotProps={{
               input: {
@@ -318,83 +350,94 @@ export default function TerminalViewImpl({ tab, active }: { tab: SessionTab; act
                 endAdornment: searchQuery ? (
                   <InputAdornment position="end">
                     <Typography variant="caption" color="textSecondary" sx={{ whiteSpace: 'nowrap' }}>
-                      {searchResult.resultCount > 0
-                        ? `${searchResult.resultIndex + 1}/${searchResult.resultCount}`
-                        : 'No matches'}
+                      {!canSearch
+                        ? 'Invalid pattern'
+                        : searchResult.resultCount > 0
+                          ? `${searchResult.resultIndex + 1}/${searchResult.resultCount}`
+                          : 'No matches'}
                     </Typography>
                   </InputAdornment>
                 ) : undefined,
               },
             }}
-            sx={{ width: 240 }}
+            sx={{ width: 240, flexGrow: 1 }}
           />
-          <Tooltip title="Match case">
-            <ToggleButton
-              value="case"
-              size="small"
-              selected={searchCase}
-              onChange={() => setSearchCase((v) => !v)}
-              sx={{ px: 0.75, py: 0.25, fontSize: 12, textTransform: 'none', border: 0 }}
-            >
-              Aa
-            </ToggleButton>
-          </Tooltip>
-          <Tooltip title="Whole word">
-            <ToggleButton
-              value="word"
-              size="small"
-              selected={searchWord}
-              onChange={() => setSearchWord((v) => !v)}
-              sx={{ px: 0.75, py: 0.25, fontSize: 12, textTransform: 'none', border: 0 }}
-            >
-              W
-            </ToggleButton>
-          </Tooltip>
-          <Tooltip title="Regular expression">
-            <ToggleButton
-              value="regex"
-              size="small"
-              selected={searchRegex}
-              onChange={() => setSearchRegex((v) => !v)}
-              sx={{ px: 0.75, py: 0.25, fontSize: 12, textTransform: 'none', border: 0 }}
-            >
-              .*
-            </ToggleButton>
-          </Tooltip>
-          <Tooltip title="Previous match (Shift+Enter)">
-            <span>
-              <IconButton
-                size="small"
-                aria-label="Previous terminal search match"
-                disabled={!searchQuery}
-                onClick={() => searchRef.current?.findPrevious(searchQuery, searchOptions)}
-              >
-                <KeyboardArrowUpIcon fontSize="small" />
-              </IconButton>
-            </span>
-          </Tooltip>
-          <Tooltip title="Next match (Enter)">
-            <span>
-              <IconButton
-                size="small"
-                aria-label="Next terminal search match"
-                disabled={!searchQuery}
-                onClick={() => searchRef.current?.findNext(searchQuery, searchOptions)}
-              >
-                <KeyboardArrowDownIcon fontSize="small" />
-              </IconButton>
-            </span>
-          </Tooltip>
-          <IconButton
-            size="small"
-            aria-label="Close terminal search"
-            onClick={() => {
-              setSearchOpen(false);
-              termRef.current?.focus();
+          {/* A pane too narrow for one row has these below the field. */}
+          <Box
+            sx={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              justifyContent: 'flex-end',
+              alignItems: 'center',
+              gap: 0.25,
+              ml: 'auto',
             }}
           >
-            <CloseIcon fontSize="small" />
-          </IconButton>
+            <Tooltip title="Match case">
+              <ToggleButton
+                value="case"
+                size="small"
+                selected={searchCase}
+                onChange={() => setSearchCase((v) => !v)}
+                sx={{ px: 0.75, py: 0.25, fontSize: 12, textTransform: 'none', border: 0 }}
+              >
+                Aa
+              </ToggleButton>
+            </Tooltip>
+            <Tooltip title="Whole word">
+              <ToggleButton
+                value="word"
+                size="small"
+                selected={searchWord}
+                onChange={() => setSearchWord((v) => !v)}
+                sx={{ px: 0.75, py: 0.25, fontSize: 12, textTransform: 'none', border: 0 }}
+              >
+                W
+              </ToggleButton>
+            </Tooltip>
+            <Tooltip title="Regular expression">
+              <ToggleButton
+                value="regex"
+                size="small"
+                selected={searchRegex}
+                onChange={() => setSearchRegex((v) => !v)}
+                sx={{ px: 0.75, py: 0.25, fontSize: 12, textTransform: 'none', border: 0 }}
+              >
+                .*
+              </ToggleButton>
+            </Tooltip>
+            <Tooltip title="Previous match (Shift+Enter)">
+              <span>
+                <IconButton
+                  size="small"
+                  aria-label="Previous terminal search match"
+                  disabled={!canSearch}
+                  onClick={() => findHighlightsRef.current?.previous(searchQuery, searchOptions)}
+                >
+                  <KeyboardArrowUpIcon fontSize="small" />
+                </IconButton>
+              </span>
+            </Tooltip>
+            <Tooltip title="Next match (Enter)">
+              <span>
+                <IconButton
+                  size="small"
+                  aria-label="Next terminal search match"
+                  disabled={!canSearch}
+                  onClick={() => findHighlightsRef.current?.next(searchQuery, searchOptions)}
+                >
+                  <KeyboardArrowDownIcon fontSize="small" />
+                </IconButton>
+              </span>
+            </Tooltip>
+            <IconButton
+              size="small"
+              aria-label="Close terminal search"
+              onClick={closeSearch}
+            >
+              <CloseIcon fontSize="small" />
+            </IconButton>
+          </Box>
         </Paper>
       )}
       {pinned?.noted ? (

@@ -37,6 +37,7 @@ import { VncConnection } from '../remote-desktop/vnc-client.js';
 import { usePrefsStore } from '../state/prefs.js';
 import { useTabsStore, type SessionTab } from '../state/tabs.js';
 import { showToast } from '../state/toast.js';
+import { leavesKeyboard } from '../tab-focus.js';
 import { AuthPromptDialog, type AuthPromptResult } from './AuthPromptDialog.js';
 import { DesktopCertificateDialog } from './DesktopCertificateDialog.js';
 import { HostKeyDialog, type HostKeyRequest } from './HostKeyDialog.js';
@@ -462,7 +463,7 @@ export function RemoteDesktopViewImpl({
       return;
     }
     if (phase !== 'connected') return;
-    focusDesktop();
+    if (!leavesKeyboard()) focusDesktop();
     pushClipboard();
     const onWindowFocus = () => pushClipboard();
     window.addEventListener('focus', onWindowFocus);

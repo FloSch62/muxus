@@ -28,6 +28,7 @@ import StopIcon from '@mui/icons-material/Stop';
 import SwapHorizOutlinedIcon from '@mui/icons-material/SwapHorizOutlined';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { ConfigForward, ConnectionInfo, ForwardInfo, SshHostEntry, TunnelRecord } from '@muxus/shared';
+import { DialError } from '../api/dial.js';
 import { apiFetch } from '../api/http.js';
 import { useConnections, useForwards, useSshConfig, useTunnels } from '../api/queries.js';
 import { useUpsertHost } from '../api/ssh-config.js';
@@ -76,7 +77,12 @@ export function ForwardingPanel({ connId }: { connId?: string }) {
 
   const [editor, setEditor] = useState<TunnelEditorState | null>(null);
   const [adhocConn, setAdhocConn] = useState<ConnectionInfo | null>(null);
-  const [tunnelMenu, setTunnelMenu] = useState<{ anchor: HTMLElement; tunnel: TunnelRecord } | null>(null);
+  const [tunnelMenu, setTunnelMenu] = useState<{
+    tunnel: TunnelRecord;
+    anchor?: HTMLElement;
+    /** Where a right-click was, which the menu opens at instead. */
+    position?: { top: number; left: number };
+  } | null>(null);
   /** tunnelId → progress message while a start (dial + forward) is in flight. */
   const [starting, setStarting] = useState<Record<string, string>>({});
   const dialPrompts = useDialPrompts();
@@ -108,7 +114,7 @@ export function ForwardingPanel({ connId }: { connId?: string }) {
       });
       showToast('success', `Tunnel up — ${describeForward(tunnel)}`);
     } catch (err) {
-      showErrorToast(err);
+      if (!(err instanceof DialError && err.cancelled)) showErrorToast(err);
     } finally {
       setStarting((s) => {
         const { [tunnel.id]: _done, ...rest } = s;
@@ -251,6 +257,10 @@ export function ForwardingPanel({ connId }: { connId?: string }) {
               key={tunnel.id}
               direction="row"
               spacing={1}
+              onContextMenu={(event) => {
+                event.preventDefault();
+                setTunnelMenu({ tunnel, position: { top: event.clientY, left: event.clientX } });
+              }}
               sx={{ px: 1.5, py: 0.75, alignItems: 'center', '&:hover .tunnel-row-menu': { opacity: 1 } }}
             >
               <Box
@@ -334,7 +344,7 @@ export function ForwardingPanel({ connId }: { connId?: string }) {
                         : 'Stop tunnel'
                   }
                 >
-                  <IconButton size="small" aria-label={`Stop tunnel ${tunnel.name ?? tunnel.id}`} onClick={() => stop.mutate(running.id)}>
+                  <IconButton size="small" aria-label={`Stop tunnel ${tunnel.name || tunnel.target}`} onClick={() => stop.mutate(running.id)}>
                     <StopIcon fontSize="small" />
                   </IconButton>
                 </Tooltip>
@@ -352,7 +362,7 @@ export function ForwardingPanel({ connId }: { connId?: string }) {
                     <IconButton
                       size="small"
                       color="primary"
-                      aria-label={`Start tunnel ${tunnel.name ?? tunnel.id}`}
+                      aria-label={`Start tunnel ${tunnel.name || tunnel.target}`}
                       disabled={anyStarting || tunnelUsesSystemOpenSsh(tunnel, config?.hosts ?? [])}
                       onClick={() => void startFlow(tunnel)}
                     >
@@ -365,7 +375,7 @@ export function ForwardingPanel({ connId }: { connId?: string }) {
                 <Tooltip title="Dismiss">
                   <IconButton
                     size="small"
-                    aria-label={`Dismiss tunnel error ${tunnel.name ?? tunnel.id}`}
+                    aria-label={`Dismiss tunnel error ${tunnel.name || tunnel.target}`}
                     onClick={() => stop.mutate(running.id)}
                   >
                     <CloseIcon sx={{ fontSize: 16 }} />
@@ -375,7 +385,7 @@ export function ForwardingPanel({ connId }: { connId?: string }) {
               <IconButton
                 className="tunnel-row-menu"
                 size="small"
-                aria-label={`Options for tunnel ${tunnel.name ?? tunnel.id}`}
+                aria-label={`Options for tunnel ${tunnel.name || tunnel.target}`}
                 sx={{ opacity: { xs: 1, md: 0 }, transition: 'opacity 120ms' }}
                 onClick={(e) => setTunnelMenu({ anchor: e.currentTarget, tunnel })}
               >
@@ -408,7 +418,13 @@ export function ForwardingPanel({ connId }: { connId?: string }) {
         ))}
       </Box>
 
-      <Menu open={!!tunnelMenu} anchorEl={tunnelMenu?.anchor} onClose={() => setTunnelMenu(null)}>
+      <Menu
+        open={!!tunnelMenu}
+        anchorEl={tunnelMenu?.anchor}
+        anchorReference={tunnelMenu?.position ? 'anchorPosition' : 'anchorEl'}
+        anchorPosition={tunnelMenu?.position}
+        onClose={() => setTunnelMenu(null)}
+      >
         {TUNNEL_SWITCHES.map(({ option, label }) => (
           <MenuItem
             key={option}
@@ -523,7 +539,7 @@ function SessionForwardDialog({
           onStart(rule);
         }}
       >
-        <ForwardRuleForm {...fields} server={target} />
+        <ForwardRuleForm {...fields} server={target} focusFirst />
       </Box>
     </ForwardDialog>
   );

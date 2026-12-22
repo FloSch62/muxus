@@ -10,6 +10,7 @@ import {
   altClickMovesCursorForFileLinkActivation,
   terminalFileLinkActivationForPlatform,
   terminalFileLinkActivationOptions,
+  terminalLinkHint,
 } from '../../../client/src/terminal/file-link-activation.js';
 import { openTerminalWebLink } from '../../../client/src/terminal/web-links.js';
 
@@ -19,6 +20,8 @@ interface ProvidedLink {
   range: { start: { x: number; y: number }; end: { x: number; y: number } };
   decorations?: { pointerCursor?: boolean; underline?: boolean };
   activate: (event: MouseEvent, text: string) => void;
+  hover?: (event: MouseEvent, text: string) => void;
+  leave?: (event: MouseEvent, text: string) => void;
 }
 
 interface StubLinkProvider {
@@ -118,6 +121,14 @@ describe('terminal file links', () => {
       'meta',
       'direct',
     ]);
+  });
+
+  it('names the key a click needs, and nothing where a plain click opens the link', () => {
+    expect(terminalLinkHint('alt', false)).toBe('Alt + left click to open');
+    expect(terminalLinkHint('ctrl', false)).toBe('Ctrl + left click to open');
+    expect(terminalLinkHint('alt', true)).toBe('Option + left click to open');
+    expect(terminalLinkHint('meta', true)).toBe('Cmd + left click to open');
+    expect(terminalLinkHint('direct', false)).toBeUndefined();
   });
 
   it('maps cross-platform modifier preferences to safe native gestures', () => {
@@ -382,6 +393,35 @@ describe('terminal file links', () => {
       start: { x: 9, y: 1 },
       end: { x: text.length, y: 1 },
     });
+  });
+});
+
+describe('link hints', () => {
+  it('shows the needed key while a file path is hovered', () => {
+    const { terminal, provider } = terminalWithLine('see src/main.ts');
+    const element = { querySelector: () => null, setAttribute: vi.fn(), removeAttribute: vi.fn() };
+    Object.assign(terminal, { element });
+    let activation: 'alt' | 'direct' = 'alt';
+    const links = attachTerminalLinks(terminal, {
+      activation: () => activation,
+      filesEnabled: () => true,
+      hostConnection: () => undefined,
+      openFile: vi.fn(),
+    });
+    let file: ProvidedLink | undefined;
+    provider().provideLinks(1, (provided) => {
+      file = provided?.[0];
+    });
+    const { event } = mouseEvent();
+    file!.hover!(event, 'src/main.ts');
+    expect(element.setAttribute).toHaveBeenCalledExactlyOnceWith('title', 'Alt + left click to open');
+    file!.leave!(event, 'src/main.ts');
+    expect(element.removeAttribute).toHaveBeenCalledWith('title');
+
+    activation = 'direct';
+    file!.hover!(event, 'src/main.ts');
+    expect(element.setAttribute).toHaveBeenCalledOnce();
+    links.dispose();
   });
 });
 

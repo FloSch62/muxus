@@ -7,6 +7,21 @@ export interface ForwardDraft {
   targetPort: string;
 }
 
+/** The form's fields for a rule, or for the next one to add. */
+export function forwardDraft(rule?: ConfigForward): ForwardDraft {
+  return {
+    type: rule?.type ?? 'local',
+    bindPort: rule?.bindPort.toString() ?? '',
+    targetHost: rule?.targetHost ?? 'localhost',
+    targetPort: rule?.targetPort?.toString() ?? '',
+  };
+}
+
+/** Only ports count as typed: a destination host is always filled in, also right after a rule was added. */
+export function forwardTyped({ type, bindPort, targetPort }: ForwardDraft): boolean {
+  return bindPort !== '' || (type !== 'dynamic' && targetPort !== '');
+}
+
 export function portOk(value: string): boolean {
   const port = Number(value);
   return Number.isInteger(port) && port > 0 && port < 65536;

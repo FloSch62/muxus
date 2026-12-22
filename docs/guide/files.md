@@ -229,7 +229,8 @@ don't appear in the listing.
 ## Managing
 
 Right-click a row to open, rename, delete, copy, download or
-[compare](session-history.md#comparing) the selection.
+[compare](session-history.md#comparing) the selection. **Copy path** copies the full
+path, one to a line for several files.
 Use **New folder** on the toolbar to create a directory.
 
 **Delete** removes a folder and its contents after confirmation.

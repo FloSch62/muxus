@@ -9,7 +9,7 @@ import Typography from '@mui/material/Typography';
 import { alpha } from '@mui/material/styles';
 import type { ConfigForward, ForwardType } from '@muxus/shared';
 import { statusTextColor } from '../theme.js';
-import { FORWARD_FLAG, forwardRule, portOk, type ForwardDraft } from '../forward-rule.js';
+import { FORWARD_FLAG, forwardDraft, forwardRule, portOk, type ForwardDraft } from '../forward-rule.js';
 import { ForwardHop, SshLink, wideRoute } from './ForwardDiagram.js';
 
 const mono = '"JetBrains Mono", monospace';
@@ -21,14 +21,14 @@ const types = [
 
 /** The three editors use the same draft, validation and serialization. */
 export function useForwardRule(initial?: ConfigForward) {
+  const [draft, setDraft] = useState(() => forwardDraft(initial));
+  return useForwardRuleDraft(draft, setDraft);
+}
+
+/** The same for an editor that keeps the draft itself. */
+export function useForwardRuleDraft(draft: ForwardDraft, setDraft: (draft: ForwardDraft) => void) {
   const content = useRef<HTMLDivElement>(null);
   const [showErrors, setShowErrors] = useState(false);
-  const [draft, setDraft] = useState<ForwardDraft>(() => ({
-    type: initial?.type ?? 'local',
-    bindPort: initial?.bindPort.toString() ?? '',
-    targetHost: initial?.targetHost ?? 'localhost',
-    targetPort: initial?.targetPort?.toString() ?? '',
-  }));
 
   const reportErrors = () => {
     setShowErrors(true);
@@ -36,7 +36,7 @@ export function useForwardRule(initial?: ConfigForward) {
   };
 
   const clearPorts = () => {
-    setDraft((current) => ({ ...current, bindPort: '', targetPort: '' }));
+    setDraft({ ...draft, bindPort: '', targetPort: '' });
     setShowErrors(false);
   };
 
@@ -56,6 +56,7 @@ export function PortField({
   showRequired = false,
   listener = false,
   accessibleLabel,
+  focusFirst = false,
 }: {
   label: string;
   value: string;
@@ -64,6 +65,7 @@ export function PortField({
   showRequired?: boolean;
   accessibleLabel?: string;
   listener?: boolean;
+  focusFirst?: boolean;
 }) {
   const error = portError(value, showRequired);
   return (
@@ -73,6 +75,8 @@ export function PortField({
       value={value}
       onChange={(event) => onChange(event.target.value.replace(/\D/g, ''))}
       autoComplete="off"
+      // oxlint-disable-next-line jsx-a11y/no-autofocus -- Only where a dialog opens to be filled in.
+      autoFocus={focusFirst}
       error={!!error}
       helperText={error}
       slotProps={{
@@ -101,11 +105,14 @@ export function ForwardRuleForm({
   draft,
   setDraft,
   showErrors,
+  focusFirst,
 }: {
   server: string;
   draft: ForwardDraft;
   setDraft: (draft: ForwardDraft) => void;
   showErrors: boolean;
+  /** Opens with the cursor in the listening port. */
+  focusFirst?: boolean;
 }) {
   const { type, bindPort, targetHost, targetPort } = draft;
   const remote = type === 'remote';
@@ -209,6 +216,7 @@ export function ForwardRuleForm({
             value={bindPort}
             onChange={(bindPort) => setDraft({ ...draft, bindPort })}
             showRequired={showErrors}
+            focusFirst={focusFirst}
           />
         </Box>
         <SshLink />

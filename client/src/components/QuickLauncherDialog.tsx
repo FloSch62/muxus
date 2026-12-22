@@ -25,6 +25,7 @@ import type {
   WorkspaceSummary,
 } from '@muxus/shared';
 import { useQueryClient } from '@tanstack/react-query';
+import { DialError } from '../api/dial.js';
 import { usePasswordVaultStatus } from '../api/password-vault-queries.js';
 import { useForwards, useSavedHostProfiles, useSessionHistory, useSshConfig, useTunnels } from '../api/queries.js';
 import { startTunnel, stopForward } from '../api/tunnels.js';
@@ -78,6 +79,7 @@ export function QuickLauncherDialog() {
   const localShellProfiles = usePrefsStore((state) => state.localShellProfiles);
   const wslShellProfiles = useWslShellProfiles();
   const keybindings = usePrefsStore((state) => state.keybindings);
+  const sourceControl = usePrefsStore((state) => state.sourceControlEnabled);
   const workspaces = useWorkspacesStore((state) => state.workspaces);
   const activeWorkspaceId = useWorkspacesStore((state) => state.activeId);
   const workspaceBusy = useWorkspacesStore((state) => state.busy);
@@ -122,6 +124,7 @@ export function QuickLauncherDialog() {
       : 'waiting'
     : 'none';
   const activeBreak = supportsBreak(activeTab);
+  const activeEditor = !!activeTab?.activeEditorPath;
   const activeSpecialKeys = canSendSpecialKey(activeTab)
     ? isLibvirtConsole(activeTab) ? 'libvirt' : 'terminal'
     : undefined;
@@ -212,15 +215,16 @@ export function QuickLauncherDialog() {
   const actionResults = useMemo(
     () =>
       buildActionResults({
-        activeConnected: !!activeConnected,
         activeFiles: !!activeFiles,
         activeLine,
         activeBreak,
         activeSpecialKeys,
         activeSystemOpenSsh,
+        activeEditor,
+        sourceControl,
         keybindings,
       }),
-    [activeBreak, activeConnected, activeFiles, activeLine, activeSpecialKeys, activeSystemOpenSsh, keybindings],
+    [activeBreak, activeEditor, activeFiles, activeLine, activeSpecialKeys, activeSystemOpenSsh, keybindings, sourceControl],
   );
   const allResults = useMemo(
     () => [...catalogResults, ...queryResults, ...environmentResults, ...actionResults],
@@ -306,7 +310,7 @@ export function QuickLauncherDialog() {
       refreshForwarding();
       close();
     } catch (error) {
-      showErrorToast(error);
+      if (!(error instanceof DialError && error.cancelled)) showErrorToast(error);
       refreshForwarding();
     } finally {
       setBusyResultId(undefined);
@@ -339,23 +343,20 @@ export function QuickLauncherDialog() {
       case 'commands':
         ui.setCommandButtonsOpen(true);
         break;
-      case 'scripts':
-        ui.setScriptsDialog({});
-        break;
       case 'tunnels':
         ui.setForwardingOpen(true);
         break;
       case 'environments':
         ui.setEnvironmentsPanel({});
         break;
+      case 'source-control':
+        ui.setSidebarView('source-control');
+        break;
       case 'sftp': {
         const tab = tabState.tabs.find((candidate) => candidate.id === tabState.activeId);
         if (fileBrowserConnection(tab)) toggleFileBrowser();
         break;
       }
-      case 'find-terminal':
-        tabState.requestSearch();
-        break;
     }
   };
 

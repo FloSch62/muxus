@@ -192,6 +192,7 @@ export function useSettingsNavigation(initial?: SettingsTarget | null): Settings
         {
           label: entry.row ?? entry.label,
           kind: entry.kind ?? 'row',
+          group: entry.group,
           nonce: ++focusCount.current,
         },
       ),

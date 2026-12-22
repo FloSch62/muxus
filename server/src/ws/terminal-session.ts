@@ -158,6 +158,7 @@ export async function handleSession(
     app.log,
     profile,
     connectMsg.title,
+    connectMsg.logging,
   );
   const sendLoggingState = (state: SessionLoggingState = recorder.state) =>
     sendControl(socket, { op: 'logging-state', ...state });

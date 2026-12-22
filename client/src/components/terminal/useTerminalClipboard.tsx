@@ -107,6 +107,8 @@ export function useTerminalClipboard(
   // The menu names the keys as they are bound now, like every other menu.
   const copyChord = useChordLabel('terminal.copy');
   const pasteChord = useChordLabel('terminal.paste');
+  const selectAllChord = useChordLabel('terminal.select-all');
+  const findChord = useChordLabel('terminal.find');
   const clearChord = useChordLabel('terminal.clear');
 
   // Mirrored terminals each paste at their own host's pace, not this one's.
@@ -383,17 +385,19 @@ export function useTerminalClipboard(
           <SelectAllIcon fontSize="small" />
         </ListItemIcon>
         <ListItemText>Select all</ListItemText>
+        <ChordHint chord={selectAllChord} />
       </MenuItem>
       <MenuItem
         onClick={() => {
           closeCtxMenu();
-          setSearchOpen(true);
+          useTabsStore.getState().requestSearch();
         }}
       >
         <ListItemIcon>
           <SearchIcon fontSize="small" />
         </ListItemIcon>
         <ListItemText>Find</ListItemText>
+        <ChordHint chord={findChord} />
       </MenuItem>
       <Divider />
       {/* The new pane takes the keyboard, so the menu does not hand it back to this one. */}

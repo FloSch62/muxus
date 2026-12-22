@@ -60,7 +60,7 @@ export function SshSection() {
             <RowSelect<number>
               id="settings-ssh-keepalive"
               label="SSH keepalive interval"
-              width={250}
+              width={290}
               value={prefs.sshKeepaliveIntervalSeconds}
               onChange={(sshKeepaliveIntervalSeconds) => prefs.set({ sshKeepaliveIntervalSeconds })}
               options={keepaliveOptions}

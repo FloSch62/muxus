@@ -104,6 +104,15 @@ export function canvasDrag(dataTransfer: DataTransfer): CanvasDrag | undefined {
   return useHostDragStore.getState().source?.kind === 'host' ? { kind: 'hosts' } : undefined;
 }
 
+/**
+ * Whether what is dragged is left to the hosts tab it is over, which files
+ * hosts in its folders and puts them in order. The sides of the window are
+ * where one more tab view opens, over a hosts tab as well.
+ */
+export function leftToHostsTab(drag: CanvasDrag, zone: DropZone | undefined, over: Element): boolean {
+  return drag.kind === 'hosts' && zone?.kind !== 'view' && !!over.closest('[data-muxus-hosts-tab]');
+}
+
 /** A place to drop, and what dropping there is called where the place alone does not say it. */
 export interface CanvasAim {
   zone: DropZone;

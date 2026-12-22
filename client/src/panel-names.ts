@@ -8,3 +8,6 @@ export const SESSIONS_PANEL_LABEL = 'Sessions';
 
 /** What hosts run: containers, clusters, labs, virtual machines, Rex servers and listening ports. */
 export const ENVIRONMENTS_PANEL_LABEL = 'Workloads';
+
+/** The Git repository of the folder the active session is in. */
+export const SOURCE_CONTROL_PANEL_LABEL = 'Source control';

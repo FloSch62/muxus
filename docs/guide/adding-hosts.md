@@ -52,14 +52,15 @@ Folder, colour, icon, highlighting, logging and login steps always stay in Muxus
 | **Password / interactive** | Prompt at login. Writes `PubkeyAuthentication no`. |
 
 The key picker shows the key type, comment, passphrase protection and agent status.
-For a CA-signed key, add its `CertificateFile` under **User certificates**.
+For a CA-signed key, add its `CertificateFile` under **User certificates**. The host
+cannot be saved while a path you typed is neither added nor cleared.
 
 An existing `IdentityFile` keeps its `IdentitiesOnly` setting until you add
 or remove a key or certificate.
 
 ## Connection route
 
-Choose **Direct** to connect straight to the host. For a route through another
+Choose **Direct connection** to connect straight to the host. For a route through another
 server, select **Jump hosts** and add the hops in connection order.
 
 <figure markdown="span">
@@ -75,6 +76,10 @@ server, select **Jump hosts** and add the hops in connection order.
 - **ProxyCommand** takes a command such as `cloudflared access ssh --hostname %h`.
   Muxus expands `%h`, `%p` and `%r` when connecting.
 
+Press ++enter++ or **+** to add the jump host or route you typed, or several jump hosts
+with commas between them. The host cannot be saved until you add or clear what you typed.
+With no jump host in the list, choose **Direct connection**.
+
 Fallbacks cover unreachable hosts, rejected jump logins and failed onward connections.
 A rejected login at the final destination ends the attempt. New tabs reuse a
 working route. See [Connecting](connecting.md#jump-chains-and-proxycommand).
@@ -84,6 +89,7 @@ working route. See [Connecting](connecting.md#jump-chains-and-proxycommand).
 The **Forwarding** section holds the host's [X11 forwarding](x11.md) choice and its port
 forwards. Choose a [forwarding type](tunnels.md#adding-a-forward), fill in the ports
 and click **Add rule**. Save the host to start those rules with each new session.
+It cannot be saved while a port you typed is neither added nor cleared.
 For hosts stored in SSH config, Muxus writes the rules as `LocalForward`,
 `RemoteForward` or `DynamicForward`.
 

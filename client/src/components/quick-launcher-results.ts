@@ -20,6 +20,7 @@ import { COMMAND_CATEGORY_LABELS, KEY_COMMANDS, type KeyCommand } from '../keyma
 import { chordLabels } from '../keymap/hints.js';
 import type { QuickLauncherItem } from '../quick-launcher.js';
 import { isQuickConnectTarget } from '../session-actions.js';
+import { ENVIRONMENTS_PANEL_LABEL, SOURCE_CONTROL_PANEL_LABEL } from '../panel-names.js';
 import type { CommandButton, CommandButtonGroup, LocalShellProfileConfig } from '../state/prefs.js';
 import type { TerminalTab, TabStatus } from '../state/tabs.js';
 import { diffTabFile, parseDiffTabPath } from '../source-control.js';
@@ -29,9 +30,7 @@ import { specialKeyDescription } from '../terminal/special-keys.js';
 import { formatTimestamp } from '../time-format.js';
 import { findVaultSecret } from '../vault-secrets.js';
 
-type ResultBase = Omit<QuickLauncherItem, 'kind'> & {
-  disabledReason?: string;
-};
+type ResultBase = Omit<QuickLauncherItem, 'kind'>;
 
 export type LauncherResult = ResultBase &
   (
@@ -57,11 +56,10 @@ export type LauncherAction =
   | 'workspaces'
   | 'history'
   | 'commands'
-  | 'scripts'
   | 'tunnels'
   | 'environments'
-  | 'sftp'
-  | 'find-terminal';
+  | 'source-control'
+  | 'sftp';
 
 /** Everything the launcher can offer that does not depend on the query. */
 export function buildCatalogResults({
@@ -158,7 +156,6 @@ export function buildCatalogResults({
         // in Production/EU without having to type the whole path.
         ...folderSegments(metadata?.group),
         entry.description ?? '',
-        entry.file,
         entry.resolved.hostname,
         entry.resolved.user ?? '',
       ],
@@ -242,6 +239,7 @@ export function buildCatalogResults({
       detail: group ? `${group} · ${detail}` : detail,
       keywords,
       priority: shown ? 130 : 120,
+      typedPriority: shown ? -400 : -401,
       showWhenEmpty: activeConnected && shown && !missing && shownCommands++ < 5,
       disabledReason: !activeConnected
         ? 'Connect a terminal to use this command'
@@ -296,6 +294,7 @@ export function buildCatalogResults({
       detail: `${tunnelState(running)} · ${describeTunnel(tunnel)}`,
       keywords: ['tunnel', 'forward', tunnel.target, tunnel.type],
       priority: running ? 280 : 100,
+      typedPriority: -405,
       showWhenEmpty: !!running,
       // A running tunnel can always be stopped.
       disabledReason:
@@ -363,6 +362,8 @@ export function buildQueryResults({
         detail: 'Ad-hoc SSH connection',
         keywords: ['ssh', 'connect', target],
         priority: 720,
+        // A bare word is more often part of a name or a command than an address.
+        lastResort: !/[@:.]/.test(target),
         showWhenEmpty: false,
       });
     }
@@ -373,15 +374,15 @@ export function buildQueryResults({
 
 /** App actions and the searchable keymap, both independent of the query. */
 export function buildActionResults({
-  activeConnected,
   activeFiles,
   activeLine,
   activeBreak,
   activeSpecialKeys,
   activeSystemOpenSsh,
+  activeEditor,
+  sourceControl,
   keybindings,
 }: {
-  activeConnected: boolean;
   /** The active tab has files to browse: a connected SSH session's, or a local session's. */
   activeFiles: boolean;
   /** Send text file only exists for serial, Telnet and SSH tabs. */
@@ -390,6 +391,10 @@ export function buildActionResults({
   activeBreak: boolean;
   activeSpecialKeys: 'terminal' | 'libvirt' | undefined;
   activeSystemOpenSsh: boolean;
+  /** The active tab has a file open to switch to. */
+  activeEditor: boolean;
+  /** Source control is turned on, so the sidebar has the view. */
+  sourceControl: boolean;
   keybindings: KeybindingOverrides;
 }): LauncherResult[] {
   const results: LauncherResult[] = [];
@@ -414,6 +419,12 @@ export function buildActionResults({
     actionResult('settings', 'Open settings', 'Appearance, terminal, behavior, and shortcuts', [
       'preferences',
       'configure',
+      'theme',
+      'dark mode',
+      'light mode',
+      'paste',
+      'right-click',
+      'import',
     ]),
     actionResult('workspaces', 'Manage workspaces', 'Save or open terminal layouts', [
       'layout',
@@ -428,18 +439,14 @@ export function buildActionResults({
       'buttons',
       'snippets',
     ]),
-    actionResult('scripts', 'Run a script on hosts', 'All at once, in batches or one by one, with each host\'s output', [
-      'script',
-      'batch',
-      'bulk',
-      'many hosts',
-    ]),
     actionResult('tunnels', 'Open port forwarding', 'Manage saved tunnels and live forwards', [
       'ssh',
       'forward',
       'proxy',
     ]),
-    actionResult('environments', 'Show containers & VMs', 'Docker, Podman, Containerlab, Kubernetes, Proxmox and libvirt on your hosts', [
+    actionResult('environments', `Open ${ENVIRONMENTS_PANEL_LABEL.toLowerCase()}`, 'Docker, Podman, Containerlab, Kubernetes, Proxmox and libvirt on your hosts', [
+      'containers',
+      'VMs',
       'docker',
       'podman',
       'kubernetes',
@@ -462,14 +469,17 @@ export function buildActionResults({
           ? 'Not available for this system OpenSSH session'
           : 'Select a connected SSH session or a local one first',
     },
-    {
-      ...actionResult('find-terminal', 'Find in active terminal', 'Search the current terminal buffer', [
-        'search',
-        'scrollback',
-      ]),
-      disabledReason: activeConnected ? undefined : 'Select a connected terminal first',
-    },
   );
+
+  if (sourceControl) {
+    results.push(
+      actionResult('source-control', `Open ${SOURCE_CONTROL_PANEL_LABEL.toLowerCase()}`, 'Git changes and commits in the active session\'s folder', [
+        'repository',
+        'diff',
+        'branch',
+      ]),
+    );
+  }
 
   // Every keyboard command is searchable here, with the chord that runs it —
   // the palette doubles as the discovery path for the keymap.
@@ -480,6 +490,7 @@ export function buildActionResults({
     if (forLine && activeLine === 'none') continue;
     if (command.id === 'terminal.send-break' && !activeBreak) continue;
     if (command.specialKey && !activeSpecialKeys) continue;
+    if (command.id === 'terminal.toggle-editor' && !activeEditor) continue;
     const chords = chordLabels(command.id, keybindings);
     const category = COMMAND_CATEGORY_LABELS[command.category];
     results.push({
@@ -492,7 +503,8 @@ export function buildActionResults({
         ? `${category} · ${specialKeyDescription(command.specialKey, activeSpecialKeys === 'libvirt')}`
         : category,
       keywords: [...(command.keywords ?? []), ...chords, command.category, 'shortcut'],
-      priority: 60,
+      priority: -30,
+      typesIntoSession: command.typesIntoSession || command.id === 'terminal.send-break',
       showWhenEmpty: false,
       disabledReason:
         forLine && activeLine === 'waiting' ? 'Wait for the session to connect first' : undefined,
@@ -515,7 +527,7 @@ function actionResult(
     label,
     detail,
     keywords,
-    priority: 70,
+    priority: -20,
     showWhenEmpty: false,
   };
 }

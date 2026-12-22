@@ -18,6 +18,7 @@ import WarningAmberOutlinedIcon from '@mui/icons-material/WarningAmberOutlined';
 import {
   chordsAreDefault,
   commandChords,
+  commandsSharingChords,
   conflictingCommandIds,
   isCommandCustomized,
 } from '../keymap/bindings.js';
@@ -35,23 +36,39 @@ import {
 } from '../keymap/commands.js';
 import { SHORTCUT_GESTURES_TITLE, SHORTCUT_EDITOR_TITLE } from '../settings-search-shortcuts.js';
 import { IS_MAC } from '../platform.js';
-import { usePrefsStore } from '../state/prefs.js';
+import { usePrefsStore, type PrefsState, type TerminalFileLinkActivation } from '../state/prefs.js';
+import { terminalFileLinkActivationForPlatform } from '../terminal/file-link-activation.js';
 import { chordSx } from './chord-style.js';
 import { SettingRow, SettingsGroup } from './SettingsLayout.js';
 import { useChordCapture } from './useChordCapture.js';
 
 const CATEGORY_ORDER: CommandCategory[] = ['panes', 'tabs', 'terminal', 'app', 'buttons'];
 
-/** Interactions worth documenting that no keymap entry can express. */
-const EXTRAS: Array<[string, string]> = [
-  ['Zoom the terminal with the mouse', `${IS_MAC ? '⌃ ' : 'Ctrl+'}Scroll wheel`],
-  ['Open a terminal path in the editor', 'Click the underlined path'],
-  ['Resize a split / reset it to half', 'Drag the divider · double-click'],
-  ['Pane actions (split, zoom, close)', 'Right-click the tab strip'],
-  ['Rename a tab / close a tab', 'Double-click it · middle-click it'],
-  ['New session to a host with one open', `${IS_MAC ? '⇧ ' : 'Shift+'}Click · middle-click`],
-  ['Search next / previous match', `Enter / ${formatChordString('Shift+Enter')}`],
-];
+const PATH_CLICK: Record<TerminalFileLinkActivation, string> = {
+  alt: `${IS_MAC ? '⌥ ' : 'Alt+'}Click`,
+  ctrl: 'Ctrl+Click',
+  meta: '⌘ Click',
+  direct: 'Click',
+};
+
+/** Interactions worth documenting that no keymap entry can express, as the present settings make them work. */
+export function shortcutGestures({
+  terminalFileLinkActivation,
+  groupTabs,
+}: Pick<PrefsState, 'terminalFileLinkActivation' | 'groupTabs'>): Array<[string, string]> {
+  const pathClick = PATH_CLICK[terminalFileLinkActivationForPlatform(terminalFileLinkActivation, IS_MAC)];
+  return [
+    ['Zoom the terminal with the mouse', `${IS_MAC ? '⌃ ' : 'Ctrl+'}Scroll wheel`],
+    ['Open a terminal path in the editor', `${pathClick} the underlined path`],
+    ['Resize a split / reset it to half', 'Drag the divider · double-click'],
+    groupTabs
+      ? ['Pane actions (split, show alone, hide)', 'Right-click a tab']
+      : ['Pane actions (split, zoom, close)', 'Right-click the tab strip'],
+    ['Rename a tab / close a tab', 'Double-click it · middle-click it'],
+    ['New session to a host with one open', 'Middle-click it'],
+    ['Search next / previous match', `Enter / ${formatChordString('Shift+Enter')}`],
+  ];
+}
 
 /**
  * Monaco's own bindings, written as chords so they print in the platform's
@@ -79,7 +96,8 @@ interface Recording {
 interface CommandRowModel {
   command: KeyCommand;
   chords: string[];
-  conflicting: boolean;
+  /** Titles of the other commands with one of its chords. */
+  sharedWith: string[];
   customized: boolean;
   /** Takes one chord, changed by clicking it: a command button's shortcut. */
   single: boolean;
@@ -98,6 +116,8 @@ interface CommandRowModel {
 export function useShortcutEditor(query: string) {
   const keybindings = usePrefsStore((state) => state.keybindings);
   const buttons = usePrefsStore((state) => state.commandButtons);
+  const terminalFileLinkActivation = usePrefsStore((state) => state.terminalFileLinkActivation);
+  const groupTabs = usePrefsStore((state) => state.groupTabs);
   const setPrefs = usePrefsStore((state) => state.set);
   const [recording, setRecording] = useState<Recording | null>(null);
   const [captureError, setCaptureError] = useState<string>();
@@ -138,6 +158,16 @@ export function useShortcutEditor(query: string) {
     }
     return { matchesByCategory: byCategory, matchCount: count };
   }, [buttonCommands, keybindings, query]);
+
+  // What cannot be changed is found by the same words.
+  const needle = query.trim().toLocaleLowerCase();
+  const matching = (title: string, rows: Array<[string, string]>) =>
+    rows.filter((row) => [title, ...row].join(' ').toLocaleLowerCase().includes(needle));
+  const gestures = matching(
+    SHORTCUT_GESTURES_TITLE,
+    shortcutGestures({ terminalFileLinkActivation, groupTabs }),
+  );
+  const editorShortcuts = matching(SHORTCUT_EDITOR_TITLE, EDITOR_SHORTCUTS);
 
   const applyChords = (command: KeyCommand, chords: string[]) => {
     const next = { ...keybindings };
@@ -206,7 +236,9 @@ export function useShortcutEditor(query: string) {
     return {
       command,
       chords: commandChords(command, keybindings),
-      conflicting: conflicts.has(command.id),
+      sharedWith: conflicts.has(command.id)
+        ? commandsSharingChords(command, keybindings, buttonCommands).map((other) => other.title)
+        : [],
       customized: isButton || isCommandCustomized(command, keybindings),
       single: isButton,
       recording: recording?.commandId === command.id ? recording : undefined,
@@ -238,7 +270,7 @@ export function useShortcutEditor(query: string) {
       {captureError ?? 'Press the key combination you want. Esc cancels.'}
     </Alert>
   ) : conflicts.size > 0 ? (
-    <Alert severity="warning">Some commands share a chord. The first one that applies wins.</Alert>
+    <Alert severity="warning">Some commands share a shortcut. The first one that applies wins.</Alert>
   ) : null;
 
   return {
@@ -249,7 +281,9 @@ export function useShortcutEditor(query: string) {
       const commands = matchesByCategory.get(category);
       return commands?.length ? [{ category, title: COMMAND_CATEGORY_LABELS[category], commands }] : [];
     }),
-    matchCount,
+    matchCount: matchCount + gestures.length + editorShortcuts.length,
+    gestures,
+    editorShortcuts,
     notice,
     row,
     customized,
@@ -265,11 +299,11 @@ export type ShortcutEditor = ReturnType<typeof useShortcutEditor>;
 
 /** The chords of one command, then add and reset; the extras show on hover. */
 function ChordControls({ model }: { model: CommandRowModel }) {
-  const { command, chords, conflicting, customized, single, recording } = model;
+  const { command, chords, sharedWith, customized, single, recording } = model;
   return (
     <>
-      {conflicting && (
-        <Tooltip title="Another command uses this chord">
+      {sharedWith.length > 0 && (
+        <Tooltip title={`Also used by ${sharedWith.join(', ')}`}>
           <WarningAmberOutlinedIcon color="warning" sx={{ fontSize: 16 }} />
         </Tooltip>
       )}
@@ -292,7 +326,7 @@ function ChordControls({ model }: { model: CommandRowModel }) {
         ))}
         {chords.length === 0 && !recording && (
           <Typography variant="caption" color="textDisabled">
-            Unbound
+            None
           </Typography>
         )}
         {recording && recording.index === undefined && (
@@ -309,24 +343,24 @@ function ChordControls({ model }: { model: CommandRowModel }) {
         className="muxus-chord-actions"
         sx={{ visibility: recording ? 'visible' : 'hidden' }}
       >
-        <Tooltip title={single ? 'A command button takes one chord' : 'Add a chord'}>
+        <Tooltip title={single ? 'A command button takes one shortcut' : 'Add a shortcut'}>
           <span>
             <IconButton
               size="small"
               disabled={single}
-              aria-label={`Add a chord for ${command.title}`}
+              aria-label={`Add a shortcut for ${command.title}`}
               onClick={() => model.onRecord()}
             >
               <AddIcon sx={{ fontSize: 16 }} />
             </IconButton>
           </span>
         </Tooltip>
-        <Tooltip title={customized ? 'Restore the default' : 'Default chord'}>
+        <Tooltip title={customized ? 'Restore the default' : 'Default shortcut'}>
           <span>
             <IconButton
               size="small"
               disabled={!customized}
-              aria-label={`Reset ${command.title} to its default chord`}
+              aria-label={`Reset ${command.title} to its default shortcut`}
               onClick={model.onReset}
             >
               <ReplayOutlinedIcon sx={{ fontSize: 15 }} />
@@ -348,10 +382,17 @@ const HOVER_ROWS_SX = (row: string): SxProps<Theme> => ({
   },
 });
 
+/** How to change a shortcut, told above the list in the sheet and in Settings. */
+export const SHORTCUTS_DESCRIPTION =
+  'Every shortcut, by what it acts on. Click a shortcut to record another, + adds a second one, and the arrow restores the default.';
+
 /** The shortcut sheet's body: compact rows under small category labels. */
 export function ShortcutSheet({ editor, query }: { editor: ShortcutEditor; query: string }) {
   return (
     <Box sx={HOVER_ROWS_SX('.muxus-shortcut-row')}>
+      <Typography variant="body2" color="textSecondary" sx={{ mb: 2 }}>
+        {SHORTCUTS_DESCRIPTION}
+      </Typography>
       {editor.notice ? <Box sx={{ mb: 1.5 }}>{editor.notice}</Box> : null}
       {editor.sections.map(({ category, title, commands }) => (
         <Box key={category} sx={{ mb: 2.5 }}>
@@ -383,16 +424,17 @@ export function ShortcutSheet({ editor, query }: { editor: ShortcutEditor; query
       ))}
       {editor.matchCount === 0 ? (
         <Typography variant="body2" color="textSecondary" sx={{ py: 3, textAlign: 'center' }}>
-          No command matches “{query.trim()}”.
+          No shortcut matches “{query.trim()}”.
         </Typography>
       ) : null}
-      <SheetSection title={SHORTCUT_GESTURES_TITLE} rows={EXTRAS} />
-      <SheetSection title={SHORTCUT_EDITOR_TITLE} rows={EDITOR_SHORTCUTS} />
+      <SheetSection title={SHORTCUT_GESTURES_TITLE} rows={editor.gestures} />
+      <SheetSection title={SHORTCUT_EDITOR_TITLE} rows={editor.editorShortcuts} />
     </Box>
   );
 }
 
 function SheetSection({ title, rows }: { title: string; rows: Array<[string, string]> }) {
+  if (rows.length === 0) return null;
   return (
     <Box sx={{ mb: 2 }}>
       <Typography variant="overline" color="textSecondary" sx={{ display: 'block', letterSpacing: 0.8 }}>
@@ -472,21 +514,18 @@ export function ShortcutSettings() {
         ))}
         {editor.matchCount === 0 ? (
           <Typography variant="body2" color="textSecondary" sx={{ py: 2, textAlign: 'center' }}>
-            No command matches “{query.trim()}”.
+            No shortcut matches “{query.trim()}”.
           </Typography>
         ) : null}
-        {query.trim() ? null : (
-          <>
-            <StaticGroup title={SHORTCUT_GESTURES_TITLE} rows={EXTRAS} />
-            <StaticGroup title={SHORTCUT_EDITOR_TITLE} rows={EDITOR_SHORTCUTS} />
-          </>
-        )}
+        <StaticGroup title={SHORTCUT_GESTURES_TITLE} rows={editor.gestures} />
+        <StaticGroup title={SHORTCUT_EDITOR_TITLE} rows={editor.editorShortcuts} />
       </Box>
     </>
   );
 }
 
 function StaticGroup({ title, rows }: { title: string; rows: Array<[string, string]> }) {
+  if (rows.length === 0) return null;
   return (
     <SettingsGroup title={title}>
       {rows.map(([label, keys]) => (

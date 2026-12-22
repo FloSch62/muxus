@@ -33,6 +33,7 @@ import { useUiStore } from '../state/ui.js';
 import { findVaultSecret, runCommandButton, vaultSecretMissing } from '../vault-secrets.js';
 import { withChord } from './ChordHint.js';
 import { commandButtonColorSx } from './command-button-style.js';
+import { keepFocusOnPress } from './keep-focus.js';
 
 export const ActionBar = memo(function ActionBar({
   position,
@@ -84,6 +85,7 @@ export const ActionBar = memo(function ActionBar({
   return (
     <Box
       aria-label="Saved command buttons"
+      onMouseDown={keepFocusOnPress}
       onContextMenu={(event) => {
         event.preventDefault();
         setMenu({ top: event.clientY, left: event.clientX });

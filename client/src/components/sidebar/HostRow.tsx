@@ -21,6 +21,7 @@ import {
 import { EnvironmentBadges } from '../environments/EnvironmentBadges.js';
 import { loadTerminalViewImpl } from '../../lazy-features.js';
 import { managedHostIcon } from '../host-icon.js';
+import { claimMiddleClick } from '../keep-focus.js';
 import { requestCloseTabs } from '../../session-actions.js';
 import type { HostSessions } from '../../sidebar-sessions.js';
 import { hostDetailLines } from './host-details.js';
@@ -206,10 +207,8 @@ export const HostRow = memo(function HostRow({
             extendSelection: event.shiftKey,
           })
         }
-        onMouseDown={(event) => {
-          // Middle-click opens a session; it must not start autoscroll first.
-          if (event.button === 1) event.preventDefault();
-        }}
+        onMouseDown={claimMiddleClick}
+        onMouseUp={claimMiddleClick}
         onAuxClick={(event) => {
           if (event.button !== 1) return;
           event.preventDefault();

@@ -37,7 +37,7 @@ describe('logging in to OpenSSH', () => {
 
   it('does not connect to a host whose key the user turns down', async () => {
     const io = recordingIo([['alice-pass']], false);
-    await expect(home.manager({ box: BY_PASSWORD }).connect(ssh('box'), io.io)).rejects.toThrow(/host denied/i);
+    await expect(home.manager({ box: BY_PASSWORD }).connect(ssh('box'), io.io)).rejects.toThrow('the host key was not accepted');
     // Nothing was asked of a server that was not trusted.
     expect(io.prompts).toEqual([]);
   });

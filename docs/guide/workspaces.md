@@ -57,7 +57,8 @@ titles and colours.
 
 - To open a layout without logging in, turn off **Settings → SSH → Automatically
   reconnect remote sessions**. This also disables retries after a connection drops.
-  Use **Reconnect** on individual tabs or select several in the workspace dialog.
+  Use **Reconnect** on individual tabs or select several in the workspace dialog,
+  which then stays open after you open a workspace.
 - To keep scrollback out of local storage, turn off **Settings → History & logging
   → Restore terminal history**. This is separate from [session logging](session-history.md).
 

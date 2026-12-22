@@ -11,7 +11,9 @@ import {
   identityAgentForDetection,
   keyFilesCaption,
   keyModeHelp,
+  typedHops,
 } from '../../../client/src/components/host-editor/draft.js';
+import { expandDraftRange } from '../../../client/src/components/host-editor/name-range.js';
 
 const entry: SshHostEntry = {
   alias: 'cloud',
@@ -576,5 +578,74 @@ describe('SSH host editor draft', () => {
     );
     expect(fromProfile.inputModes).toMatchObject({ backspaceKey: 'del', enterKey: 'crlf' });
     expect(JSON.stringify(draftToSavedSshInput(fromProfile))).not.toContain('crlf');
+  });
+});
+
+describe('ProxyJump none', () => {
+  const options = { hostname: 'app.example.test', proxyJump: [] };
+
+  it('stays in the block of a host that is opened and saved', () => {
+    const draft = draftFromEntry({ ...entry, options }, false);
+    expect(draft.routeMode).toBe('direct');
+    expect(draftToRequest(draft).options.proxyJump).toEqual([]);
+    expect(draftToRequest({ ...draft, routeMode: 'jump', proxyJump: ['bastion'] }).options.proxyJump).toEqual(['bastion']);
+    expect(draftToRequest({ ...draft, routeMode: 'command', proxyCommand: 'nc %h %p' }).options).toMatchObject({
+      proxyCommand: 'nc %h %p',
+      proxyJump: undefined,
+    });
+  });
+
+  it('is not written for a host without it', () => {
+    const draft = draftFromEntry({ ...entry, options: { hostname: 'app.example.test' } }, false);
+    expect(draftToRequest(draft).options.proxyJump).toBeUndefined();
+    expect(draftToRequest(blankDraft('app')).options.proxyJump).toBeUndefined();
+  });
+});
+
+describe('text typed but not added', () => {
+  const direct = blankDraft('app');
+  const jump = { ...direct, routeMode: 'jump' as const, proxyJump: ['bastion'] };
+
+  it('holds saving back for a jump host, a fallback route and a port forward', () => {
+    expect(draftProblem(jump)).toBeNull();
+    expect(draftProblem({ ...jump, pendingJump: 'jump@10.0.0.1' })).toBe('Add or clear the jump host you typed.');
+    expect(draftProblem({ ...jump, pendingFallback: 'jump@10.0.0.9' })).toBe(
+      'Add or clear the fallback route you typed.',
+    );
+    expect(draftProblem({ ...direct, pendingForward: { ...direct.pendingForward, bindPort: '9999' } })).toBe(
+      'Add or clear the port forward you typed.',
+    );
+  });
+
+  it('holds saving back for a key file and a certificate', () => {
+    const key = { ...direct, authMode: 'key' as const, identityFiles: ['~/.ssh/id_app'] };
+    expect(draftProblem(key)).toBeNull();
+    expect(draftProblem({ ...key, pendingKey: '~/.ssh/id_new' })).toBe('Add or clear the key file you typed.');
+    expect(draftProblem({ ...key, identityFiles: [], pendingKey: '~/.ssh/id_new' })).toBe(
+      'Add or clear the key file you typed.',
+    );
+    expect(draftProblem({ ...key, pendingCertificate: '~/.ssh/id_new-cert.pub' })).toBe(
+      'Add or clear the certificate you typed.',
+    );
+    expect(draftProblem({ ...direct, pendingKey: '~/.ssh/id_new' })).toBeNull();
+  });
+
+  it('reads several jump hosts between commas', () => {
+    expect(typedHops(' web-01, ops@edge:2222 ,')).toEqual(['web-01', 'ops@edge:2222']);
+    expect(typedHops(' , ')).toEqual([]);
+  });
+
+  it('asks for a jump host when the list is empty', () => {
+    expect(draftProblem({ ...jump, proxyJump: [] })).toBe('Add a jump host, or choose Direct connection.');
+  });
+
+  it('ignores text in a field that is not showing', () => {
+    expect(draftProblem({ ...direct, pendingJump: 'jump@10.0.0.1', pendingFallback: 'b' })).toBeNull();
+    expect(draftProblem({ ...jump, pendingFallback: 'b', systemOpenSsh: true })).toBeNull();
+  });
+
+  it('holds back every host of a range', () => {
+    const range = expandDraftRange({ ...jump, aliasText: 'app[1-2]', pendingJump: 'edge' }, undefined);
+    expect(range?.drafts.map(draftProblem)).toEqual(Array(2).fill('Add or clear the jump host you typed.'));
   });
 });

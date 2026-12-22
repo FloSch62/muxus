@@ -49,6 +49,7 @@ import { saveTerminalOutput } from '../terminal/save-output.js';
 import { canSendTextFile, requestSendTextFile } from '../terminal/send-text-file.js';
 import { terminalHandle } from '../terminal/terminal-registry.js';
 import { ChordHint, withChord } from '../components/ChordHint.js';
+import { keepFocusOnPress } from '../components/keep-focus.js';
 import { MultiExecControl } from '../components/MultiExecControl.js';
 import { SpecialKeyMenuItem, TerminalMenu } from '../components/TerminalMenu.js';
 import { loadCommandButtonsDialog, loadWorkspaceDialog } from '../lazy-features.js';
@@ -99,6 +100,7 @@ export const TopBar = memo(function TopBar() {
           regular browser the env() fallbacks make all of this a no-op. */}
       <Toolbar
         variant="dense"
+        onMouseDown={keepFocusOnPress}
         sx={{
           gap: 1.5,
           WebkitAppRegion: 'drag',
@@ -113,7 +115,11 @@ export const TopBar = memo(function TopBar() {
             WebkitAppRegion: 'no-drag',
           },
           ...(focusMode
-            ? { '& > :not([data-focus-mode-control])': { display: 'none' } }
+            ? {
+                '& > :not([data-focus-mode-control])': { display: 'none' },
+                // The count of mirrored terminals, small enough for the low bar.
+                '& .MuiBadge-badge': { top: 3, height: 16, minWidth: 16, px: 0.5, fontSize: 10 },
+              }
             : {}),
         }}
       >

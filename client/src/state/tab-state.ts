@@ -301,6 +301,8 @@ export interface TabsState {
   /** Bring a session's terminal in front of its open files without closing them. */
   showTerminal: (tabId: string) => void;
   restore: (layout: WorkspaceLayoutV1, options?: RestoreWorkspaceOptions) => void;
+  /** How many layouts were restored. A tab that was open before starts anew with each, under the id it had. */
+  restoreCount: number;
   /** Replace the pane canvas with a freshly connected, arranged session set. */
   launchSet: (entries: readonly SessionSetEntry[], layout: SessionSetLayout) => string[];
   /** Start fresh connections for selected ended/restored sessions. */

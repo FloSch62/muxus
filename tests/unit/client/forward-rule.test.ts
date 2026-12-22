@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { forwardRule, type ForwardDraft } from '../../../client/src/forward-rule.js';
+import { forwardDraft, forwardRule, forwardTyped, type ForwardDraft } from '../../../client/src/forward-rule.js';
 
 const draft: ForwardDraft = { type: 'local', bindPort: '8888', targetHost: ' db.test ', targetPort: '5432' };
 
@@ -34,5 +34,13 @@ describe('forwarding rules', () => {
       expect(forwardRule({ ...draft, type: 'dynamic', bindPort: port })).toBeNull();
       expect(forwardRule({ ...draft, targetPort: port })).toBeNull();
     }
+  });
+
+  it('counts a form as typed once it has a port that shows', () => {
+    expect(forwardTyped(forwardDraft())).toBe(false);
+    expect(forwardTyped({ ...forwardDraft(), targetHost: 'db.test' })).toBe(false);
+    expect(forwardTyped({ ...forwardDraft(), bindPort: '8888' })).toBe(true);
+    expect(forwardTyped({ ...forwardDraft(), targetPort: '5432' })).toBe(true);
+    expect(forwardTyped({ ...forwardDraft(), type: 'dynamic', targetPort: '5432' })).toBe(false);
   });
 });

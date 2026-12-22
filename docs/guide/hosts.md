@@ -26,7 +26,8 @@ Type in the sidebar search box and press ++enter++.
 Search checks aliases, addresses, users, descriptions, display names and folders.
 It also checks tab titles and working directories, plus [Rex](rex.md) and
 [tmux](tmux.md) session names, programs and directories. Type `tmux` to see
-tmux sessions across hosts. Clear the search to restore the previous folder view.
+tmux sessions across hosts. Clear the search with **×** or ++esc++ to restore the
+previous folder view.
 
 <figure markdown="span">
   ![An unsaved SSH address in the sidebar search box](../assets/screenshots/quick-connect.png#only-light){ .shadow }
@@ -202,7 +203,7 @@ the last button below the sidebar search box. The tab stays in your [workspace](
   lists local sessions. Under **Session hosts not saved**, choose **Save as host**
   to keep an address.
 - Drag cards or rows between folders, the sidebar and the hosts tab. Drop them on
-  a pane's tab strip to open them there.
+  another pane or on a tab strip to open them there.
 - Clear filters and choose **Arrange by folder** before reordering hosts.
 
 ## Import from MobaXterm
@@ -394,7 +395,7 @@ Muxus rejects embedded passwords and prompts for credentials when needed.
 
 | Key | Action |
 | --- | --- |
-| ++down++ from search | Enter the host list |
+| ++down++ from search | Go to the best match, or the first row |
 | Arrow keys | Move between rows, expand or collapse |
 | ++enter++ | Connect, show a tab or open a session |
 | ++shift+space++ | Toggle selection of the focused host |

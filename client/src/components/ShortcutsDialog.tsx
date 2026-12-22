@@ -39,7 +39,7 @@ export function ShortcutsDialog() {
     <Dialog open={open} onClose={close} maxWidth="md" fullWidth>
       <DialogTitle sx={{ display: 'flex', alignItems: 'center', gap: 1, pb: 1 }}>
         <KeyboardOutlinedIcon color="primary" />
-        Keyboard
+        Keyboard shortcuts
         <Box sx={{ flex: 1 }} />
         <TextField
           size="small"

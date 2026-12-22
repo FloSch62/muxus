@@ -276,7 +276,7 @@ describe('fallback jump routes', () => {
     const { io } = makeIo();
     io.hostKey = () => Promise.resolve(false);
 
-    await expect(manager.connectShell(ssh('app'), io, 80, 24, 'xterm-256color')).rejects.toThrow(/host denied|host key/i);
+    await expect(manager.connectShell(ssh('app'), io, 80, 24, 'xterm-256color')).rejects.toThrow('the host key was not accepted');
     expect(secondary.stats.connections).toBe(0);
   }, 20_000);
 

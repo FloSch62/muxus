@@ -1,5 +1,6 @@
 import { memo, useEffect, useLayoutEffect, useRef } from 'react';
 import Box from '@mui/material/Box';
+import { focusActiveTab } from '../tab-focus.js';
 import { usePrefsStore } from '../state/prefs.js';
 import { useTabsStore } from '../state/tabs.js';
 import { activeTabTransfer, endTabDrag, readTabTransfer } from '../tab-drag.js';
@@ -37,6 +38,10 @@ export const AppShell = memo(function AppShell({
   const focusMode = useUiStore((state) => state.focusMode);
   const sidebarPanelOpen = useUiStore((state) => state.sidebarPanelOpen);
   const showSidebar = !focusMode && !sidebarCollapsed;
+  useEffect(() => {
+    // The field that had the keyboard may have gone with the sidebar.
+    if (!showSidebar && document.activeElement === document.body) focusActiveTab();
+  }, [showSidebar]);
   // The sidebar brings the gap on its own side; the panes keep it on the others.
   const gapLeft = focusMode || (showSidebar && !sidebarOnRight) ? 0 : sheet.gap;
   const gapRight = focusMode || (showSidebar && sidebarOnRight) ? 0 : sheet.gap;
@@ -112,6 +117,7 @@ function PaneExitDrop() {
       event.preventDefault();
       useTabsStore.getState().separateTab(local.tabId);
       endTabDrag(local.transferId);
+      focusActiveTab();
       void import('../tab-transfer.js').then((module) => module.finishLocalTabTransfer(local.transferId));
     };
     window.addEventListener('dragstart', start, true);
