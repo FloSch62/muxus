@@ -65,8 +65,8 @@ while an icon has focus.
 
 ### Move or resize
 
-Drag the panel edge to change its width. Sessions, files and source control share
-one width. Workloads remembers its own. Port forwarding reserves room for its rules.
+Drag the panel edge to change its width. Sessions, files, source control and port
+forwarding share one width. Workloads remembers its own.
 
 To dock on the right, right-click empty space in Sessions → **Move sidebar to the right**.
 You can also use **Settings → Appearance → Layout**.

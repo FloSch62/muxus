@@ -1,6 +1,7 @@
 import {
   environmentTitle,
   savedHostHop,
+  type ConfigForward,
   type ContainerlabLab,
   type ContainerlabNode,
   type EnvironmentPortResponse,
@@ -213,6 +214,14 @@ export async function forwardHostPort(
 /** Where a forwarded port answers on this computer. */
 export function forwardedPortUrl(localPort: number, scheme: 'http' | 'https'): string {
   return `${scheme}://127.0.0.1:${localPort}/`;
+}
+
+/**
+ * What a local forward shows in the browser, asked for by the port it leads
+ * to. A SOCKS proxy is no page, and a remote forward listens on the server.
+ */
+export function forwardUrl({ type, bindPort, targetPort }: ConfigForward): string | undefined {
+  return type === 'local' ? forwardedPortUrl(bindPort, portScheme(targetPort ?? bindPort)) : undefined;
 }
 
 /** Where a port of this computer answers. */

@@ -115,6 +115,10 @@ show the same diagram. Follow the arrows from the app to its destination.
 
 ## Reaching a tunnel
 
+Click the underlined address of a running local forward to open it in your browser. Its
+right-click menu has **Open in browser** as well, and **Copy address** for other programs,
+such as a database client. SOCKS and remote forwards only have **Copy address**.
+
 Bindings are on `127.0.0.1`. A local forward on port 3000 is reachable at
 `http://127.0.0.1:3000`. A dynamic forward on 1080 is a SOCKS5 proxy at `127.0.0.1:1080`,
 usable from a browser's proxy settings or `curl --socks5-hostname`.

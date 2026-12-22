@@ -94,7 +94,7 @@ import type { SftpPlace } from '../sftp-panel-state.js';
 import { useTabsStore } from '../state/tabs.js';
 import { tabTitle } from '../tab-titles.js';
 import { useUiStore, type SidebarView } from '../state/ui.js';
-import { layout, sheetTheme } from '../theme.js';
+import { sheetTheme } from '../theme.js';
 import { openAppWindow } from '../window-management.js';
 
 const SftpPanel = lazyReady(loadSftpPanel, (module) => module.SftpPanel);
@@ -185,14 +185,9 @@ export const Sidebar = memo(function Sidebar() {
     if (!full) setFullView(null);
   }, [full]);
 
-  // Hosts, files and source control share one width, so switching between them never reflows
-  // the terminals. The other two keep the widths they were designed for.
-  const width =
-    view === 'environments'
-      ? environmentsWidth
-      : view === 'forwarding'
-        ? Math.max(sidebarWidth, layout.forwardingPanelWidth)
-        : sidebarWidth;
+  // All panels but Workloads share one width, so switching between them never
+  // reflows the terminals.
+  const width = view === 'environments' ? environmentsWidth : sidebarWidth;
 
   const frame = (
     <Box
@@ -312,7 +307,7 @@ export const Sidebar = memo(function Sidebar() {
           </Box>
         </ThemeProvider>
       </Box>
-      {full ? null : view === 'hosts' || view === 'files' || view === 'source-control' ? (
+      {full ? null : view !== 'environments' ? (
         <PanelResizeHandle
           panelRef={frameRef}
           inside
@@ -325,7 +320,7 @@ export const Sidebar = memo(function Sidebar() {
           onWidthChange={(nextSidebarWidth) => setPrefs({ sidebarWidth: nextSidebarWidth })}
           label="Resize sidebar"
         />
-      ) : view === 'environments' ? (
+      ) : (
         <PanelResizeHandle
           panelRef={frameRef}
           inside
@@ -338,7 +333,7 @@ export const Sidebar = memo(function Sidebar() {
           onWidthChange={(environmentsPanelWidth) => setPrefs({ environmentsPanelWidth })}
           label="Resize workloads panel"
         />
-      ) : null}
+      )}
     </Box>
   );
 

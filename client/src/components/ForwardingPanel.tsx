@@ -1,10 +1,11 @@
-import { useId, useState } from 'react';
+import { useId, useState, type MouseEvent, type ReactNode } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Chip from '@mui/material/Chip';
 import CircularProgress from '@mui/material/CircularProgress';
 import Divider from '@mui/material/Divider';
 import IconButton from '@mui/material/IconButton';
+import Link from '@mui/material/Link';
 import ListItemIcon from '@mui/material/ListItemIcon';
 import ListItemText from '@mui/material/ListItemText';
 import Menu from '@mui/material/Menu';
@@ -18,8 +19,10 @@ import BookmarkAddOutlinedIcon from '@mui/icons-material/BookmarkAddOutlined';
 import CheckBoxIcon from '@mui/icons-material/CheckBox';
 import CheckBoxOutlineBlankIcon from '@mui/icons-material/CheckBoxOutlineBlank';
 import CloseIcon from '@mui/icons-material/Close';
+import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlined';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
+import OpenInBrowserOutlinedIcon from '@mui/icons-material/OpenInBrowserOutlined';
 import PowerSettingsNewIcon from '@mui/icons-material/PowerSettingsNew';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import PlayArrowIcon from '@mui/icons-material/PlayArrow';
@@ -40,12 +43,14 @@ import {
   startTunnel,
   stopForward,
 } from '../api/tunnels.js';
+import { copyToClipboard } from '../clipboard.js';
+import { forwardUrl } from '../environment-sessions.js';
 import { confirmAction } from '../state/dialogs.js';
 import { SYSTEM_OPENSSH_UNAVAILABLE, tunnelUsesSystemOpenSsh } from '../system-openssh.js';
 import { showErrorToast, showToast } from '../state/toast.js';
 import { statusTextColor } from '../theme.js';
 import { useDialPrompts } from './WindowDialPrompts.js';
-import { FORWARD_FLAG, describeForward } from '../forward-rule.js';
+import { FORWARD_FLAG, describeForward, forwardAddress } from '../forward-rule.js';
 import { ForwardDialog } from './ForwardDialog.js';
 import { ForwardRuleForm, useForwardRule } from './ForwardRuleForm.js';
 import { TunnelEditorDialog, type TunnelEditorState } from './TunnelEditorDialog.js';
@@ -53,6 +58,14 @@ import { PanelHeader } from './sidebar/PanelHeader.js';
 
 const MONO = { fontFamily: '"JetBrains Mono", monospace' } as const;
 const EMPTY_FORWARDS: ForwardInfo[] = [];
+/** Text that gets three lines before it is cut, and breaks inside a long word. */
+const CLAMPED = {
+  display: '-webkit-box',
+  WebkitLineClamp: 3,
+  WebkitBoxOrient: 'vertical',
+  overflow: 'hidden',
+  overflowWrap: 'anywhere',
+} as const;
 /** Per-tunnel switches offered in the row menu as well as the editor. */
 const TUNNEL_SWITCHES = [
   { option: 'autoStart', label: 'Start when Muxus starts' },
@@ -83,6 +96,8 @@ export function ForwardingPanel({ connId }: { connId?: string }) {
     /** Where a right-click was, which the menu opens at instead. */
     position?: { top: number; left: number };
   } | null>(null);
+  /** The menu keeps its rows while it fades out. */
+  const [tunnelMenuOpen, setTunnelMenuOpen] = useState(false);
   /** tunnelId → progress message while a start (dial + forward) is in flight. */
   const [starting, setStarting] = useState<Record<string, string>>({});
   const dialPrompts = useDialPrompts();
@@ -98,6 +113,16 @@ export function ForwardingPanel({ connId }: { connId?: string }) {
     if (group) group.push(forward);
     else sessionForwardsByConn.set(forward.connId, [forward]);
   }
+
+  const openTunnelMenu = (menu: NonNullable<typeof tunnelMenu>) => {
+    setTunnelMenu(menu);
+    setTunnelMenuOpen(true);
+  };
+  const closeTunnelMenu = () => setTunnelMenuOpen(false);
+  const tunnelAddressItems = forwardAddressItems(
+    tunnelMenu ? runningByTunnel.get(tunnelMenu.tunnel.id) : undefined,
+    closeTunnelMenu,
+  );
 
   const invalidate = () => {
     void queryClient.invalidateQueries({ queryKey: ['forwards'] });
@@ -253,36 +278,35 @@ export function ForwardingPanel({ connId }: { connId?: string }) {
           /** The server stopped trying: start it again, with prompts, or dismiss it. */
           const needsStart = running?.status === 'error';
           return (
-            <Stack
+            <Box
               key={tunnel.id}
-              direction="row"
-              spacing={1}
               onContextMenu={(event) => {
                 event.preventDefault();
-                setTunnelMenu({ tunnel, position: { top: event.clientY, left: event.clientX } });
+                openTunnelMenu({ tunnel, position: { top: event.clientY, left: event.clientX } });
               }}
-              sx={{ px: 1.5, py: 0.75, alignItems: 'center', '&:hover .tunnel-row-menu': { opacity: 1 } }}
+              sx={{ px: 1.5, py: 0.75, '&:hover .forward-row-menu': { opacity: 1 } }}
             >
-              <Box
-                sx={(theme) => ({
-                  width: 8,
-                  height: 8,
-                  borderRadius: '50%',
-                  flexShrink: 0,
-                  bgcolor: running
-                    ? statusTextColor(
-                        running.status === 'error'
-                          ? 'error'
-                          : running.status === 'active'
-                            ? 'success'
-                            : 'warning',
-                      )(theme)
-                    : theme.palette.text.disabled,
-                })}
-              />
-              <Box sx={{ flex: 1, minWidth: 0 }}>
-                <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center', minWidth: 0 }}>
-                  <Typography variant="body2" noWrap sx={{ fontWeight: 600 }}>
+              {/* The buttons share the first line only, so the addresses below have the whole width. */}
+              <Stack direction="row" sx={{ alignItems: 'center', flexWrap: 'wrap', columnGap: 1 }}>
+                <Box
+                  sx={(theme) => ({
+                    width: 8,
+                    height: 8,
+                    borderRadius: '50%',
+                    flexShrink: 0,
+                    bgcolor: running
+                      ? statusTextColor(
+                          running.status === 'error'
+                            ? 'error'
+                            : running.status === 'active'
+                              ? 'success'
+                              : 'warning',
+                        )(theme)
+                      : theme.palette.text.disabled,
+                  })}
+                />
+                <Stack direction="row" spacing={0.5} sx={{ flex: '1 1 80px', alignItems: 'center', minWidth: 0 }}>
+                  <Typography variant="body2" sx={{ ...CLAMPED, WebkitLineClamp: 2, fontWeight: 600 }}>
                     {tunnel.name || tunnel.target}
                   </Typography>
                   {tunnel.autoStart ? (
@@ -302,10 +326,68 @@ export function ForwardingPanel({ connId }: { connId?: string }) {
                     </Tooltip>
                   ) : null}
                 </Stack>
-                <Typography variant="caption" color="textSecondary" noWrap sx={{ display: 'block', ...MONO, fontSize: 11 }}>
-                  {busy ?? `${FORWARD_FLAG[tunnel.type]} ${describeForward(tunnel)}`}
+                <Box sx={{ display: 'flex', alignItems: 'center', ml: 'auto', my: '-4px' }}>
+                  {busy ? (
+                    <CircularProgress size={18} sx={{ mx: 0.75 }} />
+                  ) : running && !needsStart ? (
+                    <Tooltip
+                      title={
+                        running.status === 'starting'
+                          ? 'Cancel start'
+                          : running.status === 'reconnecting'
+                            ? 'Stop reconnecting'
+                            : 'Stop tunnel'
+                      }
+                    >
+                      <IconButton size="small" aria-label={`Stop tunnel ${tunnel.name || tunnel.target}`} onClick={() => stop.mutate(running.id)}>
+                        <StopIcon fontSize="small" />
+                      </IconButton>
+                    </Tooltip>
+                  ) : (
+                    <Tooltip
+                      title={
+                        tunnelUsesSystemOpenSsh(tunnel, config?.hosts ?? [])
+                          ? `${SYSTEM_OPENSSH_UNAVAILABLE}: ${tunnel.target} uses it`
+                          : needsStart
+                            ? 'Start tunnel and sign in'
+                            : `Start tunnel (via ${tunnel.target})`
+                      }
+                    >
+                      <span>
+                        <IconButton
+                          size="small"
+                          color="primary"
+                          aria-label={`Start tunnel ${tunnel.name || tunnel.target}`}
+                          disabled={anyStarting || tunnelUsesSystemOpenSsh(tunnel, config?.hosts ?? [])}
+                          onClick={() => void startFlow(tunnel)}
+                        >
+                          <PlayArrowIcon fontSize="small" />
+                        </IconButton>
+                      </span>
+                    </Tooltip>
+                  )}
+                  {needsStart ? (
+                    <Tooltip title="Dismiss">
+                      <IconButton
+                        size="small"
+                        aria-label={`Dismiss tunnel error ${tunnel.name || tunnel.target}`}
+                        onClick={() => stop.mutate(running.id)}
+                      >
+                        <CloseIcon sx={{ fontSize: 16 }} />
+                      </IconButton>
+                    </Tooltip>
+                  ) : null}
+                  <ForwardMenuButton
+                    label={`Options for tunnel ${tunnel.name || tunnel.target}`}
+                    onOpen={(anchor) => openTunnelMenu({ tunnel, anchor })}
+                  />
+                </Box>
+              </Stack>
+              <Box sx={{ pl: 2 }}>
+                <Typography variant="caption" color="textSecondary" sx={{ display: 'block', ...MONO, fontSize: 11, overflowWrap: 'anywhere' }}>
+                  {busy ?? <ForwardRule rule={running?.status === 'active' ? running : tunnel} active={running?.status === 'active'} />}
                 </Typography>
-                <Typography variant="caption" color="textDisabled" noWrap sx={{ display: 'block', fontSize: 11 }}>
+                <Typography variant="caption" color="textDisabled" sx={{ display: 'block', fontSize: 11, overflowWrap: 'anywhere' }}>
                   {describeTunnelConnection(tunnel)}
                 </Typography>
                 {running?.status === 'starting' && (
@@ -317,8 +399,7 @@ export function ForwardingPanel({ connId }: { connId?: string }) {
                   <Tooltip title={running.error ?? ''} disableInteractive={false}>
                     <Typography
                       variant="caption"
-                      sx={(theme) => ({ color: statusTextColor('warning')(theme), display: 'block' })}
-                      noWrap
+                      sx={(theme) => ({ color: statusTextColor('warning')(theme), ...CLAMPED })}
                     >
                       Reconnecting{running.error ? ` — ${running.error}` : '…'}
                     </Typography>
@@ -326,72 +407,13 @@ export function ForwardingPanel({ connId }: { connId?: string }) {
                 )}
                 {running?.status === 'error' && running.error && (
                   <Tooltip title={running.error} disableInteractive={false}>
-                    <Typography variant="caption" sx={{ color: 'error.main', display: 'block' }} noWrap>
+                    <Typography variant="caption" sx={{ color: 'error.main', ...CLAMPED }}>
                       {running.error}
                     </Typography>
                   </Tooltip>
                 )}
               </Box>
-              {busy ? (
-                <CircularProgress size={18} sx={{ mx: 0.75 }} />
-              ) : running && !needsStart ? (
-                <Tooltip
-                  title={
-                    running.status === 'starting'
-                      ? 'Cancel start'
-                      : running.status === 'reconnecting'
-                        ? 'Stop reconnecting'
-                        : 'Stop tunnel'
-                  }
-                >
-                  <IconButton size="small" aria-label={`Stop tunnel ${tunnel.name || tunnel.target}`} onClick={() => stop.mutate(running.id)}>
-                    <StopIcon fontSize="small" />
-                  </IconButton>
-                </Tooltip>
-              ) : (
-                <Tooltip
-                  title={
-                    tunnelUsesSystemOpenSsh(tunnel, config?.hosts ?? [])
-                      ? `${SYSTEM_OPENSSH_UNAVAILABLE}: ${tunnel.target} uses it`
-                      : needsStart
-                        ? 'Start tunnel and sign in'
-                        : `Start tunnel (via ${tunnel.target})`
-                  }
-                >
-                  <span>
-                    <IconButton
-                      size="small"
-                      color="primary"
-                      aria-label={`Start tunnel ${tunnel.name || tunnel.target}`}
-                      disabled={anyStarting || tunnelUsesSystemOpenSsh(tunnel, config?.hosts ?? [])}
-                      onClick={() => void startFlow(tunnel)}
-                    >
-                      <PlayArrowIcon fontSize="small" />
-                    </IconButton>
-                  </span>
-                </Tooltip>
-              )}
-              {needsStart ? (
-                <Tooltip title="Dismiss">
-                  <IconButton
-                    size="small"
-                    aria-label={`Dismiss tunnel error ${tunnel.name || tunnel.target}`}
-                    onClick={() => stop.mutate(running.id)}
-                  >
-                    <CloseIcon sx={{ fontSize: 16 }} />
-                  </IconButton>
-                </Tooltip>
-              ) : null}
-              <IconButton
-                className="tunnel-row-menu"
-                size="small"
-                aria-label={`Options for tunnel ${tunnel.name || tunnel.target}`}
-                sx={{ opacity: { xs: 1, md: 0 }, transition: 'opacity 120ms' }}
-                onClick={(e) => setTunnelMenu({ anchor: e.currentTarget, tunnel })}
-              >
-                <MoreVertIcon sx={{ fontSize: 16 }} />
-              </IconButton>
-            </Stack>
+            </Box>
           );
         })}
 
@@ -419,12 +441,14 @@ export function ForwardingPanel({ connId }: { connId?: string }) {
       </Box>
 
       <Menu
-        open={!!tunnelMenu}
+        open={tunnelMenuOpen}
         anchorEl={tunnelMenu?.anchor}
         anchorReference={tunnelMenu?.position ? 'anchorPosition' : 'anchorEl'}
         anchorPosition={tunnelMenu?.position}
-        onClose={() => setTunnelMenu(null)}
+        onClose={closeTunnelMenu}
       >
+        {tunnelAddressItems}
+        {tunnelAddressItems.length > 0 && <Divider />}
         {TUNNEL_SWITCHES.map(({ option, label }) => (
           <MenuItem
             key={option}
@@ -432,7 +456,7 @@ export function ForwardingPanel({ connId }: { connId?: string }) {
             aria-checked={!!tunnelMenu?.tunnel[option]}
             onClick={() => {
               if (tunnelMenu) toggleSwitch.mutate({ tunnel: tunnelMenu.tunnel, option });
-              setTunnelMenu(null);
+              closeTunnelMenu();
             }}
           >
             <ListItemIcon>
@@ -449,7 +473,7 @@ export function ForwardingPanel({ connId }: { connId?: string }) {
         <MenuItem
           onClick={() => {
             if (tunnelMenu) setEditor({ tunnel: tunnelMenu.tunnel });
-            setTunnelMenu(null);
+            closeTunnelMenu();
           }}
         >
           <ListItemIcon>
@@ -460,7 +484,7 @@ export function ForwardingPanel({ connId }: { connId?: string }) {
         <MenuItem
           onClick={() => {
             const target = tunnelMenu?.tunnel;
-            setTunnelMenu(null);
+            closeTunnelMenu();
             if (!target) return;
             void confirmAction({
               title: `Delete tunnel “${target.name || target.target}”?`,
@@ -565,6 +589,96 @@ function describeTunnelConnection(tunnel: TunnelRecord): string {
   return `${endpoint} · ${route} · ${auth}`;
 }
 
+/** A rule as text. The address a running forward listens on here opens it in the browser. */
+function ForwardRule({ rule, active }: { rule: ConfigForward; active: boolean }) {
+  const text = describeForward(rule);
+  const address = forwardAddress(rule);
+  const url = active ? forwardUrl(rule) : undefined;
+  const rest = url ? text.slice(address.length) : text;
+  // A narrow panel breaks the line before the arrow and never inside a port.
+  const port = rest.lastIndexOf(':');
+  return (
+    <>
+      <Box component="span" sx={{ whiteSpace: 'nowrap' }}>
+        {FORWARD_FLAG[rule.type]}{' '}
+        {url && (
+          <Tooltip title={`Open ${url}`}>
+            <Link
+              href={url}
+              target="_blank"
+              rel="noopener"
+              color="inherit"
+              underline="always"
+              sx={{
+                textUnderlineOffset: '2px',
+                textDecorationColor: 'color-mix(in srgb, currentColor 45%, transparent)',
+                '&:hover': { textDecorationColor: 'currentColor' },
+              }}
+            >
+              {address}
+            </Link>
+          </Tooltip>
+        )}
+      </Box>
+      {rest.slice(0, port).replace('→ ', '→\u00a0')}
+      <Box component="span" sx={{ whiteSpace: 'nowrap' }}>{rest.slice(port)}</Box>
+    </>
+  );
+}
+
+/** What a forward that is up offers at the address it listens on. Nothing answers there while it is not. */
+function forwardAddressItems(forward: ForwardInfo | undefined, close: () => void): ReactNode[] {
+  if (forward?.status !== 'active') return [];
+  const url = forwardUrl(forward);
+  const address = forwardAddress(forward);
+  return [
+    ...(url
+      ? [
+          <MenuItem
+            key="open"
+            onClick={() => {
+              close();
+              window.open(url, '_blank', 'noopener');
+            }}
+          >
+            <ListItemIcon>
+              <OpenInBrowserOutlinedIcon fontSize="small" />
+            </ListItemIcon>
+            Open in browser
+          </MenuItem>,
+        ]
+      : []),
+    <MenuItem
+      key="copy"
+      onClick={() => {
+        close();
+        void copyToClipboard(address).then((ok) => {
+          if (ok) showToast('success', `Copied "${address}"`);
+        });
+      }}
+    >
+      <ListItemIcon>
+        <ContentCopyIcon fontSize="small" />
+      </ListItemIcon>
+      Copy address
+    </MenuItem>,
+  ];
+}
+
+function ForwardMenuButton({ label, onOpen }: { label: string; onOpen: (anchor: HTMLElement) => void }) {
+  return (
+    <IconButton
+      className="forward-row-menu"
+      size="small"
+      aria-label={label}
+      sx={{ opacity: { xs: 1, md: 0 }, transition: 'opacity 120ms', '&.Mui-focusVisible': { opacity: 1 } }}
+      onClick={(event) => onOpen(event.currentTarget)}
+    >
+      <MoreVertIcon sx={{ fontSize: 16 }} />
+    </IconButton>
+  );
+}
+
 function SectionLabel({ children }: { children: string }) {
   return (
     <Typography
@@ -602,6 +716,12 @@ function ConnectionGroup({
   savePending: boolean;
   onBookmark: (f: ForwardInfo) => void;
 }) {
+  const [menu, setMenu] = useState<{ forward: ForwardInfo; top: number; left: number } | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const openMenu = (forward: ForwardInfo, left: number, top: number) => {
+    setMenu({ forward, left, top });
+    setMenuOpen(true);
+  };
   return (
     <Box sx={{ pb: 0.5 }}>
       <Stack direction="row" spacing={0.75} sx={{ px: 1.5, alignItems: 'center' }}>
@@ -620,44 +740,69 @@ function ConnectionGroup({
         </Tooltip>
       </Stack>
       {forwards.map((f) => (
-        <Stack key={f.id} direction="row" spacing={1} sx={{ pl: 3, pr: 1.5, py: 0.25, alignItems: 'center' }}>
-          <Chip
-            size="small"
-            label={FORWARD_FLAG[f.type]}
-            color={f.status === 'error' ? 'error' : 'default'}
-            sx={{ ...MONO, width: 42, height: 20, fontSize: 11 }}
-          />
-          <Typography variant="caption" noWrap sx={{ flex: 1, minWidth: 0, ...MONO, fontSize: 11 }}>
-            {describeForward(f)}
-            {f.error ? ` — ${f.error}` : ''}
+        <Stack
+          key={f.id}
+          direction="row"
+          onContextMenu={(event: MouseEvent) => {
+            if (f.status !== 'active') return;
+            event.preventDefault();
+            openMenu(f, event.clientX, event.clientY);
+          }}
+          sx={{
+            pl: 3,
+            pr: 1.5,
+            py: 0.25,
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            columnGap: 0.75,
+            '&:hover .forward-row-menu': { opacity: 1 },
+          }}
+        >
+          {/* As wide as an address with a long port: where even that has no room, the buttons go below. */}
+          <Typography variant="caption" sx={{ flex: '1 1 120px', minWidth: 0, ...MONO, fontSize: 11, overflowWrap: 'anywhere' }}>
+            <ForwardRule rule={f} active={f.status === 'active'} />
+            {f.error ? (
+              <Box component="span" sx={{ color: 'error.main' }}>{` — ${f.error}`}</Box>
+            ) : null}
           </Typography>
-          {f.origin === 'config' ? (
-            <Tooltip title="Declared in ssh config — starts and stops with this terminal">
-              <Chip size="small" label="config" variant="outlined" sx={{ height: 18, fontSize: 10 }} />
-            </Tooltip>
-          ) : (
-            <>
-              <Tooltip title="Save as tunnel — start it later without a terminal">
-                <span>
-                  <IconButton size="small" aria-label="Save forward as tunnel" disabled={savePending} onClick={() => onSaveAsTunnel(f)}>
-                    <SaveOutlinedIcon sx={{ fontSize: 16 }} />
-                  </IconButton>
-                </span>
+          <Box sx={{ display: 'flex', alignItems: 'center', ml: 'auto' }}>
+            {f.origin === 'config' ? (
+              <Tooltip title="Declared in ssh config — starts and stops with this terminal">
+                <Chip size="small" label="config" variant="outlined" sx={{ height: 18, fontSize: 10 }} />
               </Tooltip>
-              {hasHostEntry && (
-                <Tooltip title={`Save to ${conn.metadataAlias}'s ssh config — starts on every connect`}>
-                  <IconButton size="small" aria-label="Save forward to ssh config" onClick={() => onBookmark(f)}>
-                    <BookmarkAddOutlinedIcon sx={{ fontSize: 16 }} />
-                  </IconButton>
+            ) : (
+              <>
+                <Tooltip title="Save as tunnel — start it later without a terminal">
+                  <span>
+                    <IconButton size="small" aria-label="Save forward as tunnel" disabled={savePending} onClick={() => onSaveAsTunnel(f)}>
+                      <SaveOutlinedIcon sx={{ fontSize: 16 }} />
+                    </IconButton>
+                  </span>
                 </Tooltip>
-              )}
-            </>
-          )}
-          <Tooltip title={f.origin === 'config' ? 'Stop for this session (the config rule stays)' : 'Stop forward'}>
-            <IconButton size="small" aria-label="Stop forward" onClick={() => onStop(f.id)}>
-              <StopIcon sx={{ fontSize: 16 }} />
-            </IconButton>
-          </Tooltip>
+                {hasHostEntry && (
+                  <Tooltip title={`Save to ${conn.metadataAlias}'s ssh config — starts on every connect`}>
+                    <IconButton size="small" aria-label="Save forward to ssh config" onClick={() => onBookmark(f)}>
+                      <BookmarkAddOutlinedIcon sx={{ fontSize: 16 }} />
+                    </IconButton>
+                  </Tooltip>
+                )}
+              </>
+            )}
+            <Tooltip title={f.origin === 'config' ? 'Stop for this session (the config rule stays)' : 'Stop forward'}>
+              <IconButton size="small" aria-label="Stop forward" onClick={() => onStop(f.id)}>
+                <StopIcon sx={{ fontSize: 16 }} />
+              </IconButton>
+            </Tooltip>
+            {f.status === 'active' && (
+              <ForwardMenuButton
+                label={`Options for forward ${describeForward(f)}`}
+                onOpen={(button) => {
+                  const { left, bottom } = button.getBoundingClientRect();
+                  openMenu(f, left, bottom);
+                }}
+              />
+            )}
+          </Box>
         </Stack>
       ))}
       {forwards.length === 0 && (
@@ -665,6 +810,9 @@ function ConnectionGroup({
           No session forwards.
         </Typography>
       )}
+      <Menu open={menuOpen} anchorReference="anchorPosition" anchorPosition={menu ?? undefined} onClose={() => setMenuOpen(false)}>
+        {forwardAddressItems(menu?.forward, () => setMenuOpen(false))}
+      </Menu>
     </Box>
   );
 }
