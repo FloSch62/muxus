@@ -114,6 +114,9 @@ every few seconds:
 | **Up** | Time since the host booted |
 | **Users** | Login sessions, as `who` lists them; the names in its tooltip |
 
+In a narrow window the last items in the bar are left out, and the operating system shows only
+where there is room for it.
+
 CPU, memory and disk meters turn amber at 80% and red at 95%. Right-click
 the bar to choose items or hide it. Bring it back under **Settings → Appearance
 → Status bar**. Open [Host monitor](host-monitor.md) to compare all hosts.

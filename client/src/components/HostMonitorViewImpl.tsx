@@ -68,7 +68,14 @@ import { usePrefsStore } from '../state/prefs.js';
 import { useTabsStore } from '../state/tabs.js';
 import { layout, statusTextColor } from '../theme.js';
 import { useDialPrompts } from './WindowDialPrompts.js';
-import { LineAction, LineMenu, MONO, type MenuEntry } from './environments/EnvironmentTree.js';
+import {
+  LineAction,
+  LineMenu,
+  LineMenuContext,
+  MONO,
+  useLineContextMenu,
+  type MenuEntry,
+} from './environments/EnvironmentTree.js';
 import { ENVIRONMENTS_PANEL_LABEL } from '../panel-names.js';
 import { useSessionHostIcon } from './host-icon.js';
 import { UsageMeter } from './usage-meter.js';
@@ -211,7 +218,10 @@ export function HostMonitorViewImpl({ visible }: { visible: boolean }) {
         sx={{
           minHeight: layout.tabStripHeight,
           flexShrink: 0,
+          flexWrap: 'wrap',
+          rowGap: 0.5,
           px: 1.5,
+          py: 0.25,
           alignItems: 'center',
           borderBottom: 1,
           borderColor: 'divider',
@@ -221,7 +231,7 @@ export function HostMonitorViewImpl({ visible }: { visible: boolean }) {
         <Typography variant="subtitle2" noWrap sx={{ fontWeight: 700 }}>
           Host monitor
         </Typography>
-        <Typography variant="caption" color="textSecondary" noWrap sx={{ flex: 1, minWidth: 0 }}>
+        <Typography variant="caption" color="textSecondary" noWrap sx={{ flex: '1 0 auto' }}>
           {remote === 0 ? 'No host connected' : `${remote} host${remote === 1 ? '' : 's'}`}
           {live ? '' : visible && documentVisible ? ' · connecting…' : ' · paused'}
         </Typography>
@@ -628,6 +638,7 @@ const HostRow = memo(function HostRow({ row, columns, onReadAnyway, onKeep, onCo
   const tabs = useTabsStore((state) => state.tabs);
   const activate = useTabsStore((state) => state.activate);
   const sessionHostIcon = useSessionHostIcon();
+  const { openMenu, onContextMenu } = useLineContextMenu();
   const connIds = row.host?.connIds ?? [];
   const tab = row.local
     ? tabs.find((candidate) => candidate.profile?.kind === 'local' && !candidate.profile.environment)
@@ -663,6 +674,7 @@ const HostRow = memo(function HostRow({ row, columns, onReadAnyway, onKeep, onCo
       component="tr"
       aria-label={row.label}
       onDoubleClick={open}
+      onContextMenu={onContextMenu}
       sx={(theme) => ({
         display: 'contents',
         '&:hover > *': {
@@ -771,7 +783,9 @@ const HostRow = memo(function HostRow({ row, columns, onReadAnyway, onKeep, onCo
             // The same room as the pin, so the buttons of every row line up.
             <Box aria-hidden sx={{ width: 24 }} />
           )}
-          {menu.length > 0 ? <LineMenu label={`More actions for ${row.label}`} entries={menu} /> : null}
+          <LineMenuContext value={openMenu}>
+            {menu.length > 0 ? <LineMenu label={`More actions for ${row.label}`} entries={menu} /> : null}
+          </LineMenuContext>
         </Box>
       </Box>
     </Box>

@@ -41,9 +41,9 @@ input.
 
 ## Searching and reading
 
-The history dialog searches the normalized transcript, which is the text with escape
-sequences removed, using debounced cursor-paged queries. Filters are **host**, **connection
-type** (SSH, local, serial, Telnet) and **date range**.
+The history dialog searches a text copy of the output, with escape sequences removed,
+using debounced cursor-paged queries. Filters are **host**, **connection type** (SSH,
+local, serial, Telnet) and **date range**.
 
 Opening a session displays its transcript, and allows copying the complete clean log,
 renaming the session, pinning the session so it is never evicted, or deleting it.
