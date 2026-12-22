@@ -492,6 +492,7 @@ export function GroupActions({ viewId }: { viewId?: string }) {
   const session = groups && tab?.profile && tab.tool !== 'new' ? tab : undefined;
   const copies = splitCopiesSession(session, inherits);
   const stagePanes = stage ? countPanes(stage) : 0;
+  const laidOut = tab && groups && stage && stagePanes > 1;
   const buttonSx = { alignSelf: 'center' } as const;
   return (
     <>
@@ -544,48 +545,9 @@ export function GroupActions({ viewId }: { viewId?: string }) {
           <ChordHint chord={newViewChord} />
         </MenuItem>
       </Menu>
-      {session && (
-        <>
-          <Divider orientation="vertical" flexItem sx={{ my: 0.75, mx: 0.25 }} />
-          <Tooltip title={withChord(splitLabel(copies, 'right'), splitRightChord)}>
-            <IconButton
-              size="small"
-              aria-label={splitLabel(copies, 'right')}
-              onClick={() => splitBeside(session, 'right')}
-              sx={buttonSx}
-            >
-              <VerticalSplitOutlinedIcon sx={{ fontSize: 17 }} />
-            </IconButton>
-          </Tooltip>
-          <Tooltip title={withChord(splitLabel(copies, 'down'), splitDownChord)}>
-            <IconButton
-              size="small"
-              aria-label={splitLabel(copies, 'down')}
-              onClick={() => splitBeside(session, 'down')}
-              sx={buttonSx}
-            >
-              <HorizontalSplitOutlinedIcon sx={{ fontSize: 17 }} />
-            </IconButton>
-          </Tooltip>
-          <Tooltip title={withChord('Split tab view', splitViewChord)}>
-            {/* A disabled button shows no tooltip of its own: the span keeps it. */}
-            <Box component="span" sx={{ display: 'inline-flex', alignSelf: 'center' }}>
-              <IconButton
-                size="small"
-                aria-label="Split tab view"
-                disabled={!roomForView}
-                onClick={() => {
-                  here();
-                  splitTabView(session);
-                }}
-              >
-                <TabViewIcon sx={{ fontSize: 17 }} />
-              </IconButton>
-            </Box>
-          </Tooltip>
-        </>
-      )}
-      {tab && groups && stage && stagePanes > 1 && (
+      {(session || laidOut) && <Divider orientation="vertical" flexItem sx={{ my: 0.75, mx: 0.25 }} />}
+      {/* Ahead of the split buttons: the row grows to the left, so those stay under the pointer. */}
+      {laidOut && (
         <>
           <Tooltip title="Layout">
             <IconButton
@@ -651,6 +613,46 @@ export function GroupActions({ viewId }: { viewId?: string }) {
             </MenuItem>
             {placementItems([saveSplitAction(tab.id)])}
           </Menu>
+        </>
+      )}
+      {session && (
+        <>
+          <Tooltip title={withChord(splitLabel(copies, 'right'), splitRightChord)}>
+            <IconButton
+              size="small"
+              aria-label={splitLabel(copies, 'right')}
+              onClick={() => splitBeside(session, 'right')}
+              sx={buttonSx}
+            >
+              <VerticalSplitOutlinedIcon sx={{ fontSize: 17 }} />
+            </IconButton>
+          </Tooltip>
+          <Tooltip title={withChord(splitLabel(copies, 'down'), splitDownChord)}>
+            <IconButton
+              size="small"
+              aria-label={splitLabel(copies, 'down')}
+              onClick={() => splitBeside(session, 'down')}
+              sx={buttonSx}
+            >
+              <HorizontalSplitOutlinedIcon sx={{ fontSize: 17 }} />
+            </IconButton>
+          </Tooltip>
+          <Tooltip title={withChord('Split tab view', splitViewChord)}>
+            {/* A disabled button shows no tooltip of its own: the span keeps it. */}
+            <Box component="span" sx={{ display: 'inline-flex', alignSelf: 'center' }}>
+              <IconButton
+                size="small"
+                aria-label="Split tab view"
+                disabled={!roomForView}
+                onClick={() => {
+                  here();
+                  splitTabView(session);
+                }}
+              >
+                <TabViewIcon sx={{ fontSize: 17 }} />
+              </IconButton>
+            </Box>
+          </Tooltip>
         </>
       )}
     </>
