@@ -654,6 +654,11 @@ export function migratePrefsState(persisted: unknown, version: number): unknown 
   if (typeof state.showStatusBar !== 'boolean') delete state.showStatusBar;
   if (!isStatusBarItemList(state.statusBarItems)) delete state.statusBarItems;
   if (!isMonitorColumnList(state.monitorColumns)) delete state.monitorColumns;
+  // Every saved setting took a copy of the default columns along, Uptime among
+  // them until v23. That copy was never a choice, so it follows the default.
+  if (version < 23 && sameJson(state.monitorColumns, PREVIOUS_DEFAULT_MONITOR_COLUMNS)) {
+    delete state.monitorColumns;
+  }
   if (!isMonitorSort(state.monitorSort)) delete state.monitorSort;
   if (!isMonitorInterval(state.monitorIntervalMs)) delete state.monitorIntervalMs;
   if (
@@ -774,6 +779,9 @@ export function migratePrefsState(persisted: unknown, version: number): unknown 
   }
   return state;
 }
+
+/** What `DEFAULT_MONITOR_COLUMNS` was before v23, for the migration above. */
+const PREVIOUS_DEFAULT_MONITOR_COLUMNS = ['latency', 'cpu', 'load', 'memory', 'disk', 'diskIo', 'network', 'uptime'];
 
 /** What `DEFAULT_SIDEBAR_WIDTH` was before v6, for the migration above. */
 const PREVIOUS_DEFAULT_SIDEBAR_WIDTH = 248;
@@ -969,8 +977,8 @@ export const usePrefsStore = create<PrefsState>()(
     }),
     {
       name: PREFS_STORAGE_NAME,
-      // 22: require an explicit choice to monitor session lists over SSH.
-      version: 22,
+      // 23: the host monitor starts without Uptime.
+      version: 23,
       migrate: migratePrefsState,
       merge: mergePersistedPrefs,
       storage: createJSONStorage(() => muxusStateStorage),

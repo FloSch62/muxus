@@ -263,6 +263,25 @@ describe('migratePrefsState folder preferences', () => {
   });
 });
 
+describe('migratePrefsState monitor columns', () => {
+  const previousDefault = ['latency', 'cpu', 'load', 'memory', 'disk', 'diskIo', 'network', 'uptime'];
+
+  it('hides Uptime for those who never chose columns', () => {
+    const defaults = usePrefsStore.getInitialState();
+    for (const persisted of [{}, { monitorColumns: previousDefault }]) {
+      const merged = mergePersistedPrefs(migratePrefsState(persisted, 22), defaults);
+      expect(merged.monitorColumns).toEqual(['latency', 'cpu', 'load', 'memory', 'disk', 'diskIo', 'network']);
+    }
+  });
+
+  it('keeps chosen columns as they are, and Uptime once it is turned on again', () => {
+    for (const monitorColumns of [['cpu', 'uptime'], [...previousDefault, 'os'], []]) {
+      expect(migratePrefsState({ monitorColumns }, 22)).toEqual({ monitorColumns });
+    }
+    expect(migratePrefsState({ monitorColumns: previousDefault }, 23)).toEqual({ monitorColumns: previousDefault });
+  });
+});
+
 describe('migratePrefsState sidebar width', () => {
   it('widens a stored copy of the old default but keeps a dragged width', () => {
     expect(migratePrefsState({ sidebarWidth: 248 }, 5)).toEqual({

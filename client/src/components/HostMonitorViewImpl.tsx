@@ -76,6 +76,7 @@ import {
   useLineContextMenu,
   type MenuEntry,
 } from './environments/EnvironmentTree.js';
+import { TruncationTooltip } from './TruncationTooltip.js';
 import { ENVIRONMENTS_PANEL_LABEL } from '../panel-names.js';
 import { useSessionHostIcon } from './host-icon.js';
 import { UsageMeter } from './usage-meter.js';
@@ -202,7 +203,7 @@ export function HostMonitorViewImpl({ visible }: { visible: boolean }) {
   const readAnyway = useCallback((id: string) => setAsked((current) => new Set(current).add(id)), []);
   const sortBy = (key: MonitorSortKey) => setPrefs({ monitorSort: nextMonitorSort(sort, key) });
 
-  const template = `minmax(200px, 1.6fr) ${columns
+  const template = `minmax(180px, 1.6fr) ${columns
     .map((column) => (MONITOR_TEXT_COLUMNS.has(column) && column !== 'users' ? 'minmax(120px, 1fr)' : 'max-content'))
     .join(' ')} max-content`;
 
@@ -681,7 +682,13 @@ const HostRow = memo(function HostRow({ row, columns, onReadAnyway, onKeep, onCo
         '&:hover .monitor-row-actions, &:focus-within .monitor-row-actions': { opacity: 1 },
       })}
     >
-      <Box component="th" scope="row" sx={[cellSx, pinnedCellSx, { left: 0, gap: 0.75, fontWeight: 'inherit' }]}>
+      <Box component="th" scope="row" sx={[
+          cellSx,
+          pinnedCellSx,
+          // A long name or address is cut here. It never widens the table,
+          // which would push the last columns out of view.
+          { left: 0, gap: 0.75, fontWeight: 'inherit', contain: 'inline-size' },
+        ]}>
         <HostIcon sx={{ fontSize: 16, flexShrink: 0, color: row.color ?? 'text.secondary' }} />
         <Tooltip
           title={open ? (tab ? `Go to ${row.label}’s tab` : `Open a terminal on ${row.label}`) : ''}
@@ -709,12 +716,15 @@ const HostRow = memo(function HostRow({ row, columns, onReadAnyway, onKeep, onCo
           </ButtonBase>
         </Tooltip>
         {row.address ? (
-          <Box
-            component="span"
-            sx={{ ...MONO, fontSize: 11, color: 'text.secondary', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}
-          >
-            {row.address}
-          </Box>
+          <TruncationTooltip text={row.address}>
+            <Box
+              component="span"
+              // The name comes first, and the address has what is left beside it.
+              sx={{ ...MONO, flex: '1 1 0px', fontSize: 11, color: 'text.secondary', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}
+            >
+              {row.address}
+            </Box>
+          </TruncationTooltip>
         ) : null}
         {stale ? (
           <Tooltip title={`${row.reading.message ?? 'The last reading failed'}. These values are older.`} disableInteractive>
