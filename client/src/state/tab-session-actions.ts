@@ -62,7 +62,7 @@ export function isMultiExecTarget(tab: TerminalTab): boolean {
   return !tab.tool && !!tab.profile && tab.status === 'connected' && isTerminalProfile(tab.profile);
 }
 
-/** Whether the tab's session lost its connection, which its terminal reports as "connection lost". */
+/** Whether the tab's session lost its connection or never had one. */
 export function tabLostConnection(tabs: readonly TerminalTab[], tabId: string): boolean {
   const reason = tabs.find((tab) => tab.id === tabId)?.disconnectReason;
   return reason !== undefined && reason !== 'completed';

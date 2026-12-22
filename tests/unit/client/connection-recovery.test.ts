@@ -190,12 +190,17 @@ describe('connection diagnostics key', () => {
   });
 
   it('speaks of starting a local shell, not of connecting to it', () => {
-    expect(sessionEndHeading('local', 'failed')).toBe('could not start');
-    expect(sessionEndHeading('local', 'disconnected')).toBe('connection lost');
-    expect(sessionEndHeading('local', 'completed')).toBe('session ended');
-    expect(sessionEndHeading('ssh', 'failed')).toBe('connection lost');
+    expect(sessionEndHeading('local', 'failed', false)).toBe('could not start');
+    expect(sessionEndHeading('local', 'disconnected', true)).toBe('connection lost');
+    expect(sessionEndHeading('local', 'completed', true)).toBe('session ended');
     expect(reconnectPrompt(false, 'local')).toBe('Press any key to start it again');
     expect(reconnectPrompt(false, 'serial')).toBe('Press any key to reconnect');
+  });
+
+  it('calls a connection lost only once there was one', () => {
+    expect(sessionEndHeading('ssh', 'failed', false)).toBe('could not connect');
+    expect(sessionEndHeading('telnet', 'failed', true)).toBe('connection lost');
+    expect(sessionEndHeading('ssh', 'disconnected', true)).toBe('connection lost');
   });
 
   it('names the key in the prompts that offer it', () => {

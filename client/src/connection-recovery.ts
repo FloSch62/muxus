@@ -88,10 +88,12 @@ export function isDiagnoseKey(data: string): boolean {
 export function sessionEndHeading(
   profileKind: SessionProfile['kind'],
   reason: 'completed' | 'failed' | 'disconnected',
+  wasReady: boolean,
 ): string {
   if (reason === 'completed') return 'session ended';
   // A local shell connects to nothing.
-  return profileKind === 'local' && reason === 'failed' ? 'could not start' : 'connection lost';
+  if (profileKind === 'local' && reason === 'failed') return 'could not start';
+  return wasReady ? 'connection lost' : 'could not connect';
 }
 
 /** The line that tells an ended session's user what a key press does. */

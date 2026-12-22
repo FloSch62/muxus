@@ -135,6 +135,7 @@ export class HopDialer {
       },
       'dialing ssh host',
     );
+    let hostKeyDeclined = false;
     const transport = new SshTransport({
       host: hop.resolved.hostname,
       port: hop.port,
@@ -146,7 +147,7 @@ export class HopDialer {
       // Sessions ask for agent forwarding, and the server's agent channels reach this agent.
       ...(agentSocket && hop.resolved.forwardAgent ? { agentForward: agentSocket } : {}),
       verifyHostKey: (key) =>
-        this.verifyHostKey(hop, key, io, runInteraction).catch((err: unknown) => {
+        this.verifyHostKey(hop, key, io, runInteraction, () => (hostKeyDeclined = true)).catch((err: unknown) => {
           this.log.warn({ err, host: hop.resolved.hostname }, 'host key verification failed');
           return false;
         }),
@@ -182,9 +183,11 @@ export class HopDialer {
         ? new Error('Timed out while waiting for SSH readiness.')
         : auth.cancelled
           ? new Error('authentication cancelled')
-          : err instanceof Error
-            ? err
-            : new Error(String(err));
+          : hostKeyDeclined
+            ? new Error('the host key was not accepted')
+            : err instanceof Error
+              ? err
+              : new Error(String(err));
       // The raw error, before friendlyConnectError() rewrites it — an agent
       // stall and a network timeout look identical to the user otherwise.
       // A background attempt is repeated while a host is out of reach: not a warning each time.
@@ -226,6 +229,7 @@ export class HopDialer {
     key: Buffer,
     io: ConnectIo,
     runInteraction: InteractionRunner,
+    onDeclined: () => void,
   ): Promise<boolean> {
     const host = hop.resolved.hostname;
     const port = hop.port;
@@ -290,6 +294,7 @@ export class HopDialer {
     ).catch(() => false);
     this.log.debug({ host, port, accepted }, 'host key decision from the user');
     if (accepted) store.record(host, port, key);
+    else onDeclined();
     return accepted;
   }
 }

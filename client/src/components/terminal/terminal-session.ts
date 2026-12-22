@@ -687,7 +687,7 @@ export function runTerminalSession({
         });
         term.write(
           `\r\n\x1b[${reasonKind === 'completed' ? '33' : '31'}m[${
-            sessionEndHeading(tab.profile.kind, reasonKind)
+            sessionEndHeading(tab.profile.kind, reasonKind, ready)
           }: ${terminalNotice(reason)}]\x1b[0m\r\n`,
         );
         diagnosable = canDiagnoseConnection(tab.profile.kind, reasonKind);

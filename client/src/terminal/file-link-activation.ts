@@ -24,6 +24,16 @@ export function terminalFileLinkActivationOptions(
   return isMac ? MAC_OPTIONS : NON_MAC_OPTIONS;
 }
 
+/** What a link says on hover while a plain click does not open it. */
+export function terminalLinkHint(
+  activation: TerminalFileLinkActivation,
+  isMac: boolean,
+): string | undefined {
+  if (activation === 'direct') return undefined;
+  const option = terminalFileLinkActivationOptions(isMac).find(({ value }) => value === activation);
+  return option && `${option.label} to open`;
+}
+
 /** Map a cross-platform backup to a gesture that is safe on this platform. */
 export function terminalFileLinkActivationForPlatform(
   activation: TerminalFileLinkActivation,

@@ -1,8 +1,9 @@
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import type { IDisposable, Terminal } from '@xterm/xterm';
 import type { EditorPosition } from '../editor-tabs.js';
+import { IS_MAC } from '../platform.js';
 import type { TerminalFileLinkActivation } from '../state/prefs.js';
-import { terminalLinkActivationMatches } from './file-link-activation.js';
+import { terminalLinkActivationMatches, terminalLinkHint } from './file-link-activation.js';
 import { activateTerminalFileLink, attachTerminalFileLinks, terminalFileTarget } from './file-links.js';
 import { openTerminalWebLink, terminalWebTarget } from './web-links.js';
 
@@ -17,13 +18,21 @@ interface LinkOptions {
 export function attachTerminalLinks(term: Terminal, options: LinkOptions): IDisposable {
   const { activation, hostConnection, filesEnabled, openFile } = options;
   let hovered: 'file' | 'web' | undefined;
-  const leave = () => { hovered = undefined; };
+  const hover = (kind: 'file' | 'web') => {
+    hovered = kind;
+    const hint = terminalLinkHint(activation(), IS_MAC);
+    if (hint) term.element?.setAttribute('title', hint);
+  };
+  const leave = () => {
+    hovered = undefined;
+    term.element?.removeAttribute('title');
+  };
   const openWeb = (event: MouseEvent, uri: string) =>
     openTerminalWebLink(event, uri, activation, () => term.clearSelection(), hostConnection);
-  const web = new WebLinksAddon(openWeb, { hover: () => { hovered = 'web'; }, leave });
+  const web = new WebLinksAddon(openWeb, { hover: () => hover('web'), leave });
   term.loadAddon(web);
   const files = attachTerminalFileLinks(term, openFile, activation, filesEnabled, {
-    hover: () => { hovered = 'file'; },
+    hover: () => hover('file'),
     leave,
   });
 
@@ -36,10 +45,7 @@ export function attachTerminalLinks(term: Terminal, options: LinkOptions): IDisp
       hovered = terminalWebTarget(uri) ? 'web' : terminalFileTarget(uri) ? 'file' : undefined;
       term.element?.setAttribute('title', uri);
     },
-    leave: () => {
-      leave();
-      term.element?.removeAttribute('title');
-    },
+    leave,
     activate: (event, uri) => {
       const file = terminalFileTarget(uri);
       if (!file) openWeb(event, uri);
