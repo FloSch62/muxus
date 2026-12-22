@@ -25,6 +25,7 @@ import type {
   WorkspaceSummary,
 } from '@muxus/shared';
 import { useQueryClient } from '@tanstack/react-query';
+import { DialError } from '../api/dial.js';
 import { usePasswordVaultStatus } from '../api/password-vault-queries.js';
 import { useForwards, useSavedHostProfiles, useSessionHistory, useSshConfig, useTunnels } from '../api/queries.js';
 import { startTunnel, stopForward } from '../api/tunnels.js';
@@ -309,7 +310,7 @@ export function QuickLauncherDialog() {
       refreshForwarding();
       close();
     } catch (error) {
-      showErrorToast(error);
+      if (!(error instanceof DialError && error.cancelled)) showErrorToast(error);
       refreshForwarding();
     } finally {
       setBusyResultId(undefined);

@@ -77,11 +77,12 @@ function TunnelEditorForm({
   const selectedHost = (config?.hosts ?? []).find((host) => host.aliases.includes(hostTarget.trim()));
   const hostNeedsSystemOpenSsh = tunnelUsesSystemOpenSsh({ target: hostTarget.trim() }, config?.hosts ?? []);
   const invalidHostname = /\s/.test(custom.aliasText.trim());
-  const missingKey = custom.authMode === 'key' && !custom.identityFiles.some((file) => file.trim());
+  const keyProblem = tunnelKeyProblem(custom);
+  const jumpProblem = tunnelJumpProblem(custom);
   const connectionOk =
     mode === 'host'
       ? !!hostTarget.trim() && !hostNeedsSystemOpenSsh
-      : !!custom.aliasText.trim() && !invalidHostname && (!custom.port || portOk(custom.port)) && !missingKey;
+      : !!custom.aliasText.trim() && !invalidHostname && (!custom.port || portOk(custom.port)) && !keyProblem && !jumpProblem;
   const save = useMutation({
     mutationFn: ({ start, forward }: { start: boolean; forward: ConfigForward }) =>
       saveTunnel({
@@ -164,6 +165,8 @@ function TunnelEditorForm({
             <TextField
               id="tunnel-name"
               placeholder="Production database"
+              // oxlint-disable-next-line jsx-a11y/no-autofocus -- A new tunnel is filled in from the top.
+              autoFocus={!editing}
               value={name}
               onChange={(event) => setName(event.target.value)}
               slotProps={{ htmlInput: { maxLength: 200 } }}
@@ -259,8 +262,8 @@ function TunnelEditorForm({
             <ProfileAccordion
               icon={<KeyOutlinedIcon fontSize="small" />}
               title="Authentication"
-              summary={missingKey ? 'Select a key file' : authSummary(custom)}
-              invalid={missingKey}
+              summary={keyProblem ?? authSummary(custom)}
+              invalid={!!keyProblem}
             >
               <AuthSection draft={custom} set={patchCustom} keys={keys} />
               <Typography variant="caption" color="textSecondary" sx={{ display: 'block', mt: 1.5 }}>
@@ -271,9 +274,12 @@ function TunnelEditorForm({
             <ProfileAccordion
               icon={<AltRouteOutlinedIcon fontSize="small" />}
               title="Jump hosts"
-              summary={custom.proxyJump.length ? `${custom.proxyJump.length} configured` : 'Direct connection'}
+              summary={
+                jumpProblem ?? (custom.routeMode === 'jump' ? `${custom.proxyJump.length} configured` : 'Direct connection')
+              }
+              invalid={!!jumpProblem}
             >
-              <RouteSection draft={custom} set={patchCustom} config={config} />
+              <RouteSection draft={custom} set={patchCustom} config={config} tunnel />
             </ProfileAccordion>
           </Stack>
         )}
@@ -314,7 +320,7 @@ function TunnelEditorForm({
 
 const fieldLabel = { height: 24, lineHeight: '24px', mb: 0.75 };
 
-function customDraft(tunnel: TunnelRecord | undefined, prefillTarget: string | undefined): HostDraft {
+export function customDraft(tunnel: TunnelRecord | undefined, prefillTarget: string | undefined): HostDraft {
   const options = tunnel?.sshOptions;
   const draft = blankDraft(options === undefined ? (prefillTarget ?? tunnel?.target ?? '') : tunnel?.target);
   if (options === undefined) return draft;
@@ -327,11 +333,26 @@ function customDraft(tunnel: TunnelRecord | undefined, prefillTarget: string | u
     identityFiles: options.identityFiles ?? [],
     identitiesOnly: options.identitiesOnly ?? false,
     forwardAgent: options.forwardAgent ?? false,
+    routeMode: options.proxyJump?.length ? 'jump' : 'direct',
     proxyJump: options.proxyJump ?? [],
   };
 }
 
-function customSshOptions(draft: HostDraft): TunnelSshOptions {
+/** What keeps the chosen key files from being saved with the tunnel. */
+export function tunnelKeyProblem(draft: HostDraft): string | undefined {
+  if (draft.authMode !== 'key') return undefined;
+  if (draft.pendingKey.trim()) return 'Add or clear the key file you typed';
+  return draft.identityFiles.some((file) => file.trim()) ? undefined : 'Select a key file';
+}
+
+/** What keeps the chosen jump hosts from being saved with the tunnel. */
+export function tunnelJumpProblem({ routeMode, pendingJump, proxyJump }: HostDraft): string | undefined {
+  if (routeMode !== 'jump') return undefined;
+  if (pendingJump.trim()) return 'Add or clear the jump host you typed';
+  return proxyJump.length ? undefined : 'Add a jump host';
+}
+
+export function customSshOptions(draft: HostDraft): TunnelSshOptions {
   const value = (text: string) => text.trim() || undefined;
   return {
     user: value(draft.user),
@@ -340,7 +361,7 @@ function customSshOptions(draft: HostDraft): TunnelSshOptions {
       draft.authMode === 'key' ? draft.identityFiles.map((file) => file.trim()).filter(Boolean) : undefined,
     identitiesOnly: draft.authMode === 'key' && draft.identitiesOnly ? true : undefined,
     forwardAgent: draft.forwardAgent ? true : undefined,
-    proxyJump: draft.proxyJump.length ? draft.proxyJump : undefined,
+    proxyJump: draft.routeMode === 'jump' && draft.proxyJump.length ? draft.proxyJump : undefined,
     passwordOnly: draft.authMode === 'password' ? true : undefined,
   };
 }

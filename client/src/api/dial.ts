@@ -56,7 +56,7 @@ export class DialError extends Error {
     message: string,
     /** A quiet dial stopped where the login would have asked the person something. */
     readonly unanswered = false,
-    /** Given up on from this side: the signal was aborted. */
+    /** Given up on from this side: the signal was aborted, or the person cancelled the sign-in. */
     readonly cancelled = false,
   ) {
     super(message);
@@ -144,7 +144,7 @@ export function dialProfile(
             })
             .then((response) => {
               if (ws.readyState !== WebSocket.OPEN) return;
-              if (response === null) closeTerminalWebSocket(ws);
+              if (response === null) fail('authentication cancelled', false, true);
               else ws.send(JSON.stringify({ op: 'auth-response', ...response }));
             });
           break;

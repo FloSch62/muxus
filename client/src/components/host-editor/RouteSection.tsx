@@ -41,6 +41,7 @@ export function RouteSection({
   config,
   savedHosts,
   selfProfileId,
+  tunnel = false,
 }: {
   draft: HostDraft;
   set: (patch: Partial<HostDraft>) => void;
@@ -48,6 +49,8 @@ export function RouteSection({
   savedHosts?: readonly SavedHostProfile[];
   /** The saved host being edited, which cannot be its own jump host. */
   selfProfileId?: string;
+  /** For a persistent tunnel, which stores jump hosts only: no proxy command and no fallback routes. */
+  tunnel?: boolean;
 }) {
   const pending = draft.pendingJump;
   const self = new Set(draftAliases(draft));
@@ -119,27 +122,29 @@ export function RouteSection({
             <Labeled
               title="Jump hosts"
               sub={
-                draft.storage === 'openssh'
+                draft.storage === 'openssh' && !tunnel
                   ? 'Writes ProxyJump — connect through one or more SSH bastions'
                   : 'Connect through one or more SSH bastions'
               }
             />
           }
         />
-        <FormControlLabel
-          value="command"
-          control={<Radio size="small" />}
-          label={
-            <Labeled
-              title="Proxy command"
-              sub={
-                draft.storage === 'openssh'
-                  ? "Writes ProxyCommand — use a command's stdin/stdout as the transport"
-                  : "Use a command's stdin/stdout as the transport"
-              }
-            />
-          }
-        />
+        {tunnel ? null : (
+          <FormControlLabel
+            value="command"
+            control={<Radio size="small" />}
+            label={
+              <Labeled
+                title="Proxy command"
+                sub={
+                  draft.storage === 'openssh'
+                    ? "Writes ProxyCommand — use a command's stdin/stdout as the transport"
+                    : "Use a command's stdin/stdout as the transport"
+                }
+              />
+            }
+          />
+        )}
       </RadioGroup>
 
       {/* Visual path */}
@@ -259,7 +264,7 @@ export function RouteSection({
         </Stack>
       ) : null}
 
-      {draft.routeMode === 'jump' && (draft.proxyJump.length > 0 || draft.proxyJumpFallbacks.length > 0) ? (
+      {!tunnel && draft.routeMode === 'jump' && (draft.proxyJump.length > 0 || draft.proxyJumpFallbacks.length > 0) ? (
         <FallbackRoutes
           draft={draft}
           set={set}

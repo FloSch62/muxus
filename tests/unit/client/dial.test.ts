@@ -160,6 +160,15 @@ describe('giving up on a connection', () => {
     expect(socket().closed).toBe(true);
   });
 
+  it('ends as cancelled when the person cancels the sign-in, not with the last status', async () => {
+    const dialing = dialProfile(PROFILE, handlers());
+    socket().onopen?.();
+    socket().says({ op: 'status', message: 'Connecting to build-01…' });
+    socket().says({ op: 'auth-prompt', name: 'Code', instructions: '', prompts: [{ prompt: 'Code:', echo: true }] });
+    await expect(dialing).rejects.toMatchObject({ message: 'authentication cancelled', cancelled: true });
+    expect(socket().closed).toBe(true);
+  });
+
   it('opens nothing when it was given up on before it started', async () => {
     const abort = new AbortController();
     abort.abort();
