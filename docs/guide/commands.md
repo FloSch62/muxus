@@ -13,6 +13,7 @@ into several sessions at once.
 2. Turn **Run immediately** off to review the command at the prompt before
    pressing ++enter++. You can also pick a colour or [shortcut](#button-shortcuts).
 3. Click the saved button to send it to the focused terminal.
+4. To change it later, right-click the button → **Edit “_label_”…**.
 
 Right-click the command bar → **Move bar to the bottom** to keep it near the prompt.
 You can also change the position in **Settings → Appearance → Layout**.

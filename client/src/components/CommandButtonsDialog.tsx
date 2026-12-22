@@ -81,8 +81,8 @@ export function CommandButtonsDialog() {
   // Opens on the group the bar shows, so "Manage" edits what you were looking at.
   const { shownId } = useActiveCommandButtonGroup();
   const [selectedId, setSelectedId] = useState(shownId);
-  // A button or group just created, whose name field should take focus.
-  const [focusId, setFocusId] = useState<string | null>(null);
+  // A button or group just created, or the button to edit, whose name field should take focus.
+  const [focusId, setFocusId] = useState(() => useUiStore.getState().commandButtonToEdit);
   const group = groups.find((candidate) => candidate.id === selectedId) ?? groups[0]!;
   const groupButtons = commandButtonsInGroup(buttons, groups, group.id);
   const grouped = groups.length > 1;
@@ -478,7 +478,7 @@ function CommandButtonCard({
   groups: readonly CommandButtonGroup[];
   first: boolean;
   last: boolean;
-  /** Just created: select the label so typing replaces it. */
+  /** Just created or opened to be edited: select the label so typing replaces it. */
   focusRequested: boolean;
   onFocused: () => void;
   recordingShortcut: boolean;
@@ -808,6 +808,7 @@ function useSelectWhen(requested: boolean, onDone: () => void) {
   useEffect(() => {
     if (!requested) return;
     const frame = requestAnimationFrame(() => {
+      ref.current?.scrollIntoView({ block: 'center' });
       ref.current?.select();
       done.current();
     });
