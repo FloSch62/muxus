@@ -103,6 +103,8 @@ export class RouteStopped extends Error {
 }
 
 export interface RouteOptions {
+  /** What the page is called, for a gateway's sign-in to name. Its address, if left out. */
+  title?: string;
   /** What is being tried, for the tab to show while it waits. */
   onStatus?: (message: string) => void;
   /** Gives up on a search in progress, sign-in prompts included. */
@@ -144,7 +146,7 @@ export async function findWebRoute(
     }
     onStatus?.(`Connecting to the SSH gateway ${candidate.target} …`);
     try {
-      const proxy = await deps.startProxy(candidate, options, webAddress(profile.url)?.host);
+      const proxy = await deps.startProxy(candidate, options, options.title ?? webAddress(profile.url)?.host);
       return { kind: 'gateway', gateway: candidate, ...proxy };
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -291,7 +293,7 @@ const preparing = new Map<string, Preparation>();
  */
 export function prepareWebPage(
   profile: WebProfile,
-  { fresh = false, onStatus, signal }: RouteOptions & { fresh?: boolean } = {},
+  { fresh = false, title, onStatus, signal }: RouteOptions & { fresh?: boolean } = {},
 ): Promise<WebPageSession> {
   const key = webPageKey(profile);
   let preparation = preparing.get(key);
@@ -300,7 +302,7 @@ export function prepareWebPage(
     const started: Preparation = {
       abort,
       waiting: 0,
-      promise: routePage(profile, key, fresh, { onStatus, signal: abort.signal }).finally(() => {
+      promise: routePage(profile, key, fresh, { title, onStatus, signal: abort.signal }).finally(() => {
         if (preparing.get(key) === started) preparing.delete(key);
       }),
     };
@@ -468,7 +470,7 @@ async function openInBrowser(profile: WebProfile, key: string, title: string, ur
     if (reused.ok) return;
     // It closed meanwhile: open it again below.
   }
-  const route = await findWebRoute(profile);
+  const route = await findWebRoute(profile, { title });
   const result =
     route.kind === 'direct'
       ? await bridge.openWebPageInBrowser({ key, url })
@@ -497,7 +499,7 @@ async function openInBrowserTab(profile: WebProfile, key: string, title: string,
   // The forward may have been stopped from the forwarding panel, or lost with its gateway.
   if (proxy && !(await forwardRunning(proxy.forwardId))) proxy = undefined;
   if (!proxy) {
-    const route = await findWebRoute(profile);
+    const route = await findWebRoute(profile, { title });
     if (route.kind === 'direct') {
       window.open(url, '_blank', 'noopener,noreferrer');
       return;

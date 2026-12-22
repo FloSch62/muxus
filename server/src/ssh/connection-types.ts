@@ -193,6 +193,8 @@ export interface ConnectionOptions {
   savedSshProfile?: (id: string) => SshProfile | undefined;
   /** What the sidebar calls a database-owned host. */
   savedHostName?: (id: string) => string | undefined;
+  /** What the sidebar calls an ssh config host, if not by its alias. */
+  openSshHostName?: (alias: string) => string | undefined;
   /** The shared sessions link a database-owned host came from, if any. */
   sharedSourceForProfile?: (id: string) => string | undefined;
   /** Folder-inherited connection defaults per alias (Muxus sidebar folders). */

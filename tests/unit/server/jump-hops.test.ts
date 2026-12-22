@@ -7,6 +7,7 @@ import { Server } from 'ssh2';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import type { SshProfile } from '@muxus/shared/ws-protocol';
 import { SshConnectionManager, type ConnectIo } from '../../../server/src/ssh/connection-manager.js';
+import type { ConnectionOptions } from '../../../server/src/ssh/connection-types.js';
 import { jumpHostIo } from '../../../server/src/ssh/jump-host-io.js';
 import { KnownHostsStore } from '../../../server/src/ssh/known-hosts.js';
 import { loadConfigDocument } from '../../../server/src/ssh/ssh-config.js';
@@ -180,7 +181,7 @@ function writeConfig(jumpPort: number, targets: Record<string, number>): string 
 
 let configCounter = 0;
 
-function makeManager(configFile: string): SshConnectionManager {
+function makeManager(configFile: string, options: Partial<ConnectionOptions> = {}): SshConnectionManager {
   const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
   return new SshConnectionManager(log as never, {
     knownHosts: new KnownHostsStore(
@@ -189,6 +190,7 @@ function makeManager(configFile: string): SshConnectionManager {
     ),
     loadConfig: () => loadConfigDocument(configFile),
     jumpHopIdleMs: 50,
+    ...options,
   });
 }
 
@@ -392,6 +394,25 @@ describe('jump host reuse', () => {
       ['key', undefined, undefined],
       ['db', undefined],
     ]);
+  }, 15_000);
+
+  it('calls the host in them what the sidebar calls it', async () => {
+    const jump = await start();
+    const app = await start();
+    const names = new Map([['app', 'Billing database']]);
+    manager = makeManager(writeConfig(jump.port, { app: app.port }), {
+      openSshHostName: (alias) => names.get(alias),
+    });
+    const asked: unknown[] = [];
+    const lease = await manager.connect(ssh('app'), {
+      ...makeIo().io,
+      hostKey: (challenge) => {
+        asked.push([challenge.hop, challenge.destination]);
+        return Promise.resolve(true);
+      },
+    });
+    lease.release();
+    expect(asked).toEqual([['bastion', 'Billing database'], [undefined, undefined]]);
   }, 15_000);
 
   it('uses the name the person gave the connection, but not for a question of the vault', async () => {

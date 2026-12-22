@@ -347,6 +347,7 @@ export class SshConnectionManager {
     const destination =
       opts.destination ??
       (profile.profileId ? this.options.savedHostName?.(profile.profileId) : undefined) ??
+      (metadataAlias ? this.options.openSshHostName?.(metadataAlias) : undefined) ??
       target.spec.host;
     return { chain, target, destination, metadataAlias, consoleCompatibility, disableSftp, key };
   }

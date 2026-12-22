@@ -70,8 +70,10 @@ describe('finding a route', () => {
       port: 50123,
     });
     expect(tried).toEqual(['bastion-a']);
-    // The gateway's sign-in names the page's host.
+    // The gateway's sign-in names the page's host, or the page where it has a name.
     expect(found.startProxy).toHaveBeenCalledWith(a, {}, 'ilo.lab');
+    await findWebRoute({ url, sshGateway: a }, { title: 'Rack 4 iLO' }, found);
+    expect(found.startProxy).toHaveBeenLastCalledWith(a, { title: 'Rack 4 iLO' }, 'Rack 4 iLO');
   });
 
   it('falls back to the next gateway and says what happened', async () => {

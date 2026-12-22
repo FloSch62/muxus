@@ -159,6 +159,7 @@ export class MuxusDatabase {
     const saved = this.hosts.profile(id);
     return saved?.metadata.displayName ?? saved?.name;
   }
+  openSshHostName(alias: string) { return this.openSshMetadata([alias]).get(alias)?.displayName; }
 
   updateSavedHostMetadata(id: string, patch: OpenSshMetadataPatch) {
     return this.hosts.updateProfileMetadata(id, patch);
