@@ -64,8 +64,8 @@ You can drop directly on a tab in a different split.
 
 | Drop on | What happens |
 | --- | --- |
-| The middle of another tab | Tile to its right, or swap positions if both tabs share a split. |
-| Either end of a tab | Change the tab order. The panes stay in place. |
+| The middle third of another tab | Tile to its right, or swap positions if both tabs share a split. |
+| Either outer third of a tab | Change the tab order. The panes stay in place. |
 | The side, top or bottom of a pane | Take that half of the pane. |
 | The middle or heading of a pane | Swap visible panes. A background tab replaces that pane and leaves the other tab open. Over a standalone terminal, the two open side by side. |
 | The top or bottom edge of the layout | Take a full row above or below all the other panes. |

@@ -34,6 +34,13 @@ export function writeTabTransfer(dataTransfer: DataTransfer, transferId: string)
   dataTransfer.setData(TAB_TRANSFER_MIME, transferId);
 }
 
+/** The part of a tab, in its middle, where a drop tiles the two. Either side of it changes the order. */
+const TILE_ZONE = 1 / 3;
+
+export function inTileZone(x: number, tab: Pick<DOMRect, 'left' | 'width'>): boolean {
+  return Math.abs(x - tab.left - tab.width / 2) < (tab.width * TILE_ZONE) / 2;
+}
+
 export function hasTabTransfer(dataTransfer: DataTransfer): boolean {
   // Custom types are listed during dragover in every supported browser, so a
   // text/plain fallback here would only make ordinary text drags look droppable.
