@@ -39,6 +39,9 @@ function plain(text) {
   return Array.from(text, c => c === '\n' || c === '\t' || c >= ' ' && (c < '\x7f' || c >= '\xa0') ? c : '').join('');
 }
 
+/** What was run last in each shell, for the tour to see. */
+export const commands = [];
+
 /** What a program tells Muxus about itself (OSC 7501). The tab shows it. */
 const report = fields => '\x1b]7501;' + fields + '\x1b\\';
 
@@ -169,6 +172,8 @@ export function shell(name, size, write, exit) {
     if (history.length > 100) history.shift();
     position = history.length;
     const result = run(input);
+    commands.push({ name, line: input.trim() });
+    if (commands.length > 200) commands.shift();
     input = '';
     cursor = 0;
     if (typeof result === 'function') {

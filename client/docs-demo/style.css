@@ -96,6 +96,14 @@ body #root { height: auto; min-height: 0; flex: 1; }
 }
 #demo-bar kbd:last-of-type { margin-right: 7px; }
 
+#demo-bar code { font: 500 12.5px 'JetBrains Mono', monospace; color: var(--ink); }
+#demo-bar .is-done p::before {
+  content: '✓';
+  margin-right: 7px;
+  font-weight: 700;
+  color: #35c46f;
+}
+
 #chapters { display: flex; gap: 4px; padding: 0 16px; }
 #demo-bar #chapters button {
   position: relative;
@@ -122,6 +130,48 @@ body #root { height: auto; min-height: 0; flex: 1; }
 #demo-bar:not([data-state=idle]) :is(.intro, #tour, #reset),
 #demo-bar:not([data-state=done]) #install,
 #demo-bar[data-state=done] #next { display: none; }
+/* They keep their room, so nothing moves from step to step. */
+#demo-bar[data-state=showing] :is(#hand, #toggle),
+#demo-bar[data-state=trying] #hand:disabled { visibility: hidden; }
+#demo-bar .controls #hand { padding: 0 12px; margin-right: 6px; font-weight: 550; color: var(--ink); background: var(--hover); }
+#demo-bar[data-state=trying] #hand svg { display: none; }
+
+/* What to press and where to drop it, when the visitor does the steps. */
+.tour-ring {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 2000;
+  zoom: calc(1 / var(--demo-scale, 1));
+  box-sizing: border-box;
+  border-radius: 9px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity .2s;
+}
+.tour-ring.is-shown { opacity: 1; }
+#tour-target { border: 2px solid var(--accent); animation: tour-ring 1.6s ease-out infinite; }
+#tour-place {
+  display: grid;
+  place-items: center;
+  border: 2px dashed var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+#tour-place span, #tour-pointer span {
+  padding: 3px 10px;
+  font: 550 12.5px/1.4 'Inter Variable', sans-serif;
+  color: var(--on-accent);
+  white-space: nowrap;
+  background: var(--accent);
+  border-radius: 20px;
+}
+#tour-place.is-narrow span { position: absolute; right: calc(100% + 8px); }
+#tour-place.is-flat { place-items: center end; }
+@keyframes tour-ring {
+  from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 55%, transparent); }
+  70%, to { box-shadow: 0 0 0 9px transparent; }
+}
+@media (prefers-reduced-motion: reduce) { #tour-target { animation: none; } }
 
 #tour-pointer {
   position: fixed;
@@ -148,6 +198,9 @@ body #root { height: auto; min-height: 0; flex: 1; }
   transform-origin: 5px 3px;
   transition: transform .09s;
 }
+/* What the pointer carries while it drags. */
+#tour-pointer span { position: absolute; top: 20px; left: 16px; display: none; box-shadow: 0 3px 10px #0005; }
+#tour-pointer.is-dragging span { display: block; }
 #tour-pointer.is-down svg { transform: scale(.82); }
 #tour-pointer::before {
   content: '';
@@ -182,6 +235,10 @@ body #root { height: auto; min-height: 0; flex: 1; }
   #demo-bar h2 { white-space: normal; line-height: 1.25; }
   #demo-bar p { min-height: 2.8em; } /* The same height for every chapter. */
   #demo-bar .controls button { min-width: 30px; }
+  #demo-bar .controls :is(#tour, #hand) { padding: 0 10px; margin-right: 4px; }
+  #demo-bar #hand svg, #demo-bar .intro strong { display: none; }
+  #demo-bar:is([data-state=playing], [data-state=paused], [data-state=yours], [data-state=ended]) #hand,
+  #demo-bar[data-state=trying] #toggle { display: none; }
   #demo-bar:not([data-state=idle]) :is(#expand, #previous) { display: none; }
   #chapters { padding: 0 12px; }
   #demo-bar #chapters button { font-size: 11.5px; }

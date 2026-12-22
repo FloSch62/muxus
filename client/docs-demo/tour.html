@@ -15,6 +15,10 @@
         <span>Play the tour</span>
         <span class="time"></span>
       </button>
+      <button id="hand" disabled>
+        <svg viewBox="0 0 24 24"><path d="M9 11.5V5a1.6 1.6 0 0 1 3.2 0v5.5m0-1a1.6 1.6 0 0 1 3.1 0v1.6m0-.6a1.6 1.6 0 0 1 3.1 0V15c0 3.6-2.3 6-5.8 6-2.7 0-4-1-5.2-3l-2.5-4c-.9-1.5 1-2.8 2.1-1.6L9 14.5"/></svg>
+        <span>Try it yourself</span>
+      </button>
       <button id="previous" title="Previous chapter" aria-label="Previous chapter">
         <svg viewBox="0 0 24 24" class="solid"><path d="M18 5v14l-10-7zM5 5h2v14H5z"/></svg>
       </button>
@@ -38,6 +42,9 @@
   </div>
   <nav id="chapters" aria-label="Tour chapters"></nav>
 </header>
+<div id="tour-target" class="tour-ring" aria-hidden="true"></div>
+<div id="tour-place" class="tour-ring" aria-hidden="true"><span>Drop it here</span></div>
 <div id="tour-pointer" aria-hidden="true">
   <svg viewBox="0 0 24 24"><path d="M5 2.5v17.2l4.5-4.1 2.8 6.4 3-1.3-2.8-6.3 6.1-.5z"/></svg>
+  <span></span>
 </div>

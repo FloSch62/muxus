@@ -47,7 +47,7 @@ try {
     await panes.first().click();
     await page.keyboard.type(line);
     await page.keyboard.press('Enter');
-    await app.locator('.xterm-rows').first().filter({ hasText: expected }).waitFor();
+    await app.locator('.xterm-rows:visible').first().filter({ hasText: expected }).waitFor();
   };
 
   await tour.waitFor();
@@ -111,7 +111,11 @@ try {
   const screens = app.locator('.xterm-rows:visible');
   await tour.click();
   await bar('playing');
+  // It adds a host, drags the others beside it, swaps two and splits the row of tabs.
+  await screens.filter({ hasText: 'deploy@web-04' }).waitFor();
+  await app.getByRole('treeitem', { name: 'web-04', exact: true }).waitFor();
   await screens.nth(3).waitFor();
+  await app.locator('[data-muxus-tab-view]').nth(1).waitFor({ timeout: 20000 });
   await chapter('Type once');
   await screens.filter({ hasText: 'runs edge 2.15.0' }).nth(3).waitFor();
 
@@ -130,31 +134,61 @@ try {
   await toggle.click();
   await bar('playing');
 
+  await chapter('Files');
+  await frame.getByText('Saved docker-compose.yml', { exact: true }).waitFor();
+  await screens.filter({ hasText: 'LOG_LEVEL: debug' }).waitFor();
   await chapter('Jump');
-  await screens.filter({ hasText: /root@edge.*GET \// }).waitFor();
-  await chapter('Picture');
-  await screens.filter({ hasText: 'icat p95.png' }).waitFor();
+  await screens.filter({ hasText: /root@edge.*icat p95\.png/ }).waitFor();
   await chapter('Monitor');
   await app.getByText('This computer', { exact: true }).waitFor();
   await next.click();
   await bar('done');
   const install = await frame.locator('#install').evaluate(link => link.href);
   assert.equal(install, origin + '/install/');
-  await chapter('Edit');
+
+  // By hand: the tour says what to do, watches for it, and shows it when asked.
+  const hand = frame.locator('#hand');
+  const asks = text => frame.locator('#demo-bar[data-state=trying] .caption p', { hasText: text }).waitFor();
+  await hand.click();
+  await asks('Press +');
+  await app.getByRole('button', { name: 'Add', exact: true }).click();
+  await frame.getByRole('menuitem', { name: /^Add host/ }).click();
+  await asks('Type a name');
+  await add.getByRole('textbox', { name: 'Alias' }).fill('shop-9');
+  await add.getByRole('button', { name: 'Save & connect' }).click();
+  await asks('Drag web-01');
+  await app.getByRole('treeitem', { name: 'web-01', exact: true })
+    .dragTo(app.locator('[data-muxus-canvas]'), { targetPosition: { x: 90, y: 200 } });
+  await asks('Two more');
+  await hand.click();
+  await bar('showing');
+  await screens.nth(3).waitFor();
+  await asks('Drag one pane');
+  await chapter('Files');
+  await asks('Drag the folder icon');
+  await hand.click();
+  await asks('Open docker-compose.yml');
+  await app.locator('.file-name[title="docker-compose.yml"]:visible').click();
+  await asks('Change LOG_LEVEL');
+  await hand.click();
+  // Whoever types ahead of the text has done that step as well.
   await frame.getByText('Saved docker-compose.yml', { exact: true }).waitFor();
+  await panes.first().click();
+  await page.keyboard.type('grep LOG docker-compose.yml');
+  await page.keyboard.press('Enter');
+  await asks('Type edge');
   await frame.locator('#stop').click();
   await bar('idle');
 
   // Exercise the real editor, its Save action and the same host in xterm.
   const text = 'demo-file-check';
   const editor = app.locator('.monaco-editor .view-lines').first();
-  await editor.filter({ hasText: 'debug' }).click({ position: { x: 90, y: 12 } });
+  await editor.filter({ hasText: 'LOG_LEVEL' }).click({ position: { x: 90, y: 12 } });
   await page.keyboard.press('Control+a');
   await page.keyboard.insertText(text);
   await editor.filter({ hasText: text }).waitFor();
   await app.getByRole('button', { name: 'Save this file' }).click();
   await editor.filter({ hasText: text }).waitFor();
-  await app.getByRole('tab', { name: 'Terminal', exact: true }).click();
   await command('cat docker-compose.yml', text);
   await frame.locator('#expand').click();
   await page.locator('.muxus-frame.is-expanded').waitFor();
@@ -182,8 +216,8 @@ try {
   const last = await small.getByRole('button', { name: 'Enter focus mode' }).boundingBox();
   assert.ok(last.x + last.width <= 375);
   await small.locator('#tour').tap();
-  await small.locator('.xterm-rows:visible').filter({ hasText: 'deploy@web-02' }).waitFor();
-  await small.locator('#next').tap();
+  await small.locator('.xterm-rows:visible').filter({ hasText: 'deploy@web-04' }).waitFor();
+  await small.locator('#chapters').getByRole('button', { name: 'Files' }).tap();
   await small.locator('.monaco-editor .view-lines').first().waitFor();
   const title = await small.locator('.caption h2').boundingBox();
   const controls = await small.locator('.controls').boundingBox();

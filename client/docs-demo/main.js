@@ -62,7 +62,7 @@ const tour = createTour({
 window.addEventListener('keydown', event => {
   // The tour presses Escape too, to close a menu it opened.
   if (event.key !== 'Escape' || event.defaultPrevented || !event.isTrusted) return;
-  if (tour.state === 'yours') return; // Escape is the visitor's to use in the client.
+  if (['yours', 'trying', 'showing'].includes(tour.state)) return; // Escape is the visitor's to use in the client.
   if (tour.state !== 'idle') tour.stop();
   else if (frame?.classList.contains('is-expanded')) expand.click();
 });
@@ -83,7 +83,7 @@ if (frame) {
 
 const ready = useTabsStore.subscribe(state => {
   if (state.tabs.some(tab => tab.status === 'connected')) {
-    find('#tour').disabled = false;
+    find('#tour').disabled = find('#hand').disabled = false;
     frame?.dispatchEvent(new Event('muxus-ready'));
     ready();
   }

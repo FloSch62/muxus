@@ -211,7 +211,8 @@ The [embedded demo](../index.md#demo) loads the Muxus client with an in-memory
 server. The entry point is `client/docs-demo/main.js`.
 It shares hosts and files with the screenshot tools. It never starts SSH.
 
-Its tour plays in the client itself: `chapters.js` holds what it shows,
+Its tour plays in the client itself, or lets the visitor do each step:
+`chapters.js` holds what it shows and how it tells that a step is done,
 `actor.js` moves the pointer and types, and `tour.js` is the player bar.
 A chapter finds controls by their accessible names, so renaming one can break it.
 
