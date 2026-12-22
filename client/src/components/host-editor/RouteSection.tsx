@@ -28,7 +28,7 @@ import {
 import { jumpHopLabel, savedHostDisplayName } from '../../saved-hosts.js';
 import type { HostDraft } from './draft.js';
 import { MAX_JUMP_FALLBACKS } from '@muxus/shared';
-import { draftAliases } from './draft.js';
+import { draftAliases, typedHops } from './draft.js';
 
 /**
  * Select direct, ProxyJump, or ProxyCommand routing. The jump route includes a
@@ -49,7 +49,7 @@ export function RouteSection({
   /** The saved host being edited, which cannot be its own jump host. */
   selfProfileId?: string;
 }) {
-  const [pending, setPending] = useState('');
+  const pending = draft.pendingJump;
   const self = new Set(draftAliases(draft));
   const aliasOptions = (config?.hosts ?? []).map((h) => h.alias).filter((a) => !self.has(a) && !draft.proxyJump.includes(a));
   const savedOptions =
@@ -84,12 +84,20 @@ export function RouteSection({
     set({ proxyJump: hops });
   };
 
+  // Why the text in the field was not added, until it changes.
+  const [refused, setRefused] = useState<{ text: string; reason: string }>();
   const add = (value: string) => {
-    const v = value.trim();
-    if (!v || /[\s,]/.test(v) || draft.proxyJump.includes(v)) return;
-    set({ proxyJump: [...draft.proxyJump, v] });
-    setPending('');
+    const hops = typedHops(value);
+    if (hops.length === 0) return;
+    const reason = hops.some((hop) => /\s/.test(hop))
+      ? 'A jump host has no spaces in it.'
+      : new Set([...draft.proxyJump, ...hops]).size < draft.proxyJump.length + hops.length
+        ? 'Already one of the jump hosts.'
+        : undefined;
+    if (reason) setRefused({ text: value, reason });
+    else set({ proxyJump: [...draft.proxyJump, ...hops], pendingJump: '' });
   };
+  const refusal = refused?.text === pending ? refused.reason : undefined;
 
   const knownAlias = (hop: string) => (config?.hosts ?? []).some((h) => h.aliases.includes(hop));
 
@@ -213,7 +221,7 @@ export function RouteSection({
                   : undefined
               }
               inputValue={pending}
-              onInputChange={(_e, v) => setPending(v)}
+              onInputChange={(_e, pendingJump) => set({ pendingJump })}
               onChange={(_e, v) => {
                 if (typeof v === 'string') add(v);
               }}
@@ -221,6 +229,8 @@ export function RouteSection({
                 <TextField
                   {...params}
                   label="Add jump host"
+                  error={!!refusal}
+                  helperText={refusal}
                   placeholder={
                     draft.storage === 'muxus'
                       ? 'Muxus host, alias from config, or user@host:port'
@@ -296,26 +306,22 @@ function FallbackRoutes({
   options: readonly string[];
   hopName: (hop: string) => string;
 }) {
-  const [adding, setAdding] = useState(false);
-  const [pending, setPending] = useState('');
+  const pending = draft.pendingFallback;
+  const [adding, setAdding] = useState(!!pending);
   const routes = draft.proxyJumpFallbacks;
   const key = (route: readonly string[]) => route.join(',');
   const taken = new Set([key(draft.proxyJump), ...routes.map(key)]);
 
   const add = (value: string): boolean => {
-    const route = value
-      .split(',')
-      .map((hop) => hop.trim())
-      .filter(Boolean);
+    const route = typedHops(value);
     if (route.length === 0 || route.some((hop) => /\s/.test(hop)) || taken.has(key(route))) return false;
     if (routes.length >= MAX_JUMP_FALLBACKS) return false;
-    set({ proxyJumpFallbacks: [...routes, route] });
-    setPending('');
+    set({ proxyJumpFallbacks: [...routes, route], pendingFallback: '' });
     return true;
   };
   const stopAdding = () => {
     setAdding(false);
-    setPending('');
+    set({ pendingFallback: '' });
   };
   const move = (i: number, dir: -1 | 1) => {
     const next = [...routes];
@@ -386,15 +392,15 @@ function FallbackRoutes({
             options={options.filter((hop) => !taken.has(hop))}
             getOptionLabel={hopName}
             inputValue={pending}
-            onInputChange={(_e, v) => setPending(v)}
+            onInputChange={(_e, pendingFallback) => set({ pendingFallback })}
             onChange={(_e, v) => {
               if (typeof v === 'string') add(v);
             }}
             renderInput={(params) => (
               <TextField
                 {...params}
-                // oxlint-disable-next-line jsx-a11y/no-autofocus -- Only appears because Add fallback route was just clicked.
-                autoFocus
+                // oxlint-disable-next-line jsx-a11y/no-autofocus -- Appears empty only because Add fallback route was just clicked.
+                autoFocus={!pending}
                 label="Fallback route"
                 placeholder="Host, or several separated by commas"
                 onBlur={() => {

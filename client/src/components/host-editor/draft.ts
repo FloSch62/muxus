@@ -16,6 +16,7 @@ import {
   type HostSessionLoggingDraft,
 } from '../../session-logging-policy.js';
 import { antiIdleDraft, antiIdleProblem, type AntiIdleDraft } from '../../anti-idle.js';
+import { forwardDraft, forwardTyped, type ForwardDraft } from '../../forward-rule.js';
 import {
   loginSequenceDraft,
   loginSequenceProblem,
@@ -97,10 +98,18 @@ export interface HostDraft {
   forwardX11: ForwardX11Mode;
   routeMode: 'direct' | 'jump' | 'command';
   proxyJump: string[];
+  /** The block says `ProxyJump none`: a direct connection even where `Host *` names a jump host. */
+  proxyJumpNone?: boolean;
   /** Jump routes tried in order when `proxyJump` fails, each a whole chain. */
   proxyJumpFallbacks: string[][];
   proxyCommand: string;
   forwards: ConfigForward[];
+  /** Typed but not added yet; kept here so saving can point at them. */
+  pendingKey: string;
+  pendingCertificate: string;
+  pendingJump: string;
+  pendingFallback: string;
+  pendingForward: ForwardDraft;
   remoteCommandMode: RemoteCommandMode;
   remoteCommand: string;
   requestTty: RequestTtyMode;
@@ -164,6 +173,7 @@ export function blankDraft(
     proxyJumpFallbacks: [],
     proxyCommand: '',
     forwards: [],
+    ...nothingPending(),
     remoteCommandMode: 'inherit',
     remoteCommand: '',
     requestTty: 'inherit',
@@ -173,6 +183,24 @@ export function blankDraft(
     sessionLogging: blankHostSessionLoggingDraft(),
     loginSequence: loginSequenceDraft(undefined),
   };
+}
+
+function nothingPending() {
+  return {
+    pendingKey: '',
+    pendingCertificate: '',
+    pendingJump: '',
+    pendingFallback: '',
+    pendingForward: forwardDraft(),
+  } satisfies Partial<HostDraft>;
+}
+
+/** Hosts as ProxyJump takes them: one, or several with commas between them. */
+export function typedHops(text: string): string[] {
+  return text
+    .split(',')
+    .map((hop) => hop.trim())
+    .filter(Boolean);
 }
 
 /** Build the form state from a listed entry's own block options. */
@@ -226,9 +254,11 @@ export function draftFromEntry(entry: SshHostEntry, duplicate: boolean): HostDra
         ? 'jump'
         : 'direct',
     proxyJump: o.proxyJump ?? [],
+    proxyJumpNone: o.proxyJump?.length === 0,
     proxyJumpFallbacks: entry.metadata?.proxyJumpFallbacks ?? [],
     proxyCommand: o.proxyCommand ?? '',
     forwards: o.forwards ?? [],
+    ...nothingPending(),
     remoteCommandMode: remoteCommand.mode,
     remoteCommand: remoteCommand.value,
     requestTty: o.requestTty ?? 'inherit',
@@ -303,6 +333,7 @@ export function draftFromSavedSshProfile(
     proxyJumpFallbacks: profile.proxyJumpFallbacks ?? [],
     proxyCommand: profile.proxyCommand ?? '',
     forwards: profile.forwards ?? [],
+    ...nothingPending(),
     remoteCommandMode: remoteCommand.mode,
     remoteCommand: remoteCommand.value,
     requestTty: profile.requestTty ?? 'inherit',
@@ -355,7 +386,11 @@ export function draftProblem(draft: HostDraft): string | null {
     }
   }
   if (draft.port && !portOk(draft.port)) return 'Port must be 1–65535.';
-  if (draft.authMode === 'key' && !draft.identityFiles.some((f) => f.trim())) return 'Pick at least one key file, or switch the auth mode.';
+  if (draft.authMode === 'key') {
+    if (draft.pendingKey.trim()) return 'Add or clear the key file you typed.';
+    if (draft.pendingCertificate.trim()) return 'Add or clear the certificate you typed.';
+    if (!draft.identityFiles.some((f) => f.trim())) return 'Pick at least one key file, or switch the auth mode.';
+  }
   if (draft.identityAgentMode === 'custom' && !draft.identityAgent.trim()) {
     return 'Enter an agent socket path or choose another agent source.';
   }
@@ -378,6 +413,12 @@ export function draftProblem(draft: HostDraft): string | null {
       return 'Fallback routes through hosts saved in Muxus need Muxus app data storage.';
     }
   }
+  if (draft.routeMode === 'jump') {
+    if (draft.pendingJump.trim()) return 'Add or clear the jump host you typed.';
+    if (draft.proxyJump.length === 0) return 'Add a jump host, or choose Direct connection.';
+    // System OpenSSH hides the field, so its text cannot be cleared there.
+    if (draft.pendingFallback.trim() && !draft.systemOpenSsh) return 'Add or clear the fallback route you typed.';
+  }
   if (draft.remoteCommandMode === 'command' && !draft.remoteCommand.trim()) {
     return 'Enter a startup command or choose a login shell.';
   }
@@ -385,6 +426,7 @@ export function draftProblem(draft: HostDraft): string | null {
     if (!portOk(String(f.bindPort))) return 'Every forward needs a listen port (1–65535).';
     if (f.type !== 'dynamic' && (!f.targetHost?.trim() || !portOk(String(f.targetPort ?? '')))) return 'Local/remote forwards need a target host and port.';
   }
+  if (forwardTyped(draft.pendingForward)) return 'Add or clear the port forward you typed.';
   for (const e of draft.extras) {
     if (!/^[A-Za-z][A-Za-z0-9]*$/.test(e.keyword)) return `"${e.keyword}" is not a valid option keyword.`;
   }
@@ -492,7 +534,9 @@ export function draftToRequest(draft: HostDraft, previousAlias?: string): HostUp
       proxyJump:
         draft.routeMode === 'jump' && draft.proxyJump.length
           ? draft.proxyJump
-          : undefined,
+          : draft.routeMode === 'direct' && draft.proxyJumpNone
+            ? []
+            : undefined,
       proxyCommand:
         draft.routeMode === 'command' ? text(draft.proxyCommand) : undefined,
       forwards: draft.forwards.length ? draft.forwards : undefined,

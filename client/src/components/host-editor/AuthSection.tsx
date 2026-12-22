@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import Autocomplete from '@mui/material/Autocomplete';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -49,23 +48,25 @@ export function AuthSection({
   /** Offer to log in with a password-manager entry; only saved hosts keep one. */
   passwordEntry?: boolean;
 }) {
-  const [pending, setPending] = useState('');
-  const [pendingCertificate, setPendingCertificate] = useState('');
+  const { pendingKey, pendingCertificate } = draft;
   const available = (keys?.keys ?? []).filter((k) => !draft.identityFiles.includes(k.path) && !draft.identityFiles.includes(`~/.ssh/${k.name}`));
 
   const addKey = (value: string) => {
-    const v = value.trim();
-    if (!v) return;
-    set(authChoice({ identityFiles: [...draft.identityFiles, v] }));
-    setPending('');
+    const file = value.trim();
+    if (!file) return;
+    const known = draft.identityFiles.includes(file);
+    set({ ...(known ? {} : authChoice({ identityFiles: [...draft.identityFiles, file] })), pendingKey: '' });
   };
 
   const keyMeta = (file: string) => keys?.keys.find((k) => k.path === file || `~/.ssh/${k.name}` === file || k.name === file.split(/[\\/]/).pop());
   const addCertificate = () => {
     const file = pendingCertificate.trim();
-    if (!file || draft.certificateFiles.includes(file)) return;
-    set(authChoice({ certificateFiles: [...draft.certificateFiles, file] }));
-    setPendingCertificate('');
+    if (!file) return;
+    const known = draft.certificateFiles.includes(file);
+    set({
+      ...(known ? {} : authChoice({ certificateFiles: [...draft.certificateFiles, file] })),
+      pendingCertificate: '',
+    });
   };
 
   return (
@@ -120,8 +121,8 @@ export function AuthSection({
             value={null}
             options={available}
             getOptionLabel={(o) => (typeof o === 'string' ? o : o.path)}
-            inputValue={pending}
-            onInputChange={(_e, v) => setPending(v)}
+            inputValue={pendingKey}
+            onInputChange={(_e, v) => set({ pendingKey: v })}
             onChange={(_e, v) => {
               if (v) addKey(typeof v === 'string' ? v : v.path);
             }}
@@ -146,9 +147,9 @@ export function AuthSection({
                 label="Add key"
                 placeholder="pick from ~/.ssh or type a path"
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter' && pending.trim()) {
+                  if (e.key === 'Enter' && pendingKey.trim()) {
                     e.preventDefault();
-                    addKey(pending);
+                    addKey(pendingKey);
                   }
                 }}
               />
@@ -203,7 +204,7 @@ export function AuthSection({
                 label="Add certificate"
                 placeholder="~/.ssh/id_ed25519-cert.pub"
                 value={pendingCertificate}
-                onChange={(e) => setPendingCertificate(e.target.value)}
+                onChange={(e) => set({ pendingCertificate: e.target.value })}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') {
                     e.preventDefault();

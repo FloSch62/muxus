@@ -14,7 +14,7 @@ import type { X11Status } from '@muxus/shared';
 import { useAppInfo } from '../../api/queries.js';
 import { useX11Status } from '../../api/x11.js';
 import { FORWARD_FLAG, describeForward } from '../../forward-rule.js';
-import { ForwardRuleForm, useForwardRule } from '../ForwardRuleForm.js';
+import { ForwardRuleForm, useForwardRuleDraft } from '../ForwardRuleForm.js';
 import type { ForwardX11Mode, HostDraft } from './draft.js';
 import { draftAliases } from './draft.js';
 
@@ -25,7 +25,10 @@ import { draftAliases } from './draft.js';
  */
 export function ForwardsSection({ draft, set }: { draft: HostDraft; set: (patch: Partial<HostDraft>) => void }) {
   const serverLabel = draftAliases(draft)[0] || draft.hostname;
-  const { content, fields, rule, reportErrors, clearPorts } = useForwardRule();
+  const { content, fields, rule, reportErrors, clearPorts } = useForwardRuleDraft(
+    draft.pendingForward,
+    (pendingForward) => set({ pendingForward }),
+  );
   const platform = useAppInfo().data?.platform;
   const x11 = useX11Status().data;
   const configBacked = draft.storage === 'openssh';
