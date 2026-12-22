@@ -186,7 +186,8 @@ it, that shot draws a chart with a shell script instead.
 Capture drives a real browser through `playwright-core`, a dev dependency, and expects
 Chrome at `/usr/bin/google-chrome`. Set `CHROME` to override the path.
 
-The optional recording in the browser tour uses the same sandbox.
+The recording that stands in for the browser demo while it loads, and where
+JavaScript is off, uses the same sandbox.
 
 ```bash
 pnpm record-docs   # both themes → docs/assets/screenshots/tour[-dark].mp4
@@ -207,8 +208,12 @@ from Chrome at device resolution. Make sure `ffmpeg` is on `PATH` to encode the 
 ### Browser demo
 
 The [embedded demo](../index.md#demo) loads the Muxus client with an in-memory
-server and a short guided tour. The entry point is `client/docs-demo/main.js`.
+server. The entry point is `client/docs-demo/main.js`.
 It shares hosts and files with the screenshot tools. It never starts SSH.
+
+Its tour plays in the client itself: `chapters.js` holds what it shows,
+`actor.js` moves the pointer and types, and `tour.js` is the player bar.
+A chapter finds controls by their accessible names, so renaming one can break it.
 
 - Run `pnpm build-docs-demo` after changing the client or tour. Vite writes
   the standalone demo to `docs/demo/`, which Git ignores.

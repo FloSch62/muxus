@@ -2,7 +2,7 @@
 // dials a host, or reads or writes the visitor's saved Muxus preferences.
 import { version } from '../package.json';
 import { PORTS, sampleFor, WEB_CONTAINERS } from '../../hack/capture-fakes.mjs';
-import { configPath, hosts, volume } from './hosts.js';
+import { configPath, hosts, releases, volume } from './hosts.js';
 import { shell } from './shell.js';
 
 for (const key of ['localStorage', 'sessionStorage']) {
@@ -113,11 +113,23 @@ window.fetch = async (input, { method = 'GET', body } = {}) => {
   if (section === 'environments' && method === 'GET') {
     if (path.endsWith('/ports')) return json({ status: 'ok', tool: 'ss', ports: PORTS[name] ?? [] });
     if (path.endsWith('/sessions')) return json({ rex: {}, tmux: {} });
-    return json(name?.startsWith('web-') ? WEB_CONTAINERS(name)
+    return json(name?.startsWith('web-') ? containersOf(name)
       : { status: 'ok', sampledAt: Date.now(), environments: [], problems: [] });
   }
   return error('This action needs the desktop app. The demo only uses sample data.');
 };
+
+/** What a web server runs, with the release ./deploy.sh put there. */
+function containersOf(name) {
+  const reading = WEB_CONTAINERS(name);
+  const deployed = releases.get(name);
+  if (deployed) {
+    const edge = reading.environments[0].containers.find(container => container.name === 'edge');
+    edge.image = 'registry.internal/edge:' + deployed.release;
+    edge.status = 'Up ' + Math.max(1, Math.round((Date.now() - deployed.at) / 1000)) + ' seconds';
+  }
+  return reading;
+}
 
 const encoder = new TextEncoder();
 const welcome = new Map([
@@ -148,7 +160,7 @@ window.WebSocket = class DemoSocket extends EventTarget {
 
   send(frame) {
     if (typeof frame !== 'string') {
-      this.input?.(this.decoder.decode(frame, { stream: true }));
+      this.shell?.type(this.decoder.decode(frame, { stream: true }));
       return;
     }
     const { op, profile, cols, rows, intervalMs } = JSON.parse(frame);
@@ -157,10 +169,17 @@ window.WebSocket = class DemoSocket extends EventTarget {
         const rows = [{ id: 'local', kind: 'local', connIds: [] },
           ...connections().map(c => ({ ...c, kind: 'ssh', connIds: [c.id] }))];
         this.message({ op: 'hosts', hosts: rows });
-        for (const { id } of rows) this.message({
-          op: 'sample', id, sample: sampleFor(id), latencyMs: id === 'local' ? 0 : 14, sampledAt: Date.now(),
-        });
+        // The first reading comes with the one before it, so rates show at once.
+        for (const age of first ? [2000, 0] : [0]) {
+          const sampledAt = Date.now() - age;
+          for (const { id } of rows) this.message({
+            op: 'sample', id, sample: sampleFor(id, sampledAt), sampledAt,
+            latencyMs: id === 'local' ? 0 : 9 + [...id].reduce((sum, c) => sum + c.charCodeAt(0), 0) * 7 % 23,
+          });
+        }
+        first = false;
       };
+      let first = true;
       clearInterval(this.timer);
       refresh();
       this.timer = setInterval(refresh, intervalMs);
@@ -181,9 +200,11 @@ window.WebSocket = class DemoSocket extends EventTarget {
     const write = text => {
       if (this.readyState === 1) this.onmessage?.({ data: encoder.encode(text).buffer });
     };
-    this.input = shell(this.name, this.size, write, () => this.finish());
-    if (welcome.has(this.name)) {
-      this.input(welcome.get(this.name));
+    const { kind, container } = profile.environment ?? {};
+    this.shell = shell(container ? this.name + '/' + container : this.name, this.size, write, () => this.finish());
+    if (kind === 'container-logs') this.shell.type('tail -f logs/access.log\r');
+    else if (!container && welcome.has(this.name)) {
+      this.shell.type(welcome.get(this.name));
       welcome.delete(this.name);
     }
   }
@@ -198,6 +219,7 @@ window.WebSocket = class DemoSocket extends EventTarget {
     this.readyState = 3;
     sessions.delete(this);
     clearInterval(this.timer);
+    this.shell?.dispose();
     queueMicrotask(() => this.onclose?.({ code: 1000, wasClean: true }));
   }
 };

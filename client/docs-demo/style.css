@@ -1,121 +1,190 @@
 body {
-  --bar: 44px;
-  background: #1d1d22;
+  /* --bar, --ink, --muted and --accent come from the client's theme (tour.js). */
+  --line: color-mix(in srgb, var(--ink) 13%, transparent);
+  --hover: color-mix(in srgb, var(--ink) 8%, transparent);
+  background: var(--bar, #1d1d22);
   display: flex;
   flex-direction: column;
 }
 body #root { height: auto; min-height: 0; flex: 1; }
-#demo-bar, #tour-card, #recording {
-  /* Keep the tour text at reading size when the client scales down on phones. */
+
+.MuiDialog-root { top: var(--bar-height, 0) !important; }
+
+/* The bar is the tour's player too: nothing of the tour covers the client. */
+#demo-bar, #tour-pointer {
+  /* Keep both at full size where the client scales down to fit. */
   zoom: calc(1 / var(--demo-scale, 1));
-  color: #ebf1ff;
-  font: 13px/1.5 'Inter Variable', sans-serif;
 }
 #demo-bar {
+  position: relative;
+  z-index: 1301;
+  color: var(--ink);
+  font: 13px/1.4 'Inter Variable', sans-serif;
+  background: var(--bar);
+  border-bottom: 1px solid var(--line);
+}
+#demo-bar .row {
   display: flex;
   align-items: center;
-  gap: 8px;
-  min-height: var(--bar);
-  padding: 0 12px 0 18px;
-  background: #17181d;
-  border-bottom: 1px solid #ffffff1f;
+  gap: 16px;
+  height: 46px;
+  padding: 0 10px 0 16px;
 }
-#demo-bar .live {
-  height: 7px;
-  width: 7px;
-  border-radius: 50%;
-  background: #5ae6bb;
-  box-shadow: 0 0 0 4px #5ae6bb18;
-  margin-right: 4px;
-}
-#demo-bar strong { font-weight: 600; }
-#demo-bar .hint { margin-left: 6px; color: #a8adbf; }
-#demo-bar a, #demo-bar button, #tour-card button {
-  cursor: pointer;
+#demo-bar .intro, #demo-bar .controls { display: flex; align-items: center; }
+#demo-bar .intro { gap: 10px; min-width: 0; white-space: nowrap; }
+#demo-bar .controls { gap: 2px; margin-left: auto; flex-shrink: 0; }
+#demo-bar strong, #demo-bar h2 { font-weight: 600; }
+#demo-bar .hint, #demo-bar p { color: var(--muted); }
+#demo-bar a, #demo-bar button {
   font: inherit;
-  font-weight: 550;
-  padding: 6px;
-  border: none;
-  border-radius: 6px;
-  color: #c1c6d6;
-  background: transparent;
+  color: var(--muted);
+  background: none;
+  border: 0;
+  border-radius: 7px;
   text-decoration: none;
+  cursor: pointer;
 }
+#demo-bar .controls button, #demo-bar .controls a {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 32px;
+  min-width: 32px;
+  padding: 0;
+}
+#demo-bar a:hover, #demo-bar button:hover { color: var(--ink); }
+#demo-bar .controls > :hover { background: var(--hover); }
+#demo-bar button:disabled { opacity: .35; pointer-events: none; }
+#demo-bar :focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 #demo-bar svg {
-  display: block;
   width: 17px;
   height: 17px;
-  stroke: currentColor;
   fill: none;
+  stroke: currentColor;
   stroke-width: 1.8;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-#demo-bar #tour {
-  margin-left: auto;
-  display: flex;
-  gap: 6px;
-  padding: 4px 11px;
-  background: #303650;
-  border: 1px solid #92afff44;
-  align-items: center;
-  color: #e3eaff;
+#demo-bar svg.solid { fill: currentColor; stroke: none; }
+#demo-bar .controls .primary {
+  padding: 0 13px;
+  margin-right: 6px;
+  font-weight: 600;
+  color: var(--on-accent);
+  background: var(--accent);
 }
-#demo-bar #tour svg { fill: #b7caff; stroke: none; width: 14px; }
-#demo-bar button:hover, #demo-bar a:hover, #tour-card button:hover, #demo-bar #tour:hover {
-  background: #404760;
-  color: white;
+#demo-bar .controls .primary:hover {
+  color: var(--on-accent);
+  background: color-mix(in srgb, var(--accent) 86%, var(--ink));
 }
-#tour-card {
+#demo-bar .primary svg { width: 14px; height: 14px; margin-left: -2px; }
+#demo-bar .time { font-weight: 450; font-variant-numeric: tabular-nums; opacity: .72; }
+#demo-bar [hidden] { display: none !important; }
+
+#demo-bar .caption { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+#demo-bar h2 { margin: 0; font-size: 15px; letter-spacing: -.01em; white-space: nowrap; }
+#demo-bar p { margin: 0; font-size: 13.5px; }
+#demo-bar kbd {
+  display: inline-block;
+  margin-right: 4px;
+  padding: 0 5px;
+  font: 500 12px/18px 'Inter Variable', sans-serif;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+}
+#demo-bar kbd:last-of-type { margin-right: 7px; }
+
+#chapters { display: flex; gap: 4px; padding: 0 16px; }
+#demo-bar #chapters button {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  height: 28px;
+  padding: 0;
+  font-size: 12px;
+  text-align: left;
+  border-radius: 0;
+}
+#chapters button i {
   position: absolute;
-  z-index: 1100;
-  bottom: 42px;
-  right: 18px;
-  width: min(358px, 94%);
-  padding: 16px 19px;
-  border: 1px solid #536387;
-  border-radius: 12px;
-  background: #242a3b;
-  box-shadow: 0 10px 36px #0006;
+  inset: 0 0 auto;
+  height: 3px;
+  border-radius: 2px;
+  background: linear-gradient(var(--accent), var(--accent)) 0 0 / calc(var(--played, 0) * 100%) 100% no-repeat var(--line);
 }
-#tour-card #stop {
-  position: absolute;
-  right: 12px;
-  top: 10px;
-  padding: 3px 8px;
-  font-size: 19px;
-  line-height: 1;
-}
-#tour-card.on-left { right: auto; left: 64px; }
-#tour-card #counter { font-weight: 650; color: #a7beff; }
-#tour-card h2 { font-size: 17px; font-weight: 600; margin: 3px 0; color: white; }
-#tour-card p { margin: 0; color: #d3dae9; font-size: 14px; }
-#tour-card .actions { margin-top: 15px; display: flex; align-items: center; gap: 9px; }
-#tour-card #watch { padding-left: 0; margin-right: auto; color: #adbeef; }
-#tour-card #watch:hover { background: none; text-decoration: underline; }
-#tour-card #next { background: #769aff; color: #0e152b; padding-inline: 12px; }
-#tour-card #next:hover { background: #b3ceff; }
-#root .tour-target { outline: 2px solid #8dabff; outline-offset: -2px; }
-#recording {
-  background: #141519;
+#demo-bar #chapters [aria-current] { color: var(--ink); font-weight: 600; }
+@media (hover: hover) { #chapters button:hover i { background-color: var(--muted); } }
+
+/* What belongs to which state. */
+#demo-bar[data-state=idle] :is(.caption, #chapters, #previous, #toggle, #next, #stop),
+#demo-bar:not([data-state=idle]) :is(.intro, #tour, #reset),
+#demo-bar:not([data-state=done]) #install,
+#demo-bar[data-state=done] #next { display: none; }
+
+#tour-pointer {
   position: fixed;
-  inset: var(--bar) 0 0;
-  z-index: 1500;
-  text-align: center;
+  top: 0;
+  left: 0;
+  z-index: 2000;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity .18s;
+  will-change: transform;
 }
-#recording video { width: 100%; height: 100%; object-fit: contain; }
-#recording a { color: #a7beff; }
+#tour-pointer.is-shown { opacity: 1; }
+#tour-pointer[hidden] { display: none; }
+#tour-pointer svg {
+  display: block;
+  width: 25px;
+  height: 25px;
+  margin: -3px 0 0 -5px;
+  fill: #111;
+  stroke: #fff;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 1px 2px #0008);
+  transform-origin: 5px 3px;
+  transition: transform .09s;
+}
+#tour-pointer.is-down svg { transform: scale(.82); }
+#tour-pointer::before {
+  content: '';
+  position: absolute;
+  inset: -15px auto auto -15px;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: #7c9cff66;
+  transform: scale(.3);
+  opacity: 0;
+  transition: transform .3s, opacity .3s;
+}
+#tour-pointer.is-down::before { transform: none; opacity: 1; transition: none; }
+/* A finger instead of a mouse. */
+#tour-pointer.is-touch svg { display: none; }
+#tour-pointer.is-touch::before { transform: scale(.8); opacity: .8; box-shadow: 0 0 0 1.5px #fffc; }
+#tour-pointer.is-touch.is-down::before { transform: scale(1.15); opacity: 1; }
+/* Synthetic clicks cannot hover: show what the client shows under a pointer. */
+.tour-over { opacity: 1 !important; }
+#root button.tour-over { background-color: var(--hover); }
+
+@media (max-width: 860px) {
+  #demo-bar .hint { display: none; }
+  #demo-bar:not([data-state=idle]) .row { height: auto; min-height: 58px; padding-block: 8px; }
+  #demo-bar .caption { flex-direction: column; gap: 1px; }
+  #demo-bar p { font-size: 13px; }
+}
 @media (max-width: 650px) {
-  #demo-bar { gap: 4px; padding: 0 6px 0 12px; }
-  #demo-bar strong { display: none; }
-  #demo-bar .hint { margin-left: 0; color: #ebf1ff; }
-  #demo-bar #tour { padding-inline: 8px; }
-  #tour-card { right: 3%; padding: 12px; bottom: 36px; }
-}
-@media (max-width: 335px) {
-  #demo-bar .live, #demo-bar #tour svg { display: none; }
-  #demo-bar .hint { font-size: 11px; }
-  #tour-card .actions { gap: 3px; }
+  #demo-bar .row { padding: 0 4px 0 12px; gap: 6px; }
+  #demo-bar:not([data-state=idle]) .row { min-height: 74px; align-items: flex-start; }
+  #demo-bar h2 { white-space: normal; line-height: 1.25; }
+  #demo-bar p { min-height: 2.8em; } /* The same height for every chapter. */
+  #demo-bar .controls button { min-width: 30px; }
+  #demo-bar:not([data-state=idle]) :is(#expand, #previous) { display: none; }
+  #chapters { padding: 0 12px; }
+  #demo-bar #chapters button { font-size: 11.5px; }
 }
 @media (max-width: 639px) {
   /* Let the sidebar cover the terminal instead of reflowing it to a few columns. */

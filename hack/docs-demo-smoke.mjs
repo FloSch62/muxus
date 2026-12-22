@@ -18,7 +18,8 @@ async function open(options) {
   page.on('websocket', socket => failures.push(socket.url()));
   // A request the page's own policy stops never reaches the route below.
   page.on('console', message => {
-    if (message.text().includes('Content Security Policy')) failures.push(message.text());
+    // A chapter that cannot find its next step says so and is left out.
+    if (/Content Security Policy|The tour did not find/.test(message.text())) failures.push(message.text());
   });
   await page.route('**/*', route => {
     const url = new URL(route.request().url());
@@ -87,7 +88,7 @@ try {
 
   // The pointer passes through a tooltip to whatever it covers.
   await app.getByRole('button', { name: 'Pane layout' }).hover();
-  const tooltip = frame.getByRole('tooltip');
+  const tooltip = frame.getByRole('tooltip', { name: 'Pane layout' });
   await tooltip.waitFor();
   assert.equal(await tooltip.evaluate(tip => {
     const { x, y, width, height } = tip.getBoundingClientRect();
@@ -104,34 +105,57 @@ try {
   await frame.getByRole('button', { name: /^Discard/ }).click();
   await frame.locator('.MuiDialog-root').first().waitFor({ state: 'detached' });
 
+  // The tour plays in the client itself. Skip the time it leaves for looking.
+  const bar = state => frame.locator(`#demo-bar[data-state="${state}"]`).waitFor();
+  const chapter = name => frame.locator('#chapters').getByRole('button', { name }).click();
+  const screens = app.locator('.xterm-rows:visible');
   await tour.click();
-  await frame.getByText('Open a host', { exact: true }).waitFor();
-  await frame.locator('#watch').click();
-  const video = frame.locator('#recording video');
-  await video.waitFor();
-  await video.evaluate(player => player.play());
-  const demo = page.frame({ url: origin + '/demo/' });
-  await demo.waitForFunction(() => document.querySelector('#recording video').currentTime > 0.5);
-  await tour.click();
+  await bar('playing');
+  await screens.nth(3).waitFor();
+  await chapter('Type once');
+  await screens.filter({ hasText: 'runs edge 2.15.0' }).nth(3).waitFor();
+
+  // Pausing holds the clock. A click in the client takes over, and play goes on.
+  const played = () => frame.locator('#chapters [aria-current]').evaluate(item => item.style.getPropertyValue('--played'));
+  const toggle = frame.locator('#toggle');
+  await toggle.click();
+  await bar('paused');
+  const held = await played();
+  await page.waitForTimeout(300);
+  assert.equal(await played(), held);
+  await toggle.click();
+  await bar('playing');
+  await panes.first().click();
+  await bar('yours');
+  await toggle.click();
+  await bar('playing');
+
+  await chapter('Jump');
+  await screens.filter({ hasText: /root@edge.*GET \// }).waitFor();
+  await chapter('Picture');
+  await screens.filter({ hasText: 'icat p95.png' }).waitFor();
+  await chapter('Monitor');
+  await app.getByText('This computer', { exact: true }).waitFor();
   await next.click();
-  await frame.getByText('Try the terminal', { exact: true }).waitFor();
-  await next.click();
+  await bar('done');
+  const install = await frame.locator('#install').evaluate(link => link.href);
+  assert.equal(install, origin + '/install/');
+  await chapter('Edit');
+  await frame.getByText('Saved docker-compose.yml', { exact: true }).waitFor();
+  await frame.locator('#stop').click();
+  await bar('idle');
 
   // Exercise the real editor, its Save action and the same host in xterm.
   const text = 'demo-file-check';
   const editor = app.locator('.monaco-editor .view-lines').first();
-  await editor.filter({ hasText: 'web-01' }).click({ position: { x: 90, y: 12 } });
+  await editor.filter({ hasText: 'debug' }).click({ position: { x: 90, y: 12 } });
   await page.keyboard.press('Control+a');
   await page.keyboard.insertText(text);
   await editor.filter({ hasText: text }).waitFor();
   await app.getByRole('button', { name: 'Save this file' }).click();
-  await frame.getByText('Saved README.md', { exact: true }).waitFor();
+  await editor.filter({ hasText: text }).waitFor();
   await app.getByRole('tab', { name: 'Terminal', exact: true }).click();
-  await command('cat README.md', text);
-  await next.click();
-  await app.getByText('This computer', { exact: true }).waitFor();
-  await next.click();
-  assert.equal(await frame.locator('#tour-card').isVisible(), false);
+  await command('cat docker-compose.yml', text);
   await frame.locator('#expand').click();
   await page.locator('.muxus-frame.is-expanded').waitFor();
   await page.keyboard.press('Escape');
@@ -158,15 +182,15 @@ try {
   const last = await small.getByRole('button', { name: 'Enter focus mode' }).boundingBox();
   assert.ok(last.x + last.width <= 375);
   await small.locator('#tour').tap();
-  await small.getByText('db-01', { exact: true }).first().tap();
-  await small.locator('.xterm-rows:visible').filter({ hasText: 'postgres@db-01' }).waitFor();
-  await small.locator('#next').tap();
+  await small.locator('.xterm-rows:visible').filter({ hasText: 'deploy@web-02' }).waitFor();
   await small.locator('#next').tap();
   await small.locator('.monaco-editor .view-lines').first().waitFor();
-  await small.locator('#previous').tap();
-  await small.getByText('Try the terminal', { exact: true }).waitFor();
+  const title = await small.locator('.caption h2').boundingBox();
+  const controls = await small.locator('.controls').boundingBox();
+  assert.ok(title.x + title.width <= controls.x && controls.x + controls.width <= 375);
   await small.locator('#stop').tap();
-  assert.equal(await small.locator('#tour-card').isVisible(), false);
+  assert.equal(await small.locator('#chapters').isVisible(), false);
+  await small.locator('#tour').waitFor();
 
   const fallback = await open({ javaScriptEnabled: false });
   assert.equal(await fallback.locator('#demo video').isVisible(), true);
