@@ -1,5 +1,7 @@
+import { execFile } from 'node:child_process';
+import os from 'node:os';
 import process from 'node:process';
-import { shellEnvSync } from 'shell-env';
+import { stripVTControlCharacters } from 'node:util';
 
 type Environment = Record<string, string | undefined>;
 type ReadLoginEnvironment = () => Readonly<Record<string, string>>;
@@ -10,9 +12,9 @@ type ReadLoginEnvironment = () => Readonly<Record<string, string>>;
  * Secretive, and other agents configured by the user's login shell.
  */
 export function importLoginShellEnvironment(
-  platform = process.platform,
-  environment: Environment = process.env,
-  readLoginEnvironment: ReadLoginEnvironment = shellEnvSync,
+  platform: NodeJS.Platform,
+  environment: Environment,
+  readLoginEnvironment: ReadLoginEnvironment,
   onError?: (err: unknown) => void,
 ): void {
   if (platform === 'win32') return;
@@ -30,5 +32,86 @@ export function importLoginShellEnvironment(
   if (loginEnvironment.PATH) environment.PATH = loginEnvironment.PATH;
   if (platform === 'darwin' && loginEnvironment.SSH_AUTH_SOCK) {
     environment.SSH_AUTH_SOCK = loginEnvironment.SSH_AUTH_SOCK;
+  }
+}
+
+const MARK = '_SHELL_ENV_DELIMITER_';
+
+function defaultShell(): string {
+  try {
+    const { shell } = os.userInfo();
+    if (shell) return shell;
+  } catch {
+    // An account the system does not know.
+  }
+  return process.env.SHELL || (process.platform === 'darwin' ? '/bin/zsh' : '/bin/sh');
+}
+
+/** The environment a login shell sets up, which `env` prints between two marks. */
+export function readShellEnvironment(shell: string): Promise<Record<string, string>> {
+  return new Promise((resolve, reject) => {
+    const child = execFile(
+      shell,
+      // `command` passes by aliases and functions named env.
+      ['-ilc', `echo -n "${MARK}"; command env; echo -n "${MARK}"; exit`],
+      {
+        maxBuffer: 100 * 1024 * 1024,
+        // Oh My Zsh would ask about its update, or start tmux.
+        env: {
+          ...process.env,
+          DISABLE_AUTO_UPDATE: 'true',
+          ZSH_TMUX_AUTOSTARTED: 'true',
+          ZSH_TMUX_AUTOSTART: 'false',
+        },
+      },
+      (err, stdout) => {
+        const printed = stdout.split(MARK)[1];
+        if (err || printed === undefined) {
+          reject(err ?? new Error(`${shell} printed no environment`));
+          return;
+        }
+        resolve(Object.fromEntries(
+          stripVTControlCharacters(printed).split('\n').filter(Boolean).map((line) => {
+            const [name, ...value] = line.split('=');
+            return [name!, value.join('=')];
+          }),
+        ));
+      },
+    );
+    // A startup file that asks something gets no answer, and goes on.
+    child.stdin?.on('error', () => undefined);
+    child.stdin?.end();
+  });
+}
+
+/** Falls back to a common shell where the default one takes no such command, as Nushell. */
+async function readLoginEnvironment(): Promise<Record<string, string>> {
+  const shell = defaultShell();
+  let failure: unknown;
+  for (const candidate of new Set([shell, '/bin/zsh', '/bin/bash'])) {
+    try {
+      return await readShellEnvironment(candidate);
+    } catch (err) {
+      failure ??= err;
+    }
+  }
+  throw failure;
+}
+
+/**
+ * The same for this process, without waiting: a login shell with a long
+ * startup file can take a second, in which the app gets on with starting.
+ * Settles once `process.env` is final, also when the shell could not be read.
+ */
+export async function importLoginShellEnvironmentInBackground(
+  onError: (err: unknown) => void,
+  read: () => Promise<Readonly<Record<string, string>>> = readLoginEnvironment,
+): Promise<void> {
+  if (process.platform === 'win32') return;
+  try {
+    const loginEnvironment = await read();
+    importLoginShellEnvironment(process.platform, process.env, () => loginEnvironment);
+  } catch (err) {
+    onError(err);
   }
 }

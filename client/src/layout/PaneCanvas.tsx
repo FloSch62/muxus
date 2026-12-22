@@ -1,5 +1,5 @@
 import {
-  Suspense,
+  memo,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -65,7 +65,7 @@ const RemoteEditorWorkspace = lazyReady(loadRemoteEditorWorkspace, (module) => m
  * pane, sending a tab to another pane — only moves boxes, so terminals are
  * never unmounted and live sessions survive every layout change.
  */
-export function PaneCanvas({ hideChrome }: { hideChrome: boolean }) {
+export const PaneCanvas = memo(function PaneCanvas({ hideChrome }: { hideChrome: boolean }) {
   const tabs = useTabsStore((state) => state.tabs);
   const root = useTabsStore((state) => state.root);
   const activePaneId = useTabsStore((state) => state.activePaneId);
@@ -420,25 +420,23 @@ export function PaneCanvas({ hideChrome }: { hideChrome: boolean }) {
                         is stable, so opening one never remounts the terminal. */}
                     {tab.editorPaths.length > 0 && (
                       <Box sx={{ flex: editorShown ? 1 : 'none', minHeight: 0 }}>
-                        <Suspense fallback={null}>
-                          <RemoteEditorWorkspace
-                            tabId={tab.id}
-                            sourceKind={tab.profile.kind === 'local' ? 'local' : 'sftp'}
-                            connId={tab.connId}
-                            hostLabel={tab.tool ? tab.title : tabTitle(tab)}
-                            paneLabel={tab.tool && tabTitle(tab)}
-                            paths={tab.editorPaths}
-                            activePath={tab.activeEditorPath}
-                            position={tab.editorPosition}
-                            previewPath={tab.previewEditorPath}
-                            onKeep={(path) => keepEditor(tab.id, path)}
-                            active={visible && tab.paneId === activePaneId && editorShown}
-                            terminalShown={!editorShown}
-                            onActivate={(path) => activateEditor(tab.id, path)}
-                            onClose={(path) => closeEditor(tab.id, path)}
-                            onShowTerminal={() => showTerminal(tab.id)}
-                          />
-                        </Suspense>
+                        <RemoteEditorWorkspace
+                          tabId={tab.id}
+                          sourceKind={tab.profile.kind === 'local' ? 'local' : 'sftp'}
+                          connId={tab.connId}
+                          hostLabel={tab.tool ? tab.title : tabTitle(tab)}
+                          paneLabel={tab.tool && tabTitle(tab)}
+                          paths={tab.editorPaths}
+                          activePath={tab.activeEditorPath}
+                          position={tab.editorPosition}
+                          previewPath={tab.previewEditorPath}
+                          onKeep={(path) => keepEditor(tab.id, path)}
+                          active={visible && tab.paneId === activePaneId && editorShown}
+                          terminalShown={!editorShown}
+                          onActivate={(path) => activateEditor(tab.id, path)}
+                          onClose={(path) => closeEditor(tab.id, path)}
+                          onShowTerminal={() => showTerminal(tab.id)}
+                        />
                       </Box>
                     )}
                     <Box sx={{ flex: 1, minHeight: 0, display: editorShown ? 'none' : 'block' }}>
@@ -528,7 +526,7 @@ export function PaneCanvas({ hideChrome }: { hideChrome: boolean }) {
       </Box>
     </Box>
   );
-}
+});
 
 function registerBox<T extends HTMLElement>(
   registry: Map<string, T>,

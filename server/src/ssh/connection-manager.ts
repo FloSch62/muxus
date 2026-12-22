@@ -113,6 +113,8 @@ export class SshConnectionManager {
    * set up, the network is the cause, and no reason to give up on integration.
    */
   private readonly shellProbeAnswered = new Set<string>();
+  /** Those of them where Muxus set up a shell it integrates, so SFTP opened as well. */
+  private readonly shellIntegrated = new Set<string>();
   private readonly loadConfig: () => ConfigDocument;
   /** Per host, which of its jump routes (0 = the primary) connected last. */
   private readonly lastWorkingRoute = new Map<string, number>();
@@ -832,6 +834,7 @@ export class SshConnectionManager {
         connections: this.connections,
         closeReasons: this.closeReasons,
         shellProbeAnswered: this.shellProbeAnswered,
+        shellIntegrated: this.shellIntegrated,
         x11: this.options.x11,
       },
       plan,

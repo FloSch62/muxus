@@ -522,7 +522,7 @@ function LeafTable({ root, filter, requested }: { root: DataNode; filter: string
       sx={{ flex: 1, minWidth: 0, overflow: 'auto' }}
     >
       <Box sx={{ height: rows.length * TABLE_ROW, position: 'relative' }}>
-        <Box sx={{ position: 'absolute', top: start * TABLE_ROW, left: 0, right: 0 }}>
+        <Box style={{ top: start * TABLE_ROW }} sx={{ position: 'absolute', left: 0, right: 0 }}>
           {rows.slice(start, end).map((row) => (
             <Stack
               key={row.path}

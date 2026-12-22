@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { KnownHostsStore, fingerprintSha256, hostKeyType } from '../../../server/src/ssh/known-hosts.js';
+import { KnownHostsStore, fingerprintSha256, hostKeyType, isNullDevice } from '../../../server/src/ssh/known-hosts.js';
 
 const tmp = mkdtempSync(path.join(os.tmpdir(), 'muxus-knownhosts-'));
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
@@ -63,6 +63,17 @@ describe('KnownHostsStore', () => {
     const key = makeKey();
     expect(() => store.record('example.com', 22, key)).not.toThrow();
     expect(store.verify('example.com', 22, key)).toEqual({ state: 'unknown' });
+  });
+
+  it('knows the null device by every name a config on Windows gives it', () => {
+    for (const name of ['NUL', 'nul', '/dev/null', os.devNull, '\\\\.\\nul', '\\.\\nul']) {
+      expect(isNullDevice(name, 'win32')).toBe(true);
+    }
+    for (const name of ['C:\\Users\\nul.txt', '~/nul', 'null', '/dev/null.old']) {
+      expect(isNullDevice(name, 'win32')).toBe(false);
+    }
+    expect(isNullDevice('/dev/null', 'linux')).toBe(true);
+    expect(isNullDevice('NUL', 'linux')).toBe(false);
   });
 
   it('stores non-22 ports in [host]:port notation', () => {

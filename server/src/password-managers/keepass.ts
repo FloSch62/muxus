@@ -1,8 +1,7 @@
 import { readFile, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { argon2d, argon2id } from 'hash-wasm';
-import * as kdbxwebModule from 'kdbxweb';
+import type * as kdbxwebModule from 'kdbxweb';
 import type { PasswordManagerConfig, PasswordManagerEntry } from '@muxus/shared';
 import {
   PasswordManagerError,
@@ -11,31 +10,12 @@ import {
   type ProviderStatus,
 } from './provider.js';
 
-// kdbxweb ships one CommonJS bundle; under ESM its exports sit on `default`.
-const kdbxweb: typeof kdbxwebModule =
-  (kdbxwebModule as unknown as { default?: typeof kdbxwebModule }).default ?? kdbxwebModule;
-
 type Kdbx = kdbxwebModule.Kdbx;
 type KdbxEntry = kdbxwebModule.KdbxEntry;
 type KdbxGroup = kdbxwebModule.KdbxGroup;
 
-// KDBX 4 derives its key with Argon2, which kdbxweb leaves to its host. The
-// WebAssembly build runs the same in Node and in Electron, whose BoringSSL has
-// no Argon2 of its own.
-kdbxweb.CryptoEngine.setArgon2Impl(
-  async (password, salt, memory, iterations, length, parallelism, type) => {
-    const hash = await (type === kdbxweb.CryptoEngine.Argon2TypeArgon2id ? argon2id : argon2d)({
-      password: new Uint8Array(password),
-      salt: new Uint8Array(salt),
-      memorySize: memory,
-      iterations,
-      hashLength: length,
-      parallelism,
-      outputType: 'binary',
-    });
-    return hash.buffer.slice(hash.byteOffset, hash.byteOffset + hash.byteLength) as ArrayBuffer;
-  },
-);
+/** The file format's code, a good part of the whole server's, for those who use KeePass. */
+const loadKdbxweb = async () => (await import('./kdbx.js')).kdbxweb;
 
 interface OpenDatabase {
   db: Kdbx;
@@ -83,6 +63,7 @@ export class KeePassProvider implements PasswordManagerProvider {
         throw new PasswordManagerError('unavailable', `The key file ${this.keyFile} could not be read.`);
       }
     }
+    const kdbxweb = await loadKdbxweb();
     // A database protected by a key file alone has no password component.
     const credentials = new kdbxweb.Credentials(
       password === '' && keyFile ? null : kdbxweb.ProtectedValue.fromString(password),
@@ -156,6 +137,7 @@ export class KeePassProvider implements PasswordManagerProvider {
   }
 
   private async load(credentials: kdbxwebModule.KdbxCredentials): Promise<OpenDatabase> {
+    const kdbxweb = await loadKdbxweb();
     let data: Buffer;
     let info;
     try {

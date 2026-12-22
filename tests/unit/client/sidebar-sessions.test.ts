@@ -415,6 +415,16 @@ describe('everything the sidebar lists beneath its rows', () => {
     expect(fewer.byKey.get('local')).toBe(first.byKey.get('local'));
   });
 
+  it('keeps the rows of the other tabs when one of a host changes', () => {
+    const listed = [tab('l1', 'local'), tab('l2', 'local'), tab('l3', 'local')];
+    const at = (activeId: string) => buildSidebarSessions({ listings: [], hostKeys, tabs: listed, activeId });
+    const first = shareSidebarSessions(undefined, at('l1'));
+    const next = shareSidebarSessions(first, at('l2'));
+    const [before, after] = [first, next].map((sessions) => sessions.byKey.get('local')!.rows);
+    expect(after!.map((row, index) => row === before![index])).toEqual([false, false, true]);
+    expect(after!.map((row) => row.row.current)).toEqual([false, true, false]);
+  });
+
   it('does not take the minute a server was read in for a change while it is read', () => {
     const at = (seenAt: number, link: RexLink) => [{ host: BUILD, record: record(BUILD, [session('work')], { seenAt }), link }];
     const live = shareSidebarSessions(undefined, buildSidebarSessions({ listings: at(1_000, { state: 'live' }), hostKeys, tabs: [] }));

@@ -15,21 +15,21 @@ import {
 } from '@muxus/shared';
 import type { AppContext } from '../app.js';
 import { localFilesConnection } from '../local/local-files.js';
-import type { FileClient as SftpClient } from '../ssh/engine.js';
+import type { FileClient as SftpClient, SftpDirEntry } from '../ssh/engine.js';
 import type { SftpConnection } from '../ssh/system-openssh.js';
 import { HttpProblem, sendError } from '../util/errors.js';
+import { deleteTree } from './sftp-delete.js';
 import {
   atomicTextSave,
   atomicStreamUpload,
   type UploadSource,
   sourceKey,
+  stagedPath,
   resumableUpload,
   lstatIfPresent,
   entryType,
 } from './sftp-upload.js';
 
-/** Directory-tree deletes stop after this many entries — runaway guard. */
-const MAX_RECURSIVE_DELETE = 10_000;
 /** Monaco is a text editor, not a way to accidentally buffer huge remote artifacts. */
 const MAX_EDITOR_BYTES = 8 * 1024 * 1024;
 const CLIPBOARD_IMAGE_MODE = 0o600;
@@ -131,8 +131,7 @@ export function registerSftpRoutes(
     try {
       return await withSftp(req, async (sftp, connection) => {
         const dir = requirePath(req);
-        const resolved = await sftp.realpath(dir);
-        const listing = await sftp.readdir(resolved);
+        const [resolved, listing] = await listResolved(sftp, dir);
         // A file of this computer is not dragged out of the window to download it.
         const tickets = connection.id !== LOCAL_FILES_CONNECTION;
         const entries: SftpEntry[] = [];
@@ -354,6 +353,9 @@ export function registerSftpRoutes(
           throw new HttpProblem(400, 'expected an application/octet-stream body');
         }
 
+        // What an earlier attempt left does not depend on what is at the destination.
+        const leftOver = source && lstatIfPresent(sftp, stagedPath(file, source));
+        leftOver?.catch(() => undefined);
         const existing = await lstatIfPresent(sftp, file);
         if (
           expectedMtimeMs !== undefined &&
@@ -371,12 +373,20 @@ export function registerSftpRoutes(
           throw new HttpProblem(409, 'a file already exists at the upload destination', 'SFTP_DESTINATION_EXISTS');
         }
 
-        const staging = source && { source, key: `${connection.id}\0${file}\0${sourceKey(source)}` };
+        const staging = source && leftOver && { source, leftOver, key: `${connection.id}\0${file}\0${sourceKey(source)}` };
         const resumable = staging && !stagedUploads.has(staging.key) ? staging : undefined;
         if (resumable) stagedUploads.add(resumable.key);
         try {
           if (resumable) {
-            await resumableUpload(sftp, file, body as NodeJS.ReadableStream, overwrite, existing?.mode, resumable.source);
+            await resumableUpload(
+              sftp,
+              file,
+              body as NodeJS.ReadableStream,
+              overwrite,
+              existing?.mode,
+              resumable.source,
+              resumable.leftOver,
+            );
           } else {
             await atomicStreamUpload(
               sftp,
@@ -397,10 +407,13 @@ export function registerSftpRoutes(
         } finally {
           if (resumable) stagedUploads.delete(resumable.key);
         }
-        const mtimeMs = await sftp.stat(file).then(
-          (saved) => (saved.mtime ? saved.mtime * 1000 : undefined),
-          () => undefined,
-        );
+        // Only who replaces a file goes on comparing its time; a new file is not worth the question.
+        const mtimeMs = overwrite
+          ? await sftp.stat(file).then(
+              (saved) => (saved.mtime ? saved.mtime * 1000 : undefined),
+              () => undefined,
+            )
+          : undefined;
         const response: SftpUploadResponse = { ok: true, ...(mtimeMs === undefined ? {} : { mtimeMs }) };
         return response;
       });
@@ -467,8 +480,7 @@ export function registerSftpRoutes(
         const target = requirePath(req);
         const stat = await sftp.lstat(target);
         if (stat.isDirectory()) {
-          const budget = { remaining: MAX_RECURSIVE_DELETE };
-          await deleteTree(sftp, target, budget);
+          await deleteTree(sftp, target);
         } else {
           await sftp.unlink(target);
         }
@@ -511,9 +523,12 @@ export function registerSftpRoutes(
       const source = await acquireConnection(from.connId);
       releases.push(source.release);
 
+      // Neither side's answer depends on the other's; the source's is the one that counts first.
+      const destination = lstatIfPresent(target.sftp, file);
+      destination.catch(() => undefined);
       const found = await source.sftp.stat(from.path);
       if (!found.isFile()) throw new HttpProblem(400, 'only files can be copied', 'SFTP_NOT_A_FILE');
-      const existing = await lstatIfPresent(target.sftp, file);
+      const existing = await destination;
       if (existing?.isDirectory()) {
         throw new HttpProblem(409, 'a directory already exists at the destination', 'SFTP_DESTINATION_IS_DIRECTORY');
       }
@@ -645,13 +660,31 @@ async function readBounded(sftp: SftpClient, handle: Buffer, maxBytes: number): 
   return Buffer.concat(chunks, total);
 }
 
+/** The real path of a folder, and what is in it. */
+async function listResolved(sftp: SftpClient, dir: string): Promise<[string, SftpDirEntry[]]> {
+  // Both are asked at once: a server reads the folder under either name.
+  const listing = sftp.readdir(dir);
+  listing.catch(() => undefined);
+  const resolved = await sftp.realpath(dir);
+  // One that wants the real path gets it, and the error is the one it answers to that.
+  return [resolved, await listing.catch((error: unknown) => {
+    if (resolved === dir) throw error;
+    return sftp.readdir(resolved);
+  })];
+}
+
 async function mkdirRecursive(sftp: SftpClient, target: string): Promise<void> {
   const normalized = path.normalize(target);
-  const absolute = normalized.startsWith('/');
-  const parts = normalized.split('/').filter(Boolean);
-  let current = absolute ? '/' : '.';
-  for (const part of parts) {
+  const folders: string[] = [];
+  let current = normalized.startsWith('/') ? '/' : '.';
+  for (const part of normalized.split('/').filter(Boolean)) {
     current = path.join(current, part);
+    folders.push(current);
+  }
+  // Most of the path is there already, which one round trip tells for all of it.
+  const found = await Promise.all(folders.map((folder) => sftp.lstat(folder).catch(() => undefined)));
+  const missing = found.findIndex((existing) => !existing?.isDirectory() || existing.isSymbolicLink());
+  for (const current of missing === -1 ? [] : folders.slice(missing)) {
     try {
       await sftp.mkdir(current);
     } catch (err) {
@@ -726,18 +759,6 @@ function requireOverwrite(req: FastifyRequest): boolean {
   if (value === undefined || value === 'false' || value === false) return false;
   if (value === 'true' || value === true) return true;
   throw new HttpProblem(400, 'overwrite must be true or false');
-}
-
-async function deleteTree(sftp: SftpClient, dir: string, budget: { remaining: number }): Promise<void> {
-  const listing = await sftp.readdir(dir);
-  for (const item of listing) {
-    if (item.filename === '.' || item.filename === '..') continue;
-    if (--budget.remaining < 0) throw new HttpProblem(400, `refusing to delete more than ${MAX_RECURSIVE_DELETE} entries`);
-    const child = path.join(dir, item.filename);
-    if (entryType(item.attrs.mode ?? 0) === 'dir') await deleteTree(sftp, child, budget);
-    else await sftp.unlink(child);
-  }
-  await sftp.rmdir(dir);
 }
 
 function ownerFromLongname(longname: string): { owner?: string; group?: string } {

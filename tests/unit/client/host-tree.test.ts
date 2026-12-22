@@ -17,6 +17,7 @@ import {
   normalizeGroupPath,
   renameFolderPath,
   sanitizeFolderName,
+  shareVisibleRows,
   siblingHostKeys,
   TREE_ROOT_KEY,
   type FolderNode,
@@ -328,6 +329,45 @@ describe('flattenVisibleTree', () => {
       folderKey('P/EU'),
       folderKey('P/EU/Edge'),
     ]);
+  });
+});
+
+describe('shareVisibleRows', () => {
+  const hosts = [sshHost('alpha', 'Prod'), sshHost('beta', 'Prod'), sshHost('gamma', 'Test')];
+  const rowsOf = (list: readonly SshHostEntry[], isExpanded = () => true) =>
+    flattenVisibleTree(tree(list), isExpanded);
+
+  it('keeps the rows of hosts that say the same in a tree built again', () => {
+    const before = rowsOf(hosts);
+    const after = shareVisibleRows(before, rowsOf(hosts));
+    expect(after).toEqual(before);
+    const same = after.filter((row, index) => row === before[index]).map((row) => row.key);
+    expect(same).toEqual(['ssh:alpha', 'ssh:beta', 'ssh:gamma']);
+  });
+
+  it('takes the new row wherever its place, its record or its folder changed', () => {
+    const before = rowsOf(hosts);
+    const row = (rows: ReturnType<typeof rowsOf>, key: string) => rows.find((entry) => entry.key === key)!;
+
+    // One host fewer in the folder: the place of the other and the size of its level changed.
+    const fewer = shareVisibleRows(before, rowsOf(hosts.slice(1)));
+    expect(row(fewer, 'ssh:beta')).toMatchObject({ posInSet: 1, setSize: 1 });
+    expect(row(fewer, 'ssh:gamma')).toBe(row(before, 'ssh:gamma'));
+
+    const edited = { ...hosts[0]!, options: { user: ['root'] } } as unknown as SshHostEntry;
+    const next = shareVisibleRows(before, rowsOf([edited, ...hosts.slice(1)]));
+    expect(row(next, 'ssh:alpha').node).toMatchObject({ host: { entry: edited } });
+    expect(row(next, 'ssh:beta')).toBe(row(before, 'ssh:beta'));
+
+    const moved = shareVisibleRows(before, rowsOf([...hosts.slice(0, 2), sshHost('gamma', 'Prod')]));
+    expect(row(moved, 'ssh:gamma')).toMatchObject({ posInSet: 3, ancestors: ['folder:prod'] });
+  });
+
+  it('keeps the rows of folders only while the tree is the same', () => {
+    const built = tree(hosts);
+    const before = flattenVisibleTree(built, () => true);
+    const folded = shareVisibleRows(before, flattenVisibleTree(built, (key) => key !== 'folder:test'));
+    expect(folded.map((row) => row === before.find((entry) => entry.key === row.key))).toEqual([true, true, true, false]);
   });
 });
 

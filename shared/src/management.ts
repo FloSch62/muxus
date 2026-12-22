@@ -12,10 +12,8 @@ export const GNMI_DEFAULT_PORT = 57400;
 export const NETCONF_DEFAULT_PORT = 830;
 
 export type GnmiEncoding = 'json_ietf' | 'json' | 'proto' | 'ascii' | 'bytes';
-export const GNMI_ENCODINGS: readonly GnmiEncoding[] = ['json_ietf', 'json', 'proto', 'ascii', 'bytes'];
 
 export type GnmiDataType = 'all' | 'config' | 'state' | 'operational';
-export const GNMI_DATA_TYPES: readonly GnmiDataType[] = ['all', 'config', 'state', 'operational'];
 
 export type GnmiSubscriptionListMode = 'stream' | 'once' | 'poll';
 export type GnmiSubscriptionMode = 'target-defined' | 'on-change' | 'sample';

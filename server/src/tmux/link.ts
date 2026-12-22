@@ -88,7 +88,6 @@ export class TmuxLink {
   /** The size each pane was last asked to have, by the tab resized last. */
   private readonly wanted = new Map<string, { cols: number; rows: number }>();
   private layouts = new Map<string, TmuxLayout>();
-  private paneWindows = new Map<string, string>();
   private known = new Set<string>();
   /** What was last asked of tmux for a window, so the same is not asked twice. */
   private readonly asked = new Map<string, string>();
@@ -439,13 +438,11 @@ export class TmuxLink {
 
   private read(lines: readonly string[], tell: boolean): void {
     const layouts = new Map<string, TmuxLayout>();
-    const paneWindows = new Map<string, string>();
     const known = new Set<string>();
     for (const line of lines) {
       const [window, pane, dead, layout] = line.split('\t');
       if (!window || !pane || dead === '1') continue;
       known.add(pane);
-      paneWindows.set(pane, window);
       if (!layouts.has(window)) {
         const parsed = parseTmuxLayout(layout ?? '');
         if (parsed) layouts.set(window, parsed);
@@ -458,7 +455,6 @@ export class TmuxLink {
       for (const { pane, cols, rows } of layoutPanes(layout)) sizes.set(pane, { cols, rows });
     }
     this.layouts = layouts;
-    this.paneWindows = paneWindows;
     this.known = known;
     for (const window of this.asked.keys()) if (!layouts.has(window)) this.asked.delete(window);
     for (const [pane, attached] of this.panes) {

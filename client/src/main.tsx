@@ -14,6 +14,7 @@ import { followRexHostsFromOtherWindows } from './state/rex-hosts.js';
 import { useTabsStore } from './state/tabs.js';
 import { shareQueryChanges } from './query-sync.js';
 import { consumeAppWindowLaunch } from './window-management.js';
+import { preloadStartup } from './startup.js';
 import App from './App.js';
 
 initAuthToken();
@@ -48,15 +49,18 @@ const queryClient = new QueryClient({
   },
 });
 shareQueryChanges(queryClient);
+const firstData = preloadStartup(queryClient, windowLaunch);
 // SFTP and settings windows hold no tabs or panes for the shortcuts to drive.
 if (windowLaunch?.kind !== 'sftp' && windowLaunch?.kind !== 'settings') {
   installShortcuts(queryClient);
 }
 
-ReactDOM.createRoot(document.getElementById('root')!).render(
-  <React.StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <App launch={windowLaunch} />
-    </QueryClientProvider>
-  </React.StrictMode>,
-);
+void firstData.then(() => {
+  ReactDOM.createRoot(document.getElementById('root')!).render(
+    <React.StrictMode>
+      <QueryClientProvider client={queryClient}>
+        <App launch={windowLaunch} />
+      </QueryClientProvider>
+    </React.StrictMode>,
+  );
+});

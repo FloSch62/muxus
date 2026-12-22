@@ -61,6 +61,7 @@ import { registerSrLanguageRoutes } from './routes/sr-language.js';
 import { registerSrLanguageSocket } from './ws/sr-language-socket.js';
 import { SrLanguageService } from './sr-language/service.js';
 import { appLogPinoSink } from './logging/log-buffer.js';
+import { RequestLog } from './logging/request-log.js';
 import {
   defaultHistoryRoot,
   SessionHistoryStore,
@@ -68,6 +69,7 @@ import {
 import { PasswordManagers } from './password-managers/password-managers.js';
 import { PasswordVault } from './security/password-vault.js';
 import { EarlyAnswers } from './util/early-answers.js';
+import { holdForEnvironment } from './environment-gate.js';
 
 export interface AppContext {
   config: ServerConfig;
@@ -154,7 +156,10 @@ function buildLogger(config: ServerConfig): FastifyBaseLogger {
 }
 
 export async function buildApp(config: ServerConfig): Promise<{ app: FastifyInstance; ctx: AppContext }> {
-  const app = Fastify({ loggerInstance: buildLogger(config) });
+  const app = Fastify({
+    loggerInstance: buildLogger(config),
+    logController: new RequestLog(config.logRequests),
+  });
 
   const database = new MuxusDatabase(config.databasePath);
   const vault = new PasswordVault(database);
@@ -317,6 +322,8 @@ export async function buildApp(config: ServerConfig): Promise<{ app: FastifyInst
       await reply.code(401).send({ message: 'unauthorized' });
     }
   });
+
+  if (config.environmentReady) holdForEnvironment(app, config.environmentReady);
 
   registerAppRoutes(app, ctx);
   registerSshRoutes(app, ctx);

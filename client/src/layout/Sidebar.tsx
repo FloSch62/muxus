@@ -1,7 +1,5 @@
 import {
-  lazy,
   memo,
-  Suspense,
   useCallback,
   useEffect,
   useRef,
@@ -81,6 +79,7 @@ import {
   loadShortcutsDialog,
   loadSourceControlPanel,
 } from '../lazy-features.js';
+import { lazyReady } from '../lazy-ready.js';
 import {
   clampSidebarWidth,
   DEFAULT_SIDEBAR_WIDTH,
@@ -97,18 +96,10 @@ import { useUiStore, type SidebarView } from '../state/ui.js';
 import { layout, sheetTheme } from '../theme.js';
 import { openAppWindow } from '../window-management.js';
 
-const SftpPanel = lazy(() =>
-  loadSftpPanel().then((module) => ({ default: module.SftpPanel })),
-);
-const EnvironmentsPanel = lazy(() =>
-  loadEnvironmentsPanel().then((module) => ({ default: module.EnvironmentsPanel })),
-);
-const SourceControlPanel = lazy(() =>
-  loadSourceControlPanel().then((module) => ({ default: module.SourceControlPanel })),
-);
-const ForwardingPanel = lazy(() =>
-  loadForwardingPanel().then((module) => ({ default: module.ForwardingPanel })),
-);
+const SftpPanel = lazyReady(loadSftpPanel, (module) => module.SftpPanel);
+const EnvironmentsPanel = lazyReady(loadEnvironmentsPanel, (module) => module.EnvironmentsPanel);
+const SourceControlPanel = lazyReady(loadSourceControlPanel, (module) => module.SourceControlPanel);
+const ForwardingPanel = lazyReady(loadForwardingPanel, (module) => module.ForwardingPanel);
 
 /**
  * The panes stack their own parts up to 6 (a zoomed pane). The rail sits
@@ -299,27 +290,21 @@ export const Sidebar = memo(function Sidebar() {
             {sourceControlOpened && viewOrder.includes('source-control') ? (
               <SidebarPanel view="source-control" shown={view === 'source-control'}>
                 <ErrorBoundary label="The source control panel">
-                  <Suspense fallback={null}>
-                    <SourceControlPanel tabId={sourceControlTabId} shown={panelOpen && view === 'source-control'} />
-                  </Suspense>
+                  <SourceControlPanel tabId={sourceControlTabId} shown={panelOpen && view === 'source-control'} />
                 </ErrorBoundary>
               </SidebarPanel>
             ) : null}
             {panelOpen && view === 'environments' ? (
               <SidebarPanel view="environments" shown>
                 <ErrorBoundary label="The workloads panel">
-                  <Suspense fallback={null}>
-                    <EnvironmentsPanel full={full} onFullChange={setFull} />
-                  </Suspense>
+                  <EnvironmentsPanel full={full} onFullChange={setFull} />
                 </ErrorBoundary>
               </SidebarPanel>
             ) : null}
             {panelOpen && view === 'forwarding' ? (
               <SidebarPanel view="forwarding" shown>
                 <ErrorBoundary label="The forwarding panel">
-                  <Suspense fallback={null}>
-                    <ForwardingPanel />
-                  </Suspense>
+                  <ForwardingPanel />
                 </ErrorBoundary>
               </SidebarPanel>
             ) : null}
@@ -882,33 +867,31 @@ function SidebarFileBrowser({
     local && tab.terminalCwd ? localBrowserPath(tab.terminalCwd, windowsFiles) : tab.terminalCwd;
   return (
     <ErrorBoundary label="The file browser">
-      <Suspense fallback={null}>
-        <SftpPanel
-          connId={connId}
-          tabId={tab.id}
-          inSidebar
-          shown={shown}
-          hostLabel={tabTitle(tab)}
-          place={tab.sftpPlace}
-          onPlaceChange={keepPlace}
-          terminalPath={terminalPath}
-          followTerminalFolder={tab.sftpFollowTerminal !== false && !tab.systemOpenSsh}
-          followTerminalFolderUnavailable={tab.systemOpenSsh === true}
-          onFollowTerminalFolderChange={(sftpFollowTerminal) =>
-            updateTab(tab.id, { sftpFollowTerminal })
-          }
-          full={full}
-          onFullChange={onFullChange}
-          onOpenFile={(path, preview) => {
-            // The file opens in the session's tab, which the files would cover.
-            onFullChange(false);
-            openEditor(tab.id, local ? (localNativePath(path, windowsFiles) ?? path) : path, preview);
-          }}
-          onOpenInNewWindow={(path) =>
-            openAppWindow({ kind: 'sftp', connId, title: tabTitle(tab), path })
-          }
-        />
-      </Suspense>
+      <SftpPanel
+        connId={connId}
+        tabId={tab.id}
+        inSidebar
+        shown={shown}
+        hostLabel={tabTitle(tab)}
+        place={tab.sftpPlace}
+        onPlaceChange={keepPlace}
+        terminalPath={terminalPath}
+        followTerminalFolder={tab.sftpFollowTerminal !== false && !tab.systemOpenSsh}
+        followTerminalFolderUnavailable={tab.systemOpenSsh === true}
+        onFollowTerminalFolderChange={(sftpFollowTerminal) =>
+          updateTab(tab.id, { sftpFollowTerminal })
+        }
+        full={full}
+        onFullChange={onFullChange}
+        onOpenFile={(path, preview) => {
+          // The file opens in the session's tab, which the files would cover.
+          onFullChange(false);
+          openEditor(tab.id, local ? (localNativePath(path, windowsFiles) ?? path) : path, preview);
+        }}
+        onOpenInNewWindow={(path) =>
+          openAppWindow({ kind: 'sftp', connId, title: tabTitle(tab), path })
+        }
+      />
     </ErrorBoundary>
   );
 }

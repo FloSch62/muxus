@@ -8,12 +8,16 @@ import {
   type TerminalClientMessage,
 } from '@muxus/shared/ws-protocol';
 import type { AppContext } from '../app.js';
+import { afterGathering, OutputBurst } from '../transports/output-burst.js';
 import { BACKPRESSURE_HIGH, sendControl } from './terminal-channel.js';
 import { handleSession } from './terminal-session.js';
 
 const CONNECT_TIMEOUT_MS = 30_000;
 /** Time for a renderer WebSocket to return after sleep or a network handoff. */
 export const TERMINAL_REATTACH_GRACE_MS = 15_000;
+
+/** Output gathered during a flood goes out as one frame, at the latest when it is this large. */
+const GATHER_BYTES = 128 * 1024;
 
 const REPLAYED_CONTROL_OPS = [
   'session',
@@ -45,6 +49,10 @@ export class TransferableTerminalSocket extends EventEmitter {
   private bufferingTransfer = false;
   private bufferedTransferBytes = 0;
   private readonly transferBuffer: Buffer[] = [];
+  private gathered: Buffer[] = [];
+  private gatheredBytes = 0;
+  private stopGathering: (() => void) | undefined;
+  private readonly burst = new OutputBurst();
 
   constructor(
     readonly terminalId: string,
@@ -63,7 +71,7 @@ export class TransferableTerminalSocket extends EventEmitter {
   }
 
   get bufferedAmount(): number {
-    return this.current.bufferedAmount + this.bufferedTransferBytes;
+    return this.current.bufferedAmount + this.bufferedTransferBytes + this.gatheredBytes;
   }
 
   /** Feed the already-consumed first frame into the normal session handler. */
@@ -74,6 +82,7 @@ export class TransferableTerminalSocket extends EventEmitter {
   /** Move this terminal to a new renderer without emitting lifecycle close. */
   attach(socket: WebSocket, cols: number, rows: number): boolean {
     if (this.closed) return false;
+    this.flushGathered();
     if (this.detachTimer) clearTimeout(this.detachTimer);
     this.detachTimer = undefined;
     this.detached = false;
@@ -97,6 +106,12 @@ export class TransferableTerminalSocket extends EventEmitter {
 
   send(data: string | Buffer, options?: { binary?: boolean }): void {
     if (this.closed) return;
+    if (Buffer.isBuffer(data) && options?.binary) {
+      this.sendOutput(data);
+      return;
+    }
+    // A control message must not overtake output.
+    this.flushGathered();
     if (typeof data === 'string') {
       try {
         const message = JSON.parse(data) as { op?: string };
@@ -112,18 +127,44 @@ export class TransferableTerminalSocket extends EventEmitter {
         /* ordinary text frame */
       }
     }
-    if (
-      Buffer.isBuffer(data) &&
-      options?.binary &&
-      (this.bufferingTransfer || this.detached || this.current.readyState !== this.current.OPEN)
-    ) {
-      this.bufferTransferData(data);
-      return;
-    }
     if (this.current.readyState === this.current.OPEN) {
       if (options) this.current.send(data, options);
       else this.current.send(data);
     }
+  }
+
+  private sendOutput(data: Buffer): void {
+    if (this.gatheredBytes === 0) {
+      if (this.withoutWindow || !this.burst.add() || data.byteLength >= GATHER_BYTES) {
+        this.deliverOutput(data);
+        return;
+      }
+      this.stopGathering = afterGathering(() => this.flushGathered(), this.burst.flood);
+    }
+    this.gathered.push(data);
+    this.gatheredBytes += data.byteLength;
+    if (this.withoutWindow || this.gatheredBytes >= GATHER_BYTES) this.flushGathered();
+  }
+
+  private flushGathered(): void {
+    if (this.gatheredBytes === 0) return;
+    this.stopGathering?.();
+    const data =
+      this.gathered.length === 1 ? this.gathered[0]! : Buffer.concat(this.gathered, this.gatheredBytes);
+    this.gathered = [];
+    this.gatheredBytes = 0;
+    this.burst.waited();
+    this.deliverOutput(data);
+  }
+
+  private deliverOutput(data: Buffer): void {
+    if (this.withoutWindow) this.bufferTransferData(data);
+    else this.current.send(data, { binary: true });
+  }
+
+  /** No window takes output now, and none slows the program down: the newest is kept for the next. */
+  private get withoutWindow(): boolean {
+    return this.bufferingTransfer || this.detached || this.current.readyState !== this.current.OPEN;
   }
 
   ping(): void {
@@ -132,6 +173,7 @@ export class TransferableTerminalSocket extends EventEmitter {
 
   close(code?: number, reason?: string): void {
     if (this.closed) return;
+    this.flushGathered();
     const socket = this.current;
     this.finish();
     if (socket.readyState === socket.OPEN) socket.close(code, reason);
@@ -142,6 +184,7 @@ export class TransferableTerminalSocket extends EventEmitter {
       try {
         const message = JSON.parse(data.toString('utf8')) as { op?: string };
         if (message.op === 'prepare-transfer') {
+          this.flushGathered();
           this.bufferingTransfer = true;
           if (this.current.readyState === this.current.OPEN) {
             this.current.send(JSON.stringify({ op: 'transfer-ready' }));
@@ -149,6 +192,7 @@ export class TransferableTerminalSocket extends EventEmitter {
           return;
         }
         if (message.op === 'cancel-transfer') {
+          this.flushGathered();
           this.bufferingTransfer = false;
           this.flushTransferBuffer(this.current);
           return;
@@ -224,6 +268,9 @@ export class TransferableTerminalSocket extends EventEmitter {
     this.detachTimer = undefined;
     this.transferBuffer.length = 0;
     this.bufferedTransferBytes = 0;
+    this.stopGathering?.();
+    this.gathered = [];
+    this.gatheredBytes = 0;
     this.unbind(this.current);
     this.emit('close');
   }

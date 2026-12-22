@@ -1,4 +1,4 @@
-import { lazy, useCallback, useEffect, useMemo, Suspense } from 'react';
+import { useCallback, useEffect, useMemo } from 'react';
 import { LOCAL_FILES_CONNECTION, localBrowserPath, localNativePath } from '@muxus/shared';
 import Stack from '@mui/material/Stack';
 import Button from '@mui/material/Button';
@@ -18,11 +18,12 @@ import {
   loadSftpPanel,
   loadSourceControlPanel,
 } from '../lazy-features.js';
+import { lazyReady } from '../lazy-ready.js';
 
-const Files = lazy(() => loadSftpPanel().then((m) => ({ default: m.SftpPanel })));
-const Forwarding = lazy(() => loadForwardingPanel().then((m) => ({ default: m.ForwardingPanel })));
-const Git = lazy(() => loadSourceControlPanel().then((m) => ({ default: m.SourceControlPanel })));
-const Workloads = lazy(() => loadEnvironmentsPanel().then((m) => ({ default: m.EnvironmentsPanel })));
+const Files = lazyReady(loadSftpPanel, (module) => module.SftpPanel);
+const Forwarding = lazyReady(loadForwardingPanel, (module) => module.ForwardingPanel);
+const Git = lazyReady(loadSourceControlPanel, (module) => module.SourceControlPanel);
+const Workloads = lazyReady(loadEnvironmentsPanel, (module) => module.EnvironmentsPanel);
 
 /** Every remote tool holds a shell-less lease, independent of the lifetime of a terminal. */
 function useToolConnection(tab: SessionTab) {
@@ -109,34 +110,32 @@ export function ToolPane({ tab, visible }: { tab: SessionTab; visible: boolean }
     );
   }
   return (
-    <Suspense fallback={null}>
-      <PanelActionsSlotContext.Provider value={actionsSlot}>
-      <Stack sx={{ height: '100%', minWidth: 0, overflow: 'auto', bgcolor: 'sidebarSheet' }}>
-        {tab.tool === 'files' &&
-          (tab.sftpAvailable === false ? (
-            <PaneNotice>This host offers no SFTP</PaneNotice>
-          ) : (
-            <Files
-              connId={connId}
-              tabId={tab.id}
-              shown={visible}
-              hostLabel={tab.title}
-              place={tab.sftpPlace}
-              initialPath={local && tab.terminalCwd ? localBrowserPath(tab.terminalCwd, windows) : tab.terminalCwd}
-              onPlaceChange={keepPlace}
-              onOpenFile={(path, preview) =>
-                useTabsStore
-                  .getState()
-                  .openEditor(tab.id, local ? (localNativePath(path, windows) ?? path) : path, preview)
-              }
-            />
-          ))}
-        {tab.tool === 'ports' && !local && <Forwarding connId={connId} />}
-        {tab.tool === 'git' && <Git tabId={tab.id} shown={visible} />}
-        {tab.tool === 'workloads' && <HostWorkloads tab={tab} />}
-        {tab.tool === 'stats' && <HostStatsPane connId={connId} visible={visible} />}
-      </Stack>
-      </PanelActionsSlotContext.Provider>
-    </Suspense>
+    <PanelActionsSlotContext.Provider value={actionsSlot}>
+    <Stack sx={{ height: '100%', minWidth: 0, overflow: 'auto', bgcolor: 'sidebarSheet' }}>
+      {tab.tool === 'files' &&
+        (tab.sftpAvailable === false ? (
+          <PaneNotice>This host offers no SFTP</PaneNotice>
+        ) : (
+          <Files
+            connId={connId}
+            tabId={tab.id}
+            shown={visible}
+            hostLabel={tab.title}
+            place={tab.sftpPlace}
+            initialPath={local && tab.terminalCwd ? localBrowserPath(tab.terminalCwd, windows) : tab.terminalCwd}
+            onPlaceChange={keepPlace}
+            onOpenFile={(path, preview) =>
+              useTabsStore
+                .getState()
+                .openEditor(tab.id, local ? (localNativePath(path, windows) ?? path) : path, preview)
+            }
+          />
+        ))}
+      {tab.tool === 'ports' && !local && <Forwarding connId={connId} />}
+      {tab.tool === 'git' && <Git tabId={tab.id} shown={visible} />}
+      {tab.tool === 'workloads' && <HostWorkloads tab={tab} />}
+      {tab.tool === 'stats' && <HostStatsPane connId={connId} visible={visible} />}
+    </Stack>
+    </PanelActionsSlotContext.Provider>
   );
 }

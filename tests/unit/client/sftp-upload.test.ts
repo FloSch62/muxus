@@ -241,6 +241,49 @@ describe('uploading a drop over SFTP', () => {
     expect(await uploadFingerprint(image(1))).not.toBe(await uploadFingerprint(image(2)));
   });
 
+  it('sends small files a few at once, creates their folders first, and large ones alone', async () => {
+    const { deps } = harness();
+    const events: string[] = [];
+    let underWay = 0;
+    const beside = new Map<string, number>();
+    let most = 0;
+    deps.mkdir = vi.fn(async (_connId: string, path: string) => {
+      await new Promise((resolve) => setTimeout(resolve, 2));
+      events.push(`made ${path}`);
+    });
+    deps.upload = vi.fn(async (url: string, blob: Blob, options: Parameters<UploadDeps['upload']>[2]) => {
+      const name = new URL(url, 'http://muxus').searchParams.get('path')!;
+      events.push(`send ${name}`);
+      most = Math.max(most, ++underWay);
+      options.onProgress({ loaded: 0, total: blob.size, bytesPerSecond: 0 });
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      beside.set(name, underWay);
+      options.onProgress({ loaded: blob.size, total: blob.size, bytesPerSecond: 0 });
+      underWay--;
+    });
+    const small = (index: number) => ({ file: file(`${index}.txt`, 'text'), relativePath: `d${index % 3}/${index}.txt` });
+    const large = { file: new File([new Uint8Array(1024 * 1024)], 'image.bin'), relativePath: 'd0/image.bin' };
+    const files = [...Array.from({ length: 8 }, (_, index) => small(index)), large, ...Array.from({ length: 4 }, (_, index) => small(index + 8))];
+    const progress: UploadProgress[] = [];
+
+    const result = await uploadToRemote('conn-1', '/srv', { files, directories: [] }, {
+      signal: new AbortController().signal,
+      onProgress: (update) => progress.push(update),
+      deps,
+    });
+
+    expect(result).toEqual({ uploaded: 13, directories: 3 });
+    expect(events.slice(0, 3).toSorted()).toEqual(['made /srv/d0', 'made /srv/d1', 'made /srv/d2']);
+    expect(events.slice(3)).toEqual(files.map(({ relativePath }) => `send /srv/${relativePath}`));
+    expect(most).toBe(3);
+    expect(beside.get('/srv/d0/image.bin')).toBe(1);
+    const loaded = progress.map((update) => update.loaded);
+    expect(loaded).toEqual(loaded.toSorted((a, b) => a - b));
+    const indexes = progress.map((update) => update.fileIndex);
+    expect(indexes).toEqual(indexes.toSorted((a, b) => a - b));
+    expect(progress.at(-1)).toMatchObject({ phase: 'complete', loaded: 1024 * 1024 + 48, total: 1024 * 1024 + 48 });
+  });
+
   it('keeps file names from climbing out of the directory', async () => {
     const { deps, calls } = harness();
     await uploadToRemote('conn-1', '/srv', payload([['../../etc/passwd', 'x']]), {

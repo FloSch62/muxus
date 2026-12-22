@@ -87,7 +87,10 @@ export interface TerminalSession {
   setInput(write: (data: Buffer) => void, paste: (data: Buffer) => Promise<void>): void;
 }
 
-/** Poll only while paused. Both the renderer and the history writer must catch up. */
+/**
+ * Poll only while paused. Both the renderer and the history writer must catch up; the
+ * writer also says when it has, as it would otherwise stand idle until the next look.
+ */
 export function terminalOutput(
   socket: TransferableTerminalSocket,
   recorder: SessionRecorder,
@@ -97,14 +100,24 @@ export function terminalOutput(
   let paused = false;
   let draining = false;
   let resumeTimer: NodeJS.Timeout | undefined;
+  let stopWaiting: (() => void) | undefined;
+  const caughtUp = () => socket.bufferedAmount < BACKPRESSURE_HIGH / 2 && !recorder.historyBehind();
+  const stopWatching = () => {
+    clearInterval(resumeTimer);
+    stopWaiting?.();
+    stopWaiting = undefined;
+  };
+  const resume = () => {
+    stopWatching();
+    paused = false;
+    source.resume();
+  };
   const resumeWhenDrained = () => {
-    if (socket.bufferedAmount >= BACKPRESSURE_HIGH / 2 || recorder.historyBehind()) {
+    if (!caughtUp()) {
       if (!mustDrain?.()) return;
       draining = true;
     }
-    clearInterval(resumeTimer);
-    paused = false;
-    source.resume();
+    resume();
   };
   return {
     send(data: Buffer) {
@@ -115,10 +128,13 @@ export function terminalOutput(
         paused = true;
         source.pause();
         resumeTimer = setInterval(resumeWhenDrained, BACKPRESSURE_POLL_MS);
+        stopWaiting = recorder.onHistoryCaughtUp(() => {
+          if (caughtUp()) resume();
+        });
       }
     },
     close() {
-      clearInterval(resumeTimer);
+      stopWatching();
       return paused;
     },
   };

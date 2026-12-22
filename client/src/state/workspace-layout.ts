@@ -24,8 +24,6 @@ export type PaneNode = PaneLeaf | SplitNode;
 /** Where a new pane goes, or which neighbour to look for. */
 export type PaneDirection = 'left' | 'right' | 'up' | 'down';
 
-export const PANE_DIRECTIONS: readonly PaneDirection[] = ['left', 'right', 'up', 'down'];
-
 /** Horizontal splits stack left/right; vertical splits stack top/bottom. */
 export function splitAxis(direction: PaneDirection): SplitNode['direction'] {
   return direction === 'left' || direction === 'right' ? 'horizontal' : 'vertical';

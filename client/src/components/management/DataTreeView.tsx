@@ -460,7 +460,7 @@ export function DataTreeView({
         </Box>
       ) : (
         <Box sx={{ height: rows.length * ROW_HEIGHT, position: 'relative' }}>
-          <Box sx={{ position: 'absolute', top: start * ROW_HEIGHT, left: 0, right: 0 }}>
+          <Box style={{ top: start * ROW_HEIGHT }} sx={{ position: 'absolute', left: 0, right: 0 }}>
             {rows.slice(start, end).map((row) => (
               <Row
                 key={row.node.id || '/'}

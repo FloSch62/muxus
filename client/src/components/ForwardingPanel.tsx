@@ -63,7 +63,7 @@ const TUNNEL_SWITCHES = [
  * of terminals (each running tunnel holds its own transport lease), plus the
  * live forwards of every open connection.
  */
-export function ForwardingPanel({ connId }: { connId?: string } = {}) {
+export function ForwardingPanel({ connId }: { connId?: string }) {
   const queryClient = useQueryClient();
   const { data: forwardsData } = useForwards();
   const { data: connectionsData } = useConnections();

@@ -1,14 +1,12 @@
-import { lazy, Suspense } from 'react';
 import Box from '@mui/material/Box';
 import type { ManagementProfile } from '@muxus/shared';
 import type { SessionTab } from '../state/tabs.js';
 import { loadManagementViewImpl } from '../lazy-features.js';
+import { lazyReady } from '../lazy-ready.js';
 
-const ManagementViewImpl = lazy(() =>
-  loadManagementViewImpl().then((module) => ({ default: module.ManagementViewImpl })),
-);
+const ManagementViewImpl = lazyReady(loadManagementViewImpl, (module) => module.ManagementViewImpl);
 
-/** Suspense wrapper so the NETCONF/gNMI workbench (and Monaco) load only when such a tab opens. */
+/** The NETCONF/gNMI workbench (and Monaco) load only when such a tab opens. */
 export function ManagementView({
   tab,
   profile,
@@ -19,8 +17,11 @@ export function ManagementView({
   active: boolean;
 }) {
   return (
-    <Suspense fallback={<Box sx={{ height: '100%', bgcolor: 'background.default' }} />}>
-      <ManagementViewImpl tab={tab} profile={profile} active={active} />
-    </Suspense>
+    <ManagementViewImpl
+      fallback={<Box sx={{ height: '100%', bgcolor: 'background.default' }} />}
+      tab={tab}
+      profile={profile}
+      active={active}
+    />
   );
 }

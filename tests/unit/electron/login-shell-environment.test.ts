@@ -1,5 +1,12 @@
-import { describe, expect, it, vi } from 'vitest';
-import { importLoginShellEnvironment } from '../../../electron/src/login-shell-environment.js';
+import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  importLoginShellEnvironment,
+  importLoginShellEnvironmentInBackground,
+  readShellEnvironment,
+} from '../../../electron/src/login-shell-environment.js';
 
 describe('login shell environment', () => {
   it('imports PATH and SSH_AUTH_SOCK for a Finder-launched macOS app', () => {
@@ -81,5 +88,76 @@ describe('login shell environment', () => {
       onError,
     );
     expect(onError).toHaveBeenCalledWith(failure);
+  });
+});
+
+describe('reading the login shell while the app starts', () => {
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+  const setPlatform = (value: NodeJS.Platform) =>
+    Object.defineProperty(process, 'platform', { ...platform, value });
+
+  beforeEach(() => {
+    vi.stubEnv('PATH', '/usr/bin');
+    setPlatform('linux');
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    Object.defineProperty(process, 'platform', platform);
+  });
+
+  it('settles once PATH is the one of the shell', async () => {
+    const shell = Promise.withResolvers<Record<string, string>>();
+    const onError = vi.fn();
+    const ready = importLoginShellEnvironmentInBackground(onError, () => shell.promise);
+    expect(process.env.PATH).toBe('/usr/bin');
+    shell.resolve({ PATH: '/home/alice/bin:/usr/bin' });
+    await ready;
+    expect(process.env.PATH).toBe('/home/alice/bin:/usr/bin');
+    expect(onError).not.toHaveBeenCalled();
+  });
+
+  it('settles with the environment as it was when the shell fails', async () => {
+    const failure = new Error('shell failed');
+    const onError = vi.fn();
+    await importLoginShellEnvironmentInBackground(onError, () => Promise.reject(failure));
+    expect(process.env.PATH).toBe('/usr/bin');
+    expect(onError).toHaveBeenCalledWith(failure);
+  });
+
+  it('starts no shell on Windows', async () => {
+    setPlatform('win32');
+    const read = vi.fn(() => Promise.resolve({ PATH: 'ignored' }));
+    await importLoginShellEnvironmentInBackground(vi.fn(), read);
+    expect(read).not.toHaveBeenCalled();
+  });
+});
+
+describe.skipIf(process.platform === 'win32')('the environment of a shell', () => {
+  let home: string;
+  beforeEach(async () => {
+    home = await mkdtemp(path.join(os.tmpdir(), 'muxus-shell-'));
+    vi.stubEnv('HOME', home);
+  });
+  afterEach(async () => {
+    vi.unstubAllEnvs();
+    await rm(home, { recursive: true, force: true });
+  });
+
+  it('is what its startup file leaves, whatever that prints or asks', async () => {
+    await writeFile(
+      path.join(home, '.bash_profile'),
+      `echo "Welcome PATH=/wrong"\nread answer\nenv() { echo PATH=/function; }\nexport PATH="/from/profile:$PATH" OPTIONS="a=b"\n`,
+    );
+    const environment = await readShellEnvironment('/bin/bash');
+    expect(environment.PATH).toMatch(/^\/from\/profile:/);
+    expect(environment.OPTIONS).toBe('a=b');
+  });
+
+  it('fails for a shell that takes no such command', async () => {
+    const shell = path.join(home, 'shell');
+    await writeFile(shell, '#!/bin/sh\nexit 3\n');
+    await chmod(shell, 0o755);
+    await expect(readShellEnvironment(shell)).rejects.toThrow();
+    await expect(readShellEnvironment(path.join(home, 'missing'))).rejects.toThrow('ENOENT');
   });
 });

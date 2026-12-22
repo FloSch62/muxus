@@ -1,7 +1,7 @@
 // Builds the engine for this computer, or for each Rust target named in
 // MUXUS_ENGINE_TARGETS (comma separated): the macOS release builds both CPUs.
 import { spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
@@ -41,3 +41,14 @@ function build(extra) {
 
 if (targets.length === 0) build([]);
 else for (const target of targets) build(['--target', target]);
+
+// An engine that needs the Visual C++ runtime keeps the whole app from starting
+// where that is missing. A computer with a compiler has it, so nobody who
+// builds the engine would notice.
+if (process.platform === 'win32') {
+  for (const name of readdirSync('.').filter((file) => file.endsWith('.node'))) {
+    if (!readFileSync(name).includes('VCRUNTIME140')) continue;
+    console.error(`${name} needs VCRUNTIME140.dll, which Windows does not come with. See .cargo/config.toml.`);
+    process.exit(1);
+  }
+}

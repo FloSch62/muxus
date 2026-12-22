@@ -103,3 +103,8 @@ export const openNewFile: NonNullable<FakeSftp['open']> = async () => Buffer.fro
 
 /** The uploaded file as a server that reports no modification time describes it. */
 export const statWithoutTime: NonNullable<FakeSftp['stat']> = async () => regularFile;
+
+export function captureFolderHandlers(sftp: object) {
+  const { gets, posts } = routes(sftp);
+  return { list: gets.get('/api/sftp/:connId/list')!, mkdir: posts.get('/api/sftp/:connId/mkdir')! };
+}

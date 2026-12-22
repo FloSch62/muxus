@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef } from 'react';
 import Box from '@mui/material/Box';
 import { usePrefsStore } from '../state/prefs.js';
 import { useTabsStore } from '../state/tabs.js';
@@ -15,8 +15,11 @@ import { Sidebar } from './Sidebar.js';
 import { TopBar } from './TopBar.js';
 import { PaneCanvas } from './PaneCanvas.js';
 
-/** App chrome over a stable, resizable pane canvas. Hidden tabs stay mounted. */
-export function AppShell({
+/**
+ * App chrome over a stable, resizable pane canvas. Hidden tabs stay mounted.
+ * Memoized: opening a dialog renders the app around it, not the panes.
+ */
+export const AppShell = memo(function AppShell({
   persistWorkspace = true,
   initialWorkspace,
 }: {
@@ -74,7 +77,7 @@ export function AppShell({
       {focusMode ? null : <StatusBar />}
     </Box>
   );
-}
+});
 
 /** Dropping a heading outside the layout removes that pane but keeps its tab. */
 function PaneExitDrop() {

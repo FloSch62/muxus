@@ -1,4 +1,4 @@
-import { lazy, memo, Suspense, useCallback, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useMemo, useRef, useState } from 'react';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -29,6 +29,7 @@ import {
   flattenSessionRows,
   folderKey,
   folderParentPath,
+  shareVisibleRows,
   type ContainerNode,
   type VisibleNode,
 } from '../host-tree.js';
@@ -37,6 +38,7 @@ import { canMoveSessionRow, closeSessionRow, moveSessionRow, openSessionRow } fr
 import { connectManagedHost, connectTarget, isQuickConnectTarget, requestCloseTabs } from '../session-actions.js';
 import type { SessionNode } from '../sidebar-sessions.js';
 import { loadHostEditorDialog, loadSidebarMenus, loadTerminalViewImpl } from '../lazy-features.js';
+import { lazyReady } from '../lazy-ready.js';
 import { LOCAL_ENVIRONMENT_KEY, type EnvironmentHost } from '../state/environments.js';
 import { usePrefsStore, type LocalShellProfileConfig } from '../state/prefs.js';
 import { useRexHostsStore } from '../state/rex-hosts.js';
@@ -66,9 +68,7 @@ import { layout } from '../theme.js';
 import { useSidebarTree } from './sidebar/useSidebarTree.js';
 import { useSidebarTreeActions } from './sidebar/useSidebarTreeActions.js';
 
-const SidebarMenus = lazy(() =>
-  loadSidebarMenus().then((module) => ({ default: module.SidebarMenus })),
-);
+const SidebarMenus = lazyReady(loadSidebarMenus, (module) => module.SidebarMenus);
 
 const EMPTY_SHELLS: LocalShellProfileConfig[] = [];
 const NO_ROWS: readonly VisibleNode[] = [];
@@ -268,13 +268,18 @@ export const SessionSidebar = memo(function SessionSidebar() {
     : LOCAL_ENVIRONMENT_KEY;
   const shellMenuRexHidden = useRexHostsStore((state) => !!state.hosts[shellMenuKey]?.hidden);
   const localExpanded = sessionsExpanded(LOCAL_ENVIRONMENT_KEY);
+  const localRowsRef = useRef<readonly VisibleNode[]>(NO_ROWS);
   const localRows = useMemo(
     () =>
       localSessions && localExpanded
-        ? flattenSessionRows(localSessions.rows, sessionsExpanded, { depth: 1 })
+        ? shareVisibleRows(
+            localRowsRef.current,
+            flattenSessionRows(localSessions.rows, sessionsExpanded, { depth: 1 }),
+          )
         : NO_ROWS,
     [localSessions, localExpanded, sessionsExpanded],
   );
+  localRowsRef.current = localRows;
   const toggleLocal = useCallback(
     () => setSessionsExpanded(LOCAL_ENVIRONMENT_KEY, !localExpanded),
     [setSessionsExpanded, localExpanded],
@@ -593,122 +598,120 @@ export const SessionSidebar = memo(function SessionSidebar() {
         addMenu ||
         sessionMenu ||
         rexHostMenu) && (
-        <Suspense fallback={null}>
-          <SidebarMenus
-            host={{
-              menu,
-              onClose: () => setMenu(null),
-              canMoveUp: reorderEnabled && menuPosition.index > 0,
-              canMoveDown:
-                reorderEnabled &&
-                menuPosition.index >= 0 &&
-                menuPosition.index < menuPosition.total - 1,
-              onMove: (delta) => {
-                if (menu) moveHostByKey(managedHostKey(menu.host), delta);
-              },
-              onDelete: requestDelete,
-              // Only offered from a host inside a selection of several.
-              selectedCount:
-                menu && selection.has(managedHostKey(menu.host)) ? selectedHosts.length : 0,
-              onEditSelected: () => editHosts(selectedHosts),
-              onMoveSelected: () => moveHosts(selectedHosts),
-              onDeleteSelected: () => requestDeleteHosts(selectedHosts),
-              onRunScript: (host) => {
-                const inSelection = selection.has(managedHostKey(host)) && selectedHosts.length > 1;
-                if (inSelection) openScriptsFor(selectedHosts, 'The selection');
-                else openScriptsFor([host], 'This host');
-              },
-              onMoveToFolder: (host) => moveHosts([host]),
-            }}
-            sessions={{
-              menu: sessionsMenu,
-              placement: hoverPlacement,
-              onClose: () => setSessionsMenu(null),
-            }}
-            folder={{
-              menu: folderMenu,
-              onClose: () => setFolderMenu(null),
-              onNewHost: (node) => setHostEditor({ mode: 'new', group: node.path }),
-              onNewChild: (node) => setFolderDialog({ mode: 'new', parentPath: node.path }),
-              onEdit: (node) => setFolderDialog({ mode: 'edit', path: node.path }),
-              onLaunch: launchNode,
-              onEditHosts: (node) => editHosts(collectHosts(node)),
-              onRunScript: (node) => openScriptsFor(collectHosts(node), `“${node.label}”`),
-              onCollapseAll: collapseSubtree,
-              onDelete: deleteFolder,
-              onMove: (node, delta) => moveFolderByKey(node.key, delta),
-              onSortHosts: (node) =>
-                alphabetizeHosts(
-                  node.children.flatMap((child) =>
-                    child.kind === 'host' ? [child.host] : [],
-                  ),
+        <SidebarMenus
+          host={{
+            menu,
+            onClose: () => setMenu(null),
+            canMoveUp: reorderEnabled && menuPosition.index > 0,
+            canMoveDown:
+              reorderEnabled &&
+              menuPosition.index >= 0 &&
+              menuPosition.index < menuPosition.total - 1,
+            onMove: (delta) => {
+              if (menu) moveHostByKey(managedHostKey(menu.host), delta);
+            },
+            onDelete: requestDelete,
+            // Only offered from a host inside a selection of several.
+            selectedCount:
+              menu && selection.has(managedHostKey(menu.host)) ? selectedHosts.length : 0,
+            onEditSelected: () => editHosts(selectedHosts),
+            onMoveSelected: () => moveHosts(selectedHosts),
+            onDeleteSelected: () => requestDeleteHosts(selectedHosts),
+            onRunScript: (host) => {
+              const inSelection = selection.has(managedHostKey(host)) && selectedHosts.length > 1;
+              if (inSelection) openScriptsFor(selectedHosts, 'The selection');
+              else openScriptsFor([host], 'This host');
+            },
+            onMoveToFolder: (host) => moveHosts([host]),
+          }}
+          sessions={{
+            menu: sessionsMenu,
+            placement: hoverPlacement,
+            onClose: () => setSessionsMenu(null),
+          }}
+          folder={{
+            menu: folderMenu,
+            onClose: () => setFolderMenu(null),
+            onNewHost: (node) => setHostEditor({ mode: 'new', group: node.path }),
+            onNewChild: (node) => setFolderDialog({ mode: 'new', parentPath: node.path }),
+            onEdit: (node) => setFolderDialog({ mode: 'edit', path: node.path }),
+            onLaunch: launchNode,
+            onEditHosts: (node) => editHosts(collectHosts(node)),
+            onRunScript: (node) => openScriptsFor(collectHosts(node), `“${node.label}”`),
+            onCollapseAll: collapseSubtree,
+            onDelete: deleteFolder,
+            onMove: (node, delta) => moveFolderByKey(node.key, delta),
+            onSortHosts: (node) =>
+              alphabetizeHosts(
+                node.children.flatMap((child) =>
+                  child.kind === 'host' ? [child.host] : [],
                 ),
-              canMoveUp: reorderEnabled && folderMenuPosition.index > 0,
-              canMoveDown:
-                reorderEnabled &&
-                folderMenuPosition.index >= 0 &&
-                folderMenuPosition.index < folderMenuPosition.total - 1,
-              canSortHosts: reorderEnabled && folderMenuHostCount > 1,
-              link: folderMenuLink,
-              linkBusy: !!folderMenuLink && sharedSessionsBeingRead.has(folderMenuLink.id),
-              onRefreshLink: (link) => void refreshSharedSessionsNow(queryClient, link),
-              onEditLink: (link) => setSharedSessionsDialog({ mode: 'link', sourceId: link.id }),
-              onShare: (node) => setSharedSessionsDialog({ mode: 'share', path: node.path }),
-              onStopFollowing: (link) =>
-                void confirmRemoveSharedSessions(link).then((answer) => {
-                  if (answer) stopFollowing.mutate({ id: link.id, keepHosts: answer.keepHosts });
-                }),
-            }}
-            panel={{
-              position: panelMenu,
-              onClose: () => setPanelMenu(null),
-              onNewHost: () => setHostEditor({ mode: 'new' }),
-              onNewFolder: () => setFolderDialog({ mode: 'new' }),
-              onFollowLink: () => setSharedSessionsDialog({ mode: 'link' }),
-              onSortHosts: () => alphabetizeHosts(allHosts),
-              folderEditsEnabled: reorderEnabled,
-              canSortHosts: reorderEnabled && allHosts.length > 1,
-              sidebarPosition,
-              onMoveSidebar: () =>
-                setPrefs({ sidebarPosition: onRight ? 'left' : 'right' }),
-            }}
-            shell={{
-              menu: shellMenu,
-              onClose: () => setShellMenu(null),
-              // Of the row the menu is for: this computer's, or a distribution's.
-              sessions: shellMenu?.profile
-                ? sessions.byKey.get(shellMenuKey)
-                : localSessions,
-              rexHidden: shellMenuRexHidden,
-              onShowRex: () => useRexHostsStore.getState().setHidden(shellMenuKey, false),
-              wslHost: shellMenu?.profile ? wslLauncherHosts.get(shellMenu.profile.id) : undefined,
-            }}
-            session={{
-              menu: sessionMenu,
-              onClose: () => setSessionMenu(null),
-              onOpen: openSessionRow,
-              onCloseTabs: closeSessionRow,
-              canMove: (node, delta) => canMoveSessionRow(sessions, node, delta),
-              onMove: moveSession,
-            }}
-            rexHost={{
-              menu: rexHostMenu,
-              sessions: rexHostMenu ? sessions.byKey.get(rexHostMenu.host.key) : undefined,
-              onClose: () => setRexHostMenu(null),
-              onSave: saveRexHost,
-              onCloseTabs: (ids) => void requestCloseTabs(ids),
-            }}
-            launch={{ target: launchTarget, onClose: () => setLaunchTarget(null) }}
-            add={{
-              anchor: addMenu,
-              onClose: () => setAddMenu(null),
-              onNewHost: () => setHostEditor({ mode: 'new' }),
-              onNewFolder: () => setFolderDialog({ mode: 'new' }),
-              onFollowLink: () => setSharedSessionsDialog({ mode: 'link' }),
-              folderEditsEnabled: reorderEnabled,
-            }}
-          />
-        </Suspense>
+              ),
+            canMoveUp: reorderEnabled && folderMenuPosition.index > 0,
+            canMoveDown:
+              reorderEnabled &&
+              folderMenuPosition.index >= 0 &&
+              folderMenuPosition.index < folderMenuPosition.total - 1,
+            canSortHosts: reorderEnabled && folderMenuHostCount > 1,
+            link: folderMenuLink,
+            linkBusy: !!folderMenuLink && sharedSessionsBeingRead.has(folderMenuLink.id),
+            onRefreshLink: (link) => void refreshSharedSessionsNow(queryClient, link),
+            onEditLink: (link) => setSharedSessionsDialog({ mode: 'link', sourceId: link.id }),
+            onShare: (node) => setSharedSessionsDialog({ mode: 'share', path: node.path }),
+            onStopFollowing: (link) =>
+              void confirmRemoveSharedSessions(link).then((answer) => {
+                if (answer) stopFollowing.mutate({ id: link.id, keepHosts: answer.keepHosts });
+              }),
+          }}
+          panel={{
+            position: panelMenu,
+            onClose: () => setPanelMenu(null),
+            onNewHost: () => setHostEditor({ mode: 'new' }),
+            onNewFolder: () => setFolderDialog({ mode: 'new' }),
+            onFollowLink: () => setSharedSessionsDialog({ mode: 'link' }),
+            onSortHosts: () => alphabetizeHosts(allHosts),
+            folderEditsEnabled: reorderEnabled,
+            canSortHosts: reorderEnabled && allHosts.length > 1,
+            sidebarPosition,
+            onMoveSidebar: () =>
+              setPrefs({ sidebarPosition: onRight ? 'left' : 'right' }),
+          }}
+          shell={{
+            menu: shellMenu,
+            onClose: () => setShellMenu(null),
+            // Of the row the menu is for: this computer's, or a distribution's.
+            sessions: shellMenu?.profile
+              ? sessions.byKey.get(shellMenuKey)
+              : localSessions,
+            rexHidden: shellMenuRexHidden,
+            onShowRex: () => useRexHostsStore.getState().setHidden(shellMenuKey, false),
+            wslHost: shellMenu?.profile ? wslLauncherHosts.get(shellMenu.profile.id) : undefined,
+          }}
+          session={{
+            menu: sessionMenu,
+            onClose: () => setSessionMenu(null),
+            onOpen: openSessionRow,
+            onCloseTabs: closeSessionRow,
+            canMove: (node, delta) => canMoveSessionRow(sessions, node, delta),
+            onMove: moveSession,
+          }}
+          rexHost={{
+            menu: rexHostMenu,
+            sessions: rexHostMenu ? sessions.byKey.get(rexHostMenu.host.key) : undefined,
+            onClose: () => setRexHostMenu(null),
+            onSave: saveRexHost,
+            onCloseTabs: (ids) => void requestCloseTabs(ids),
+          }}
+          launch={{ target: launchTarget, onClose: () => setLaunchTarget(null) }}
+          add={{
+            anchor: addMenu,
+            onClose: () => setAddMenu(null),
+            onNewHost: () => setHostEditor({ mode: 'new' }),
+            onNewFolder: () => setFolderDialog({ mode: 'new' }),
+            onFollowLink: () => setSharedSessionsDialog({ mode: 'link' }),
+            folderEditsEnabled: reorderEnabled,
+          }}
+        />
       )}
     </Box>
   );

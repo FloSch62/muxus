@@ -1,4 +1,4 @@
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import Chip from '@mui/material/Chip';
@@ -656,18 +656,7 @@ export function QuickLauncherDialog() {
                   onClick={() => execute(result)}
                   sx={{ mx: 0.75, borderRadius: 1, py: 0.7 }}
                 >
-                  <ListItemIcon sx={{ minWidth: 38 }}>
-                    <ResultIcon result={result} />
-                  </ListItemIcon>
-                  <ListItemText
-                    primary={result.label}
-                    secondary={result.disabledReason ?? result.detail}
-                    slotProps={{
-                      primary: { noWrap: true, sx: { fontWeight: 600 } },
-                      secondary: { noWrap: true },
-                    }}
-                  />
-                  <ResultKindLabel result={result} busy={busyResultId === result.id} />
+                  <ResultLine result={result} busy={busyResultId === result.id} />
                 </ListItemButton>
               );
             })}
@@ -700,6 +689,29 @@ export function QuickLauncherDialog() {
     </>
   );
 }
+
+/**
+ * What a result says. Every key greys the results out and brings them back,
+ * which touches their rows only.
+ */
+const ResultLine = memo(function ResultLine({ result, busy }: { result: LauncherResult; busy: boolean }) {
+  return (
+    <>
+      <ListItemIcon sx={{ minWidth: 38 }}>
+        <ResultIcon result={result} />
+      </ListItemIcon>
+      <ListItemText
+        primary={result.label}
+        secondary={result.disabledReason ?? result.detail}
+        slotProps={{
+          primary: { noWrap: true, sx: { fontWeight: 600 } },
+          secondary: { noWrap: true },
+        }}
+      />
+      <ResultKindLabel result={result} busy={busy} />
+    </>
+  );
+});
 
 function useDebouncedValue<T>(value: T, delayMs: number): T {
   const [debounced, setDebounced] = useState(value);

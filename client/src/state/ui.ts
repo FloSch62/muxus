@@ -77,8 +77,6 @@ export function isSettingsSection(value: unknown): value is SettingsSection {
 /** What the sidebar's panel shows. */
 export type SidebarView = 'hosts' | 'files' | 'source-control' | 'environments' | 'forwarding';
 
-export const SIDEBAR_VIEWS: readonly SidebarView[] = ['hosts', 'files', 'source-control', 'environments', 'forwarding'];
-
 /** Where settings open, and the entry in that section to bring into view,
  * such as one local shell profile. */
 export interface SettingsTarget {

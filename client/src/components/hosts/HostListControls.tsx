@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { memo, type ReactNode } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import ButtonBase from '@mui/material/ButtonBase';
@@ -89,7 +89,7 @@ export function LayoutToggle({
 }
 
 /** A folder's heading: its icon in its color, its path, and how many hosts it shows. */
-export function SectionHeading({
+export const SectionHeading = memo(function SectionHeading({
   section,
   count,
   color,
@@ -116,7 +116,7 @@ export function SectionHeading({
       table={table}
     />
   );
-}
+});
 
 /** What heads a group of the list: an icon, a name, and how many it shows. */
 export function Heading({
@@ -136,43 +136,48 @@ export function Heading({
   accepting?: boolean;
   table: boolean;
 }) {
-  return (
-    <Tooltip title={tooltip ?? ''} placement="top-start" enterDelay={600} disableInteractive>
+  const heading = (
+    <Box
+      sx={(theme) => ({
+        display: 'flex',
+        alignItems: 'center',
+        gap: 0.875,
+        height: table ? TABLE_ROW_HEIGHT : 28,
+        px: table ? 1.25 : 0.25,
+        mb: table ? 0 : 0.5,
+        borderRadius: table ? 0 : '6px',
+        ...(table ? { borderBottom: `1px solid ${theme.palette.divider}`, mt: 0.75 } : {}),
+        bgcolor: accepting ? alpha(theme.palette.primary.main, 0.12) : 'transparent',
+        transition: 'background-color 120ms ease',
+      })}
+    >
+      <Icon sx={{ fontSize: 16, flexShrink: 0, color: color ?? 'text.secondary' }} />
       <Box
-        sx={(theme) => ({
-          display: 'flex',
-          alignItems: 'center',
-          gap: 0.875,
-          height: table ? TABLE_ROW_HEIGHT : 28,
-          px: table ? 1.25 : 0.25,
-          mb: table ? 0 : 0.5,
-          borderRadius: table ? 0 : '6px',
-          ...(table ? { borderBottom: `1px solid ${theme.palette.divider}`, mt: 0.75 } : {}),
-          bgcolor: accepting ? alpha(theme.palette.primary.main, 0.12) : 'transparent',
-          transition: 'background-color 120ms ease',
-        })}
+        component="span"
+        sx={{
+          fontSize: 13,
+          fontWeight: 550,
+          letterSpacing: -0.1,
+          color: 'sidebarInk',
+          overflow: 'hidden',
+          textOverflow: 'ellipsis',
+          whiteSpace: 'nowrap',
+        }}
       >
-        <Icon sx={{ fontSize: 16, flexShrink: 0, color: color ?? 'text.secondary' }} />
-        <Box
-          component="span"
-          sx={{
-            fontSize: 13,
-            fontWeight: 550,
-            letterSpacing: -0.1,
-            color: 'sidebarInk',
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-            whiteSpace: 'nowrap',
-          }}
-        >
-          {label}
-        </Box>
-        {count === undefined ? null : (
-          <Box component="span" sx={{ fontSize: 11, color: 'text.secondary', fontVariantNumeric: 'tabular-nums' }}>
-            {count}
-          </Box>
-        )}
+        {label}
       </Box>
+      {count === undefined ? null : (
+        <Box component="span" sx={{ fontSize: 11, color: 'text.secondary', fontVariantNumeric: 'tabular-nums' }}>
+          {count}
+        </Box>
+      )}
+    </Box>
+  );
+  // Folders say it all themselves, and there can be hundreds of them.
+  if (!tooltip) return heading;
+  return (
+    <Tooltip title={tooltip} placement="top-start" enterDelay={600} disableInteractive>
+      {heading}
     </Tooltip>
   );
 }

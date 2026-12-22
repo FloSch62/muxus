@@ -18,12 +18,19 @@ export interface ServerConfig {
   historyPath?: string;
   /** Use the pino-pretty worker transport (unusable inside a bundled main process). */
   prettyLogs: boolean;
+  /** Log every request and its answer, not only failed ones. Debug logging always does. */
+  logRequests: boolean;
   /** Directory of the X server bundled with the Windows app (vcxsrv.exe), for X11 forwarding. */
   x11ServerDirectory?: string;
   /** Where to copy that X server to run it, for builds that cannot run it in place (Microsoft Store). */
   x11ServerRunDirectory?: string;
   /** The locale of this computer, such as `de-DE`, for local terminals that would start without one. */
   systemLocale?: string;
+  /**
+   * Settles once `process.env` is final, for a server that starts while the
+   * login shell is still being read. It never rejects.
+   */
+  environmentReady?: Promise<void>;
 }
 
 export function defaultDatabasePath(): string {
@@ -46,6 +53,7 @@ export function resolveConfig(overrides: Partial<ServerConfig> = {}): ServerConf
     databasePath: defaultDatabasePath(),
     historyPath: undefined,
     prettyLogs: process.env.NODE_ENV !== 'production',
+    logRequests: true,
     ...overrides,
   };
 }

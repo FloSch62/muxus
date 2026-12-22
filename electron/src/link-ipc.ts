@@ -62,9 +62,14 @@ function systemLinkHandlers(): LinuxLinkHandlers | SystemLinkHandlers | null {
  */
 const KUBUS_ROUTE = /^\/(?!\/)[A-Za-z0-9/._~%|=&?:@+-]*$/;
 
+/**
+ * `environmentReady` settles once the login shell's PATH is known. A window is
+ * there before that, and what these handlers look for or start may be on it.
+ */
 export function registerLinkHandlers(
   isAppWindow: (contents: WebContents) => boolean,
   stopPageForward: (id: string) => void,
+  environmentReady: Promise<void>,
 ): void {
   // Saved web pages are shown in tabs of the app windows (see web-pages.ts).
   registerWebPages(
@@ -91,8 +96,9 @@ export function registerLinkHandlers(
   });
   app.on('will-quit', () => pageBrowsers.closeAll());
 
-  ipcMain.handle('muxus:web:browsers', (event, key: unknown): WebPageBrowsers => {
+  ipcMain.handle('muxus:web:browsers', async (event, key: unknown): Promise<WebPageBrowsers> => {
     if (!isManagedWindowSender(event)) return { running: false };
+    await environmentReady;
     const defaultName = knownBrowserNamed(defaultBrowserName())?.name;
     const gatewayName = pageBrowsers.browser()?.name;
     return {
@@ -114,6 +120,7 @@ export function registerLinkHandlers(
     if (!isPageKey(key)) return refuse();
     if (typeof url !== 'string' || url.length > 4096 || !isWebUrl(url)) return refuse();
     if (proxy !== undefined && !isPageProxy(proxy)) return refuse();
+    await environmentReady;
     if (reuse === true) return pageBrowsers.reuse(key, url);
     if (typeof proxy === 'string') return pageBrowsers.open({ key, url, proxy, ...(forward ? { forwardId: forward } : {}) });
     try {
@@ -133,12 +140,14 @@ export function registerLinkHandlers(
 
   ipcMain.handle('muxus:kubus:available', async (event): Promise<boolean> => {
     if (!isManagedWindowSender(event)) return false;
+    await environmentReady;
     return !!app.getApplicationNameForProtocol('kubus://');
   });
 
   ipcMain.handle('muxus:kubus:open', async (event, route: unknown): Promise<boolean> => {
     if (!isManagedWindowSender(event) || typeof route !== 'string' || route.length > 2048) return false;
     if (!KUBUS_ROUTE.test(route)) return false;
+    await environmentReady;
     try {
       await shell.openExternal(`kubus://${route.slice(1)}`);
       return true;
@@ -149,6 +158,7 @@ export function registerLinkHandlers(
 
   ipcMain.handle('muxus:link-handlers:get', async (event): Promise<LinkHandlerState | undefined> => {
     if (!isManagedWindowSender(event)) return undefined;
+    await environmentReady;
     return systemLinkHandlers()?.state();
   });
 
@@ -156,6 +166,7 @@ export function registerLinkHandlers(
     'muxus:link-handlers:register',
     async (event, scheme: unknown): Promise<LinkHandlerRegistration | undefined> => {
       if (!isManagedWindowSender(event) || (scheme !== 'ssh' && scheme !== 'telnet')) return undefined;
+      await environmentReady;
       const handlers = systemLinkHandlers();
       if (!handlers) return undefined;
       const result = await handlers.register(scheme);

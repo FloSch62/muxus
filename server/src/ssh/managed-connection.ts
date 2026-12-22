@@ -103,6 +103,7 @@ interface ConnectionContext {
   connections: ConnectionLeaseRegistry<ManagedConnection>;
   closeReasons: WeakMap<SshTransport, string>;
   shellProbeAnswered: Set<string>;
+  shellIntegrated: Set<string>;
   x11?: LocalX11;
   log: FastifyBaseLogger;
 }
@@ -147,6 +148,7 @@ export function registerConnection(
   const closeListeners = new Set<(reason?: string) => void>();
   const postAuthSettled = Promise.all(postAuth).then(() => undefined);
   let sftpPromise: Promise<SftpClient> | undefined;
+  let sftpOpened = false;
   const shellProbe: ShellProbeMemo = {
     ranCommand: false,
     execRefused: false,
@@ -162,6 +164,7 @@ export function registerConnection(
     sftpPromise = pending;
     void pending.then(
       (sftp) => {
+        sftpOpened = true;
         sftp.onClose(() => {
           if (sftpPromise === pending) sftpPromise = undefined;
         });
@@ -225,13 +228,20 @@ export function registerConnection(
         ...(x11Request ? { x11: x11Request } : {}),
       };
       const probed = !session.remoteCommand && !!pty && !disableSftp;
-      const channel = !session.remoteCommand && pty && !disableSftp
-        ? await openRemoteShell(transport, getSftp, { ...options, pty }, cwd, shellProbe)
-        : await openSession(transport, session.remoteCommand, options, consoleCompatibility);
+      const opening = !session.remoteCommand && pty && !disableSftp
+        ? openRemoteShell(transport, getSftp, { ...options, pty }, cwd, shellProbe)
+        : openSession(transport, session.remoteCommand, options, consoleCompatibility);
+      // The shell needs SFTP as soon as the probe has answered. A host that
+      // took both on an earlier connection is asked for them at once; one that
+      // does not take them together is asked again after the probe.
+      if (probed && context.shellIntegrated.has(key)) getSftp().catch(() => undefined);
+      const channel = await opening;
       if (probed) {
         if (!shellProbe.ranCommand) probeUnanswered = true;
         if (shellProbe.knownToAnswer) context.shellProbeAnswered.add(key);
         else context.shellProbeAnswered.delete(key);
+        if (shellProbe.shell && sftpOpened) context.shellIntegrated.add(key);
+        else context.shellIntegrated.delete(key);
       }
       if (x11Request && !channel.x11Forwarded) {
         // Like ssh(1), a refused x11-req costs X11, not the session.

@@ -50,16 +50,18 @@ export class TelnetCodec {
   ) {}
 
   feed(chunk: Buffer): void {
-    const output: number[] = [];
+    // Room for every byte and a CR held back from the previous chunk.
+    const output = Buffer.allocUnsafe(chunk.length + 1);
+    let length = 0;
     for (const byte of chunk) {
       switch (this.state) {
         case 'data':
           if (byte === IAC) this.state = 'iac';
-          else this.pushApplicationByte(byte, output);
+          else length = this.pushApplicationByte(byte, output, length);
           break;
         case 'iac':
           if (byte === IAC) {
-            this.pushApplicationByte(IAC, output);
+            length = this.pushApplicationByte(IAC, output, length);
             this.state = 'data';
           } else if (byte === WILL || byte === WONT || byte === DO || byte === DONT) {
             this.command = byte;
@@ -98,7 +100,7 @@ export class TelnetCodec {
           break;
       }
     }
-    if (output.length > 0) this.receive(Buffer.from(output));
+    if (length > 0) this.receive(output.subarray(0, length));
   }
 
   encode(data: Buffer): Buffer {
@@ -208,22 +210,17 @@ export class TelnetCodec {
     if (byte === IAC) output.push(IAC);
   }
 
-  private pushApplicationByte(byte: number, output: number[]): void {
-    if (this.remoteEnabled.has(OPT_BINARY)) {
-      if (this.pendingCr) {
-        output.push(13);
-        this.pendingCr = false;
-      }
-      output.push(byte);
-      return;
-    }
+  /** Adds a byte at `length` and returns the new length. */
+  private pushApplicationByte(byte: number, output: Buffer, length: number): number {
+    const binary = this.remoteEnabled.has(OPT_BINARY);
     if (this.pendingCr) {
-      output.push(13);
+      output[length++] = 13;
       this.pendingCr = false;
-      if (byte === 0) return;
+      if (byte === 0 && !binary) return length;
     }
-    if (byte === 13) this.pendingCr = true;
-    else output.push(byte);
+    if (byte === 13 && !binary) this.pendingCr = true;
+    else output[length++] = byte;
+    return length;
   }
 }
 

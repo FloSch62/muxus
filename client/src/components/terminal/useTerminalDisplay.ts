@@ -13,8 +13,6 @@ import { useSavedHostProfiles, useSshConfig } from '../../api/queries.js';
 import { IS_MAC } from '../../platform.js';
 import { showToast } from '../../state/toast.js';
 import {
-  TERMINAL_BOX_FONT,
-  TERMINAL_SYMBOL_FONT,
   terminalFontStack,
   terminalSchemeIdForMode,
   useCustomTerminalSchemes,
@@ -28,8 +26,10 @@ import {
   terminalScheme,
   themeWithColorOverrides,
 } from '../../terminal/palette.js';
+import { loadWebglAddon } from '../../lazy-features.js';
 import { usePaneSurfaceStore } from '../../state/pane-surface.js';
 import { themeColors } from '../../terminal/terminal-colors.js';
+import { loadTerminalFonts } from './terminal-fonts.js';
 import {
   attachKeywordHighlighter,
   resolveKeywordHighlights,
@@ -48,6 +48,9 @@ const ACTIVE_IMAGE_STORAGE_MB = 64;
 const BACKGROUND_IMAGE_STORAGE_MB = 16;
 /** Quiet period a container size has to hold before the terminal refits. */
 const RESIZE_SETTLE_MS = 90;
+
+/** How long a session waits for the fonts its size is measured with. */
+const FONTS_TIMEOUT_MS = 1_000;
 
 /**
  * Re-measure the cell after a webfont arrives. xterm measures only on open,
@@ -315,25 +318,9 @@ export function useTerminalDisplay(tab: SessionTab) {
     // first real size; until then the session keeps xterm's own default.
     let fitted = fitTerminal();
     keywordHighlighterRef.current = attachKeywordHighlighter(term, keywordHighlights);
-    // Webfonts load lazily. Wait for the selected text face and the bundled
-    // box-drawing and symbol faces, then recalculate cells and repaint anything
-    // that arrived while Chromium was still showing a fallback.
-    void Promise.all([
-      document.fonts.load(
-        `${initialFontSize}px ${initialFontStack}`,
-        '[15:58:10] root@rocker1:~',
-      ),
-      // Bold resolves to a separate face (JetBrains Mono 500, synthesized up).
-      document.fonts.load(
-        `bold ${initialFontSize}px ${initialFontStack}`,
-        '[15:58:10] root@rocker1:~',
-      ),
-      document.fonts.load(`${initialFontSize}px ${TERMINAL_BOX_FONT}`, '\u2500\u2588'),
-      document.fonts.load(
-        `${initialFontSize}px ${TERMINAL_SYMBOL_FONT}`,
-        '\ue0b0\uf015\uf31b\u276f',
-      ),
-    ])
+    // Recalculate the cells once the faces are there, and repaint anything that
+    // arrived while Chromium was still showing a fallback.
+    const fontsMeasured = loadTerminalFonts(initialFontSize, initialFontStack)
       .then(() => {
         if (termRef.current !== term) return;
         remeasureCells(term);
@@ -385,6 +372,11 @@ export function useTerminalDisplay(tab: SessionTab) {
     return {
       term,
       serialize,
+      /** Settles once the size is that of the terminal's own font. */
+      measured: Promise.race([
+        fontsMeasured,
+        new Promise<void>((resolve) => setTimeout(resolve, FONTS_TIMEOUT_MS)),
+      ]),
       ensureFitted() {
         if (!fitted) fitted = fitTerminal();
       },
@@ -440,7 +432,7 @@ export function useTerminalDisplay(tab: SessionTab) {
 /** Run after mounting so every new generation picks up all live preferences. */
 export function useLiveTerminalDisplay(display: TerminalDisplay, generation: number) {
   const {
-    termRef, wsRef, rexColorsRef, zoomRef, webglAddonRef, keywordHighlighterRef, implicitCr,
+    containerRef, termRef, wsRef, rexColorsRef, zoomRef, webglAddonRef, keywordHighlighterRef, implicitCr,
     keywordHighlights, terminalTheme, fitTerminal, dropWebglAddon,
   } = display;
   const monoFontSize = usePrefsStore((s) => s.monoFontSize);
@@ -526,38 +518,54 @@ export function useLiveTerminalDisplay(display: TerminalDisplay, generation: num
       webglAddonRef.current.clearTextureAtlas();
       term.refresh(0, term.rows - 1);
     };
-    void import('@xterm/addon-webgl')
-      .then(({ WebglAddon }) => {
-        if (cancelled || termRef.current !== term || webglAddonRef.current) return;
-        const webgl = new WebglAddon();
-        webgl.onContextLoss(() => dropWebglAddon());
-        try {
-          term.loadAddon(webgl);
-        } catch (err) {
-          webgl.dispose();
-          throw err;
-        }
-        // Only a live addon may reach the ref: a failed activation must not
-        // suppress retries or make toggle-off dispose a renderer that never ran.
-        webglAddonRef.current = webgl;
-        fitTerminal();
-        // Faces the preload did not cover (other weights, unicode-range
-        // subsets) load on first use, after WebGL has already cached the
-        // fallback glyph. The DOM renderer repaints on its own; the atlas
-        // has to be dropped.
-        document.fonts.addEventListener('loadingdone', onFontsLoaded);
-      })
-      .catch(() => {
-        // Chunk fetch failed or WebGL2 is unusable — the DOM renderer stays.
-        if (webglUnavailableWarned) return;
-        webglUnavailableWarned = true;
-        showToast('warning', 'GPU rendering is unavailable here — terminals keep the standard renderer.');
+    const attach = () => {
+      void loadWebglAddon()
+        .then(({ WebglAddon }) => {
+          if (cancelled || termRef.current !== term || webglAddonRef.current) return;
+          const webgl = new WebglAddon();
+          webgl.onContextLoss(() => dropWebglAddon());
+          try {
+            term.loadAddon(webgl);
+          } catch (err) {
+            webgl.dispose();
+            throw err;
+          }
+          // Only a live addon may reach the ref: a failed activation must not
+          // suppress retries or make toggle-off dispose a renderer that never ran.
+          webglAddonRef.current = webgl;
+          fitTerminal();
+          // Faces the preload did not cover (other weights, unicode-range
+          // subsets) load on first use, after WebGL has already cached the
+          // fallback glyph. The DOM renderer repaints on its own; the atlas
+          // has to be dropped.
+          document.fonts.addEventListener('loadingdone', onFontsLoaded);
+        })
+        .catch(() => {
+          // Chunk fetch failed or WebGL2 is unusable — the DOM renderer stays.
+          if (webglUnavailableWarned) return;
+          webglUnavailableWarned = true;
+          showToast('warning', 'GPU rendering is unavailable here — terminals keep the standard renderer.');
+        });
+    };
+    // Behind other tabs there is nothing to paint, and a window that restores
+    // many tabs would set up a GPU context for each before any of them connects.
+    const container = containerRef.current;
+    let shown: ResizeObserver | undefined;
+    if (!container || shouldFitTerminal(container)) attach();
+    else {
+      shown = new ResizeObserver(() => {
+        if (!shouldFitTerminal(container)) return;
+        shown?.disconnect();
+        attach();
       });
+      shown.observe(container);
+    }
     return () => {
       cancelled = true;
+      shown?.disconnect();
       document.fonts.removeEventListener('loadingdone', onFontsLoaded);
     };
-  }, [webglRenderer, generation, fitTerminal, webglAddonRef, dropWebglAddon, termRef]);
+  }, [webglRenderer, generation, fitTerminal, webglAddonRef, dropWebglAddon, termRef, containerRef]);
 
   useEffect(() => {
     keywordHighlighterRef.current?.setRules(keywordHighlights);

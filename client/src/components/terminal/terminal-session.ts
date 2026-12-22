@@ -49,6 +49,7 @@ import {
 } from '../../connection-recovery.js';
 import { fetchTerminalSnapshot, TERMINAL_HISTORY_DIVIDER } from '../../terminal/scrollback-snapshots.js';
 import { completeTabTransfer } from '../../tab-transfer.js';
+import { tabUpdates } from './tab-updates.js';
 import type { TerminalDisplay } from './useTerminalDisplay.js';
 import type { TerminalClipboard } from './useTerminalClipboard.js';
 import { attachTerminalInput } from './terminal-input.js';
@@ -92,7 +93,8 @@ export function runTerminalSession({
   const { term, serialize } = mounted;
   const { wsRef, rexColorsRef, sshHostsRef } = display;
   const { terminalInputReadyRef } = clipboard;
-  const { update: updateTab, notifyOutput } = useTabsStore.getState();
+  const { notifyOutput } = useTabsStore.getState();
+  const updates = tabUpdates(tab.id);
   const currentTab = () => useTabsStore.getState().tabs.find((entry) => entry.id === tab.id);
   const unattended = tab.reconnectRequest === 0 ? tab.restored === true : tab.reconnectUnattended === true;
   // A tmux/screen reattach brings back its own directory instead.
@@ -183,6 +185,7 @@ export function runTerminalSession({
   };
   const input = attachTerminalInput({
     tabId: tab.id, term, serialize, display, clipboard, isReady: () => ready,
+    isStarting: () => !!ws && ws !== wsRef.current && ws.readyState <= WebSocket.OPEN,
     reconnect: reconnectFromTerminalInput, announceLogFileRef, cancelLoginSequence,
   });
   const { sendInput } = input;
@@ -196,7 +199,7 @@ export function runTerminalSession({
   });
   const showProgramTitle = (programTitle: string | undefined) => {
     const current = currentTab();
-    if (current && current.programTitle !== programTitle) updateTab(tab.id, { programTitle });
+    if (current && current.programTitle !== programTitle) updates.apply({ programTitle });
   };
   const programTitles = attachProgramTitle(term, (title) => {
     const current = currentTab();
@@ -214,7 +217,7 @@ export function runTerminalSession({
       current?.wsl && reported.startsWith('/')
         ? wslWindowsPath(reported, current.wsl.distribution)
         : reported;
-    if (current?.terminalCwd !== terminalCwd) updateTab(tab.id, { terminalCwd });
+    if (current?.terminalCwd !== terminalCwd) updates.apply({ terminalCwd });
   };
   const cwdTracker =
     tab.profile.kind === 'ssh' || tab.profile.kind === 'local' ? attachCwdTracker(term, followCwd) : undefined;
@@ -262,7 +265,8 @@ export function runTerminalSession({
     }
   });
 
-  const openSocket = (attachTerminalId?: string) => {
+  /** `replayed` settles once what the tab showed before is in the terminal. */
+  const openSocket = (attachTerminalId?: string, replayed?: Promise<void>) => {
     const socket = new WebSocket(wsUrl('/ws/terminal'), wsProtocols());
     const attachingExistingSession = !!attachTerminalId;
     let socketFailed = false;
@@ -271,18 +275,24 @@ export function runTerminalSession({
     /** What the far end called itself is from this very session. */
     let programTitleCurrent = attachingExistingSession;
     if (!attachingExistingSession) {
-      updateTab(tab.id, { loginSequence: undefined, pasteStopNoted: undefined });
+      updates.apply({ loginSequence: undefined, pasteStopNoted: undefined });
       // A new shell: what programs reported in the old one no longer applies.
       programStatus.reset();
     }
     diagnosable = false;
     ws = socket;
-    wsRef.current = socket;
+    // The socket is the terminal's own once it has asked for a session: a size
+    // or a title sent ahead of that would be taken for the request.
+    wsRef.current = null;
     rexColorsRef.current = false;
     // What a server said of the size, and what it was asked, held for the socket before.
     display.resetSize();
     socket.binaryType = 'arraybuffer';
-    socket.onopen = () => {
+    socket.onopen = async () => {
+      // The server starts nothing before it is asked to.
+      await Promise.all([replayed, mounted.measured]);
+      if (disposed || socket.readyState !== WebSocket.OPEN) return;
+      wsRef.current = socket;
       // The pane is usually laid out by the time the socket opens, even when
       // it was not when the terminal mounted. Measure now so the remote PTY
       // starts at the size on screen instead of being resized a beat later.
@@ -335,7 +345,7 @@ export function runTerminalSession({
         if (waitingForTerminalOutput) {
           waitingForTerminalOutput = false;
           if (!transportSuspect) {
-            updateTab(tab.id, {
+            updates.apply({
               status: 'connected',
               failureReason: undefined,
               disconnectReason: undefined,
@@ -356,14 +366,14 @@ export function runTerminalSession({
       switch (ctl.op) {
         case 'session':
           terminalId = ctl.terminalId;
-          updateTab(tab.id, { terminalId: ctl.terminalId });
+          updates.announce({ terminalId: ctl.terminalId });
           break;
         case 'transfer-ready':
           input.transferReady();
           break;
         case 'status': {
           if (!ready && !transportSuspect) {
-            updateTab(tab.id, {
+            updates.apply({
               status: 'connecting',
               connId: undefined,
               failureReason: undefined,
@@ -386,13 +396,13 @@ export function runTerminalSession({
         case 'connection-health':
           transportSuspect = ctl.state === 'suspect';
           if (transportSuspect) {
-            updateTab(tab.id, {
+            updates.apply({
               status: 'interrupted',
               failureReason: 'The SSH transport is not responding.',
               disconnectReason: undefined,
             });
           } else if (ready) {
-            updateTab(tab.id, {
+            updates.apply({
               status: waitingForTerminalOutput ? 'connecting' : 'connected',
               failureReason: undefined,
               disconnectReason: undefined,
@@ -451,7 +461,7 @@ export function runTerminalSession({
           const tokenUnchanged =
             currentTab()
               ?.freshTransport === tab.freshTransport;
-          updateTab(tab.id, {
+          updates.apply({
             status: transportSuspect
               ? 'interrupted'
               : waitingForTerminalOutput
@@ -478,7 +488,7 @@ export function runTerminalSession({
             // server keeps is wherever it was left, which its server tells.
             const kept = tab.profile.kind === 'local' && isKeptTarget(tab.profile.environment);
             if (!started?.terminalCwd && !kept) {
-              updateTab(tab.id, { terminalCwd: wslWindowsPath(ctl.wsl.cwd, ctl.wsl.distribution) });
+              updates.apply({ terminalCwd: wslWindowsPath(ctl.wsl.cwd, ctl.wsl.distribution) });
             }
           }
           if (pendingTransferId) {
@@ -511,12 +521,12 @@ export function runTerminalSession({
         case 'login-sequence': {
           const wasRunning = !!currentTab()?.loginSequence;
           if (ctl.state === 'running') {
-            updateTab(tab.id, {
+            updates.apply({
               loginSequence: { step: ctl.step, steps: ctl.steps, detail: ctl.detail },
             });
             break;
           }
-          updateTab(tab.id, { loginSequence: undefined });
+          updates.apply({ loginSequence: undefined });
           // A vault prompt the sequence opened has nothing left to answer.
           if (ready) setAuthPrompt(null);
           const reattach = pendingReattach;
@@ -535,7 +545,7 @@ export function runTerminalSession({
           break;
         }
         case 'logging-state':
-          updateTab(tab.id, {
+          updates.announce({
             loggingEnabled: ctl.enabled,
             sessionLogId: ctl.sessionId,
             loggingWarning: ctl.warning,
@@ -636,7 +646,7 @@ export function runTerminalSession({
         const delay = rendererReattachDelayMs(rendererReattachAttempts);
         if (delay !== undefined) {
           rendererReattachAttempts += 1;
-          updateTab(tab.id, {
+          updates.apply({
             status: 'interrupted',
             failureReason: reason,
             disconnectReason: undefined,
@@ -693,7 +703,7 @@ export function runTerminalSession({
             });
           }, redialDelay);
         }
-        updateTab(tab.id, {
+        updates.apply({
           status: 'closed',
           connId: undefined,
           terminalId: undefined,
@@ -720,7 +730,7 @@ export function runTerminalSession({
         return;
       }
 
-      updateTab(tab.id, {
+      updates.apply({
         status: 'interrupted',
         connId: undefined,
         terminalId: undefined,
@@ -740,38 +750,44 @@ export function runTerminalSession({
   // Replay what this tab showed before — buffer carried over a reconnect,
   // or the stored snapshot on the first mount of a restored tab — and only
   // then let the new session write, so its output lands below the divider.
+  const replay = (history: string | null) => {
+    if (!history) return;
+    term.write(history);
+    term.write(TERMINAL_HISTORY_DIVIDER);
+  };
   const boot = async () => {
-    let replay = carryBufferRef.current;
+    const carried = carryBufferRef.current;
     carryBufferRef.current = null;
-    if (
-      replay === null &&
+    const fetching =
+      carried === null &&
       tab.restored &&
       !snapshotFetchedRef.current &&
-      usePrefsStore.getState().restoreScrollback
-    ) {
-      const fetched = await fetchTerminalSnapshot(tab.id);
-      // A torn-down run must not latch the ref: the replacement effect run
-      // repeats the fetch instead of silently restoring nothing.
-      if (disposed) return;
-      snapshotFetchedRef.current = true;
-      replay = fetched;
-    }
-    if (replay) {
-      term.write(replay);
-      term.write(TERMINAL_HISTORY_DIVIDER);
-    }
+      usePrefsStore.getState().restoreScrollback;
+    if (!fetching) replay(carried);
+    const replayed = fetching
+      ? fetchTerminalSnapshot(tab.id).then((history) => {
+          // A torn-down run must not latch the ref: the replacement effect run
+          // repeats the fetch instead of silently restoring nothing.
+          if (disposed) return;
+          snapshotFetchedRef.current = true;
+          replay(history);
+        })
+      : undefined;
     if (shouldConnect) {
-      openSocket(pendingTransferId ? terminalId : undefined);
-    } else {
-      term.write('\x1b[90m[restored session]\x1b[0m\r\n');
-      term.write('\x1b[1;36mPress any key to reconnect\x1b[0m\r\n');
+      openSocket(pendingTransferId ? terminalId : undefined, replayed);
+      return;
     }
+    await replayed;
+    if (disposed) return;
+    term.write('\x1b[90m[restored session]\x1b[0m\r\n');
+    term.write('\x1b[1;36mPress any key to reconnect\x1b[0m\r\n');
   };
   void boot();
 
   const stopInput = input.listen(!!mutedReplies, handleEndedSessionInput);
   return () => {
     disposed = true;
+    updates.dispose();
     input.dispose();
     carryBufferRef.current = snapshots.dispose();
     unsubscribePreferences();

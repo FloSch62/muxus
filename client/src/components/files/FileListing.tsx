@@ -738,16 +738,17 @@ export function FileListing({
             sx={{ height: lineCount * pitch + offset * 2, boxSizing: 'border-box', pt: `${offset}px` }}
           >
             <Box
-              sx={{
-                transform: `translateY(${start * pitch}px)`,
-                ...(grid
+              // Not in sx: every scroll position would leave a CSS rule behind.
+              style={{ transform: `translateY(${start * pitch}px)` }}
+              sx={
+                grid
                   ? {
                       display: 'grid',
                       gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
                       px: `${GRID_PADDING - 2}px`,
                     }
-                  : {}),
-              }}
+                  : undefined
+              }
             >
               {mounted.map((row, position) => {
                 const index = firstRow + position;

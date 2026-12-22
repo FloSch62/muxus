@@ -13,6 +13,7 @@ import { desktopSlices } from './local-open.js';
 import { joinRemotePath } from './sftp-upload.js';
 import { confirmAction } from './state/dialogs.js';
 import { TRANSFER_CANCELLED, type TransferProgressState } from './transfer-progress.js';
+import { eachInTurn, goesBesideOthers, readAhead, TransferMeter } from './transfer-queue.js';
 
 /**
  * The desktop app and Chromium browsers can stream straight to a picked
@@ -379,15 +380,15 @@ export async function downloadFromRemote(
 ): Promise<DownloadResult | undefined> {
   const { signal, onProgress } = options;
   const deps = options.deps ?? defaultDownloadDeps;
-  const files: Array<RemoteItem & { size: number }> = [];
+  const files: Array<RemoteItem & { size?: number }> = [];
   // Folders found while listing are appended, so parents come before their children.
   const folders: RemoteItem[] = [];
   const directories: string[] = [];
   const result: DownloadResult = { downloaded: 0, fileCount: 0, folders: 0, skipped: [], cancelled: false };
   let totalBytes = 0;
-  const addFile = (item: RemoteItem, size = 0) => {
+  const addFile = (item: RemoteItem, size?: number) => {
     files.push({ ...item, size });
-    totalBytes += size;
+    totalBytes += size ?? 0;
   };
   let last: DownloadProgress = {
     direction: 'download',
@@ -412,12 +413,18 @@ export async function downloadFromRemote(
     report({});
     let entries = targets.length;
     const listed = new Set<string>();
+    const listings = readAhead(
+      folders,
+      (folder) =>
+        deps.list(connId, folder.path, signal).catch((error: unknown) => {
+          throw couldNot('list', folder.relativePath, error, signal);
+        }),
+      signal,
+    );
     for (let index = 0; index < folders.length; index++) {
       const folder = folders[index]!;
       report({ name: folder.relativePath });
-      const listing = await deps.list(connId, folder.path, signal).catch((error: unknown) => {
-        throw couldNot('list', folder.relativePath, error, signal);
-      });
+      const listing = await listings.next();
       // A server that lists a link as the folder it points to must not lead back into the download.
       if (listed.has(listing.path)) {
         result.skipped.push(`${folder.relativePath} (link)`);
@@ -478,67 +485,83 @@ export async function downloadFromRemote(
       }
     }
     const transfers = destination ? files.filter((file) => local.has(parentOf(file.relativePath))) : files;
-    const transferBytes = transfers.reduce((sum, file) => sum + file.size, 0);
+    const transferBytes = transfers.reduce((sum, file) => sum + (file.size ?? 0), 0);
     result.fileCount = transfers.length;
 
-    let completedBytes = 0;
-    for (const [index, file] of transfers.entries()) {
-      signal.throwIfAborted();
-      const current = { name: file.relativePath, fileIndex: index + 1, fileCount: transfers.length };
-      report({ ...current, loaded: completedBytes, total: transferBytes, bytesPerSecond: 0, phase: 'preparing' });
-      const parent = local.get(parentOf(file.relativePath));
-      const name = nameOf(file.relativePath);
-      let output: FileSystemFileHandle | undefined;
-      if (parent) {
+    report({ fileCount: transfers.length });
+    const meter = new TransferMeter(transferBytes, report);
+    // One name is chosen after the other: two files under way may ask for the same one.
+    let naming: Promise<unknown> = Promise.resolve();
+    const nameFile = (parent: FileSystemDirectoryHandle, name: string) => {
+      const named = naming.then(() => newFileIn(parent, name));
+      naming = named.catch(() => undefined);
+      return named;
+    };
+    await eachInTurn(
+      transfers,
+      async (file, index) => {
+        const progress = meter.start(file.relativePath, index + 1, file.size);
+        progress.preparing();
+        const parent = local.get(parentOf(file.relativePath));
+        const name = nameOf(file.relativePath);
+        let output: FileSystemFileHandle | undefined;
+        if (parent) {
+          try {
+            output = await nameFile(parent, name);
+          } catch (error) {
+            progress.end();
+            if (!isRefusedName(error)) throw couldNot('save', file.relativePath, error, signal);
+            result.skipped.push(`${file.relativePath} (${REFUSED_NAME})`);
+            return;
+          }
+        }
+        const resume = downloadResume(file.path, signal);
+        let loaded = 0;
         try {
-          output = await newFileIn(parent, name);
+          const size = await deps.download(
+            `/api/sftp/${connId}/download?path=${encodeURIComponent(file.path)}`,
+            name,
+            output,
+            {
+              signal,
+              resume,
+              onProgress: (bytes) => {
+                loaded = bytes.loaded;
+                progress.progress(bytes);
+              },
+              onFinalizing: () => progress.finalizing(loaded),
+            },
+          );
+          progress.end(size);
         } catch (error) {
-          if (!isRefusedName(error)) throw couldNot('save', file.relativePath, error, signal);
-          result.skipped.push(`${file.relativePath} (${REFUSED_NAME})`);
-          continue;
+          progress.end();
+          // getFileHandle creates an empty file even if the transfer fails.
+          if (parent && output) {
+            const placeholder = await output.getFile().catch(() => undefined);
+            if (placeholder?.size === 0) await parent.removeEntry(output.name).catch(() => undefined);
+          }
+          throw couldNot('download', file.relativePath, error, signal);
+        } finally {
+          // A Cancel later in the job must leave what another download keeps of this file.
+          resume.release();
         }
-      }
-      const resume = downloadResume(file.path, signal);
-      try {
-        completedBytes += await deps.download(
-          `/api/sftp/${connId}/download?path=${encodeURIComponent(file.path)}`,
-          name,
-          output,
-          {
-            signal,
-            resume,
-            onProgress: (progress) =>
-              report({
-                ...current,
-                loaded: completedBytes + progress.loaded,
-                bytesPerSecond: progress.bytesPerSecond,
-                phase: 'transferring',
-              }),
-            onFinalizing: () => report({ phase: 'finalizing' }),
-          },
-        );
-      } catch (error) {
-        // getFileHandle creates an empty file even if the transfer fails.
-        if (parent && output) {
-          const placeholder = await output.getFile().catch(() => undefined);
-          if (placeholder?.size === 0) await parent.removeEntry(output.name).catch(() => undefined);
-        }
-        throw couldNot('download', file.relativePath, error, signal);
-      } finally {
-        // A Cancel later in the job must leave what another download keeps of this file.
-        resume.release();
-      }
-      forgetInterruptedDownload(file.path);
-      result.downloaded++;
-    }
+        forgetInterruptedDownload(file.path);
+        result.downloaded++;
+      },
+      {
+        signal,
+        // The browser's own downloads are handed over one by one.
+        beside: ({ size }) => destination !== undefined && goesBesideOthers(size),
+      },
+    );
 
     report({
       name:
         result.downloaded > 0 || result.folders === 0
           ? plural(result.downloaded, 'file')
           : plural(result.folders, 'folder'),
-      loaded: completedBytes,
-      total: completedBytes,
+      loaded: meter.completed,
+      total: meter.completed,
       bytesPerSecond: 0,
       phase: 'complete',
       fileIndex: transfers.length,

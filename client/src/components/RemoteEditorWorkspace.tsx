@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -46,7 +46,7 @@ import { baseName, useEditorDocuments } from './useEditorDocuments.js';
 import { EditorTabStrip } from './EditorTabStrip.js';
 
 const MonacoTextEditor = lazyReady(loadMonacoTextEditor, (module) => module.default);
-const GitDiffView = lazy(() => loadGitDiffView().then((module) => ({ default: module.GitDiffView })));
+const GitDiffView = lazyReady(loadGitDiffView, (module) => module.GitDiffView);
 
 /**
  * VS Code-like, multi-file Monaco workspace attached to one terminal session.
@@ -481,37 +481,35 @@ export function RemoteEditorWorkspace({
           disposes every open file's model, and with it the undo history. */}
       <Box sx={{ flex: 1, minHeight: 0, position: 'relative', display: terminalShown ? 'none' : 'block' }}>
         {activeDiff ? (
-          <Suspense fallback={<LinearProgress />}>
-            <GitDiffView
-              key={activePath}
-              diff={activeDiff}
-              inline={inlineDiff}
-              active={active && !terminalShown}
-            />
-          </Suspense>
+          <GitDiffView
+            key={activePath}
+            fallback={<LinearProgress />}
+            diff={activeDiff}
+            inline={inlineDiff}
+            active={active && !terminalShown}
+          />
         ) : null}
         {editorPath ? (
           // Behind a comparison, a picture or a file that is still loading for the same reason.
           <Box sx={{ height: '100%', display: textShown ? 'block' : 'none' }}>
-            <Suspense fallback={<LinearProgress />}>
-              <MonacoTextEditor
-                workspaceId={tabId}
-                openPaths={filePaths}
-                path={editorPath}
-                position={textShown ? position : undefined}
-                active={active && !terminalShown && textShown}
-                language={editorLanguage}
-                value={documents[editorPath]?.content ?? ''}
-                readOnly={!available}
-                onChange={(content) => updateContent(editorPath, content)}
-                onLanguageChange={(nextLanguage) => setLanguage(editorPath, nextLanguage)}
-                onSave={() => void save(editorPath)}
-                onSaveAll={() => void saveAll()}
-                onClose={() => void close(editorPath)}
-                onNextTab={() => activateRelative(1)}
-                onPreviousTab={() => activateRelative(-1)}
-              />
-            </Suspense>
+            <MonacoTextEditor
+              fallback={<LinearProgress />}
+              workspaceId={tabId}
+              openPaths={filePaths}
+              path={editorPath}
+              position={textShown ? position : undefined}
+              active={active && !terminalShown && textShown}
+              language={editorLanguage}
+              value={documents[editorPath]?.content ?? ''}
+              readOnly={!available}
+              onChange={(content) => updateContent(editorPath, content)}
+              onLanguageChange={(nextLanguage) => setLanguage(editorPath, nextLanguage)}
+              onSave={() => void save(editorPath)}
+              onSaveAll={() => void saveAll()}
+              onClose={() => void close(editorPath)}
+              onNextTab={() => activateRelative(1)}
+              onPreviousTab={() => activateRelative(-1)}
+            />
           </Box>
         ) : null}
         {textShown || activeDiff ? null : fallback && activePath ? (

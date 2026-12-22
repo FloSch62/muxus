@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import {
   hasFolderSettingsUnder,
   useDeleteFolderSettings,
@@ -84,9 +84,12 @@ export function useSidebarTreeActions(
     },
     [tree, commitOrder, reorderEnabled],
   );
+  // Read when a row moves, so a search does not hand every row a new handler.
+  const moveHostRef = useRef(moveHostByKey);
+  moveHostRef.current = moveHostByKey;
   const moveHost = useCallback(
-    (row: VisibleNode, delta: -1 | 1) => moveHostByKey(row.key, delta),
-    [moveHostByKey],
+    (row: VisibleNode, delta: -1 | 1) => moveHostRef.current(row.key, delta),
+    [],
   );
 
   const dropFolder = useCallback(
@@ -119,9 +122,11 @@ export function useSidebarTreeActions(
     },
     [tree, folders, reorderEnabled],
   );
+  const moveFolderRef = useRef(moveFolderByKey);
+  moveFolderRef.current = moveFolderByKey;
   const moveFolder = useCallback(
-    (row: VisibleNode, delta: -1 | 1) => moveFolderByKey(row.key, delta),
-    [moveFolderByKey],
+    (row: VisibleNode, delta: -1 | 1) => moveFolderRef.current(row.key, delta),
+    [],
   );
 
   const dnd = useTreeDnd({

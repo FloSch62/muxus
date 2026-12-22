@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Chip from '@mui/material/Chip';
@@ -602,19 +602,5 @@ function ConnectionBanner({
         </Button>
       )}
     </Stack>
-  );
-}
-
-export function useRunShortcut(run: () => void, enabled: boolean): (event: React.KeyboardEvent) => void {
-  return useCallback(
-    (event: React.KeyboardEvent) => {
-      if (!enabled) return;
-      if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
-        event.preventDefault();
-        event.stopPropagation();
-        run();
-      }
-    },
-    [run, enabled],
   );
 }

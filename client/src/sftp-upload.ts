@@ -1,8 +1,9 @@
 import { ApiError, apiFetch } from './api/http.js';
-import { uploadRawWithProgress, type ByteProgress } from './api/transfers.js';
+import { uploadRawWithProgress } from './api/transfers.js';
 import { joinRemotePath } from './sftp-panel-state.js';
 import { confirmAction } from './state/dialogs.js';
 import type { TransferProgressState } from './transfer-progress.js';
+import { eachInTurn, goesBesideOthers, pathsLikeEarlierOnes, TransferMeter } from './transfer-queue.js';
 
 // Files and folders dropped or picked for upload, and the upload itself. The
 // file browser and a drop onto an SSH terminal both go through here, so both
@@ -153,8 +154,9 @@ function isConflict(error: unknown, code: string): boolean {
 
 /**
  * Upload a drop into `directory` on the connection: folders first, shallowest
- * first, then each file. A file that already exists is replaced only once the
- * user confirms; a declined one is skipped. Progress ends in a `complete` state.
+ * first, then the files, small ones a few at a time. A file that already exists
+ * is replaced only once the user confirms; a declined one is skipped. Progress
+ * ends in a `complete` state.
  */
 export async function uploadToRemote(
   connId: string,
@@ -178,9 +180,7 @@ export async function uploadToRemote(
     .filter(Boolean)
     .sort((a, b) => a.split('/').length - b.split('/').length);
   const totalBytes = payload.files.reduce((sum, item) => sum + item.file.size, 0);
-  let completedBytes = 0;
   let uploaded = 0;
-  let fileIndex = 0;
   let last: UploadProgress = {
     direction: 'upload',
     name: directories[0] ?? payload.files[0]?.relativePath ?? 'Preparing upload',
@@ -197,16 +197,20 @@ export async function uploadToRemote(
   };
   report({});
 
-  for (const relative of directories) {
-    signal.throwIfAborted();
-    report({ name: relative, loaded: completedBytes, bytesPerSecond: 0, phase: 'preparing' });
-    await deps.mkdir(connId, joinRemotePath(directory, relative), signal);
-  }
-  for (const item of payload.files) {
-    // A cancel while the replace question was open must stop the next request too.
-    signal.throwIfAborted();
-    fileIndex++;
-    const relative = cleanRelativePath(item.relativePath || item.file.name);
+  await eachInTurn(
+    directories,
+    async (relative) => {
+      report({ name: relative, loaded: 0, bytesPerSecond: 0, phase: 'preparing' });
+      await deps.mkdir(connId, joinRemotePath(directory, relative), signal);
+    },
+    { signal },
+  );
+
+  const meter = new TransferMeter(totalBytes, report);
+  const relativePath = (item: DroppedFile) => cleanRelativePath(item.relativePath || item.file.name);
+  const alike = pathsLikeEarlierOnes(payload.files.map(relativePath));
+  const send = async (item: DroppedFile, index: number, overwrite: boolean) => {
+    const relative = relativePath(item);
     const destination = joinRemotePath(directory, relative);
     // What identifies the file lets the server continue an upload of it that a lost connection cut short.
     const source = item.file.size >= MIN_RESUMABLE_UPLOAD_BYTES
@@ -214,51 +218,52 @@ export async function uploadToRemote(
       : '';
     // A cancel while the file was read for its fingerprint must stop the request too.
     signal.throwIfAborted();
-    const request = (overwrite: boolean, resumable: boolean) =>
+    const progress = meter.start(relative, index + 1, item.file.size);
+    const request = (resumable: boolean) =>
       deps.upload(
         `/api/sftp/${connId}/upload?path=${encodeURIComponent(destination)}${resumable ? source : ''}${overwrite ? '&overwrite=true' : ''}`,
         item.file,
         {
           signal,
-          onProgress: (progress: ByteProgress) =>
-            report({
-              name: relative,
-              loaded: completedBytes + progress.loaded,
-              total: totalBytes,
-              bytesPerSecond: progress.bytesPerSecond,
-              phase: 'transferring',
-              fileIndex,
-            }),
-          onUploadComplete: () =>
-            report({ loaded: completedBytes + item.file.size, phase: 'finalizing' }),
+          onProgress: progress.progress,
+          onUploadComplete: () => progress.finalizing(item.file.size),
         },
       );
-    // What the server kept of an interrupted upload may not be this file's; then it goes whole, as a new upload.
-    const send = (overwrite: boolean) =>
-      request(overwrite, true).catch((error: unknown) => {
+    try {
+      // What the server kept of an interrupted upload may not be this file's; then it goes whole, as a new upload.
+      await request(true).catch((error: unknown) => {
         if (!isConflict(error, 'SFTP_UPLOAD_MISMATCH')) throw error;
         signal.throwIfAborted();
-        return request(overwrite, false);
+        return request(false);
       });
-    try {
-      await send(false);
-      uploaded++;
-    } catch (uploadError) {
-      if (!isConflict(uploadError, 'SFTP_DESTINATION_EXISTS')) throw uploadError;
+    } catch (error) {
+      progress.end();
+      throw error;
+    }
+    progress.end(item.file.size);
+    uploaded++;
+  };
+  await eachInTurn(payload.files, (item, index) => send(item, index, false), {
+    signal,
+    beside: (item) => goesBesideOthers(item.file.size) && !alike.has(relativePath(item)),
+    answer: async (item, index, uploadError) => {
+      if (!isConflict(uploadError, 'SFTP_DESTINATION_EXISTS')) return false;
       const replace = await deps.confirm({
         title: 'Replace the existing file?',
-        description: `${relative} already exists on ${options.where ?? 'the remote host'}.`,
+        description: `${relativePath(item)} already exists on ${options.where ?? 'the remote host'}.`,
         confirmLabel: 'Replace',
         destructive: true,
       });
       if (replace) {
+        // A cancel while the question was open must stop the next request too.
         signal.throwIfAborted();
-        await send(true);
-        uploaded++;
+        await send(item, index, true);
+      } else {
+        meter.completed += item.file.size;
       }
-    }
-    completedBytes += item.file.size;
-  }
+      return true;
+    },
+  });
 
   report({
     name: payload.files.at(-1)?.relativePath ?? directories.at(-1) ?? 'Upload',

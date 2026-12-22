@@ -33,6 +33,10 @@ const READ_BYTES: usize = 256 * 1024;
 /// Replies are small except for file data and listings; this only bounds a confused peer.
 const MAX_PACKET: usize = 32 * 1024 * 1024;
 const POSIX_RENAME: &str = "posix-rename@openssh.com";
+/// What only OpenSSH's own server announces, since version 8.7.
+const EXPAND_PATH: &str = "expand-path@openssh.com";
+/// Requests for the names of one folder kept out at once, where the server is known to take them in turn.
+const MAX_LISTINGS: usize = 8;
 
 type CloseFn = ThreadsafeFunction<(), (), (), Status, false, true>;
 
@@ -448,13 +452,20 @@ impl SftpSession {
         let handle = core
             .handle(OPENDIR, |out| put_string(out, path.as_bytes()))
             .await?;
+        // OpenSSH takes its requests one after the other, so the next names can be asked for ahead
+        // of the last ones. Another server may handle two at once, and list the same names twice.
+        let ahead = core.extensions.iter().any(|name| name == EXPAND_PATH);
         let mut entries = Vec::new();
         let listing = async {
+            let mut waiting = VecDeque::new();
+            // Most folders fit one reply, and the second says so; a long one is worth more.
+            let mut depth = if ahead { 2 } else { 1 };
             loop {
-                match core
-                    .request(READDIR, |out| put_string(out, &handle))
-                    .await?
-                {
+                while waiting.len() < depth {
+                    waiting.push_back(core.send(READDIR, |out| put_string(out, &handle))?);
+                }
+                let reply = waiting.pop_front().ok_or_else(unexpected)?;
+                match reply.await.map_err(|_| session_ended())? {
                     Reply::Name(mut batch) => entries.append(&mut batch),
                     Reply::Status {
                         code: STATUS_EOF, ..
@@ -462,10 +473,20 @@ impl SftpSession {
                     Reply::Status { code, message } => return Err(status_error(code, &message)),
                     _ => return Err(unexpected()),
                 }
+                if ahead {
+                    depth = (depth * 2).min(MAX_LISTINGS);
+                }
             }
         }
         .await;
-        let _ = core.command(CLOSE, |out| put_string(out, &handle)).await;
+        let close = |out: &mut Vec<u8>| put_string(out, &handle);
+        if ahead {
+            // Whatever is asked for next comes after this anyway.
+            let _ = core.send(CLOSE, close);
+        } else {
+            // Next the folder may be deleted, which another server could refuse while it is open.
+            let _ = core.command(CLOSE, close).await;
+        }
         listing.map(|()| entries)
     }
 
@@ -737,6 +758,8 @@ pub async fn spawn_sftp(
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::AtomicBool;
+
     use super::*;
 
     /// A server that answers every read with at most `limit` bytes of a known file.
@@ -783,6 +806,95 @@ mod tests {
         }
         assert_eq!(got.len(), file.len());
         assert!(got == file);
+    }
+
+    /// List a folder of twenty names from a server that announces `extension` and puts one name in
+    /// each reply. Returns the names, how many requests for more of them waited at once, and
+    /// whether the server had closed the folder by then.
+    async fn listed(extension: &str) -> (Vec<String>, usize, bool) {
+        const HANDLE: u8 = 102;
+        const NAME: u8 = 104;
+        const NAMES: usize = 20;
+        let (client, mut stream) = tokio::io::duplex(64 * 1024);
+        let extension = extension.to_owned();
+        let closed = Arc::new(AtomicBool::new(false));
+        let closing = closed.clone();
+        let server = tokio::spawn(async move {
+            async fn answer(stream: &mut tokio::io::DuplexStream, kind: u8, body: &[u8]) {
+                let mut packet = Vec::new();
+                put_u32(&mut packet, body.len() as u32 + 1);
+                packet.push(kind);
+                packet.extend_from_slice(body);
+                stream.write_all(&packet).await.unwrap();
+            }
+            let _ = read_packet(&mut stream).await;
+            let mut greeting = Vec::new();
+            put_u32(&mut greeting, 3);
+            put_string(&mut greeting, extension.as_bytes());
+            put_string(&mut greeting, b"1");
+            answer(&mut stream, VERSION, &greeting).await;
+            let mut waiting = VecDeque::new();
+            let (mut listed, mut most) = (0, 0);
+            let quiet = Duration::from_millis(20);
+            loop {
+                // Answer once nothing more comes in.
+                let request = tokio::time::timeout(quiet, read_packet(&mut stream)).await;
+                let mut reply = Vec::new();
+                let Ok(packet) = request else {
+                    let Some(id) = waiting.pop_front() else {
+                        continue;
+                    };
+                    put_u32(&mut reply, id);
+                    if listed == NAMES {
+                        put_u32(&mut reply, STATUS_EOF);
+                        answer(&mut stream, STATUS, &reply).await;
+                    } else {
+                        put_u32(&mut reply, 1);
+                        put_string(&mut reply, format!("file-{listed}").as_bytes());
+                        put_string(&mut reply, b"");
+                        put_attrs(&mut reply, None);
+                        answer(&mut stream, NAME, &reply).await;
+                        listed += 1;
+                    }
+                    continue;
+                };
+                let packet = packet.unwrap();
+                let id = Reader { rest: &packet[1..] }.u32().unwrap();
+                match packet[0] {
+                    OPENDIR => {
+                        put_u32(&mut reply, id);
+                        put_string(&mut reply, b"folder");
+                        answer(&mut stream, HANDLE, &reply).await;
+                    }
+                    READDIR => {
+                        waiting.push_back(id);
+                        most = most.max(waiting.len());
+                    }
+                    kind => {
+                        assert_eq!(kind, CLOSE);
+                        tokio::time::sleep(quiet).await;
+                        closing.store(true, Ordering::Relaxed);
+                        put_u32(&mut reply, id);
+                        put_u32(&mut reply, STATUS_OK);
+                        answer(&mut stream, STATUS, &reply).await;
+                        return most;
+                    }
+                }
+            }
+        });
+        let session = SftpSession::start(client, None).await.unwrap();
+        let entries = session.readdir("/srv".into()).await.unwrap();
+        let was_closed = closed.load(Ordering::Relaxed);
+        let names = entries.into_iter().map(|entry| entry.name).collect();
+        (names, server.await.unwrap(), was_closed)
+    }
+
+    #[tokio::test]
+    async fn a_listing_runs_ahead_only_where_the_server_takes_requests_in_turn() {
+        let names: Vec<String> = (0..20).map(|index| format!("file-{index}")).collect();
+        let in_turn = listed(EXPAND_PATH).await;
+        assert_eq!(in_turn, (names.clone(), MAX_LISTINGS, false));
+        assert_eq!(listed(POSIX_RENAME).await, (names, 1, true));
     }
 
     #[tokio::test]

@@ -17,7 +17,7 @@ export class TerminalTextNormalizer {
     | 'string'
     | 'string-escape' = 'text';
   private csi = '';
-  private rows: string[][] = [[]];
+  private rows: Row[] = [''];
   private cursorRow = 0;
   private cursorCol = 0;
   private savedCursor: [number, number] = [0, 0];
@@ -58,14 +58,10 @@ export class TerminalTextNormalizer {
   private process(decoded: string): void {
     for (let index = 0; index < decoded.length; index += 1) {
       let code = decoded.charCodeAt(index);
-      if (this.state === 'text' && code >= 0x20 && code < 0x7f) {
+      if (this.state === 'text' && isSingleCell(code)) {
         let end = index + 1;
-        while (end < decoded.length) {
-          const next = decoded.charCodeAt(end);
-          if (next < 0x20 || next >= 0x7f) break;
-          end += 1;
-        }
-        this.putRun(decoded, index, end);
+        while (end < decoded.length && isSingleCell(decoded.charCodeAt(end))) end += 1;
+        this.putRun(decoded.slice(index, end));
         index = end - 1;
         continue;
       }
@@ -98,8 +94,7 @@ export class TerminalTextNormalizer {
           continue;
         }
         if (char === '\t') {
-          const spaces = 8 - (this.cursorCol % 8);
-          for (let index = 0; index < spaces; index += 1) this.put(' ');
+          this.putRun(TAB_SPACES.slice(this.cursorCol % 8));
           continue;
         }
         if (code >= 0x20 && code !== 0x7f) this.put(char);
@@ -146,20 +141,34 @@ export class TerminalTextNormalizer {
     }
   }
 
+  /** One cell, also for a character outside the BMP that takes two code units. */
   private put(char: string): void {
-    const row = this.ensureRow(this.cursorRow);
+    const row = this.cells(this.cursorRow);
     while (row.length < this.cursorCol) row.push(' ');
     row[this.cursorCol] = char;
     this.rowTimes[this.cursorRow] = this.currentTime;
     this.cursorCol += 1;
   }
 
-  /** `put` for each character of `text` from `start` to `end`. */
-  private putRun(text: string, start: number, end: number): void {
+  /** Characters of one code unit each, from the cursor on. */
+  private putRun(run: string): void {
     const row = this.ensureRow(this.cursorRow);
-    while (row.length < this.cursorCol) row.push(' ');
-    for (let index = start; index < end; index += 1) row[this.cursorCol++] = text[index]!;
+    const start = this.cursorCol;
+    this.cursorCol += run.length;
     this.rowTimes[this.cursorRow] = this.currentTime;
+    if (typeof row === 'string') {
+      if (start >= row.length) {
+        this.rows[this.cursorRow] = row + ' '.repeat(start - row.length) + run;
+        return;
+      }
+      if (this.cursorCol >= row.length && row.length <= MAX_CURSOR) {
+        this.rows[this.cursorRow] = row.slice(0, start) + run;
+        return;
+      }
+    }
+    const cells = this.cells(this.cursorRow);
+    while (cells.length < start) cells.push(' ');
+    for (let index = 0; index < run.length; index += 1) cells[start + index] = run[index]!;
   }
 
   private handleEscape(final: string): void {
@@ -245,11 +254,11 @@ export class TerminalTextNormalizer {
         break;
       case 'P':
         this.rowTimes[this.cursorRow] = this.currentTime;
-        this.ensureRow(this.cursorRow).splice(this.cursorCol, amount);
+        this.cells(this.cursorRow).splice(this.cursorCol, amount);
         break;
       case '@': {
         this.rowTimes[this.cursorRow] = this.currentTime;
-        const row = this.ensureRow(this.cursorRow);
+        const row = this.cells(this.cursorRow);
         const length = row.length;
         row.splice(this.cursorCol, 0, ...Array.from({ length: amount }, () => ' '));
         // Cells pushed past the right margin fall off, as on a screen.
@@ -258,7 +267,7 @@ export class TerminalTextNormalizer {
       }
       case 'X': {
         this.rowTimes[this.cursorRow] = this.currentTime;
-        const row = this.ensureRow(this.cursorRow);
+        const row = this.cells(this.cursorRow);
         for (let index = 0; index < amount; index += 1) {
           if (this.cursorCol + index < row.length) row[this.cursorCol + index] = ' ';
         }
@@ -290,7 +299,7 @@ export class TerminalTextNormalizer {
     }
     if (mode === 1) {
       for (let row = 0; row < this.cursorRow; row += 1) {
-        this.rows[row] = [];
+        this.rows[row] = '';
         this.rowTimes[row] = this.currentTime;
       }
       this.eraseLine(1);
@@ -301,20 +310,31 @@ export class TerminalTextNormalizer {
     const row = this.ensureRow(this.cursorRow);
     this.rowTimes[this.cursorRow] = this.currentTime;
     if (mode === 2) {
-      this.rows[this.cursorRow] = [];
+      this.rows[this.cursorRow] = '';
       return;
     }
     if (mode === 1) {
-      const end = Math.min(this.cursorCol, row.length - 1);
-      for (let index = 0; index <= end; index += 1) row[index] = ' ';
+      const cells = this.cells(this.cursorRow);
+      const end = Math.min(this.cursorCol, cells.length - 1);
+      for (let index = 0; index <= end; index += 1) cells[index] = ' ';
       return;
     }
-    row.splice(this.cursorCol);
+    if (this.cursorCol >= row.length) return;
+    if (typeof row === 'string' && row.length <= MAX_CURSOR) {
+      this.rows[this.cursorRow] = row.slice(0, this.cursorCol);
+    } else this.cells(this.cursorRow).splice(this.cursorCol);
   }
 
-  private ensureRow(index: number): string[] {
-    while (this.rows.length <= index) this.rows.push([]);
+  private ensureRow(index: number): Row {
+    while (this.rows.length <= index) this.rows.push('');
     return this.rows[index]!;
+  }
+
+  /** The row as one entry per cell, for an edit inside it. */
+  private cells(index: number): string[] {
+    const row = this.ensureRow(index);
+    if (typeof row !== 'string') return row;
+    return (this.rows[index] = row.split(''));
   }
 
   private commitReadyRows(): void {
@@ -353,7 +373,7 @@ export class TerminalTextNormalizer {
 
   private resetRows(): void {
     this.rowTimes = [];
-    this.rows = [[]];
+    this.rows = [''];
     this.cursorRow = 0;
     this.cursorCol = 0;
     this.savedCursor = [0, 0];
@@ -376,8 +396,23 @@ const CURSOR_CSI_FINALS = new Set('ABCDEFG`HfdJKP@Xsu');
  */
 const MAX_CURSOR = 4096;
 
-function lineText(row: readonly string[]): string {
+/**
+ * A row of cells. Most output is only ever appended, so a row stays one string,
+ * a cell per code unit, until something is changed inside it. Cutting a string
+ * copies it, so a line longer than any screen is edited as cells as well.
+ */
+type Row = string | string[];
+
+const TAB_SPACES = ' '.repeat(8);
+
+/** Printable, and one code unit. */
+function isSingleCell(code: number): boolean {
+  return code >= 0x20 && code !== 0x7f && (code < 0xd800 || code > 0xdfff);
+}
+
+function lineText(row: Row): string {
   let end = row.length;
   while (end > 0 && row[end - 1] === ' ') end -= 1;
+  if (typeof row === 'string') return row.slice(0, end);
   return (end === row.length ? row : row.slice(0, end)).join('');
 }

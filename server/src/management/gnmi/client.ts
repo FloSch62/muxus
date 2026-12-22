@@ -6,7 +6,7 @@ import type {
   GnmiNotification,
   GnmiSetResult,
 } from '@muxus/shared';
-import { formatGnmiPath, joinGnmiPaths, parseGnmiPath } from '@muxus/shared';
+import { formatGnmiPath, joinGnmiPaths } from '@muxus/shared';
 import type { ManagementClientMessage } from '@muxus/shared/ws-protocol';
 import { GrpcChannel, GrpcCode, GrpcError, type GrpcCall, type GrpcCallOptions } from './grpc.js';
 import { decodeMessage, encodeMessage, type ProtoMessage } from './protobuf.js';
@@ -351,9 +351,4 @@ function rejectEmbeddedError(response: ProtoMessage): void {
   if (error && (error.code || error.message)) {
     throw new GrpcError(Number(error.code ?? GrpcCode.UNKNOWN), protoString(error.message));
   }
-}
-
-/** Reject malformed path text up front with a readable message. */
-export function validateGnmiPaths(paths: readonly (string | undefined)[]): void {
-  for (const path of paths) if (path?.trim()) parseGnmiPath(path);
 }

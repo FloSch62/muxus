@@ -96,6 +96,81 @@ function createWorkspaceCopy(name: string, { layout, multiExecGroups }: Workspac
   });
 }
 
+interface StartupWorkspace {
+  summaries: WorkspaceSummary[];
+  /** The workspace the window restores; null when it starts empty. */
+  workspace: WorkspaceRecord | null;
+}
+
+type StartupSelection = Exclude<WorkspaceInitialSelection, { kind: 'new' }> | undefined;
+
+/** The list of workspaces and the one to restore, read at the same time so that they agree. */
+async function fetchStartupWorkspace(selection: StartupSelection): Promise<StartupWorkspace> {
+  const fetchSummaries = async () =>
+    (await apiFetch<{ workspaces: WorkspaceSummary[] }>('/api/workspaces')).workspaces;
+  const fetchRecord = (id: string) =>
+    apiFetch<WorkspaceRecord>(`/api/workspaces/${encodeURIComponent(id)}`);
+  switch (selection?.kind) {
+    case 'blank':
+      return { summaries: await fetchSummaries(), workspace: null };
+    case 'open': {
+      const [summaries, workspace] = await Promise.all([fetchSummaries(), fetchRecord(selection.id)]);
+      return { summaries, workspace };
+    }
+    case 'open-name': {
+      const summaries = await fetchSummaries();
+      const target = selection.name.trim().toLocaleLowerCase();
+      const idMatches = summaries.filter((candidate) => candidate.id.toLocaleLowerCase() === target);
+      const matches =
+        idMatches.length > 0
+          ? idMatches
+          : summaries.filter((candidate) => candidate.name.trim().toLocaleLowerCase() === target);
+      return { summaries, workspace: matches.length === 1 ? await fetchRecord(matches[0]!.id) : null };
+    }
+    case undefined: {
+      const [summaries, startup, latest] = await Promise.all([
+        fetchSummaries(),
+        apiFetch<{ workspace: WorkspaceRecord | null }>('/api/workspaces/startup'),
+        apiFetch<{ workspace: WorkspaceRecord | null }>('/api/workspaces/latest'),
+      ]);
+      return { summaries, workspace: startup.workspace ?? latest.workspace };
+    }
+  }
+}
+
+let preloaded: { selection: string; startup: Promise<StartupWorkspace> } | undefined;
+
+const selectionKey = (selection: StartupSelection) => JSON.stringify(selection ?? null);
+
+/**
+ * Read what the window restores while it still renders and the password vault
+ * is asked for. `prepare` gets ready for the tabs that will come back.
+ */
+export function preloadStartupWorkspace(
+  selection: StartupSelection,
+  prepare: (workspace: WorkspaceRecord | null) => Promise<void> = async () => undefined,
+): void {
+  const startup = fetchStartupWorkspace(selection).then(async (loaded) => {
+    await prepare(loaded.workspace);
+    return loaded;
+  });
+  // Asked for again where it is needed.
+  startup.catch(() => undefined);
+  preloaded = { selection: selectionKey(selection), startup };
+}
+
+/** The restore has to wait for the user: by then another window may have saved the workspace again. */
+export function dropPreloadedWorkspace(): void {
+  preloaded = undefined;
+}
+
+function startupWorkspace(selection: StartupSelection): Promise<StartupWorkspace> {
+  const ahead = preloaded;
+  preloaded = undefined;
+  if (ahead?.selection !== selectionKey(selection)) return fetchStartupWorkspace(selection);
+  return ahead.startup.catch(() => fetchStartupWorkspace(selection));
+}
+
 /** Restores dial remote sessions too unless the preference turned that off. */
 function restoreOptions() {
   return { connectRemote: usePrefsStore.getState().autoReconnectRemote };
@@ -143,14 +218,13 @@ export class WorkspaceRuntime {
     const beforeLoad = currentSnapshot().serialized;
     let catalogChangedOnStart = false;
     try {
-      const catalogRequest = apiFetch<{ workspaces: WorkspaceSummary[] }>('/api/workspaces');
-      let catalog: { workspaces: WorkspaceSummary[] };
+      let summaries: WorkspaceSummary[];
       let workspace: WorkspaceRecord | null;
       let persistedSource = '';
       let restoreSavedLayout = true;
 
       if (this.initialSelection?.kind === 'new') {
-        catalog = await catalogRequest;
+        summaries = (await apiFetch<{ workspaces: WorkspaceSummary[] }>('/api/workspaces')).workspaces;
         if (this.stopped) return;
         const snapshot = currentSnapshot();
         workspace = await apiFetch<WorkspaceRecord>('/api/workspaces', {
@@ -167,45 +241,10 @@ export class WorkspaceRuntime {
         catalogChangedOnStart = true;
         persistedSource = snapshot.serialized;
         restoreSavedLayout = false;
-      } else if (this.initialSelection?.kind === 'open') {
-        [catalog, workspace] = await Promise.all([
-          catalogRequest,
-          apiFetch<WorkspaceRecord>(
-            `/api/workspaces/${encodeURIComponent(this.initialSelection.id)}`,
-          ),
-        ]);
-      } else if (this.initialSelection?.kind === 'open-name') {
-        catalog = await catalogRequest;
-        const target = this.initialSelection.name.trim().toLocaleLowerCase();
-        const idMatches = catalog.workspaces.filter(
-          (candidate) => candidate.id.toLocaleLowerCase() === target,
-        );
-        const matches =
-          idMatches.length > 0
-            ? idMatches
-            : catalog.workspaces.filter(
-                (candidate) => candidate.name.trim().toLocaleLowerCase() === target,
-              );
-        workspace =
-          matches.length === 1
-            ? await apiFetch<WorkspaceRecord>(
-                `/api/workspaces/${encodeURIComponent(matches[0]!.id)}`,
-              )
-            : null;
-      } else if (this.initialSelection?.kind === 'blank') {
-        catalog = await catalogRequest;
-        workspace = null;
       } else {
-        const [loadedCatalog, startup, latest] = await Promise.all([
-          catalogRequest,
-          apiFetch<{ workspace: WorkspaceRecord | null }>('/api/workspaces/startup'),
-          apiFetch<{ workspace: WorkspaceRecord | null }>('/api/workspaces/latest'),
-        ]);
-        catalog = loadedCatalog;
-        workspace = startup.workspace ?? latest.workspace;
+        ({ summaries, workspace } = await startupWorkspace(this.initialSelection));
       }
       if (this.stopped) return;
-      let summaries = catalog.workspaces;
 
       if (workspace) {
         persistedSource ||= JSON.stringify({

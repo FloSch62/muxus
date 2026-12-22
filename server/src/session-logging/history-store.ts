@@ -64,6 +64,7 @@ export class SessionHistoryStore {
   private pendingWriteBytes = 0;
   /** When a queued write last finished, or the queue last started to fill. */
   private writeProgressAt = 0;
+  private readonly caughtUpListeners = new Set<() => void>();
   private closed = false;
 
   private constructor(
@@ -145,11 +146,13 @@ export class SessionHistoryStore {
     }
     if (this.pendingWriteBytes === 0) this.writeProgressAt = Date.now();
     this.pendingWriteBytes += bytes;
-    void this.request('append', { sessionId, events, policy })
+    void this.request('append', { sessionId, events: events.map(packLineTimestamps), policy })
       .catch((error) => this.notifyFailure(sessionId, error.message))
       .finally(() => {
         this.pendingWriteBytes = Math.max(0, this.pendingWriteBytes - bytes);
         this.writeProgressAt = Date.now();
+        if (this.pendingWriteBytes > MAX_PENDING_WRITE_BYTES / 4) return;
+        for (const listener of this.caughtUpListeners) listener();
       });
     return true;
   }
@@ -161,6 +164,12 @@ export class SessionHistoryStore {
    */
   get behind(): boolean {
     return this.pendingWriteBytes > MAX_PENDING_WRITE_BYTES / 2;
+  }
+
+  /** Called as writes finish while the queue is short, for a terminal that waits for it. */
+  onCaughtUp(listener: () => void): () => void {
+    this.caughtUpListeners.add(listener);
+    return () => this.caughtUpListeners.delete(listener);
   }
 
   /** Whether writes are queued and none has finished for `ms`: the worker or its disk is stuck. */
@@ -296,6 +305,22 @@ export class SessionHistoryStore {
     for (const request of this.pending.values()) request.reject(error);
     this.pending.clear();
   }
+}
+
+/**
+ * There is a stamp for every line, and copying an object for each to the worker
+ * costs more than the text. The offsets travel as numbers, a time only where it changes.
+ */
+function packLineTimestamps({ lineTimestamps, ...event }: HistoryEvent) {
+  if (!lineTimestamps?.length) return event;
+  const offsets = new Float64Array(lineTimestamps.length);
+  const times: { from: number; recordedAt: string }[] = [];
+  for (let index = 0; index < lineTimestamps.length; index += 1) {
+    const { offset, recordedAt } = lineTimestamps[index]!;
+    offsets[index] = offset;
+    if (times.at(-1)?.recordedAt !== recordedAt) times.push({ from: index, recordedAt });
+  }
+  return { ...event, lineTimestamps: { offsets, times } };
 }
 
 export function defaultHistoryRoot(databasePath: string): string | undefined {

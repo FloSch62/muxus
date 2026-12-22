@@ -1,16 +1,16 @@
-import { lazy, Suspense } from 'react';
+import { memo } from 'react';
 import Box from '@mui/material/Box';
 import { loadHostMonitorViewImpl } from '../lazy-features.js';
+import { lazyReady } from '../lazy-ready.js';
 
-const HostMonitorViewImpl = lazy(() =>
-  loadHostMonitorViewImpl().then((module) => ({ default: module.HostMonitorViewImpl })),
-);
+const HostMonitorViewImpl = lazyReady(loadHostMonitorViewImpl, (module) => module.HostMonitorViewImpl);
 
-/** Suspense wrapper so the host monitor loads only once its tab opens. */
-export function HostMonitorView({ visible }: { visible: boolean }) {
+/** The host monitor loads only once its tab opens. */
+export const HostMonitorView = memo(function HostMonitorView({ visible }: { visible: boolean }) {
   return (
-    <Suspense fallback={<Box sx={{ height: '100%', bgcolor: 'background.default' }} />}>
-      <HostMonitorViewImpl visible={visible} />
-    </Suspense>
+    <HostMonitorViewImpl
+      fallback={<Box sx={{ height: '100%', bgcolor: 'background.default' }} />}
+      visible={visible}
+    />
   );
-}
+});

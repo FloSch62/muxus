@@ -262,12 +262,14 @@ function watchOwner(sender: WebContents): number {
   return owner;
 }
 
-export function registerFileHandlers(): void {
+/** Programs are looked for and started once `environmentReady` has settled: the login shell's PATH is known then. */
+export function registerFileHandlers(environmentReady: Promise<void>): void {
   ipcMain.handle(
     'muxus:local-open:applications',
     async (event, fileName: unknown): Promise<LocalOpenApplication[] | undefined> => {
       if (!isManagedWindowSender(event) || !isLinux) return undefined;
       if (typeof fileName !== 'string' || fileName.length > MAX_REMOTE_FILE_NAME_LENGTH) return undefined;
+      await environmentReady;
       const catalog = linuxApplicationCatalog();
       const { choices } = await catalog.applicationsFor(fileName);
       return Promise.all(
@@ -416,6 +418,7 @@ export function registerFileHandlers(): void {
       try {
         await copy.handle.close();
         await markAsDownloaded(copy.file);
+        await environmentReady;
         // Taken before the program starts, so whatever it saves counts as a change.
         const info = await stat(copy.file);
         const signature = { size: info.size, mtimeMs: info.mtimeMs, hash: copy.hash.digest('hex') };
@@ -493,6 +496,7 @@ export function registerFileHandlers(): void {
         if (!(await stat(file)).isFile()) {
           return { ok: false, message: `${path.basename(file)} is not a file.` };
         }
+        await environmentReady;
         await openFileWith(file, target);
         return { ok: true };
       } catch (err) {

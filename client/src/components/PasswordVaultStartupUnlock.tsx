@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import Dialog from '@mui/material/Dialog';
@@ -10,41 +10,19 @@ import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { useQueryClient } from '@tanstack/react-query';
 import { unlockPasswordVault } from '../api/password-vault.js';
-import { usePasswordVaultStatus } from '../api/password-vault-queries.js';
-import { shouldDelayWorkspaceRestoreForVault } from '../password-vault-startup.js';
 
-/** Resolve the startup vault policy before persisted sessions are restored. */
-export function PasswordVaultStartupUnlock({
-  onReady,
-}: {
-  onReady: () => void;
-}) {
+/** The prompt of the startup vault policy; it goes once the vault is unlocked. */
+export function PasswordVaultStartupUnlock({ onDismiss }: { onDismiss: () => void }) {
   const queryClient = useQueryClient();
-  const result = usePasswordVaultStatus();
-  const [dismissed, setDismissed] = useState(false);
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
-  const status = result.data;
-  const delayRestore = shouldDelayWorkspaceRestoreForVault({
-    status,
-    pending: result.isPending,
-    failed: result.isError,
-  });
-  const ready = dismissed || !delayRestore;
-
-  useEffect(() => {
-    if (ready) onReady();
-  }, [onReady, ready]);
-
-  if (ready || !status) return null;
 
   const unlock = async () => {
     setBusy(true);
     setError(undefined);
     try {
       const next = await unlockPasswordVault(password);
-      setPassword('');
       queryClient.setQueryData(['password-vault'], next);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -53,16 +31,10 @@ export function PasswordVaultStartupUnlock({
     }
   };
 
-  const dismiss = () => {
-    setPassword('');
-    setError(undefined);
-    setDismissed(true);
-  };
-
   return (
     <Dialog
       open
-      onClose={busy ? undefined : dismiss}
+      onClose={busy ? undefined : onDismiss}
       maxWidth="xs"
       fullWidth
     >
@@ -87,7 +59,7 @@ export function PasswordVaultStartupUnlock({
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button disabled={busy} onClick={dismiss}>
+        <Button disabled={busy} onClick={onDismiss}>
           Not now
         </Button>
         <Button

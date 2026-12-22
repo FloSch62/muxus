@@ -568,23 +568,27 @@ export function createSessionActions(
         };
       }),
     update: (id, patch) =>
-      set((state) => ({
-        tabs: state.tabs.map((tab) => {
-          if (tab.id !== id) return tab;
-          if (tab.profile) return { ...tab, ...patch };
-          const {
-            status: _status,
-            connId: _connId,
-            sftpAvailable: _sftpAvailable,
-            systemOpenSsh: _systemOpenSsh,
-            terminalCwd: _terminalCwd,
-            wsl: _wsl,
-            sftpFollowTerminal: _sftpFollowTerminal,
-            sftpPlace: _sftpPlace,
-            ...emptyPatch
-          } = patch;
-          return { ...tab, ...emptyPatch };
-        }),
-      })),
+      set((state) => {
+        const tab = state.tabs.find((candidate) => candidate.id === id);
+        if (!tab) return state;
+        const {
+          status: _status,
+          connId: _connId,
+          sftpAvailable: _sftpAvailable,
+          systemOpenSsh: _systemOpenSsh,
+          terminalCwd: _terminalCwd,
+          wsl: _wsl,
+          sftpFollowTerminal: _sftpFollowTerminal,
+          sftpPlace: _sftpPlace,
+          ...emptyPatch
+        } = patch;
+        const next = tab.profile ? { ...tab, ...patch } : { ...tab, ...emptyPatch };
+        // The tab strips render again for every change, and a session that
+        // starts sends several that only clear what was never set.
+        const same = (Object.keys(patch) as (keyof typeof patch)[]).every((key) =>
+          Object.is((next as typeof patch)[key], (tab as typeof patch)[key]),
+        );
+        return same ? state : { tabs: state.tabs.map((candidate) => (candidate === tab ? next : candidate)) };
+      }),
   };
 }

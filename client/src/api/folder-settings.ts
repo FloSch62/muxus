@@ -1,4 +1,10 @@
-import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import {
+  queryOptions,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from '@tanstack/react-query';
 import type {
   FolderAuthSettings,
   FolderSettingsRecord,
@@ -15,13 +21,14 @@ import { apiFetch } from './http.js';
 const JSON_HEADERS = { 'content-type': 'application/json' };
 
 /** Shared per-folder SSH credential defaults (Termius-style group auth). */
+export const folderSettingsQuery = queryOptions({
+  queryKey: ['folder-settings'],
+  queryFn: () => apiFetch<FolderSettingsResponse>('/api/folders/settings'),
+  staleTime: 5_000,
+});
+
 export function useFolderSettings(enabled = true) {
-  return useQuery({
-    queryKey: ['folder-settings'],
-    queryFn: () => apiFetch<FolderSettingsResponse>('/api/folders/settings'),
-    enabled,
-    staleTime: 5_000,
-  });
+  return useQuery({ ...folderSettingsQuery, enabled });
 }
 
 /** The folder's own settings record, matched case-insensitively. */
