@@ -36,7 +36,14 @@ import { useRexHostsStore } from '../state/rex-hosts.js';
 import { useTabsStore } from '../state/tabs.js';
 import { openScriptsFor } from '../scripts/script-jobs.js';
 import { useUiStore } from '../state/ui.js';
-import { openHost, sessionsUnderSearch } from './sidebar/open-host.js';
+import {
+  openHost,
+  savedHost,
+  sessionsUnderSearch,
+  typedHost,
+  type OpenableHost,
+  type OpenGesture,
+} from './sidebar/open-host.js';
 import { clickOpensRow, type HostActivation } from './sidebar/row-clicks.js';
 import { treeLabelSx, treeRowSx } from './sidebar/tree-row-style.js';
 import type { HostMenuState } from './sidebar/HostContextMenu.js';
@@ -144,8 +151,9 @@ export const SessionSidebar = memo(function SessionSidebar() {
   const onEnter = (field: HTMLElement, newSession: boolean) => {
     const clear = () => setFilter('');
     if (bestMatch) {
-      const opened = openHost(bestMatch, { newSession, repeat: false }, () =>
-        setSessionsMenu(sessionsUnderSearch(bestMatch, field, hoverPlacement, clear)),
+      const host = savedHost(bestMatch);
+      const opened = openHost(host, { newSession, repeat: false }, () =>
+        setSessionsMenu(sessionsUnderSearch(host, field, hoverPlacement, clear)),
       );
       // While the list asks which session, the search still shows whose they are.
       if (!opened) return;
@@ -171,13 +179,15 @@ export const SessionSidebar = memo(function SessionSidebar() {
     [],
   );
 
+  const open = useCallback((host: OpenableHost, anchor: HTMLElement | undefined, gesture: OpenGesture) => {
+    openHost(host, gesture, () => {
+      if (anchor) setSessionsMenu({ anchor, host, openedAt: performance.now() });
+    });
+  }, []);
   const activateHost = useCallback(
-    (host: ManagedHost, anchor: HTMLElement | undefined, gesture: HostActivation) => {
-      openHost(host, gesture, () => {
-        if (anchor) setSessionsMenu({ anchor, host, openedAt: performance.now() });
-      });
-    },
-    [],
+    (host: ManagedHost, anchor: HTMLElement | undefined, gesture: HostActivation) =>
+      open(savedHost(host), anchor, gesture),
+    [open],
   );
 
   // What a host lists beneath itself folds apart from the folders.
@@ -276,9 +286,12 @@ export const SessionSidebar = memo(function SessionSidebar() {
     () => setSessionsExpanded(UNSAVED_REX_KEY, !unsavedOpen),
     [setSessionsExpanded, unsavedOpen],
   );
-  const connectUnsaved = useCallback((host: EnvironmentHost, plain = false) => {
-    if (host.profile?.kind === 'ssh') connectTarget(host.profile.target, undefined, undefined, { plain });
-  }, []);
+  const activateUnsaved = useCallback(
+    (host: EnvironmentHost, anchor: HTMLElement | undefined, gesture: OpenGesture) => {
+      if (host.profile?.kind === 'ssh') open(typedHost(host.profile.target), anchor, gesture);
+    },
+    [open],
+  );
   const openRexHostMenu = useCallback(
     (host: EnvironmentHost, position: { top: number; left: number }) =>
       setRexHostMenu({ host, position }),
@@ -459,7 +472,7 @@ export const SessionSidebar = memo(function SessionSidebar() {
           onToggleHost={setSessionsExpanded}
           openGesture={openGesture}
           handlers={pinnedRowHandlers}
-          onConnect={connectUnsaved}
+          onActivate={activateUnsaved}
           onSave={saveRexHost}
           onMenu={openRexHostMenu}
         />
@@ -482,7 +495,7 @@ export const SessionSidebar = memo(function SessionSidebar() {
           }
           scrollContainer={scrollRef}
           matchKey={matchKey}
-          sessionsMenuKey={sessionsMenu ? managedHostKey(sessionsMenu.host) : undefined}
+          sessionsMenuKey={sessionsMenu?.host.key}
           selectedKeys={selection}
           onSelectionChange={setSelection}
           isExpanded={isExpandedShown}

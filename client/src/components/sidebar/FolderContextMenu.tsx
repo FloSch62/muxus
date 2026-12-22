@@ -64,7 +64,8 @@ export function FolderContextMenu({
   onEditHosts: (node: FolderNode) => void;
   /** Open Scripts with the folder's SSH hosts, subfolders included. */
   onRunScript: (node: FolderNode) => void;
-  onCollapseAll: (node: FolderNode) => void;
+  /** Only where folders fold. */
+  onCollapseAll?: (node: FolderNode) => void;
   onDelete: (node: FolderNode) => void;
   onMove: (node: FolderNode, delta: -1 | 1) => void;
   onSortHosts: (node: FolderNode) => void;
@@ -189,12 +190,14 @@ export function FolderContextMenu({
         </ListItemIcon>
         Rename, move &amp; style…
       </MenuItem>
-      <MenuItem onClick={run(onCollapseAll)}>
-        <ListItemIcon>
-          <UnfoldLessIcon fontSize="small" />
-        </ListItemIcon>
-        Collapse all inside
-      </MenuItem>
+      {onCollapseAll ? (
+        <MenuItem onClick={run(onCollapseAll)}>
+          <ListItemIcon>
+            <UnfoldLessIcon fontSize="small" />
+          </ListItemIcon>
+          Collapse all inside
+        </MenuItem>
+      ) : null}
       <MenuItem disabled={count === 0} onClick={run(onShare)}>
         <ListItemIcon>
           <IosShareOutlinedIcon fontSize="small" />

@@ -50,7 +50,8 @@ export function useFolderMenu({
   allHosts: readonly ManagedHost[];
   folders: FolderPrefs;
   reorderEnabled: boolean;
-  collapseSubtree: (node: FolderNode) => void;
+  /** Folds everything inside a folder, where folders fold. */
+  collapseSubtree?: (node: FolderNode) => void;
   hostActions: ReturnType<typeof useHostActions>;
 }) {
   const setHostEditor = useUiStore((state) => state.setHostEditor);

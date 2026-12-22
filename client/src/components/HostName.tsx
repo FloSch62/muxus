@@ -6,7 +6,7 @@ import { hostNameParts } from '../host-name-parts.js';
 const clipped = { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } as const;
 
 /** Room for hardly more than the end of a name, which then says less than its start. */
-const NARROW = '@container (max-width: 72px)';
+const NARROW = '@container (max-width: 110px)';
 
 /**
  * The start of a name that is cut: the letters that fit on its first line,

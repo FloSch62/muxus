@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { SavedHostProfile, SshHostEntry } from '@muxus/shared';
 import { hostSessionTabs, tabHostKey } from '../../../client/src/host-sessions.js';
-import { managedHostKey } from '../../../client/src/managed-hosts.js';
+import { managedHostKey, type ManagedHost } from '../../../client/src/managed-hosts.js';
 import { tabsInOrder, useTabsStore, type TerminalTab } from '../../../client/src/state/tabs.js';
 
 beforeEach(() => {
@@ -30,6 +30,12 @@ describe('tabHostKey', () => {
     expect(tabHostKey(tab({ kind: 'serial', path: '/dev/ttyUSB0', profileId: 'p1' }))).toBe(
       'profile:p1',
     );
+  });
+
+  it('keys a shell in a WSL distribution by the distribution, whatever its name is written like', () => {
+    const wsl = { kind: 'wsl', entry: { name: 'Ubuntu' } } as ManagedHost;
+    const shell = { kind: 'local', shell: 'wsl.exe', args: ['-d', 'ubuntu'] };
+    expect(tabHostKey(tab(shell))).toBe(managedHostKey(wsl));
   });
 
   it('leaves local shells, blank tabs and unsaved non-SSH sessions without a host', () => {

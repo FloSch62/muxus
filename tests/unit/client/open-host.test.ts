@@ -1,11 +1,11 @@
 import type { SshHostEntry } from '@muxus/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { onShiftEnter, openHost } from '../../../client/src/components/sidebar/open-host.js';
+import { onShiftEnter, openHost, savedHost, typedHost } from '../../../client/src/components/sidebar/open-host.js';
 import type { ManagedHost } from '../../../client/src/managed-hosts.js';
 import { useTabsStore, type TerminalTab } from '../../../client/src/state/tabs.js';
 import { resetTabs } from './reset-tabs.js';
 
-const web = { kind: 'ssh', entry: { alias: 'web' } as SshHostEntry } as ManagedHost;
+const web = savedHost({ kind: 'ssh', entry: { alias: 'web' } as SshHostEntry } as ManagedHost);
 const click = { newSession: false, repeat: false };
 const list = vi.fn();
 
@@ -51,6 +51,20 @@ describe('opening a host', () => {
     expect(tabs()).toHaveLength(3);
   });
 
+  it('leaves the panes with its files or forwards out of the count', () => {
+    const only = openTab('web');
+    useTabsStore.getState().openPane({ profile: { kind: 'ssh', target: 'web' }, title: 'web' }, 'files');
+    openTab('db');
+    expect(openHost(web, click, list)).toBe(true);
+    expect(activeId()).toBe(only);
+    expect(list).not.toHaveBeenCalled();
+
+    // With only a file browser open, there is no session to go to yet.
+    useTabsStore.getState().close(only);
+    openHost(web, click, list);
+    expect(tabs().map((tab) => [tab.title, tab.tool])).toContainEqual(['web', undefined]);
+  });
+
   it('starts another session when asked to', () => {
     openTab('web');
     expect(openHost(web, { newSession: true, repeat: false }, list)).toBe(true);
@@ -62,6 +76,25 @@ describe('opening a host', () => {
     openHost(web, click, list);
     openHost(web, { ...click, repeat: true }, list);
     expect(tabs()).toHaveLength(1);
+  });
+
+  it('goes to the tab of a destination that was only typed as well', () => {
+    const only = openTab('ops@10.0.0.7');
+    openTab('db');
+    openHost(typedHost('ops@10.0.0.7'), click, list);
+    expect(activeId()).toBe(only);
+    expect(tabs()).toHaveLength(2);
+  });
+
+  it('goes to the terminal of a WSL distribution instead of opening another', () => {
+    const launcher = { id: 'u', name: 'Ubuntu', shell: 'wsl.exe', args: ['-d', 'Ubuntu'], cwd: '', startupCommand: '' };
+    const ubuntu = savedHost({ kind: 'wsl', entry: { name: 'Ubuntu', launcher } } as unknown as ManagedHost);
+    openHost(ubuntu, click, list);
+    const [only] = tabs();
+    openTab('db');
+    openHost(ubuntu, click, list);
+    expect(activeId()).toBe(only!.id);
+    expect(tabs()).toHaveLength(2);
   });
 });
 

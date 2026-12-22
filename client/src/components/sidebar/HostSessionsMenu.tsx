@@ -9,23 +9,18 @@ import Typography from '@mui/material/Typography';
 import AddIcon from '@mui/icons-material/Add';
 import TerminalIcon from '@mui/icons-material/Terminal';
 import { hostSessionTabs } from '../../host-sessions.js';
-import {
-  managedHostDisplayName,
-  managedHostKey,
-  type ManagedHost,
-} from '../../managed-hosts.js';
-import { connectManagedHost } from '../../session-actions.js';
 import { windowTabs, useTabsStore, type SessionTab } from '../../state/tabs.js';
 import { goToTab } from '../../tab-focus.js';
 import { tabTitle } from '../../tab-titles.js';
 import { terminalHandle } from '../../terminal/terminal-registry.js';
 import { useSessionHostIcon } from '../host-icon.js';
+import type { OpenableHost } from './open-host.js';
 
 export interface HostSessionsMenuState {
   anchor: HTMLElement;
   /** Opens here instead of beside the anchor. */
   position?: { top: number; left: number };
-  host: ManagedHost;
+  host: OpenableHost;
   /** `performance.now()` when the row was clicked. */
   openedAt: number;
   /** A session was picked or another one started: not when the list is merely closed. */
@@ -86,7 +81,7 @@ export function HostSessionsMenu({
   const groups = useTabsStore((s) => s.groups);
   const headers = useTabsStore((s) => s.groupHeaders);
   const tabViews = useTabsStore((s) => s.tabViews);
-  const hostKey = menu ? managedHostKey(menu.host) : undefined;
+  const hostKey = menu?.host.key;
   const ordered = useMemo(
     () => windowTabs({ root, tabs, groups, groupHeaders: headers, tabViews }),
     [root, tabs, groups, headers, tabViews],
@@ -103,7 +98,7 @@ export function HostSessionsMenu({
 
   const toward = placement === 'right' ? 'right' : 'left';
   const away = placement === 'right' ? 'left' : 'right';
-  const hostName = menu ? managedHostDisplayName(menu.host) : '';
+  const hostName = menu?.host.name ?? '';
 
   return (
     <Menu
@@ -240,7 +235,7 @@ export function HostSessionsMenu({
       <Divider />
       <MenuItem
         onClick={() => {
-          if (menu) choose(() => connectManagedHost(menu.host));
+          if (menu) choose(() => menu.host.connect());
         }}
         sx={{ gap: 1.25 }}
       >

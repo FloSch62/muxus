@@ -23,6 +23,14 @@ describe('the end of a long host name', () => {
     expect(ends('averylongnamewithout🚀🚀🚀🚀🚀🚀')).toBe('🚀🚀🚀🚀🚀🚀');
   });
 
+  it('is left out where it is only a domain, which says nothing about the host', () => {
+    for (const name of ['core-sw-01.example.com', 'deploy@web-01.example.com', 'grafana.example.com:8443']) {
+      expect(hostNameParts(name), name).toBeUndefined();
+    }
+    expect(ends('192.168.100.254')).toBe('.100.254');
+    expect(ends('root@192.168.100.254')).toBe('.100.254');
+  });
+
   it('is left out of short names and of names read from the right', () => {
     expect(hostNameParts('customer-web-1')).toBeUndefined();
     expect(hostNameParts('שרת-הייצור-הראשי-01')).toBeUndefined();

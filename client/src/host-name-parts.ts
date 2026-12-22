@@ -6,6 +6,8 @@ const END_REACH = 10;
 const PLAIN_END = 6;
 
 const SEPARATORS = /[-._ ]/;
+/** The end of a domain, which hosts share: "web-01.example.com" is told by its start. */
+const DOMAIN_END = /\.\p{L}+(:\d+)?$/u;
 const RIGHT_TO_LEFT = /[\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}]/u;
 
 /**
@@ -15,7 +17,7 @@ const RIGHT_TO_LEFT = /[\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Syriac}\p{Sc
  */
 export function hostNameParts(name: string): { start: string; end: string } | undefined {
   const letters = Array.from(name);
-  if (letters.length <= WHOLE_NAME || RIGHT_TO_LEFT.test(name)) return undefined;
+  if (letters.length <= WHOLE_NAME || RIGHT_TO_LEFT.test(name) || DOMAIN_END.test(name)) return undefined;
   const from = letters.length - END_REACH;
   const separator = letters.findIndex(
     (letter, index) => index >= from && index < letters.length - 1 && SEPARATORS.test(letter),

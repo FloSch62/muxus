@@ -11,7 +11,7 @@ import type {
 } from '@muxus/shared';
 import { isTerminalProfile, wslDistributionOf } from '@muxus/shared';
 import { wslHostKey, wslProfile } from './wsl-hosts.js';
-import { tabHostKey } from './host-sessions.js';
+import { tabsToOpen } from './host-sessions.js';
 import { managedHostKey, type ManagedHost } from './managed-hosts.js';
 import { localShellLaunchArguments } from './local-shell-profile.js';
 import {
@@ -297,8 +297,7 @@ const OPEN_HOSTS_UNASKED = 10;
  */
 export async function openManagedHosts(hosts: readonly ManagedHost[]): Promise<void> {
   const tabOf = (host: ManagedHost) => {
-    const key = managedHostKey(host);
-    const tabs = useTabsStore.getState().tabs.filter((tab) => tabHostKey(tab) === key);
+    const tabs = tabsToOpen(useTabsStore.getState().tabs, managedHostKey(host));
     return tabs.find((tab) => tab.status !== 'closed') ?? tabs[0];
   };
   const added = hosts.filter((host) => !tabOf(host)).length;

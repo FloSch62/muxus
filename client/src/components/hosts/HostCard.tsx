@@ -1,4 +1,4 @@
-import { memo, type DragEvent, type MouseEvent, type ReactNode } from 'react';
+import { memo, type DragEvent, type HTMLAttributes, type MouseEvent, type ReactNode } from 'react';
 import Box from '@mui/material/Box';
 import ButtonBase from '@mui/material/ButtonBase';
 import IconButton from '@mui/material/IconButton';
@@ -20,9 +20,9 @@ import { managedHostIcon } from '../host-icon.js';
 import { HostName } from '../HostName.js';
 import { claimMiddleClick } from '../keep-focus.js';
 import { NewOnHost } from '../sidebar/NewOnHost.js';
-import { onShiftEnter } from '../sidebar/open-host.js';
+import { NEW_PLAIN_SESSION, NEW_SESSION, onShiftEnter, type OpenGesture } from '../sidebar/open-host.js';
 import { RexHostMark, RexHostNotes, rexListingStale } from '../sidebar/RexHostMark.js';
-import type { HostActivation } from '../sidebar/row-clicks.js';
+import { clickOpensRow, type HostActivation } from '../sidebar/row-clicks.js';
 import { RowAction, revealRowActionsSx } from '../sidebar/session-row-parts.js';
 import { SessionRows, type SessionRowHandlers } from '../sidebar/SidebarPinnedRows.js';
 import type { LiveCounts } from '../sidebar/useLiveHostCounts.js';
@@ -413,14 +413,39 @@ export interface RunItemProps {
   icon: ReactNode;
   /** What an ordinary tab to it is called. */
   plainLabel: string;
-  /** Click or Enter: open a tab to it, of the kind new terminals are. */
-  onOpen: () => void;
-  /** Open an ordinary tab to it, whatever new terminals are. Absent: what `onOpen` does. */
-  onPlain?: () => void;
+  /** The clicks of a saved host, but for those that select. */
+  onActivate: (anchor: HTMLElement | undefined, gesture: OpenGesture) => void;
   onMenu: (position: { top: number; left: number }) => void;
   running: CardRunning;
   /** Said after where it lives, ahead of the Rex server's mark, such as the way to save it. */
   note?: ReactNode;
+}
+
+/** The clicks and keys of such a card or row. `wide` is a row with no room beside it to list sessions in. */
+export function runItemGestures(
+  { openGesture }: CardRunning,
+  onActivate: RunItemProps['onActivate'],
+  wide = false,
+): Pick<HTMLAttributes<HTMLElement>, 'onClick' | 'onMouseDown' | 'onMouseUp' | 'onAuxClick' | 'onKeyDown'> {
+  return {
+    onClick: (event) => {
+      if (!clickOpensRow(event.detail, openGesture)) return;
+      const box = event.currentTarget.getBoundingClientRect();
+      // From the keyboard there is no pointer.
+      const pointer = event.detail > 0 ? { top: event.clientY, left: event.clientX } : { top: box.bottom, left: box.left };
+      onActivate(event.currentTarget, {
+        newSession: false,
+        repeat: openGesture === 'click' && event.detail > 1,
+        ...(wide ? { position: pointer } : {}),
+      });
+    },
+    onMouseDown: claimMiddleClick,
+    onMouseUp: claimMiddleClick,
+    onAuxClick: (event) => {
+      if (event.button === 1) onActivate(event.currentTarget, NEW_SESSION);
+    },
+    onKeyDown: (event) => onShiftEnter(event, (gesture) => onActivate(event.currentTarget, gesture)),
+  };
 }
 
 /**
@@ -434,8 +459,7 @@ export const RunCard = memo(function RunCard({
   subtitle,
   icon,
   plainLabel,
-  onOpen,
-  onPlain,
+  onActivate,
   onMenu,
   running,
   note,
@@ -450,10 +474,7 @@ export const RunCard = memo(function RunCard({
         aria-label={title}
         onMouseEnter={() => void loadTerminalViewImpl()}
         onFocus={() => void loadTerminalViewImpl()}
-        onClick={(event: MouseEvent) => {
-          const clicks = event.detail;
-          if (running.openGesture === 'click' || clicks === 0 || clicks === 2) onOpen();
-        }}
+        {...runItemGestures(running, onActivate)}
         onContextMenu={(event: MouseEvent) => {
           event.preventDefault();
           event.stopPropagation();
@@ -464,7 +485,12 @@ export const RunCard = memo(function RunCard({
         <CardIcon live={liveTabs > 0 ? 'connected' : undefined}>{icon}</CardIcon>
         <CardText title={title} subtitle={subtitle} rex={running.sessions?.rex} note={note} />
         <CardEnd>
-          <RunningActions running={running} plainLabel={plainLabel} onNew={onOpen} onPlain={onPlain ?? onOpen} />
+          <RunningActions
+            running={running}
+            plainLabel={plainLabel}
+            onNew={() => onActivate(undefined, NEW_SESSION)}
+            onPlain={() => onActivate(undefined, NEW_PLAIN_SESSION)}
+          />
           <EnvironmentBadges hostKey={environmentKey} />
           <IconButton
             className="host-card-menu"

@@ -1,11 +1,43 @@
 import type { KeyboardEvent } from 'react';
-import { hostSessionTabs } from '../../host-sessions.js';
-import { managedHostKey, type ManagedHost } from '../../managed-hosts.js';
-import { connectManagedHost } from '../../session-actions.js';
+import { tabsToOpen } from '../../host-sessions.js';
+import { managedHostDisplayName, managedHostKey, type ManagedHost } from '../../managed-hosts.js';
+import { connectManagedHost, connectTarget } from '../../session-actions.js';
 import { useTabsStore } from '../../state/tabs.js';
 import { goToTab } from '../../tab-focus.js';
 import type { HostSessionsMenuState } from './HostSessionsMenu.js';
 import type { HostActivation } from './row-clicks.js';
+
+/** A host as opening it takes it: a saved one, or a destination that was only typed. */
+export interface OpenableHost {
+  /** The key its tabs go by. */
+  key: string;
+  name: string;
+  /** Start a session on it, an ordinary one if `plain`, whatever new terminals are. */
+  connect: (plain?: boolean) => void;
+}
+
+export function savedHost(host: ManagedHost): OpenableHost {
+  return {
+    key: managedHostKey(host),
+    name: managedHostDisplayName(host),
+    connect: (plain) => void connectManagedHost(host, undefined, { plain }),
+  };
+}
+
+export function typedHost(target: string): OpenableHost {
+  return {
+    key: `ssh:${target}`,
+    name: target,
+    connect: (plain) => void connectTarget(target, undefined, undefined, { plain }),
+  };
+}
+
+export type OpenGesture = Pick<HostActivation, 'newSession' | 'repeat' | 'plain' | 'position'>;
+
+/** What the + does. */
+export const NEW_SESSION: OpenGesture = { newSession: true, repeat: false };
+/** The same for the entry beside "New Rex session". */
+export const NEW_PLAIN_SESSION: OpenGesture = { ...NEW_SESSION, plain: true };
 
 /**
  * Open a host by a click or Enter, wherever hosts are listed or searched: one
@@ -14,13 +46,13 @@ import type { HostActivation } from './row-clicks.js';
  * always start another session. False when `list` was called instead.
  */
 export function openHost(
-  host: ManagedHost,
-  gesture: Pick<HostActivation, 'newSession' | 'repeat' | 'plain'>,
+  host: OpenableHost,
+  gesture: OpenGesture,
   list: () => void,
 ): boolean {
   const [only, ...others] = gesture.newSession
     ? []
-    : hostSessionTabs(useTabsStore.getState().tabs, managedHostKey(host));
+    : tabsToOpen(useTabsStore.getState().tabs, host.key);
   if (others.length > 0) {
     if (!gesture.repeat) list();
     return false;
@@ -28,7 +60,7 @@ export function openHost(
   // The second click of a double-click goes to the tab as well: the click has
   // just taken the keyboard from it.
   if (only) goToTab(only.id);
-  else connectManagedHost(host, undefined, { plain: gesture.plain });
+  else host.connect(gesture.plain);
   return true;
 }
 
@@ -51,7 +83,7 @@ export function onShiftEnter(
 
 /** The list of a host's sessions, under the search field that found the host. */
 export function sessionsUnderSearch(
-  host: ManagedHost,
+  host: OpenableHost,
   field: HTMLElement,
   placement: 'left' | 'right',
   onChosen: () => void,

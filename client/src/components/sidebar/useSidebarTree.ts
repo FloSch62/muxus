@@ -18,7 +18,7 @@ const EMPTY_HOSTS: SshHostEntry[] = [];
 const EMPTY_PROFILES: SavedHostProfile[] = [];
 const EMPTY_KEYS: ReadonlySet<string> = new Set();
 
-export function updateCollapsed(current: Iterable<string>, keys: readonly string[], collapsed: boolean) {
+function updateCollapsed(current: Iterable<string>, keys: readonly string[], collapsed: boolean) {
   const next = new Set(current);
   for (const key of keys) {
     if (collapsed) next.add(key);

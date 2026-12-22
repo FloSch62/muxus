@@ -196,8 +196,40 @@ export function Heading({
   );
 }
 
-/** What an empty folder says while hosts are in the air. */
-export function DropHint({ accepting }: { accepting: boolean }) {
+/** What an empty folder holds: where to drop hosts while some are in the air, and a way to add one otherwise. */
+export function EmptyFolder({
+  dragging,
+  accepting,
+  table,
+  onAdd,
+}: {
+  dragging: boolean;
+  accepting: boolean;
+  table: boolean;
+  onAdd: () => void;
+}) {
+  if (!dragging) {
+    return (
+      <ButtonBase
+        onClick={onAdd}
+        onMouseEnter={() => void loadHostEditorDialog()}
+        sx={{
+          justifySelf: 'start',
+          height: table ? TABLE_ROW_HEIGHT : 36,
+          ml: table ? 4 : 0,
+          px: 1,
+          gap: 0.75,
+          borderRadius: '6px',
+          fontSize: 12,
+          color: 'text.secondary',
+          '&:hover, &.Mui-focusVisible': { bgcolor: 'action.hover', color: 'text.primary' },
+        }}
+      >
+        <AddIcon sx={{ fontSize: 15 }} />
+        Add host…
+      </ButtonBase>
+    );
+  }
   return (
     <Box
       aria-hidden

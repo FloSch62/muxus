@@ -66,6 +66,16 @@ describe('openManagedHosts', () => {
     expect(useTabsStore.getState().tabs[0]?.status).toBe('connecting');
   });
 
+  it('opens a host that has only a file browser', async () => {
+    const files = host('db');
+    if (files.kind !== 'profile') throw new Error('unexpected kind');
+    useTabsStore.getState().openPane({ profile: files.entry.profile, title: 'db' }, 'files');
+
+    await openManagedHosts([files]);
+
+    expect(useTabsStore.getState().tabs.map((tab) => tab.tool)).toEqual(['files', undefined]);
+  });
+
   it('asks before it opens more than ten', async () => {
     await openManagedHosts(many(10));
     expect(useDialogStore.getState().queue).toHaveLength(0);
