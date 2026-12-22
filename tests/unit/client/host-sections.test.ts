@@ -71,6 +71,19 @@ describe('the sections of the hosts tab', () => {
     expect(byLabel('Ungrouped').kind).toBe('file');
     expect(byLabel('Ungrouped').path).toBeUndefined();
   });
+
+  it('tells a folder nothing is in from one that holds only folders', () => {
+    const [outer, inner, empty] = hostSections(
+      buildHostTree(groupManagedHosts([sshHost('web-01', 'Production/Web')], [], [ROOT], ROOT), {
+        knownFolders: ['Staging'],
+      }),
+    );
+    expect([outer, inner, empty].map((section) => [section!.label, !!section!.empty])).toEqual([
+      ['Production', false],
+      ['Production / Web', false],
+      ['Staging', true],
+    ]);
+  });
 });
 
 describe('what a section takes', () => {

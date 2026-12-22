@@ -15,28 +15,18 @@ import BoltIcon from '@mui/icons-material/Bolt';
 import ClearIcon from '@mui/icons-material/Clear';
 import DnsOutlinedIcon from '@mui/icons-material/DnsOutlined';
 import SearchIcon from '@mui/icons-material/Search';
-import { useQueryClient } from '@tanstack/react-query';
-import {
-  confirmRemoveSharedSessions,
-  refreshSharedSessionsNow,
-  sharedSessionsOrigin,
-  sharedSessionsState,
-  useDeleteSharedSessionSource,
-  useSharedSessionSources,
-  useSharedSessionsBeingRead,
-} from '../api/shared-sessions.js';
-import { tabHostKey } from '../host-sessions.js';
+import { sharedSessionsOrigin, sharedSessionsState, useSharedSessionSources } from '../api/shared-sessions.js';
 import {
   flattenSessionRows,
+  folderHosts,
   folderKey,
   folderParentPath,
   shareVisibleRows,
-  type ContainerNode,
   type VisibleNode,
 } from '../host-tree.js';
-import { managedHostKey, type ManagedHost } from '../managed-hosts.js';
+import { inListOrder, managedHostKey, type ManagedHost } from '../managed-hosts.js';
 import { canMoveSessionRow, closeSessionRow, moveSessionRow, openSessionRow } from '../session-row-actions.js';
-import { connectManagedHost, connectTarget, isQuickConnectTarget, requestCloseTabs } from '../session-actions.js';
+import { connectTarget, isQuickConnectTarget, openManagedHosts, requestCloseTabs } from '../session-actions.js';
 import type { SessionNode } from '../sidebar-sessions.js';
 import { loadHostEditorDialog, loadSidebarMenus, loadTerminalViewImpl } from '../lazy-features.js';
 import { lazyReady } from '../lazy-ready.js';
@@ -44,17 +34,24 @@ import { LOCAL_ENVIRONMENT_KEY, type EnvironmentHost } from '../state/environmen
 import { usePrefsStore, type LocalShellProfileConfig } from '../state/prefs.js';
 import { useRexHostsStore } from '../state/rex-hosts.js';
 import { useTabsStore } from '../state/tabs.js';
-import { focusActiveTab } from '../tab-focus.js';
 import { openScriptsFor } from '../scripts/script-jobs.js';
 import { useUiStore } from '../state/ui.js';
+import {
+  openHost,
+  savedHost,
+  sessionsUnderSearch,
+  typedHost,
+  type OpenableHost,
+  type OpenGesture,
+} from './sidebar/open-host.js';
 import { clickOpensRow, type HostActivation } from './sidebar/row-clicks.js';
 import { treeLabelSx, treeRowSx } from './sidebar/tree-row-style.js';
-import type { FolderMenuState } from './sidebar/FolderContextMenu.js';
 import type { HostMenuState } from './sidebar/HostContextMenu.js';
 import type { HostSessionsMenuState } from './sidebar/HostSessionsMenu.js';
 import type { LocalShellMenuState } from './sidebar/LocalShellContextMenu.js';
 import { HostTree, type HostTreeHandle, type TreeSessionsBinding } from './sidebar/HostTree.js';
 import { HostViewBar } from './sidebar/HostViewBar.js';
+import { ImportHostsButton } from './sidebar/ImportHostsButton.js';
 import { SelectionBar } from './sidebar/SelectionBar.js';
 import type { RexHostMenuState, SessionRowMenuState } from './sidebar/SessionRowMenu.js';
 import {
@@ -63,7 +60,6 @@ import {
   type SessionRowHandlers,
   type UnsavedRexHost,
 } from './sidebar/SidebarPinnedRows.js';
-import type { LaunchTarget } from './sidebar/LaunchGroupDialog.js';
 import { useSaveRexHost } from './sidebar/useSaveRexHost.js';
 import { useSessionFolds } from './sidebar/useSessionFolds.js';
 import { layout } from '../theme.js';
@@ -94,13 +90,11 @@ export const SessionSidebar = memo(function SessionSidebar() {
   const [filter, setFilter] = useState('');
   const [menu, setMenu] = useState<HostMenuState | null>(null);
   const [sessionsMenu, setSessionsMenu] = useState<HostSessionsMenuState | null>(null);
-  const [folderMenu, setFolderMenu] = useState<FolderMenuState | null>(null);
   const [panelMenu, setPanelMenu] = useState<{ top: number; left: number } | null>(null);
   const [addMenu, setAddMenu] = useState<HTMLElement | null>(null);
   const [shellMenu, setShellMenu] = useState<LocalShellMenuState | null>(null);
   const [sessionMenu, setSessionMenu] = useState<SessionRowMenuState | null>(null);
   const [rexHostMenu, setRexHostMenu] = useState<RexHostMenuState | null>(null);
-  const [launchTarget, setLaunchTarget] = useState<LaunchTarget | null>(null);
   /** Only the rows something runs on: a Rex session, or a tab of this window. */
   const [activeOnly, setActiveOnly] = useState(false);
 
@@ -109,19 +103,16 @@ export const SessionSidebar = memo(function SessionSidebar() {
     config, allHosts, liveByKey, wslLauncherHosts, wslShellProfiles, visibleLocalShellProfiles,
     normalizedFilter, savedMatch, bestMatch, matchKey, needle, filtering, tree, shownTree, hostView, hostGrouping,
     sessions, folders, hostDetail, scope, setScopePath, isExpandedShown, setExpandedShown,
-    collapseSubtree, empty, setPrefs,
+    empty, setPrefs,
   } = catalog;
   const {
     selection, setSelection, clearSelection, selectedHosts, editHosts, requestDelete,
     requestDeleteHosts, moveHosts, reorderEnabled, alphabetizeHosts, moveHostByKey, moveHost,
-    moveFolderByKey, moveFolder, dnd, deleteFolder, menuPosition, folderMenuPosition, folderMenuHostCount,
-  } = useSidebarTreeActions(catalog, menu, folderMenu);
+    moveFolder, dnd, menuPosition, openFolderMenu, launchNode, folderMenu, launch,
+  } = useSidebarTreeActions(catalog, menu);
 
   // Shared sessions links, by the folder each keeps its hosts in.
-  const queryClient = useQueryClient();
   const { data: sharedSessions } = useSharedSessionSources();
-  const sharedSessionsBeingRead = useSharedSessionsBeingRead();
-  const stopFollowing = useDeleteSharedSessionSource();
   const linkByFolderKey = useMemo(
     () => new Map((sharedSessions?.sources ?? []).map((source) => [folderKey(source.folder), source])),
     [sharedSessions],
@@ -134,14 +125,13 @@ export const SessionSidebar = memo(function SessionSidebar() {
       const failing = state.tone === 'error';
       return {
         tooltip: failing
-          ? `Shared sessions not updated: ${state.text}`
-          : `Shared sessions from ${sharedSessionsOrigin(source.url)} · ${state.text}`,
+          ? `Shared hosts not updated: ${state.text}`
+          : `Shared hosts from ${sharedSessionsOrigin(source.url)} · ${state.text}`,
         failing,
       };
     },
     [linkByFolderKey],
   );
-  const folderMenuLink = folderMenu ? linkByFolderKey.get(folderMenu.node.key) : undefined;
 
   const folderColor = useCallback(
     (key: string) => folders.folderStyle(key)?.color,
@@ -152,13 +142,24 @@ export const SessionSidebar = memo(function SessionSidebar() {
     [folders],
   );
 
+  // Hover cards open toward the panes, wherever the sidebar docks.
+  const onRight = sidebarPosition === 'right';
+  const hoverPlacement = onRight ? 'left' : 'right';
+
   const quickConnectable = !!normalizedFilter && !savedMatch && isQuickConnectTarget(filter);
 
-  const onEnter = () => {
-    if (bestMatch) connectManagedHost(bestMatch);
-    else if (quickConnectable) connectTarget(filter.trim());
+  const onEnter = (field: HTMLElement, newSession: boolean) => {
+    const clear = () => setFilter('');
+    if (bestMatch) {
+      const host = savedHost(bestMatch);
+      const opened = openHost(host, { newSession, repeat: false }, () =>
+        setSessionsMenu(sessionsUnderSearch(host, field, hoverPlacement, clear)),
+      );
+      // While the list asks which session, the search still shows whose they are.
+      if (!opened) return;
+    } else if (quickConnectable) connectTarget(filter.trim());
     else return;
-    setFilter('');
+    clear();
   };
 
   const openMenu = useCallback(
@@ -178,46 +179,15 @@ export const SessionSidebar = memo(function SessionSidebar() {
     [],
   );
 
-  /**
-   * A host that already has tabs in this window lists them first, so a click
-   * lands on the session you had instead of stacking up duplicates. A
-   * middle-click, and any host with nothing open, connect straight away.
-   */
+  const open = useCallback((host: OpenableHost, anchor: HTMLElement | undefined, gesture: OpenGesture) => {
+    openHost(host, gesture, () => {
+      if (anchor) setSessionsMenu({ anchor, host, openedAt: performance.now() });
+    });
+  }, []);
   const activateHost = useCallback(
-    (host: ManagedHost, anchor: HTMLElement | undefined, gesture: HostActivation) => {
-      const key = managedHostKey(host);
-      const hasSessions = useTabsStore.getState().tabs.some((tab) => tabHostKey(tab) === key);
-      // The second click of a double-click on a host that had nothing open
-      // finds the tab the first click just made; connecting again lets the
-      // launch guard swallow it rather than answering with a menu.
-      if (gesture.plain) {
-        connectManagedHost(host, undefined, { plain: true });
-        return;
-      }
-      if (!anchor || !hasSessions || gesture.newSession || gesture.repeat) {
-        connectManagedHost(host);
-        // The first click has opened the tab, and the second has put the keyboard on the row.
-        if (gesture.repeat) focusActiveTab();
-        return;
-      }
-      setSessionsMenu({ anchor, host, openedAt: performance.now() });
-    },
-    [],
-  );
-
-  const launchNode = useCallback(
-    (node: ContainerNode) =>
-      setLaunchTarget({ label: node.label, hosts: collectHosts(node) }),
-    [],
-  );
-
-  const openFolderMenu = useCallback(
-    (node: ContainerNode, anchor: HTMLElement, position?: { top: number; left: number }) => {
-      // ssh_config file groups are defined by the config file, not by Muxus.
-      if (node.kind !== 'folder') return;
-      setFolderMenu({ anchor, position, node });
-    },
-    [],
+    (host: ManagedHost, anchor: HTMLElement | undefined, gesture: HostActivation) =>
+      open(savedHost(host), anchor, gesture),
+    [open],
   );
 
   // What a host lists beneath itself folds apart from the folders.
@@ -316,9 +286,12 @@ export const SessionSidebar = memo(function SessionSidebar() {
     () => setSessionsExpanded(UNSAVED_REX_KEY, !unsavedOpen),
     [setSessionsExpanded, unsavedOpen],
   );
-  const connectUnsaved = useCallback((host: EnvironmentHost, plain = false) => {
-    if (host.profile?.kind === 'ssh') connectTarget(host.profile.target, undefined, undefined, { plain });
-  }, []);
+  const activateUnsaved = useCallback(
+    (host: EnvironmentHost, anchor: HTMLElement | undefined, gesture: OpenGesture) => {
+      if (host.profile?.kind === 'ssh') open(typedHost(host.profile.target), anchor, gesture);
+    },
+    [open],
+  );
   const openRexHostMenu = useCallback(
     (host: EnvironmentHost, position: { top: number; left: number }) =>
       setRexHostMenu({ host, position }),
@@ -331,9 +304,6 @@ export const SessionSidebar = memo(function SessionSidebar() {
   // What a search or the narrowing to what runs found above the tree.
   const pinnedFound =
     unsavedHosts.length > 0 || (localShown && (localSessions?.rows.length ?? 0) > 0);
-  // Hover cards open toward the panes, wherever the sidebar docks.
-  const onRight = sidebarPosition === 'right';
-  const hoverPlacement = onRight ? 'left' : 'right';
 
   return (
     <Box
@@ -375,7 +345,7 @@ export const SessionSidebar = memo(function SessionSidebar() {
             if (next.trim()) void loadTerminalViewImpl();
           }}
           onKeyDown={(e) => {
-            if (e.key === 'Enter') onEnter();
+            if (e.key === 'Enter') onEnter(e.currentTarget, e.shiftKey);
             if (e.key === 'Escape') setFilter('');
             if (e.key === 'ArrowDown') {
               // Hand off to the tree rather than moving the text cursor.
@@ -417,7 +387,7 @@ export const SessionSidebar = memo(function SessionSidebar() {
         {/* Adding a folder lives in the panel's right-click menu: one action in
             the header leaves the search box the width it needs to say that it
             also connects. */}
-        <Tooltip title={addMenu ? '' : 'Add a host, folder or shared sessions link'}>
+        <Tooltip title={addMenu ? '' : 'Add a host, folder or shared hosts link'}>
           <IconButton
             size="small"
             aria-label="Add"
@@ -502,7 +472,7 @@ export const SessionSidebar = memo(function SessionSidebar() {
           onToggleHost={setSessionsExpanded}
           openGesture={openGesture}
           handlers={pinnedRowHandlers}
-          onConnect={connectUnsaved}
+          onActivate={activateUnsaved}
           onSave={saveRexHost}
           onMenu={openRexHostMenu}
         />
@@ -525,7 +495,7 @@ export const SessionSidebar = memo(function SessionSidebar() {
           }
           scrollContainer={scrollRef}
           matchKey={matchKey}
-          sessionsMenuKey={sessionsMenu ? managedHostKey(sessionsMenu.host) : undefined}
+          sessionsMenuKey={sessionsMenu?.host.key}
           selectedKeys={selection}
           onSelectionChange={setSelection}
           isExpanded={isExpandedShown}
@@ -568,6 +538,7 @@ export const SessionSidebar = memo(function SessionSidebar() {
             >
               Add your first host
             </Button>
+            <ImportHostsButton />
           </Stack>
         )}
         {!empty && tree.hosts.length === 0 && !filtering && activeOnly && !pinnedFound ? (
@@ -615,10 +586,10 @@ export const SessionSidebar = memo(function SessionSidebar() {
 
       {(menu ||
         sessionsMenu ||
-        folderMenu ||
+        folderMenu.menu ||
         panelMenu ||
         shellMenu ||
-        launchTarget ||
+        launch.target ||
         addMenu ||
         sessionMenu ||
         rexHostMenu) && (
@@ -635,58 +606,28 @@ export const SessionSidebar = memo(function SessionSidebar() {
               if (menu) moveHostByKey(managedHostKey(menu.host), delta);
             },
             onDelete: requestDelete,
-            // Only offered from a host inside a selection of several.
-            selectedCount:
-              menu && selection.has(managedHostKey(menu.host)) ? selectedHosts.length : 0,
-            onEditSelected: () => editHosts(selectedHosts),
-            onMoveSelected: () => moveHosts(selectedHosts),
-            onDeleteSelected: () => requestDeleteHosts(selectedHosts),
-            onRunScript: (host) => {
-              const inSelection = selection.has(managedHostKey(host)) && selectedHosts.length > 1;
-              if (inSelection) openScriptsFor(selectedHosts, 'The selection');
-              else openScriptsFor([host], 'This host');
-            },
+            onRunScript: (host) => openScriptsFor([host], 'This host'),
             onMoveToFolder: (host) => moveHosts([host]),
+            // Only from a host inside a selection of several.
+            selection:
+              menu && selectedHosts.length > 1 && selection.has(managedHostKey(menu.host))
+                ? {
+                    count: selectedHosts.length,
+                    onOpen: () =>
+                      void openManagedHosts(inListOrder(selectedHosts, shownTree.roots.flatMap(folderHosts))),
+                    onEdit: () => editHosts(selectedHosts),
+                    onMove: () => moveHosts(selectedHosts),
+                    onRunScript: () => openScriptsFor(selectedHosts, 'The selection'),
+                    onDelete: () => requestDeleteHosts(selectedHosts),
+                  }
+                : undefined,
           }}
           sessions={{
             menu: sessionsMenu,
             placement: hoverPlacement,
             onClose: () => setSessionsMenu(null),
           }}
-          folder={{
-            menu: folderMenu,
-            onClose: () => setFolderMenu(null),
-            onNewHost: (node) => setHostEditor({ mode: 'new', group: node.path }),
-            onNewChild: (node) => setFolderDialog({ mode: 'new', parentPath: node.path }),
-            onEdit: (node) => setFolderDialog({ mode: 'edit', path: node.path }),
-            onLaunch: launchNode,
-            onEditHosts: (node) => editHosts(collectHosts(node)),
-            onRunScript: (node) => openScriptsFor(collectHosts(node), `“${node.label}”`),
-            onCollapseAll: collapseSubtree,
-            onDelete: deleteFolder,
-            onMove: (node, delta) => moveFolderByKey(node.key, delta),
-            onSortHosts: (node) =>
-              alphabetizeHosts(
-                node.children.flatMap((child) =>
-                  child.kind === 'host' ? [child.host] : [],
-                ),
-              ),
-            canMoveUp: reorderEnabled && folderMenuPosition.index > 0,
-            canMoveDown:
-              reorderEnabled &&
-              folderMenuPosition.index >= 0 &&
-              folderMenuPosition.index < folderMenuPosition.total - 1,
-            canSortHosts: reorderEnabled && folderMenuHostCount > 1,
-            link: folderMenuLink,
-            linkBusy: !!folderMenuLink && sharedSessionsBeingRead.has(folderMenuLink.id),
-            onRefreshLink: (link) => void refreshSharedSessionsNow(queryClient, link),
-            onEditLink: (link) => setSharedSessionsDialog({ mode: 'link', sourceId: link.id }),
-            onShare: (node) => setSharedSessionsDialog({ mode: 'share', path: node.path }),
-            onStopFollowing: (link) =>
-              void confirmRemoveSharedSessions(link).then((answer) => {
-                if (answer) stopFollowing.mutate({ id: link.id, keepHosts: answer.keepHosts });
-              }),
-          }}
+          folder={folderMenu}
           panel={{
             position: panelMenu,
             onClose: () => setPanelMenu(null),
@@ -726,7 +667,7 @@ export const SessionSidebar = memo(function SessionSidebar() {
             onSave: saveRexHost,
             onCloseTabs: (ids) => void requestCloseTabs(ids),
           }}
-          launch={{ target: launchTarget, onClose: () => setLaunchTarget(null) }}
+          launch={launch}
           add={{
             anchor: addMenu,
             onClose: () => setAddMenu(null),
@@ -744,16 +685,4 @@ export const SessionSidebar = memo(function SessionSidebar() {
 /** "13 hosts": what the bar above the tree says. */
 function hostSummary(total: number): string {
   return `${total} host${total === 1 ? '' : 's'}`;
-}
-
-function collectHosts(node: ContainerNode): ManagedHost[] {
-  const out: ManagedHost[] = [];
-  const walk = (container: ContainerNode) => {
-    for (const child of container.children) {
-      if (child.kind === 'host') out.push(child.host);
-      else if (child.kind === 'folder') walk(child);
-    }
-  };
-  walk(node);
-  return out;
 }

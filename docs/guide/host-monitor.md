@@ -37,8 +37,8 @@ a [workspace](workspaces.md).
 | **System** | Distribution and version |
 | **Kernel** | Kernel name and release |
 
-**Columns** chooses which of them are shown. Swap, GPU, Users, System and Kernel start
-hidden. Click a column's header to sort by it, busiest host first, and click again to turn
+**Columns** chooses which of them are shown. Swap, GPU, Uptime, Users, System and Kernel
+start hidden. An address that does not fit is cut, and shown in full in its tooltip. Click a column's header to sort by it, busiest host first, and click again to turn
 the order around; **This computer** stays on top. **Filter hosts** matches names, addresses
 and the name a host gives itself. Columns, order and interval are remembered.
 

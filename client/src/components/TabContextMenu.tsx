@@ -20,6 +20,7 @@ import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import FlagOutlinedIcon from '@mui/icons-material/FlagOutlined';
 import FolderOutlinedIcon from '@mui/icons-material/FolderOutlined';
 import HorizontalSplitOutlinedIcon from '@mui/icons-material/HorizontalSplitOutlined';
+import KeyboardOutlinedIcon from '@mui/icons-material/KeyboardOutlined';
 import LastPageIcon from '@mui/icons-material/LastPage';
 import LayersClearOutlinedIcon from '@mui/icons-material/LayersClearOutlined';
 import LinkOffIcon from '@mui/icons-material/LinkOff';
@@ -42,6 +43,7 @@ import { chordLabels } from '../keymap/hints.js';
 import { loadHostEditorDialog } from '../lazy-features.js';
 import { editableManagedHostForProfile } from '../managed-hosts.js';
 import { canReopen, disconnectsOnClose, memberName } from '../pane-actions.js';
+import { desktopHandle } from '../remote-desktop/desktop-handles.js';
 import { closeKeptTab } from '../rex-actions.js';
 import { canEndTabTerminal, closeRexSessionTabs, rexSessionTabs, serverName, tabServer } from '../rex-sessions.js';
 import {
@@ -59,7 +61,8 @@ import { terminalHandle } from '../terminal/terminal-registry.js';
 import { statusTextColor } from '../theme.js';
 import { ChordHint } from './ChordHint.js';
 import { TabViewIcon, tabPlacementItems } from './GroupControls.js';
-import { SpecialKeyMenuItem, TerminalMenu, TerminalSubmenu } from './TerminalMenu.js';
+import { NestedMenu, Submenu } from './NestedMenu.js';
+import { SpecialKeyMenuItem } from './TerminalMenu.js';
 
 const FLAGS = [
   ['Red', '#ef5350'], ['Orange', '#ffa726'], ['Yellow', '#ffee58'], ['Green', '#66bb6a'],
@@ -73,7 +76,7 @@ function TabFlags({ tab, onClose }: { tab: TerminalTab; onClose: () => void }) {
       component="li"
       role="none"
       direction="row"
-      sx={{ alignItems: 'center', pl: 1.25, pr: 0.75, py: 0.25, color: 'text.secondary' }}
+      sx={{ alignItems: 'center', pl: 1.25, pr: 0.75, color: 'text.secondary' }}
     >
       <FlagOutlinedIcon sx={{ fontSize: 17, mr: 0.75 }} />
       {FLAGS.map(([name, color], index) => (
@@ -99,7 +102,7 @@ function TabFlags({ tab, onClose }: { tab: TerminalTab; onClose: () => void }) {
               onClose();
             }}
             sx={{
-              flex: 1, p: 0, minWidth: 24, minHeight: 28, borderRadius: '6px', justifyContent: 'center',
+              flex: 1, p: 0, minWidth: 24, justifyContent: 'center',
               '&.Mui-focusVisible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: '-2px' },
             }}
           >
@@ -119,23 +122,6 @@ function TabFlags({ tab, onClose }: { tab: TerminalTab; onClose: () => void }) {
     </Stack>
   );
 }
-
-// Inset the highlights and dividers on both levels. Keep the special keys'
-// keycaps and the shortcuts in the app's normal keyboard hint typography.
-const listSx = {
-  '&, & [role="menu"]': { p: '5px' },
-  '& [role="menuitem"]': {
-    minHeight: 32, px: 1.25, py: 0.5, borderRadius: '6px',
-    '& .MuiListItemIcon-root': { minWidth: 28, '& svg': { fontSize: 17 } },
-    '& .MuiListItemText-primary': { fontSize: 13, fontWeight: 450, letterSpacing: -0.1 },
-    '&.Mui-focusVisible, &[aria-expanded="true"]': { bgcolor: 'action.selected' },
-  },
-  '&& .MuiDivider-root': { mx: 1, my: 0.625 },
-  '@media (max-height: 640px)': {
-    '& [role="menuitem"]': { minHeight: 28, py: 0.25 },
-    '&& .MuiDivider-root': { my: 0.375 },
-  },
-};
 
 interface TabContextMenuProps {
   tab: TerminalTab;
@@ -157,6 +143,7 @@ export function TabContextMenu({ tab, position, row, allTabs, sharedStrip, onRen
   const { data: config } = useSshConfig(profile?.kind === 'ssh' && profile.useConfig !== false);
   const { data: saved } = useSavedHostProfiles(!!profile && profile.kind !== 'local' && !!profile.profileId);
   const host = profile && editableManagedHostForProfile(profile, config?.hosts ?? [], saved?.profiles ?? []);
+  const desktop = desktopHandle(id);
   const terminal = !!profile && !tab.tool && isTerminalProfile(profile);
   const closed = status === 'closed';
   const canDuplicate = profile && tab.tool !== 'new' && (closed || canReopen(profile));
@@ -225,7 +212,7 @@ export function TabContextMenu({ tab, position, row, allTabs, sharedStrip, onRen
   }
   const logging = terminal && status === 'connected' && tab.loggingEnabled !== undefined;
   return (
-    <TerminalMenu
+    <NestedMenu
       open
       onClose={onClose}
       onContextMenu={(event) => event.preventDefault()}
@@ -235,7 +222,7 @@ export function TabContextMenu({ tab, position, row, allTabs, sharedStrip, onRen
       slotProps={{
         // A notification can cover the bottom rows or a flyout in a short window.
         root: { sx: { zIndex: (theme) => theme.zIndex.snackbar + 1 } },
-        list: { 'aria-label': `Tab actions for ${tabTitle(tab)}`, dense: true, sx: listSx },
+        list: { 'aria-label': `Tab actions for ${tabTitle(tab)}` },
         paper: { sx: { maxHeight: 'calc(100vh - 16px)' } },
       }}
     >
@@ -264,9 +251,9 @@ export function TabContextMenu({ tab, position, row, allTabs, sharedStrip, onRen
       <Divider />
       {placement?.primary}
       {placement && placement.layout.length > 1 ? (
-        <TerminalSubmenu label="Pane layout" icon={<ViewQuiltOutlinedIcon />}>
+        <Submenu label="Pane layout" icon={<ViewQuiltOutlinedIcon />}>
           {placement.layout}
-        </TerminalSubmenu>
+        </Submenu>
       ) : placement?.layout}
       {!sharedStrip && row.length > 1 && (
         <>
@@ -281,7 +268,7 @@ export function TabContextMenu({ tab, position, row, allTabs, sharedStrip, onRen
         </>
       )}
       {views.length > 0 || canOpenWindow ? (
-        <TerminalSubmenu label={views.length ? 'Tab views & windows' : 'New window'} icon={<TabViewIcon />}>
+        <Submenu label={views.length ? 'Tab views & windows' : 'New window'} icon={<TabViewIcon />}>
           {views}
           {views.length > 0 && <Divider />}
           {moveWindow}
@@ -293,21 +280,21 @@ export function TabContextMenu({ tab, position, row, allTabs, sharedStrip, onRen
               </ListItemText>
             </MenuItem>
           )}
-        </TerminalSubmenu>
+        </Submenu>
       ) : moveWindow}
-      {(canBrowse || tab.systemOpenSsh || terminal || connection.length > 0) && <Divider />}
+      {(canBrowse || tab.systemOpenSsh || terminal || desktop || connection.length > 0) && <Divider />}
       {canBrowse ? (
         <MenuItem onClick={run(() => {
           store().activate(id);
           showFileBrowser();
         })}>
           <ListItemIcon><FolderOutlinedIcon /></ListItemIcon>
-          <ListItemText>{profile?.kind === 'local' ? 'Open file browser' : 'Open SFTP file browser'}</ListItemText>
+          <ListItemText>Open file browser</ListItemText>
         </MenuItem>
       ) : tab.systemOpenSsh ? (
         <MenuItem disabled>
           <ListItemIcon><FolderOutlinedIcon /></ListItemIcon>
-          <ListItemText secondary="Unavailable with system OpenSSH">Open SFTP file browser</ListItemText>
+          <ListItemText secondary="Unavailable with system OpenSSH">Open file browser</ListItemText>
         </MenuItem>
       ) : null}
       {tab.loginSequence && (
@@ -317,8 +304,14 @@ export function TabContextMenu({ tab, position, row, allTabs, sharedStrip, onRen
           <ChordHint chord={chord('terminal.cancel-login-sequence')} />
         </MenuItem>
       )}
+      {desktop && (
+        <MenuItem onClick={run(() => desktop.sendCtrlAltDel())}>
+          <ListItemIcon><KeyboardOutlinedIcon /></ListItemIcon>
+          <ListItemText>Send Ctrl+Alt+Del</ListItemText>
+        </MenuItem>
+      )}
       {terminal || connection.length > 1 ? (
-        <TerminalSubmenu label="Session actions" icon={<TerminalIcon />}>
+        <Submenu label="Session actions" icon={<TerminalIcon />}>
           {connection}
           {connection.length > 0 && terminal && <Divider />}
           {isMultiExecTarget(tab) && (
@@ -368,7 +361,7 @@ export function TabContextMenu({ tab, position, row, allTabs, sharedStrip, onRen
               </MenuItem>
             </>
           )}
-        </TerminalSubmenu>
+        </Submenu>
       ) : connection}
       {canSendSpecialKey(tab) && <SpecialKeyMenuItem tab={tab} onClose={onClose} />}
       <Divider />
@@ -400,6 +393,6 @@ export function TabContextMenu({ tab, position, row, allTabs, sharedStrip, onRen
           <ListItemText>End terminal…</ListItemText>
         </MenuItem>
       )}
-    </TerminalMenu>
+    </NestedMenu>
   );
 }

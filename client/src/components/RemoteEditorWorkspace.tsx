@@ -127,7 +127,7 @@ export function RemoteEditorWorkspace({
     previewing, previews, save, saveAll, savingCount, setShownAsText, setLanguage, updateContent,
     markPreviewFailed, setPreviewDetail,
   } = useEditorDocuments({
-    tabId, sourceKind, connId, paths, activePath, previewPath, terminalShown, onKeep, onClose, downloadUrl,
+    tabId, sourceKind, connId, paths, activePath, previewPath, terminalShown, onActivate, onKeep, onClose, downloadUrl,
   });
 
   // What the text editor holds: files, and no comparison.

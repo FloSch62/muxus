@@ -62,7 +62,7 @@ export function PanelContextMenu({
         <ListItemIcon>
           <DnsOutlinedIcon fontSize="small" />
         </ListItemIcon>
-        New host…
+        Add host…
       </MenuItem>
       <MenuItem
         disabled={!folderEditsEnabled}
@@ -73,13 +73,13 @@ export function PanelContextMenu({
         <ListItemIcon>
           <CreateNewFolderOutlinedIcon fontSize="small" />
         </ListItemIcon>
-        New folder…
+        Add folder…
       </MenuItem>
       <MenuItem onClick={run(onFollowLink)}>
         <ListItemIcon>
           <FolderSharedOutlinedIcon fontSize="small" />
         </ListItemIcon>
-        Shared sessions link…
+        Shared hosts link…
       </MenuItem>
       <Divider />
       <MenuItem disabled={!canSortHosts} onClick={run(onSortHosts)}>

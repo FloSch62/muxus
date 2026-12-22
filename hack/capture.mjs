@@ -291,7 +291,7 @@ add('rdp-editor', async () => {
 add('web-editor-route', async () => {
   const page = await open();
   await page.getByRole('button', { name: 'Add', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'New host…' }).click();
+  await page.getByRole('menuitem', { name: 'Add host…' }).click();
   await page.getByRole('tab', { name: 'Web', exact: true }).click();
   await page.getByRole('textbox', { name: /^Name/ }).fill('Service dashboard');
   await page.getByRole('textbox', { name: /^Address/ }).fill('https://metrics.internal');
@@ -332,7 +332,7 @@ add('grouped-panes', async () => {
   await page.getByRole('tablist', { name: 'Session tabs' }).getByRole('tab', { selected: true }).click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Pane layout' }).click();
   await page.getByRole('menuitem', { name: 'Add pane to the right', exact: true }).click();
-  await page.getByRole('button', { name: 'SFTP', exact: true }).click();
+  await page.getByRole('button', { name: 'File browser', exact: true }).click();
   await page.getByText('docker-compose.yml', { exact: true }).first().waitFor();
   const strip = await page.getByRole('tablist', { name: 'Session tabs' }).boundingBox();
   await shot(page, 'grouped-panes', { clip: { ...strip, width: VIEW.width - strip.x, height: 490 } });
@@ -494,7 +494,7 @@ add('host-monitor', async () => {
   }
   await page.locator('nav[aria-label="Sidebar"] [aria-label="Host monitor"]').click();
   // The table is wide; give it the window by folding the hosts panel away.
-  await page.locator('nav[aria-label="Sidebar"] [role="tab"][aria-label="Sessions"]').click();
+  await page.locator('nav[aria-label="Sidebar"] [role="tab"][aria-label="Hosts"]').click();
   // Rates need two readings, five seconds apart by default.
   await wait(7000);
   await shot(page, 'host-monitor');
@@ -538,6 +538,7 @@ add('workspaces', async () => {
   // No session is opened here on purpose: an idle window never auto-saves, so
   // the list stays the three workspaces this shot is about.
   await page.getByRole('button', { name: /Workspace|Unsaved/ }).first().click();
+  await page.getByRole('menuitem', { name: 'Manage workspaces…' }).click();
   await wait(1200);
   await shot(page, 'workspaces');
   await page.close_();

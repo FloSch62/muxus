@@ -8,6 +8,7 @@ import {
   commandsSharingChords,
   conflictingCommandIds,
   isCommandCustomized,
+  type KeybindingOverrides,
 } from '../../../client/src/keymap/bindings.js';
 import {
   chordFromEvent,
@@ -21,7 +22,7 @@ import {
   sendsControlCharacter,
 } from '../../../client/src/keymap/chords.js';
 import { shortcutGestures } from '../../../client/src/components/ShortcutEditor.js';
-import { KEY_COMMANDS, keyCommand } from '../../../client/src/keymap/commands.js';
+import { KEY_COMMANDS, keyCommand, type KeyCommand } from '../../../client/src/keymap/commands.js';
 import { useMultiExecStore } from '../../../client/src/state/multi-exec.js';
 import { useTabsStore } from '../../../client/src/state/tabs.js';
 import { useUiStore } from '../../../client/src/state/ui.js';
@@ -154,10 +155,12 @@ describe('default bindings', () => {
   });
 
   it('leaves the shell the keys it owns', () => {
-    // Ctrl+2…Ctrl+8 are control characters (Ctrl+3 is Escape) and Ctrl+W
-    // deletes a word, so away from macOS neither can be a shortcut.
+    // Ctrl+2…Ctrl+8 are control characters (Ctrl+3 is Escape), Ctrl+W deletes
+    // a word and Ctrl+B is tmux's prefix, so away from macOS none can be a shortcut.
     expect(commandsForChord('Ctrl+Digit3')).toEqual([]);
     expect(commandsForChord('Ctrl+KeyW')).toEqual([]);
+    expect(commandsForChord('Ctrl+KeyB')).toEqual([]);
+    expect(commandsForChord('Ctrl+Alt+KeyB').map((command) => command.id)).toEqual(['app.sidebar']);
     expect(commandsForChord('Alt+Digit3').map((command) => command.id)).toEqual(['tab.select.3']);
     expect(commandsForChord('Ctrl+Shift+KeyW').map((command) => command.id)).toEqual(['tab.close']);
   });
@@ -293,6 +296,36 @@ async function keymapOn(platform: string) {
   vi.resetModules();
   return import('../../../client/src/keymap/bindings.js');
 }
+
+describe('the sidebar shortcut', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+
+  const sidebarAnswers = async (platform: string, event: Parameters<typeof commandsForEvent>[0]) =>
+    (await keymapOn(platform)).commandsForEvent(event, {}).some((command) => command.id === 'app.sidebar');
+
+  it('is Command+B on macOS and Ctrl+Alt+B elsewhere', async () => {
+    const mac = await keymapOn('MacIntel');
+    expect(mac.commandsForChord('Meta+KeyB').map((command) => command.id)).toEqual(['app.sidebar']);
+    expect(mac.commandsForChord('Ctrl+Alt+KeyB')).toEqual([]);
+    expect([...mac.conflictingCommandIds()]).toEqual([]);
+
+    const pressed = keyEvent('b', 'KeyB', { ctrlKey: true, altKey: true });
+    expect(await sidebarAnswers('Win32', pressed)).toBe(true);
+    expect(await sidebarAnswers('Linux x86_64', pressed)).toBe(true);
+    // A Greek keyboard has another letter there, and no Latin one at all.
+    expect(await sidebarAnswers('Win32', { ...pressed, key: 'β' })).toBe(true);
+  });
+
+  it('leaves a character typed with AltGr+B alone', async () => {
+    // Windows reports AltGr as Ctrl+Alt; it types { on a Hungarian keyboard.
+    expect(await sidebarAnswers('Win32', keyEvent('{', 'KeyB', { ctrlKey: true, altKey: true }))).toBe(false);
+    // Linux reports it as a modifier of its own.
+    expect(await sidebarAnswers('Linux x86_64', keyEvent('{', 'KeyB'))).toBe(false);
+  });
+});
 
 describe('line jumps', () => {
   const lineStart = () => keyCommand('terminal.line-start')!;
@@ -504,7 +537,7 @@ describe('shortcut sheet', () => {
     // A backup made on a Mac opens paths with Alt here.
     expect(gestures({ terminalFileLinkActivation: 'meta' })[path]).toBe('Alt+Click the underlined path');
     expect(gestures({ groupTabs: false })).toMatchObject({
-      'Pane actions (split, zoom, close)': 'Right-click the tab strip',
+      'Pane actions (split, maximize, close)': 'Right-click the tab strip',
     });
   });
 });
@@ -561,7 +594,7 @@ describe('tab arrangement', () => {
     const unregister = registerTerminal(focusedId, { focus } as unknown as TerminalHandle);
     const frames: FrameRequestCallback[] = [];
     vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => frames.push(callback));
-    vi.stubGlobal('document', { getElementById: () => ({ contains: () => false }) });
+    vi.stubGlobal('document', { getElementById: () => ({ contains: () => false, querySelector: () => null }) });
     const nextFrame = () => {
       for (const callback of frames.splice(0)) callback(0);
     };
@@ -606,10 +639,21 @@ describe('user overrides', () => {
     expect([...conflictingCommandIds(clashing)].sort()).toEqual(['pane.zoom', 'tab.new']);
   });
 
+  it('asks what the person gave a chord to before what has it by default', () => {
+    const [chord] = keyCommand('app.sidebar')!.defaultChords;
+    const button = { ...keyCommand('pane.zoom')!, id: 'button.deploy', defaultChords: [chord!] };
+    const first = (...args: [KeybindingOverrides, KeyCommand[]?]) => commandsForChord(chord!, ...args)[0]!.id;
+    expect(first({})).toBe('app.sidebar');
+    expect(first({ 'terminal.send-break': [chord!] })).toBe('terminal.send-break');
+    expect(first({}, [button])).toBe('button.deploy');
+    // Still a clash that the settings point out.
+    expect([...conflictingCommandIds({}, [button])].sort()).toEqual(['app.sidebar', 'button.deploy']);
+  });
+
   it('leaves Send BREAK unbound until a chord is recorded for it', () => {
     expect(keyCommand('terminal.send-break')?.defaultChords).toEqual([]);
-    const bound = { 'terminal.send-break': ['Ctrl+Alt+KeyB'] };
-    expect(commandsForChord('Ctrl+Alt+KeyB', bound).map((command) => command.id)).toEqual([
+    const bound = { 'terminal.send-break': ['Ctrl+Alt+KeyK'] };
+    expect(commandsForChord('Ctrl+Alt+KeyK', bound).map((command) => command.id)).toEqual([
       'terminal.send-break',
     ]);
     expect(conflictingCommandIds(bound).has('terminal.send-break')).toBe(false);

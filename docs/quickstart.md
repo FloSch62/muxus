@@ -32,7 +32,7 @@ Run `pwd` in one pane and `ls` in the other. Each shell has its own working dire
 <figure markdown="span">
   ![Two panes on web-01 with a second host available in the tab strip](assets/screenshots/grouped-panes.png#only-light){ .shadow }
   ![Two panes on web-01 with a second host available in the tab strip](assets/screenshots/grouped-panes-dark.png#only-dark){ .shadow }
-  <figcaption>To put files beside a shell, right-click the tab and choose <strong>Add pane to the right → SFTP</strong>.</figcaption>
+  <figcaption>To put files beside a shell, right-click the tab and choose <strong>Pane layout → Add pane to the right → File browser</strong>.</figcaption>
 </figure>
 
 ## 3. Open a file
@@ -44,7 +44,7 @@ Run `pwd` in one pane and `ls` in the other. Each shell has its own working dire
 
 ## 4. Save the layout
 
-Click the workspace name in the top bar, choose **Save as** and enter a name.
+Click the workspace name in the top bar, choose **Save a copy as…** and enter a name.
 
 When you reopen the [workspace](guide/workspaces.md), Muxus reconnects remote tabs
 by default. To keep a program running between logins, use [tmux](guide/tmux.md)

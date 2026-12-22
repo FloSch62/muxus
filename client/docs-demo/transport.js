@@ -51,6 +51,9 @@ const responses = {
   '/api/logs/settings': { debugEnabled: false },
   '/api/x11': { source: 'none', enabled: false, forwardByDefault: false, clipboard: false, defaults: {} },
   '/api/session-history': { sessions: [] },
+  '/api/session-history/policy': {
+    profileKey: '', enabled: false, captureInput: false, maxPartBytes: 5 * 1024 * 1024, maxParts: 10, logToFile: false, overridden: false,
+  },
   '/api/password-vault': { configured: false, locked: false, credentials: [], secrets: [], credentialCount: 0 },
   '/api/workspaces/latest': { workspace: initial },
   '/api/workspaces/startup': { workspace: null },
@@ -169,7 +172,7 @@ window.WebSocket = class DemoSocket extends EventTarget {
     if (op !== 'connect' && op !== 'dial') return;
     this.name = profile.kind === 'local' ? 'local' : profile.target;
     if (this.name !== 'local' && !hosts.has(this.name)) {
-      return this.finish('Choose a sample host from Sessions. The demo cannot connect to other hosts.');
+      return this.finish('Choose a sample host from Hosts. The demo cannot connect to other hosts.');
     }
     if (this.name !== 'local') sessions.add(this);
     this.message({ op: 'session', terminalId: crypto.randomUUID() });

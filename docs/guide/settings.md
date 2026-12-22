@@ -57,7 +57,7 @@ the sidebar's **Appearance** menu.
 - **Close the tab when its shell exits** is off. Enable it to close local, SSH
   and Telnet tabs after a successful exit. Pinned tabs, serial consoles,
   dropped connections and nonzero exit codes keep the reconnect prompt.
-  Muxus asks about unsaved files first.
+  Muxus asks about [unsaved files](editor.md#features) first.
 
 ## Sidebar & files
 
@@ -248,7 +248,7 @@ Scrollback restoration changes immediately.
 | Merge all or part of a backup | **Restore a backup**. Choose what to keep or replace. Items absent from the file stay in place. |
 | Share SSH settings with another client | **Export OpenSSH**. Includes non-secret folder defaults and omits passwords. |
 | Import existing sessions | [MobaXterm](hosts.md#import-from-mobaxterm) or [SecureCRT](hosts.md#import-from-securecrt) |
-| Follow or refresh a team list | [Shared sessions](hosts.md#shared-sessions) |
+| Follow or refresh a team list | [Shared hosts](hosts.md#shared-sessions) |
 
 Switch away from an open workspace before restoring over it. Muxus leaves
 workspaces currently open in any window unchanged.
@@ -257,7 +257,7 @@ workspaces currently open in any window unchanged.
 
     Scripts and command buttons include their literal text, even a password
     typed into a command. Use [vault secrets](#passwords) to keep those values
-    out of backups. Personal shared session links are included too.
+    out of backups. Personal shared hosts links are included too.
 
     Only restore trusted files. A saved `ProxyCommand` runs the next time you
     open that connection.

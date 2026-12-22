@@ -13,6 +13,7 @@ import {
 } from 'react';
 import Box from '@mui/material/Box';
 import ButtonBase from '@mui/material/ButtonBase';
+import Divider from '@mui/material/Divider';
 import IconButton from '@mui/material/IconButton';
 import Menu from '@mui/material/Menu';
 import MenuItem from '@mui/material/MenuItem';
@@ -357,11 +358,9 @@ export function LineMenu({ label, entries }: { label: string; entries: readonly 
         // Drawn elsewhere, it still belongs to the line, which would open it once more.
         onContextMenu={(event) => event.stopPropagation()}
       >
-        {entries.map((entry) => (
+        {entries.flatMap((entry) => [
           <MenuItem
             key={entry.label}
-            dense
-            divider={entry.divider}
             disabled={entry.disabled}
             onClick={() => {
               setMenu(null);
@@ -370,8 +369,9 @@ export function LineMenu({ label, entries }: { label: string; entries: readonly 
             sx={entry.destructive ? { color: statusTextColor('error') } : undefined}
           >
             {entry.label}
-          </MenuItem>
-        ))}
+          </MenuItem>,
+          ...(entry.divider ? [<Divider key={`${entry.label}-divider`} />] : []),
+        ])}
       </Menu>
     </>
   );

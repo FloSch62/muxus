@@ -35,7 +35,7 @@ export function useSharedHostCaption(profile: SavedHostProfile | undefined): str
   });
   if (sourceId === undefined) return undefined;
   const name = data?.sources.find((source) => source.id === sourceId)?.name;
-  return `Follows ${name ? `“${name}”` : 'a shared sessions link'} — your changes stay unless the list changes the same setting`;
+  return `Follows ${name ? `“${name}”` : 'a shared hosts link'} — your changes stay unless the list changes the same setting`;
 }
 
 /** Everything a link's hosts show up in. */
@@ -123,7 +123,7 @@ export async function refreshSharedSessionsNow(
   } catch (error) {
     showToast(
       'error',
-      `${source.name}: ${error instanceof Error ? error.message : 'the shared sessions could not be read.'}`,
+      `${source.name}: ${error instanceof Error ? error.message : 'the shared hosts could not be read.'}`,
     );
   }
 }
@@ -140,14 +140,14 @@ export async function confirmRemoveSharedSessions(
   const confirmed = await confirmAction({
     title: `Stop following “${source.name}”?`,
     description: source.hostCount
-      ? `Its ${hosts} in “${source.folder}” are deleted.`
+      ? `Its ${hosts} in “${source.folder}” ${source.hostCount === 1 ? 'is' : 'are'} deleted.`
       : undefined,
     confirmLabel: 'Stop following',
     destructive: true,
     ...(source.hostCount
       ? {
           checkbox: {
-            label: `Keep the ${hosts} as hosts of my own`,
+            label: source.hostCount === 1 ? 'Keep it as a host of my own' : `Keep the ${hosts} as hosts of my own`,
             onChecked: () => {
               keepHosts = true;
             },

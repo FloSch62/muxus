@@ -45,7 +45,7 @@ export function SharedSessionsGroup() {
   return (
     <>
       <SettingsGroup
-        title={list.length ? `Shared sessions · ${list.length}` : 'Shared sessions'}
+        title={list.length ? `Shared hosts · ${list.length}` : 'Shared hosts'}
         description="Host lists you follow from a link or a shared drive. To publish one, right-click a folder in the sidebar and choose Share folder."
         action={
           <Button size="small" startIcon={<AddIcon />} onClick={() => setEditing({})}>

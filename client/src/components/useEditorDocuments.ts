@@ -3,7 +3,13 @@ import { useQueryClient } from '@tanstack/react-query';
 import { LOCAL_FILES_CONNECTION, type EditorFileSaveResponse } from '@muxus/shared';
 import { ApiError, apiFetch } from '../api/http.js';
 import { downloadBlobWithProgress, downloadMtimeMs } from '../api/transfers.js';
-import { registerRemoteEditor } from '../editor/remote-editor-registry.js';
+import {
+  confirmUnsavedFile,
+  noteUnsavedFiles,
+  registerRemoteEditor,
+  saveBeforeClosing,
+  type UnsavedFile,
+} from '../editor/remote-editor-registry.js';
 import { editorFileUrl, readEditorFile, type EditorSourceKind } from '../editor-files.js';
 import {
   editorRefusal,
@@ -13,7 +19,6 @@ import {
   type FileFallbackReason,
 } from '../file-preview.js';
 import { parseDiffTabPath } from '../source-control.js';
-import { confirmAction } from '../state/dialogs.js';
 import { showErrorToast, showToast } from '../state/toast.js';
 
 interface EditorDocument {
@@ -49,6 +54,10 @@ export function baseName(path: string): string {
   return path.slice(path.lastIndexOf('/') + 1) || path;
 }
 
+function folderOf(path: string): string {
+  return path.slice(0, path.lastIndexOf('/')) || '/';
+}
+
 interface EditorFiles {
   tabId: string;
   sourceKind: EditorSourceKind;
@@ -57,6 +66,7 @@ interface EditorFiles {
   activePath?: string;
   previewPath?: string;
   terminalShown: boolean;
+  onActivate: (path: string) => void;
   onKeep?: (path: string) => void;
   onClose: (path: string) => void;
   downloadUrl: (path: string) => string | undefined;
@@ -64,7 +74,7 @@ interface EditorFiles {
 
 /** File buffers, request lifetimes and unsaved changes for one terminal. */
 export function useEditorDocuments({
-  tabId, sourceKind, connId, paths, activePath, previewPath, terminalShown, onKeep, onClose, downloadUrl,
+  tabId, sourceKind, connId, paths, activePath, previewPath, terminalShown, onActivate, onKeep, onClose, downloadUrl,
 }: EditorFiles) {
   const available = sourceKind === 'local' || !!connId;
   const local = sourceKind === 'local';
@@ -231,8 +241,6 @@ export function useEditorDocuments({
     }
     return { dirtyPaths, savingCount };
   }, [documents]);
-  const dirtyPathsRef = useRef(dirtyPaths);
-  dirtyPathsRef.current = dirtyPaths;
 
   // A file with changes is no longer one that was only looked at.
   const previewChanged = previewPath !== undefined && dirtyPaths.has(previewPath);
@@ -332,16 +340,45 @@ export function useEditorDocuments({
     }
   };
 
-  const close = async (path: string) => {
-    if (dirtyPaths.has(path)) {
-      const discard = await confirmAction({
-        title: `Discard changes to ${baseName(path)}?`,
-        description: 'This file has unsaved changes. Closing it now loses those edits.',
-        confirmLabel: 'Discard changes',
-        destructive: true,
-      });
-      if (!discard) return;
+  // The question stays open for a while; what is saved is the file as it is by then.
+  const saveRef = useRef(save);
+  saveRef.current = save;
+  const documentsRef = useRef(documents);
+  documentsRef.current = documents;
+  const documentsWaits = useRef<Array<() => void>>([]);
+  useEffect(() => {
+    for (const goOn of documentsWaits.current.splice(0)) goOn();
+  }, [documents]);
+  /** Once no save of the file is on its way, whether it has changes left. */
+  const settledDirty = async (path: string): Promise<boolean> => {
+    while (documentsRef.current[path]?.saving) {
+      await new Promise<void>((goOn) => documentsWaits.current.push(goOn));
     }
+    const document = documentsRef.current[path];
+    return !!document && document.content !== document.savedContent;
+  };
+  const unsavedFile = (path: string): UnsavedFile => ({
+    name: baseName(path),
+    folder: folderOf(path),
+    ...(available && !documents[path]?.loading && !documents[path]?.error
+      ? {
+          save: async () => {
+            if (!(await settledDirty(path))) return true;
+            const saved = await saveBeforeClosing(
+              () => documentsRef.current[path]?.content,
+              () => saveRef.current(path),
+            );
+            if (!saved) onActivate(path);
+            return saved;
+          },
+        }
+      : {}),
+  });
+  const unsavedRef = useRef<() => UnsavedFile[]>(() => []);
+  unsavedRef.current = () => [...dirtyPaths].map(unsavedFile);
+
+  const close = async (path: string) => {
+    if (dirtyPaths.has(path) && !(await confirmUnsavedFile(unsavedFile(path)))) return;
     const withoutClosed = <T>(current: Record<string, T>) => {
       if (!(path in current)) return current;
       const next = { ...current };
@@ -368,10 +405,16 @@ export function useEditorDocuments({
     return true;
   };
 
+  const unsaved = dirtyPaths.size > 0;
+  useEffect(() => {
+    noteUnsavedFiles(tabId, unsaved);
+    return () => noteUnsavedFiles(tabId, false);
+  }, [tabId, unsaved]);
+
   useEffect(
     () =>
       registerRemoteEditor(tabId, {
-        hasDirty: () => dirtyPathsRef.current.size > 0,
+        unsaved: () => unsavedRef.current(),
         closeActive: () => closeActiveRef.current(),
       }),
     [tabId],

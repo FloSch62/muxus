@@ -20,8 +20,10 @@ export interface ConfirmOptions {
   description?: ReactNode;
   confirmLabel?: string;
   cancelLabel?: string;
-  /** Paints the confirm button as destructive and keeps Cancel the safe default. */
+  /** Paints the confirm button as destructive. */
   destructive?: boolean;
+  /** Enter cancels: for a question that looks like one where Enter saves. */
+  enterCancels?: boolean;
   checkbox?: ConfirmOption;
   /** A short message with the optional checkbox alongside the actions. */
   compact?: boolean;
@@ -46,7 +48,10 @@ export interface PromptOptions {
 
 export type TerminalCloseChoice = 'detach' | 'end' | null;
 
+export type UnsavedFileChoice = 'save' | 'discard' | null;
+
 export type DialogRequest =
+  | { id: number; kind: 'unsaved-file'; name: string; resolve: (choice: UnsavedFileChoice) => void }
   | {
       id: number;
       kind: 'terminal-close';
@@ -72,12 +77,25 @@ export const useDialogStore = create<DialogState>()((set, get) => ({
     if (!head) return;
     set((state) => ({ queue: state.queue.slice(1) }));
     if (head.kind === 'confirm') head.resolve(value === true);
+    else if (head.kind === 'unsaved-file') head.resolve(value === 'save' || value === 'discard' ? value : null);
     else if (head.kind === 'terminal-close') head.resolve(value === 'detach' || value === 'end' ? value : null);
     else head.resolve(typeof value === 'string' ? value : null);
   },
 }));
 
 let nextId = 1;
+
+/** Resolves once no question is open. */
+export function questionsAnswered(): Promise<void> {
+  return new Promise((resolve) => {
+    if (useDialogStore.getState().queue.length === 0) return resolve();
+    const unsubscribe = useDialogStore.subscribe(({ queue }) => {
+      if (queue.length > 0) return;
+      unsubscribe();
+      resolve();
+    });
+  });
+}
 
 /** Ask for confirmation. Resolves false on cancel, Escape or backdrop click. */
 export function confirmAction(options: ConfirmOptions): Promise<boolean> {
@@ -86,10 +104,22 @@ export function confirmAction(options: ConfirmOptions): Promise<boolean> {
   });
 }
 
+/** Ask before something that was typed is thrown away. */
+export function confirmDiscard(description: string): Promise<boolean> {
+  return confirmAction({ title: 'Discard changes?', description, confirmLabel: 'Discard', destructive: true });
+}
+
 /** Only an explicit choice can end a terminal. Dismissal leaves the tab open. */
 export function chooseTerminalClose(title: string, session: string): Promise<TerminalCloseChoice> {
   return new Promise((resolve) => {
     useDialogStore.getState().push({ id: nextId++, kind: 'terminal-close', title, session, resolve });
+  });
+}
+
+/** What to do with an edited file that is about to close. Dismissal keeps it open. */
+export function chooseUnsavedFile(name: string): Promise<UnsavedFileChoice> {
+  return new Promise((resolve) => {
+    useDialogStore.getState().push({ id: nextId++, kind: 'unsaved-file', name, resolve });
   });
 }
 

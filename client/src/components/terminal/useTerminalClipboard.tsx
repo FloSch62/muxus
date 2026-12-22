@@ -52,7 +52,8 @@ import {
 import { PasteConfirmDialog } from '../PasteConfirmDialog.js';
 import { ChordHint } from '../ChordHint.js';
 import { SplitMenuItems } from '../SplitMenuItems.js';
-import { SpecialKeyMenuItem, TerminalMenu } from '../TerminalMenu.js';
+import { NestedMenu } from '../NestedMenu.js';
+import { SpecialKeyMenuItem } from '../TerminalMenu.js';
 import { useTerminalFileDrop } from '../TerminalFileDrop.js';
 import type { TerminalDisplay } from './useTerminalDisplay.js';
 import type { SessionPasteOptions } from './terminal-input.js';
@@ -336,7 +337,7 @@ export function useTerminalClipboard(
   };
 
   const menu = (
-    <TerminalMenu
+    <NestedMenu
       open={!!ctxMenu}
       onClose={closeCtxMenu}
       anchorReference="anchorPosition"
@@ -454,7 +455,7 @@ export function useTerminalClipboard(
         <ListItemText>Clear scrollback</ListItemText>
         <ChordHint chord={clearChord} />
       </MenuItem>
-    </TerminalMenu>
+    </NestedMenu>
   );
 
   const confirmation = pendingPaste !== null ? (

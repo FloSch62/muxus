@@ -17,6 +17,10 @@ export interface QuickLauncherItem {
   kind: QuickLauncherKind;
   label: string;
   detail: string;
+  /** Shown in place of `detail`. What only this matches comes after what matches otherwise. */
+  shownDetail?: string;
+  /** Shown until something is typed, and not searched. */
+  detailWhenEmpty?: string;
   keywords?: readonly string[];
   /** Higher values win when the query matches equally well. */
   priority: number;
@@ -73,6 +77,7 @@ interface SearchText {
   label: string;
   words: string[];
   searchable: string;
+  shownDetail: string;
 }
 
 /**
@@ -90,6 +95,7 @@ function searchText(item: QuickLauncherItem): SearchText {
     label,
     words: label.split(/\s+/),
     searchable: normalize([item.label, item.detail, ...(item.keywords ?? [])].join(' ')),
+    shownDetail: normalize(item.shownDetail ?? ''),
   };
   searchTextCache.set(item, text);
   return text;
@@ -101,8 +107,11 @@ function scoreItem(
   tokens: readonly string[],
 ): number | undefined {
   if (!query) return undefined;
-  const { label, words, searchable } = searchText(item);
-  if (!tokens.every((token) => searchable.includes(token))) return undefined;
+  const { label, words, searchable, shownDetail } = searchText(item);
+  const byShownDetail = !tokens.every((token) => searchable.includes(token));
+  if (byShownDetail && !tokens.every((token) => searchable.includes(token) || shownDetail.includes(token))) {
+    return undefined;
+  }
 
   let relevance = 100;
   if (label === query) relevance = 1_000;
@@ -110,7 +119,7 @@ function scoreItem(
   else if (words.some((word) => word.startsWith(query))) relevance = 650;
   else if (label.includes(query)) relevance = 450;
   else if (tokens.every((token) => label.includes(token))) relevance = 300;
-  return relevance + (item.typedPriority ?? item.priority) - 10_000 * stepsDown(item, relevance > 100);
+  return relevance + (item.typedPriority ?? item.priority) - 10_000 * (byShownDetail ? 1 : stepsDown(item, relevance > 100));
 }
 
 /**

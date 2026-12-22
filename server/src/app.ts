@@ -182,6 +182,8 @@ export async function buildApp(config: ServerConfig): Promise<{ app: FastifyInst
       const profile = database.savedHostProfile(id)?.profile;
       return profile?.kind === 'ssh' ? profile : undefined;
     },
+    savedHostName: (id) => database.savedHostName(id),
+    openSshHostName: (alias) => database.openSshHostName(alias),
     sharedSourceForProfile: (id) => database.sharedSourceForSavedHost(id),
     folderAuth: folderAuthResolver(database),
     profileFolderAuth: savedProfileFolderAuthResolver(database),

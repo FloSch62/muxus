@@ -77,7 +77,10 @@ export const MONITOR_COLUMN_HINTS: Record<MonitorColumn, string> = {
   kernel: 'Kernel release',
 };
 
-/** Shown until the user chooses: the numbers one watches, without the ones that cost extra. */
+/**
+ * Shown until the user chooses: the numbers one watches, without the ones that
+ * cost extra, and no more than a window of the default size has room for.
+ */
 export const DEFAULT_MONITOR_COLUMNS: readonly MonitorColumn[] = [
   'latency',
   'cpu',
@@ -86,7 +89,6 @@ export const DEFAULT_MONITOR_COLUMNS: readonly MonitorColumn[] = [
   'disk',
   'diskIo',
   'network',
-  'uptime',
 ];
 
 /** Numbers line up on the right; text reads from the left. */

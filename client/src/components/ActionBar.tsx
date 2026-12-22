@@ -12,6 +12,7 @@ import Typography from '@mui/material/Typography';
 import CheckBoxIcon from '@mui/icons-material/CheckBox';
 import CheckBoxOutlineBlankIcon from '@mui/icons-material/CheckBoxOutlineBlank';
 import CheckIcon from '@mui/icons-material/Check';
+import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import KeyOutlinedIcon from '@mui/icons-material/KeyOutlined';
 import SettingsOutlinedIcon from '@mui/icons-material/SettingsOutlined';
@@ -48,7 +49,7 @@ export const ActionBar = memo(function ActionBar({
   const { groups, shownId, host, hostName, hostGroupId, select } = useActiveCommandButtonGroup();
   const updateSshMetadata = useUpdateSshMetadata();
   const updateProfileMetadata = useUpdateHostProfileMetadata();
-  const [menu, setMenu] = useState<{ top: number; left: number } | null>(null);
+  const [menu, setMenu] = useState<{ top: number; left: number; button?: CommandButton } | null>(null);
   const [groupMenu, setGroupMenu] = useState<HTMLElement | null>(null);
   const queryClient = useQueryClient();
   // Secret names and missing secrets need the vault; plain commands do not.
@@ -171,7 +172,14 @@ export const ActionBar = memo(function ActionBar({
                 shortcut ? formatChordString(shortcut) : undefined,
               )}
             >
-              <span style={{ flexShrink: 0 }}>
+              <span
+                style={{ flexShrink: 0 }}
+                onContextMenu={(event) => {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  setMenu({ top: event.clientY, left: event.clientX, button });
+                }}
+              >
                 <Button
                   size="small"
                   variant="outlined"
@@ -226,7 +234,7 @@ export const ActionBar = memo(function ActionBar({
         anchorOrigin={{ vertical: atBottom ? 'top' : 'bottom', horizontal: 'left' }}
         transformOrigin={{ vertical: atBottom ? 'bottom' : 'top', horizontal: 'left' }}
         slotProps={{
-          list: { dense: true, 'aria-label': 'Command groups' },
+          list: { 'aria-label': 'Command groups' },
           paper: { sx: { minWidth: 220, maxWidth: 320 } },
         }}
       >
@@ -297,7 +305,27 @@ export const ActionBar = memo(function ActionBar({
         anchorReference="anchorPosition"
         anchorPosition={menu ?? undefined}
         onClose={() => setMenu(null)}
+        slotProps={{ paper: { sx: { maxWidth: 320 } } }}
       >
+        {menu?.button
+          ? [
+              <MenuItem
+                key="edit"
+                onClick={() => {
+                  setMenu(null);
+                  setOpen(true, menu.button?.id);
+                }}
+              >
+                <ListItemIcon>
+                  <EditOutlinedIcon fontSize="small" />
+                </ListItemIcon>
+                <ListItemText slotProps={{ primary: { noWrap: true } }}>
+                  Edit “{commandButtonLabel(menu.button)}”…
+                </ListItemText>
+              </MenuItem>,
+              <Divider key="divider" />,
+            ]
+          : null}
         <MenuItem
           onClick={() => {
             setMenu(null);

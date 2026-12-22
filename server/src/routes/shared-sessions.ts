@@ -102,10 +102,10 @@ export function registerSharedSessionRoutes(app: FastifyInstance, ctx: AppContex
     try {
       const parsed = sourceSchema.safeParse(req.body);
       if (!parsed.success) {
-        throw new HttpProblem(400, parsed.error.issues[0]?.message ?? 'invalid shared sessions link');
+        throw new HttpProblem(400, parsed.error.issues[0]?.message ?? 'invalid shared hosts link');
       }
       const folder = normalizeFolderPath(parsed.data.folder);
-      if (!folder) throw new HttpProblem(400, 'Choose a folder for the shared sessions.');
+      if (!folder) throw new HttpProblem(400, 'Choose a folder for the shared hosts.');
       return ctx.database.saveSharedSessionSource({
         ...parsed.data,
         url: storedSharedSessionsLocation(parsed.data.url),
@@ -129,7 +129,7 @@ export function registerSharedSessionRoutes(app: FastifyInstance, ctx: AppContex
       const { id } = req.params;
       try {
         const source = ctx.database.beginSharedSessionCheck(id, req.query.force === 'true');
-        if (!source) throw new HttpProblem(404, 'shared sessions link not found');
+        if (!source) throw new HttpProblem(404, 'shared hosts link not found');
         if (source === 'not-due') return { status: 'not-due' };
         try {
           return { status: 'fetched', content: await fetchSharedSessions(source.url) };
@@ -151,24 +151,24 @@ export function registerSharedSessionRoutes(app: FastifyInstance, ctx: AppContex
       try {
         const parsed = applySchema.safeParse(req.body);
         if (!parsed.success) {
-          throw new HttpProblem(400, parsed.error.issues[0]?.message ?? 'invalid shared sessions');
+          throw new HttpProblem(400, parsed.error.issues[0]?.message ?? 'invalid shared hosts');
         }
         if ('error' in parsed.data) {
           const source = ctx.database.failSharedSessionCheck(id, parsed.data.error);
-          if (!source) throw new HttpProblem(404, 'shared sessions link not found');
+          if (!source) throw new HttpProblem(404, 'shared hosts link not found');
           return { source, added: 0, updated: 0, removed: 0, unchanged: source.hostCount };
         }
         let counts: ReturnType<typeof ctx.database.applySharedSessions>;
         try {
           const hosts = parseHosts(parsed.data.hosts);
           // An empty list is far more often a broken export than a lab without hosts.
-          if (hosts.length === 0) throw new HttpProblem(400, 'The shared sessions list has no hosts.');
+          if (hosts.length === 0) throw new HttpProblem(400, 'The shared list has no hosts.');
           counts = ctx.database.applySharedSessions(id, hosts);
         } catch (err) {
           ctx.database.failSharedSessionCheck(id, err instanceof Error ? err.message : String(err));
           throw err instanceof HttpProblem ? err : new HttpProblem(400, err instanceof Error ? err.message : String(err));
         }
-        if (!counts) throw new HttpProblem(404, 'shared sessions link not found');
+        if (!counts) throw new HttpProblem(404, 'shared hosts link not found');
         return { source: ctx.database.sharedSessionSource(id)!, ...counts };
       } catch (err) {
         return sendError(reply, err);

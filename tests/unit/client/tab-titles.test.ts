@@ -9,6 +9,7 @@ import {
   automaticTitlePatch,
   renamePatch,
   tabTitle,
+  tabTitleAndFolder,
   tabTitleHint,
   takesProgramTitle,
 } from '../../../client/src/tab-titles.js';
@@ -33,6 +34,27 @@ const rename = (id: string, name: string) => {
   const patch = renamePatch(tab(id), name);
   if (patch) useTabsStore.getState().update(id, patch);
 };
+
+describe('what a tab is called with its folder', () => {
+  const web = { title: 'web-02', status: 'connected', terminalCwd: '/var/log' } as const;
+
+  it('names the folder of a running terminal', () => {
+    expect(tabTitleAndFolder(web)).toBe('web-02 · /var/log');
+    expect(tabTitleAndFolder({ ...web, terminalCwd: undefined })).toBe('web-02');
+    // What a dropped terminal or a file browser pane remembers is no place to type.
+    expect(tabTitleAndFolder({ ...web, status: 'closed' })).toBe('web-02');
+    expect(tabTitleAndFolder({ ...web, autoTitle: 'web-02', tool: 'files' })).toBe('web-02');
+  });
+
+  it('does not repeat a folder the name has already', () => {
+    expect(tabTitleAndFolder({ ...web, programTitle: 'vim /var/log/syslog' })).toBe('vim /var/log/syslog · web-02');
+  });
+
+  it('writes a folder in WSL the way Linux does', () => {
+    const wsl = { distribution: 'Ubuntu' } as TerminalTab['wsl'];
+    expect(tabTitleAndFolder({ ...web, title: 'Ubuntu', wsl, terminalCwd: 'C:\\Users\\me' })).toBe('Ubuntu · /mnt/c/Users/me');
+  });
+});
 
 describe('what a tab is called', () => {
   it('is the name the far end gave it, in place of the address', () => {

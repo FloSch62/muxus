@@ -26,6 +26,8 @@ export interface HostSection {
   headless?: boolean;
   /** The hosts filed directly in the folder, in the sidebar's order. */
   hosts: ManagedHost[];
+  /** A folder nothing is filed in, not even another folder. */
+  empty?: boolean;
 }
 
 /** Every folder and file group of a tree, depth-first, as the sidebar orders them. */
@@ -54,6 +56,7 @@ export function hostSections(tree: HostTree): HostSection[] {
       label: node.path.split('/').join(' / '),
       depth: node.depth,
       hosts: directHosts(node.children),
+      ...(node.children.length === 0 ? { empty: true } : {}),
     });
     for (const child of node.children) {
       if (child.kind === 'folder') walk(child);

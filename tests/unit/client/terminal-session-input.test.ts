@@ -8,7 +8,7 @@ vi.mock('../../../client/src/terminal/osc52-clipboard.js', () => ({ attachOsc52C
 
 type Options = Parameters<typeof attachTerminalInput>[0];
 
-function setup() {
+function setup(term: object = {}) {
   const sent: (string | Uint8Array)[] = [];
   const socket = {
     readyState: WebSocket.OPEN,
@@ -26,10 +26,11 @@ function setup() {
       modes: { bracketedPasteMode: false },
       loadAddon() {},
       write: (_: string, done?: () => void) => { if (done) drained.push(done); },
+      ...term,
     } as unknown as Options['term'],
     serialize: {} as Options['serialize'],
     display: {
-      wsRef, zoomRef: { current: 0 }, findHighlightsRef: { current: null }, applyZoom: vi.fn(),
+      wsRef, zoomRef: { current: 0 }, findRef: { current: null }, applyZoom: vi.fn(),
       currentPastePacing: () => ({ lineDelayMs: delay, charDelayMs: 0 }),
       currentInputModes: () => hostTerminalInputModes({ enterKey: 'lf' }),
     },
@@ -49,6 +50,35 @@ function setup() {
 }
 
 afterEach(() => vi.useRealTimers());
+
+describe('Ctrl+C while a terminal connects', () => {
+  it('ends the attempt instead of waiting for the shell, and goes to the shell once there is one', () => {
+    let type: (data: string) => void = () => undefined;
+    const { input, sent, ready } = setup({
+      onKey: () => ({ dispose() {} }),
+      onData: (listener: (data: string) => void) => {
+        type = listener;
+        return { dispose() {} };
+      },
+      onBinary: () => ({ dispose() {} }),
+    });
+    let connecting = true;
+    const cancel = vi.fn(() => connecting);
+    const stop = input.listen(false, vi.fn(), cancel);
+    try {
+      type('l');
+      type('\x03');
+      expect(cancel).toHaveBeenCalledOnce();
+      connecting = false;
+      ready();
+      type('\x03');
+      expect(sent).toEqual([new TextEncoder().encode('l'), Uint8Array.of(3)]);
+    } finally {
+      stop();
+      input.dispose();
+    }
+  });
+});
 
 describe('terminal session input', () => {
   it('queues keys and paced paste frames in arrival order, then reads host preferences live', () => {

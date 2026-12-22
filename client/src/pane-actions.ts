@@ -12,7 +12,7 @@ import type { KeptTabCloseAction, NewTerminalKind } from './state/prefs.js';
 import type { RexHostRecord } from './state/rex-hosts.js';
 import { automaticTitle, tabTitle } from './tab-titles.js';
 
-export { toolName } from './tab-titles.js';
+export { toolNames } from './tab-titles.js';
 
 /** What a tab that is not a shell speaks: RDP, Telnet, Web. */
 export function connectionProtocol(profile: SessionProfile | null): string | undefined {
@@ -55,6 +55,18 @@ export function targetName(tab: TerminalTab) {
   if (profile.kind === 'local') return 'This computer';
   if (profile.kind === 'ssh' && keptSession(profile)) return profile.target;
   return automaticTitle(tab);
+}
+
+/** Whether a tab wears its host's name, rather than one from a program, a person or a kept session. */
+export function namedByHost(tab: TerminalTab): boolean {
+  return (
+    !!tab.profile &&
+    tab.profile.kind !== 'local' &&
+    !tab.tool &&
+    !keptSession(tab.profile) &&
+    tabTitle(tab) === tab.title &&
+    tab.autoTitle === undefined
+  );
 }
 
 export function groupName(tab: TerminalTab) {

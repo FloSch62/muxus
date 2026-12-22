@@ -35,7 +35,7 @@ resetting them.
 | Split pane left / up | ++ctrl+shift+left++, ++ctrl+shift+up++ |
 | Focus pane left / right / up / down | ++alt+left++, ++alt+right++, ++alt+up++, ++alt+down++ (++cmd+option+left++ … on macOS) |
 | Focus next pane | ++ctrl+shift+o++ |
-| Zoom pane / restore layout | ++ctrl+shift+z++ |
+| Maximize pane / restore panes | ++ctrl+shift+z++ |
 | Grow / shrink pane | ++ctrl+shift+period++, ++ctrl+shift+comma++ |
 | Even out panes | *(unbound by default)* |
 | Tile tabs vertically / horizontally | *(unbound by default)* |
@@ -84,7 +84,7 @@ resetting them.
 | Command | Chord |
 | --- | --- |
 | Quick launcher | ++ctrl+k++ |
-| Toggle sidebar | ++ctrl+b++ |
+| Toggle sidebar | ++ctrl+alt+b++ (++cmd+b++ on macOS) |
 | Toggle focus mode | ++ctrl+shift+b++ |
 | Toggle [status bar](../guide/the-window.md#status-bar) | *(unbound by default)* |
 | Open [host monitor](../guide/host-monitor.md) | *(unbound by default)* |
@@ -102,14 +102,14 @@ resetting them.
 | Resize a split, reset it to half | Drag the divider, double-click it |
 | Split a pane | **Split right** or **Split down** at the end of the tab strip, or right-click the tab |
 | Pane actions (split, show alone, hide) | Right-click a tab |
-| Pane actions (split, zoom, tile, close) with **Use one tab strip for all panes** turned off | Right-click the tab strip |
+| Pane actions (split, maximize, tile, close) with **Use one tab strip for all panes** turned off | Right-click the tab strip |
 | Rename a tab, close a tab | Double-click it, middle-click it |
 | New session to a host that already has one open | Middle-click it in the sidebar |
 | Select hosts in the sidebar to [edit, move or delete them together](../guide/hosts.md#editing-several-hosts-at-once) | ++ctrl++ + click (++cmd++ + click on macOS) for one, ++shift++ + click for a range from the last host clicked |
 | [Upload files into an SSH session's directory](../guide/files.md#dropping-files-onto-the-terminal), or type the local paths | Drop them on the terminal; hold ++shift++ while dropping to type the paths |
 | [Select files in the file browser](../guide/files.md#selecting-several-files) to download or delete them together | ++ctrl++ + click (++cmd++ + click on macOS) for one, ++shift++ + click for a range, ++ctrl+a++ for all, ++delete++ to delete |
 | [Move through a file listing](../guide/files.md#with-the-keyboard) | The arrow keys, ++home++, ++end++, ++page-up++, ++page-down++; ++enter++ opens, ++backspace++ goes up a folder, ++f2++ renames, typing a name jumps to it |
-| Search next / previous match | ++enter++, ++shift+enter++ |
+| Find the older, the newer match | ++enter++, ++shift+enter++ |
 
 ## File editor
 
@@ -126,8 +126,9 @@ Monaco's own bindings apply inside the [file editor](../guide/editor.md):
 
 ## Default binding rules
 
-- **The shell keeps its keys.** ++ctrl+w++ deletes a word and ++ctrl+2++ … ++ctrl+8++ send
-  their control characters, so Muxus uses ++ctrl+shift+w++ and the ++alt++ number row.
+- **The shell keeps its keys.** ++ctrl+w++ deletes a word, ++ctrl+b++ is the prefix key of
+  tmux and ++ctrl+2++ … ++ctrl+8++ send their control characters, so Muxus uses
+  ++ctrl+shift+w++, ++ctrl+alt+b++ and the ++alt++ number row.
 - **A web page keeps its keys.** Inside a [web page](../guide/web-pages.md#keys-inside-a-page)
   the shortcuts for tabs and panes still work, except those on ++ctrl++ + one letter, on
   ++ctrl+shift++ + an arrow key and on ++ctrl+shift+z++, which pages use for their text.

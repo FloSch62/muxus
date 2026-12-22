@@ -19,9 +19,12 @@ import type { HostSessions, SessionNode } from '../../sidebar-sessions.js';
 import { LOCAL_ENVIRONMENT_KEY, type EnvironmentHost } from '../../state/environments.js';
 import type { LocalShellProfileConfig, SidebarOpenGesture } from '../../state/prefs.js';
 import { EnvironmentBadges } from '../environments/EnvironmentBadges.js';
+import { HostName } from '../HostName.js';
+import { claimMiddleClick } from '../keep-focus.js';
 import { LocalShellIcon } from '../LocalShellIcon.js';
 import type { LocalShellMenuState } from './LocalShellContextMenu.js';
 import { NewOnHost } from './NewOnHost.js';
+import { NEW_PLAIN_SESSION, NEW_SESSION, onShiftEnter, type OpenGesture } from './open-host.js';
 import { MarkLink, RexHostMark, RexHostNotes, rexHostMarkSpeaks, rexListingStale } from './RexHostMark.js';
 import { clickOpensRow } from './row-clicks.js';
 import { SessionRow } from './SessionRow.js';
@@ -249,8 +252,6 @@ export const LocalTerminalRows = memo(function LocalTerminalRows({
           <Box component="span" sx={rowNoteTextSx}>{sessions.liveTabs} open</Box>
         ) : null}
         {notedRex ? <RexHostNotes rex={notedRex} /> : null}
-        <EnvironmentBadges hostKey={LOCAL_ENVIRONMENT_KEY} />
-        {rex ? <RexHostMark rex={rex} terse={!!notedRex} /> : null}
         {rex || openTabs > 0 ? (
           <NewOnHost
             plainLabel="New terminal"
@@ -267,6 +268,8 @@ export const LocalTerminalRows = memo(function LocalTerminalRows({
             <CloseIcon sx={{ fontSize: 15 }} />
           </RowAction>
         ) : null}
+        <EnvironmentBadges hostKey={LOCAL_ENVIRONMENT_KEY} />
+        {rex ? <RexHostMark rex={rex} terse={!!notedRex} /> : null}
       </ListItemButton>
       {expanded
         ? launchers.map((profile) => (
@@ -308,7 +311,7 @@ export const UnsavedRexHosts = memo(function UnsavedRexHosts({
   onToggleHost,
   openGesture,
   handlers,
-  onConnect,
+  onActivate,
   onSave,
   onMenu,
 }: {
@@ -319,8 +322,8 @@ export const UnsavedRexHosts = memo(function UnsavedRexHosts({
   onToggleHost: (key: string, expanded: boolean) => void;
   openGesture: SidebarOpenGesture;
   handlers: SessionRowHandlers;
-  /** Click or Enter on a host: open a tab to it. `plain` is an ordinary session, whatever new terminals are. */
-  onConnect: (host: EnvironmentHost, plain?: boolean) => void;
+  /** The clicks of a saved host's row, but for those that select. */
+  onActivate: (host: EnvironmentHost, anchor: HTMLElement | undefined, gesture: OpenGesture) => void;
   /** Save the destination as a host of the sidebar. */
   onSave: (host: EnvironmentHost) => void;
   onMenu: (host: EnvironmentHost, position: { top: number; left: number }) => void;
@@ -376,8 +379,18 @@ export const UnsavedRexHosts = memo(function UnsavedRexHosts({
                       onMouseEnter={() => void loadTerminalViewImpl()}
                       onFocus={() => void loadTerminalViewImpl()}
                       onClick={(event) => {
-                        if (clickOpensRow(event.detail, openGesture)) onConnect(host);
+                        if (!clickOpensRow(event.detail, openGesture)) return;
+                        const repeat = openGesture === 'click' && event.detail > 1;
+                        onActivate(host, event.currentTarget, { newSession: false, repeat });
                       }}
+                      onMouseDown={claimMiddleClick}
+                      onMouseUp={claimMiddleClick}
+                      onAuxClick={(event) => {
+                        if (event.button === 1) onActivate(host, event.currentTarget, NEW_SESSION);
+                      }}
+                      onKeyDown={(event) =>
+                        onShiftEnter(event, (gesture) => onActivate(host, event.currentTarget, gesture))
+                      }
                       onContextMenu={(event) => {
                         event.preventDefault();
                         event.stopPropagation();
@@ -401,33 +414,16 @@ export const UnsavedRexHosts = memo(function UnsavedRexHosts({
                       >
                         <DnsOutlinedIcon sx={{ fontSize: 16, color: host.color ?? 'text.secondary' }} />
                       </Box>
-                      <Box component="span" sx={rowNameSx}>
-                        {host.label}
-                      </Box>
+                      {/* Gives way before "Save as host" does, which would show dots for a hair's breadth. */}
+                      <HostName name={host.label} sx={{ ...rowNameSx, flexShrink: 1e6 }} />
                       {!expanded && sessions.liveTabs ? (
                         <Box component="span" sx={rowNoteTextSx}>{sessions.liveTabs} open</Box>
                       ) : null}
                       <RexHostNotes rex={rex} />
-                      {/* Beside a mark that is spelled out there is no room for a second one: the menu saves too. */}
-                      {rexHostMarkSpeaks(rex) ? null : (
-                        <span
-                          style={{ display: 'flex', flexShrink: 0 }}
-                          onMouseEnter={() => void loadHostEditorDialog()}
-                        >
-                          <MarkLink
-                            label={`Save ${host.label} as a host`}
-                            tooltip="Save it as a host of the sidebar, so it can go in a folder"
-                            onClick={() => onSave(host)}
-                          >
-                            Save as host
-                          </MarkLink>
-                        </span>
-                      )}
-                      <RexHostMark rex={rex} terse />
                       <NewOnHost
                         plainLabel="New session"
-                        onNew={() => onConnect(host)}
-                        onPlain={() => onConnect(host, true)}
+                        onNew={() => onActivate(host, undefined, NEW_SESSION)}
+                        onPlain={() => onActivate(host, undefined, NEW_PLAIN_SESSION)}
                         hostKey={host.key}
                       />
                       {openTabs > 0 ? (
@@ -447,6 +443,27 @@ export const UnsavedRexHosts = memo(function UnsavedRexHosts({
                       >
                         <MoreVertIcon sx={{ fontSize: 15 }} />
                       </RowAction>
+                      {/* Beside a mark that is spelled out there is no room for a second one: the menu saves too. */}
+                      {rexHostMarkSpeaks(rex) ? null : (
+                        <Box
+                          component="span"
+                          sx={{
+                            display: 'flex',
+                            minWidth: 0,
+                            '& > button': { flexShrink: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' },
+                          }}
+                          onMouseEnter={() => void loadHostEditorDialog()}
+                        >
+                          <MarkLink
+                            label={`Save ${host.label} as a host`}
+                            tooltip="Save it as a host of the sidebar, so it can go in a folder"
+                            onClick={() => onSave(host)}
+                          >
+                            Save as host
+                          </MarkLink>
+                        </Box>
+                      )}
+                      <RexHostMark rex={rex} terse />
                     </ListItemButton>
                     {expanded ? <SessionRows rows={rows} openGesture={openGesture} handlers={handlers} /> : null}
                   </List>

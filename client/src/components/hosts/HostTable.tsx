@@ -22,13 +22,22 @@ import type { RexListing } from '../../sidebar-sessions.js';
 import type { EnvironmentHost } from '../../state/environments.js';
 import { EnvironmentBadges } from '../environments/EnvironmentBadges.js';
 import { managedHostIcon } from '../host-icon.js';
+import { HostName } from '../HostName.js';
 import { claimMiddleClick } from '../keep-focus.js';
+import { NEW_PLAIN_SESSION, NEW_SESSION, onShiftEnter, type OpenGesture } from '../sidebar/open-host.js';
 import { MarkLink, rexHostMarkSpeaks } from '../sidebar/RexHostMark.js';
 import type { HostActivation } from '../sidebar/row-clicks.js';
 import { revealRowActionsSx } from '../sidebar/session-row-parts.js';
 import { SessionRows } from '../sidebar/SidebarPinnedRows.js';
 import type { LiveCounts } from '../sidebar/useLiveHostCounts.js';
-import { RunCard, RunningActions, RunningLine, type CardRunning, type RunItemProps } from './HostCard.js';
+import {
+  RunCard,
+  runItemGestures,
+  RunningActions,
+  RunningLine,
+  type CardRunning,
+  type RunItemProps,
+} from './HostCard.js';
 
 export const TABLE_ROW_HEIGHT = 32;
 /** Where a table lists what runs on a host: a step in from the host's icon, as the sidebar's tree does. */
@@ -261,8 +270,7 @@ export const RunTableRow = memo(function RunTableRow({
   subtitle,
   icon,
   plainLabel,
-  onOpen,
-  onPlain,
+  onActivate,
   onMenu,
   running,
   note,
@@ -276,10 +284,7 @@ export const RunTableRow = memo(function RunTableRow({
         aria-label={title}
         onMouseEnter={() => void loadTerminalViewImpl()}
         onFocus={() => void loadTerminalViewImpl()}
-        onClick={(event) => {
-          const clicks = event.detail;
-          if (running.openGesture === 'click' || clicks === 0 || clicks === 2) onOpen();
-        }}
+        {...runItemGestures(running, onActivate, true)}
         onContextMenu={(event) => {
           event.preventDefault();
           event.stopPropagation();
@@ -290,9 +295,7 @@ export const RunTableRow = memo(function RunTableRow({
         <span />
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0, pr: 1.5 }}>
           <TableIcon live={liveTabs > 0 ? 'connected' : undefined}>{icon}</TableIcon>
-          <Box component="span" sx={{ ...cellSx, pr: 0, fontWeight: 450, color: 'sidebarInk' }}>
-            {title}
-          </Box>
+          <HostName name={title} sx={{ ...cellSx, pr: 0, fontWeight: 450, color: 'sidebarInk' }} />
           <EnvironmentBadges hostKey={environmentKey} />
         </Box>
         <Box sx={{ ...cellSx, gridColumn: '3 / 7' }}>
@@ -301,7 +304,12 @@ export const RunTableRow = memo(function RunTableRow({
           </RunningLine>
         </Box>
         <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 0.75, minWidth: 0 }}>
-          <RunningActions running={running} plainLabel={plainLabel} onNew={onOpen} onPlain={onPlain ?? onOpen} />
+          <RunningActions
+            running={running}
+            plainLabel={plainLabel}
+            onNew={() => onActivate(undefined, NEW_SESSION)}
+            onPlain={() => onActivate(undefined, NEW_PLAIN_SESSION)}
+          />
           <IconButton
             className="host-row-menu"
             size="small"
@@ -332,15 +340,14 @@ export const UnsavedRexHost = memo(function UnsavedRexHost({
   rex,
   running,
   cards,
-  onConnect,
+  onActivate,
   onSave,
   onMenu,
 }: {
   rex: RexListing;
   running: CardRunning;
   cards: boolean;
-  /** Click or Enter: open a tab to it. `plain` is an ordinary session, whatever new terminals are. */
-  onConnect: (host: EnvironmentHost, plain?: boolean) => void;
+  onActivate: (host: EnvironmentHost, anchor: HTMLElement | undefined, gesture: OpenGesture) => void;
   /** Save the destination as a host. */
   onSave: (host: EnvironmentHost) => void;
   onMenu: (host: EnvironmentHost, position: { top: number; left: number }) => void;
@@ -354,8 +361,7 @@ export const UnsavedRexHost = memo(function UnsavedRexHost({
       subtitle="Not saved"
       icon={<DnsOutlinedIcon sx={{ fontSize: cards ? 17 : 16, color: host.color ?? 'text.secondary' }} />}
       plainLabel="New session"
-      onOpen={() => onConnect(host)}
-      onPlain={() => onConnect(host, true)}
+      onActivate={(anchor, gesture) => onActivate(host, anchor, gesture)}
       onMenu={(position) => onMenu(host, position)}
       running={running}
       note={
@@ -435,6 +441,7 @@ export const HostTableRow = memo(function HostTableRow({
           event.preventDefault();
           onActivate(host, event.currentTarget, { newSession: true, repeat: false });
         }}
+        onKeyDown={(event) => onShiftEnter(event, (gesture) => onActivate(host, event.currentTarget, gesture))}
         onContextMenu={(event) => {
           event.preventDefault();
           event.stopPropagation();
@@ -447,9 +454,11 @@ export const HostTableRow = memo(function HostTableRow({
           <TableIcon live={connected > 0 ? 'connected' : open ? 'connecting' : undefined}>
             <Icon sx={{ fontSize: 16, color: color ?? 'text.secondary' }} />
           </TableIcon>
-          <Box component="span" ref={nameRef} sx={{ ...cellSx, pr: 0, fontWeight: 450, color: 'sidebarInk' }}>
-            {row.name}
-          </Box>
+          <HostName
+            name={row.name}
+            ref={nameRef}
+            sx={{ ...cellSx, pr: 0, fontWeight: 450, color: 'sidebarInk' }}
+          />
           <EnvironmentBadges hostKey={hostKey} />
         </Box>
         {rex ? (

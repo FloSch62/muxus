@@ -17,19 +17,20 @@ Open a network device's configuration and state in a workbench tab.
 
 ## Adding a host
 
-Choose **Add host → gNMI** or **NETCONF**. Muxus stores both types in app data.
+Choose **Add host… → gNMI** or **NETCONF**. Muxus stores both types in app data.
 gNMI uses TLS by default.
 
 | Section | Setting |
 | --- | --- |
-| **General** | Name, host, port (57400 for gNMI, 830 for NETCONF when left empty), folder and colour |
+| **General** | Name, host, port (57400 for gNMI, 830 for NETCONF when left empty), user name, folder and colour |
 | **Login** | User name. Leave it empty to be asked when connecting |
 | **Security** (gNMI) | TLS, TLS without verification, or plain text; a CA certificate, the name the certificate carries, and a client certificate for mutual TLS |
 | **Connection route** | An optional [SSH gateway or jump host](#through-an-ssh-gateway) |
 | **Options** (gNMI) | The encoding to request. *Automatic* picks JSON_IETF when the device offers it |
 
-To manage a device you already reach over SSH, right-click it and choose **Add gNMI host
-for it…** or **Add NETCONF host for it…**: the address, user and folder are filled in.
+To manage a device you already reach over SSH, right-click it and choose **Tools → Add
+gNMI host for it…** or **Add NETCONF host for it…**: the address, user and folder are
+filled in.
 
 !!! tip "containerlab"
     containerlab issues each lab its own CA. Point **CA certificate** at

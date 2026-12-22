@@ -61,6 +61,16 @@ describe('quick launcher search', () => {
     ]);
   });
 
+  it('finds what only the shown line says, below everything found otherwise', () => {
+    const results = selectQuickLauncherItems([
+      item('tab', 'web-02', { detail: 'SSH · web-02', shownDetail: '/var/log · SSH', priority: 850 }),
+      item('command', 'Save output', { keywords: ['log'], priority: -30 }),
+    ], 'log');
+
+    expect(results.map((result) => result.id)).toEqual(['command', 'tab']);
+    expect(selectQuickLauncherItems([item('host', 'web-01', { detailWhenEmpty: 'last used today' })], 'today')).toEqual([]);
+  });
+
   it('preserves stable order for equally ranked results and applies the limit', () => {
     const results = selectQuickLauncherItems([
       item('one', 'One match'),

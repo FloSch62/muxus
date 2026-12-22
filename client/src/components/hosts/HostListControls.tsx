@@ -1,4 +1,4 @@
-import { memo, type ReactNode } from 'react';
+import { memo, type MouseEvent, type ReactNode } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import ButtonBase from '@mui/material/ButtonBase';
@@ -96,6 +96,7 @@ export const SectionHeading = memo(function SectionHeading({
   iconId,
   accepting,
   table,
+  onMenu,
 }: {
   section: HostSection;
   count: number;
@@ -104,6 +105,8 @@ export const SectionHeading = memo(function SectionHeading({
   /** Dragged hosts are over this folder and would be filed in it. */
   accepting: boolean;
   table: boolean;
+  /** The menu of a folder; what is no folder has none. */
+  onMenu: (section: HostSection, anchor: HTMLElement, position: { top: number; left: number }) => void;
 }) {
   return (
     <Heading
@@ -114,6 +117,14 @@ export const SectionHeading = memo(function SectionHeading({
       color={color}
       accepting={accepting}
       table={table}
+      onContextMenu={
+        section.kind === 'folder'
+          ? (event) => {
+              event.preventDefault();
+              onMenu(section, event.currentTarget, { top: event.clientY, left: event.clientX });
+            }
+          : undefined
+      }
     />
   );
 });
@@ -127,6 +138,7 @@ export function Heading({
   color,
   accepting = false,
   table,
+  onContextMenu,
 }: {
   icon: typeof DnsOutlinedIcon;
   label: string;
@@ -135,9 +147,11 @@ export function Heading({
   color?: string;
   accepting?: boolean;
   table: boolean;
+  onContextMenu?: (event: MouseEvent<HTMLElement>) => void;
 }) {
   const heading = (
     <Box
+      onContextMenu={onContextMenu}
       sx={(theme) => ({
         display: 'flex',
         alignItems: 'center',
@@ -182,8 +196,40 @@ export function Heading({
   );
 }
 
-/** What an empty folder says while hosts are in the air. */
-export function DropHint({ accepting }: { accepting: boolean }) {
+/** What an empty folder holds: where to drop hosts while some are in the air, and a way to add one otherwise. */
+export function EmptyFolder({
+  dragging,
+  accepting,
+  table,
+  onAdd,
+}: {
+  dragging: boolean;
+  accepting: boolean;
+  table: boolean;
+  onAdd: () => void;
+}) {
+  if (!dragging) {
+    return (
+      <ButtonBase
+        onClick={onAdd}
+        onMouseEnter={() => void loadHostEditorDialog()}
+        sx={{
+          justifySelf: 'start',
+          height: table ? TABLE_ROW_HEIGHT : 36,
+          ml: table ? 4 : 0,
+          px: 1,
+          gap: 0.75,
+          borderRadius: '6px',
+          fontSize: 12,
+          color: 'text.secondary',
+          '&:hover, &.Mui-focusVisible': { bgcolor: 'action.hover', color: 'text.primary' },
+        }}
+      >
+        <AddIcon sx={{ fontSize: 15 }} />
+        Add host…
+      </ButtonBase>
+    );
+  }
   return (
     <Box
       aria-hidden
@@ -210,10 +256,13 @@ export function EmptyState({
   title,
   action,
   onAction,
+  children,
 }: {
   title: string;
   action?: string;
   onAction: () => void;
+  /** Offered below the action. */
+  children?: ReactNode;
 }) {
   return (
     <Stack spacing={1.5} sx={{ alignItems: 'center', py: 6, textAlign: 'center' }}>
@@ -234,6 +283,7 @@ export function EmptyState({
           {action}
         </Button>
       ) : null}
+      {children}
     </Stack>
   );
 }

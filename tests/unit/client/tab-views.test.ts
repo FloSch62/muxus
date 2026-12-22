@@ -748,9 +748,9 @@ describe('dropping on a canvas with tab views', () => {
     const b = open('b');
     const c = open('c');
     state().moveTabToNewView(c, { side: 'right' });
-    // On the one pane of a tab view, a tab tiles to its right.
+    // On the one pane of a tab view, a tab goes to its right.
     const aim = dropAt(tabDrag(b), 0.75, 0.5)!;
-    expect(aim.label).toBe('Tile right');
+    expect(aim.label).toBe('Place right');
     expect(rows()).toEqual([[a], [c, b]]);
     expect(shown()).toEqual([[a], [c, b]]);
     // In the place of a pane of several, it takes that pane's place.

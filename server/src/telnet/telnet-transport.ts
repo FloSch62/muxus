@@ -255,7 +255,13 @@ export class TelnetTransport extends EventEmitter implements TerminalTransport {
     });
   }
 
-  static connect(profile: TelnetProfile, cols: number, rows: number): Promise<TelnetTransport> {
+  /** `signal` gives the attempt up. */
+  static connect(
+    profile: TelnetProfile,
+    cols: number,
+    rows: number,
+    signal?: AbortSignal,
+  ): Promise<TelnetTransport> {
     return new Promise((resolve, reject) => {
       const socket = net.createConnection({ host: profile.host, port: profile.port });
       const timer = setTimeout(() => {
@@ -264,11 +270,19 @@ export class TelnetTransport extends EventEmitter implements TerminalTransport {
       }, CONNECT_TIMEOUT_MS);
       const onError = (error: Error) => {
         clearTimeout(timer);
+        signal?.removeEventListener('abort', giveUp);
         reject(friendlyTelnetError(error, profile));
       };
+      const giveUp = () => {
+        clearTimeout(timer);
+        socket.destroy();
+        reject(new Error('connection cancelled'));
+      };
+      signal?.addEventListener('abort', giveUp);
       socket.once('error', onError);
       socket.once('connect', () => {
         clearTimeout(timer);
+        signal?.removeEventListener('abort', giveUp);
         socket.off('error', onError);
         socket.setNoDelay(true);
         socket.setKeepAlive(true, 30_000);

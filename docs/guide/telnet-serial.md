@@ -10,7 +10,7 @@ to this computer. Muxus stores both in its local database.
 
 ## Telnet
 
-Select **Add host → Telnet**. Enter a name, host and port, then save the connection.
+Select **Add host… → Telnet**. Enter a name, host and port, then save the connection.
 
 <figure markdown="span">
   ![The Telnet host editor](../assets/screenshots/telnet-editor.png#only-light){ .shadow }
@@ -29,7 +29,7 @@ receive the pane dimensions and resize with it.
 
 ## Serial
 
-Select **Add host → Serial**. Choose the local port and match the device's baud
+Select **Add host… → Serial**. Choose the local port and match the device's baud
 rate and line settings.
 
 <figure markdown="span">

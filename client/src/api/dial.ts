@@ -137,6 +137,7 @@ export function dialProfile(
               name: msg.name,
               instructions: msg.instructions,
               host: msg.host,
+              destination: msg.destination,
               prompts: msg.prompts,
               purpose: msg.purpose,
               rememberPassword: msg.rememberPassword,

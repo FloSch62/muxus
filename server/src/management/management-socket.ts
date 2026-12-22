@@ -22,6 +22,7 @@ import { GnmiPathError, savedHostHop } from '@muxus/shared';
 import { managementClientMessageSchema } from '@muxus/shared/ws-protocol';
 import type { AppContext } from '../app.js';
 import type { ConnectIo, MuxedConnectionLease } from '../ssh/connection-manager.js';
+import { jumpHostIo } from '../ssh/jump-host-io.js';
 import { certificateChallenge, type PresentedCertificate } from '../remote-desktop/certificates.js';
 import { DesktopPasswords, type VaultPasswordRef } from '../remote-desktop/desktop-passwords.js';
 import { desktopPasswordAccount, desktopPasswordLabel } from '../security/password-vault.js';
@@ -273,6 +274,10 @@ export class ManagementSession {
     return saved;
   }
 
+  private savedName(profile: ManagementProfile): string | undefined {
+    return profile.profileId ? this.ctx.database.savedHostName(profile.profileId) : undefined;
+  }
+
   private async connect(requested: ManagementProfile): Promise<void> {
     const profile = this.resolveProfile(requested);
     this.profile = profile;
@@ -310,7 +315,7 @@ export class ManagementSession {
       const { lease, gateway } = await connectGateway(
         this.ctx.connections,
         candidates,
-        this.connectIo(),
+        jumpHostIo(this.connectIo(), this.savedName(profile) ?? profile.host),
         'management',
         () => this.closed,
       );
@@ -542,7 +547,9 @@ export class ManagementSession {
         : {}),
     };
     this.status(`Connecting to ${profile.host}:${profile.port} …`, true);
-    const lease = await this.ctx.connections.connect(sshProfile, this.connectIo(), 'management');
+    const lease = await this.ctx.connections.connect(sshProfile, this.connectIo(), 'management', {
+      destination: this.savedName(profile),
+    });
     if (this.closed) {
       lease.release();
       return;

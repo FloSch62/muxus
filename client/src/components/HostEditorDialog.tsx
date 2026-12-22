@@ -1,4 +1,13 @@
-import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type Dispatch,
+  type RefObject,
+  type SetStateAction,
+} from 'react';
 import Dialog from '@mui/material/Dialog';
 import AltRouteIcon from '@mui/icons-material/AltRoute';
 import CodeOutlinedIcon from '@mui/icons-material/CodeOutlined';
@@ -42,6 +51,7 @@ import {
   hostSessionLoggingDraft,
   sessionLoggingPolicyInput,
 } from '../session-logging-policy.js';
+import { confirmDiscard } from '../state/dialogs.js';
 import { usePrefsStore } from '../state/prefs.js';
 import { showToast } from '../state/toast.js';
 import { useUiStore, type HostEditorState } from '../state/ui.js';
@@ -61,7 +71,8 @@ import {
   environmentDiscoveryFromDraft,
   type HostDraft,
 } from './host-editor/draft.js';
-import { EditorShell, type EditorSectionDef } from './host-editor/EditorShell.js';
+import { draftChanged, hostDraftChanged } from './host-editor/draft-changes.js';
+import { EditorShell, editorSaving, type EditorSectionDef } from './host-editor/EditorShell.js';
 import { ForwardsSection } from './host-editor/ForwardsSection.js';
 import { GeneralSection } from './host-editor/GeneralSection.js';
 import { HighlightingSection } from './host-editor/HighlightingSection.js';
@@ -115,21 +126,23 @@ type SshEditorState = Extract<
   { mode: 'new' | 'duplicate' | 'edit' | 'duplicate-profile' | 'edit-profile' }
 >;
 
-/** Set while a range save runs, so nothing can close its dialog midway. */
-const rangeSaveRunning = { current: false };
-
 export function HostEditorDialog() {
   const state = useUiStore((s) => s.hostEditor);
   const setState = useUiStore((s) => s.setHostEditor);
+  const unsaved = useRef(false);
   if (!state) return null;
+
+  const cancel = async () => {
+    if (editorSaving.current) return;
+    if (unsaved.current && !(await confirmDiscard('The host has unsaved changes.'))) return;
+    // A save that was under way may have closed this editor behind the question.
+    if (useUiStore.getState().hostEditor === state) setState(false);
+  };
 
   return (
     <Dialog
       open
-      onClose={() => {
-        // A range save keeps running after its dialog is gone; keep it open.
-        if (!rangeSaveRunning.current) setState(false);
-      }}
+      onClose={() => void cancel()}
       maxWidth="md"
       fullWidth
       slotProps={{
@@ -140,7 +153,7 @@ export function HostEditorDialog() {
         },
       }}
     >
-      <HostEditorBody state={state} />
+      <HostEditorBody state={state} unsaved={unsaved} onCancel={() => void cancel()} />
     </Dialog>
   );
 }
@@ -149,15 +162,23 @@ export function HostEditorDialog() {
  * Owns the drafts for both editors so switching the connection type while
  * creating a host swaps the form but never loses what was already typed.
  */
-function HostEditorBody({ state }: { state: OpenState }) {
-  const [sshDraft, setSshDraft] = useState<HostDraft>(() => initialSshDraft(state));
-  const [nativeDraft, setNativeDraft] = useState<NativeHostDraft>(() => initialNativeDraft(state));
-  const [desktopDraft, setDesktopDraft] = useState<DesktopHostDraft>(() => initialDesktopDraft(state));
-  const [managementDraft, setManagementDraft] = useState<ManagementHostDraft>(() =>
-    initialManagementDraft(state),
-  );
-  const [webDraft, setWebDraft] = useState<WebHostDraft>(() => initialWebDraft(state));
-  const [rexHost, setRexHost] = useState(() => initialRexHost(state));
+function HostEditorBody({
+  state,
+  unsaved,
+  onCancel,
+}: {
+  state: OpenState;
+  /** Kept up to date with whether closing now would lose something. */
+  unsaved: RefObject<boolean>;
+  onCancel: () => void;
+}) {
+  const [opened, setOpened] = useState(() => initialDrafts(state));
+  const [sshDraft, setSshDraft] = useState<HostDraft>(opened.ssh);
+  const [nativeDraft, setNativeDraft] = useState<NativeHostDraft>(opened.native);
+  const [desktopDraft, setDesktopDraft] = useState<DesktopHostDraft>(opened.desktop);
+  const [managementDraft, setManagementDraft] = useState<ManagementHostDraft>(opened.management);
+  const [webDraft, setWebDraft] = useState<WebHostDraft>(opened.web);
+  const [rexHost, setRexHost] = useState(opened.rex);
   const lastIdentity = useRef(stateIdentity(state));
 
   // Re-seed only when the edited entry itself changes — a connection-type
@@ -166,13 +187,34 @@ function HostEditorBody({ state }: { state: OpenState }) {
     const identity = stateIdentity(state);
     if (identity === lastIdentity.current) return;
     lastIdentity.current = identity;
-    setSshDraft(initialSshDraft(state));
-    setNativeDraft(initialNativeDraft(state));
-    setDesktopDraft(initialDesktopDraft(state));
-    setManagementDraft(initialManagementDraft(state));
-    setWebDraft(initialWebDraft(state));
-    setRexHost(initialRexHost(state));
+    const next = initialDrafts(state);
+    setOpened(next);
+    setSshDraft(next.ssh);
+    setNativeDraft(next.native);
+    setDesktopDraft(next.desktop);
+    setManagementDraft(next.management);
+    setWebDraft(next.web);
+    setRexHost(next.rex);
   }, [state]);
+
+  // What the server adds after opening is not a change of the user's.
+  const fillSshDraft = useCallback((fill: (draft: HostDraft) => HostDraft) => {
+    setOpened((current) => ({ ...current, ssh: fill(current.ssh) }));
+    setSshDraft(fill);
+  }, []);
+  const fillNativeDraft = useCallback((fill: (draft: NativeHostDraft) => NativeHostDraft) => {
+    setOpened((current) => ({ ...current, native: fill(current.native) }));
+    setNativeDraft(fill);
+  }, []);
+
+  const { data: config } = useSshConfig();
+  unsaved.current =
+    hostDraftChanged(sshDraft, opened.ssh, config?.path) ||
+    draftChanged(nativeDraft, opened.native) ||
+    draftChanged(desktopDraft, opened.desktop) ||
+    draftChanged(managementDraft, opened.management) ||
+    draftChanged(webDraft, opened.web) ||
+    rexHost !== opened.rex;
 
   const kind = editorKind(state);
   if (kind === 'ssh') {
@@ -181,14 +223,16 @@ function HostEditorBody({ state }: { state: OpenState }) {
         state={state as SshEditorState}
         draft={sshDraft}
         setDraft={setSshDraft}
+        fillDraft={fillSshDraft}
+        onCancel={onCancel}
       />
     );
   }
   if (kind === 'web') {
-    return <WebHostEditorContent state={state} draft={webDraft} setDraft={setWebDraft} />;
+    return <WebHostEditorContent state={state} draft={webDraft} setDraft={setWebDraft} onCancel={onCancel} />;
   }
   if (kind === 'rex') {
-    return <RexHostEditorContent state={state} typed={rexHost} setTyped={setRexHost} />;
+    return <RexHostEditorContent state={state} typed={rexHost} setTyped={setRexHost} onCancel={onCancel} />;
   }
   if (kind === 'gnmi' || kind === 'netconf') {
     return (
@@ -197,6 +241,7 @@ function HostEditorBody({ state }: { state: OpenState }) {
         kind={kind}
         draft={managementDraft}
         setDraft={setManagementDraft}
+        onCancel={onCancel}
       />
     );
   }
@@ -207,6 +252,7 @@ function HostEditorBody({ state }: { state: OpenState }) {
         kind={kind}
         draft={desktopDraft}
         setDraft={setDesktopDraft}
+        onCancel={onCancel}
       />
     );
   }
@@ -216,6 +262,8 @@ function HostEditorBody({ state }: { state: OpenState }) {
       kind={kind}
       draft={nativeDraft}
       setDraft={setNativeDraft}
+      fillDraft={fillNativeDraft}
+      onCancel={onCancel}
     />
   );
 }
@@ -236,6 +284,17 @@ function stateIdentity(state: OpenState): string {
     return `${state.mode}:${state.entry.id}`;
   }
   return `${state.mode}:${state.entry.file}:${state.entry.alias}`;
+}
+
+function initialDrafts(state: OpenState) {
+  return {
+    ssh: initialSshDraft(state),
+    native: initialNativeDraft(state),
+    desktop: initialDesktopDraft(state),
+    management: initialManagementDraft(state),
+    web: initialWebDraft(state),
+    rex: initialRexHost(state),
+  };
 }
 
 function initialSshDraft(state: OpenState): HostDraft {
@@ -335,10 +394,15 @@ function SshHostEditorContent({
   state,
   draft,
   setDraft,
+  fillDraft,
+  onCancel,
 }: {
   state: SshEditorState;
   draft: HostDraft;
   setDraft: Dispatch<SetStateAction<HostDraft>>;
+  /** Completes the draft with what arrives after the editor opened. */
+  fillDraft: (fill: (draft: HostDraft) => HostDraft) => void;
+  onCancel: () => void;
 }) {
   const setState = useUiStore((s) => s.setHostEditor);
   const { data: config } = useSshConfig();
@@ -445,7 +509,7 @@ function SshHostEditorContent({
 
   useEffect(() => {
     if (!loggingPolicy || draft.sessionLogging.loaded) return;
-    setDraft((current) => {
+    fillDraft((current) => {
       if (current.sessionLogging.loaded) return current;
       return {
         ...current,
@@ -456,7 +520,7 @@ function SshHostEditorContent({
         ),
       };
     });
-  }, [draft.sessionLogging.loaded, loggingPolicy, setDraft, state.mode]);
+  }, [draft.sessionLogging.loaded, fillDraft, loggingPolicy, state.mode]);
 
   // Live preview of the exact block text, rendered by the server (debounced).
   useEffect(() => {
@@ -474,12 +538,10 @@ function SshHostEditorContent({
 
   const set = (patch: Partial<HostDraft>) => setDraft((d) => ({ ...d, ...patch }));
   const saveRange = async (drafts: HostDraft[], connect: boolean) => {
-    rangeSaveRunning.current = true;
     let report;
     try {
       report = await saveHostRange(drafts, rangeSaveSteps, setRangeProgress);
     } finally {
-      rangeSaveRunning.current = false;
       setRangeProgress(null);
       void queryClient.invalidateQueries({ queryKey: ['ssh-config'] });
       void queryClient.invalidateQueries({ queryKey: ['saved-host-profiles'] });
@@ -636,9 +698,7 @@ function SshHostEditorContent({
             : undefined
       }
       deletePending={deleteHost.isPending || deleteProfile.isPending}
-      onClose={() => {
-        if (!rangeSaveRunning.current) close();
-      }}
+      onClose={onCancel}
       onSave={save}
     >
       {section === 'general' && (
@@ -646,7 +706,8 @@ function SshHostEditorContent({
           draft={draft}
           set={set}
           config={config}
-          canChooseStorage={state.mode === 'new'}
+          keys={keys}
+          isNew={state.mode === 'new'}
           nameHelper={
             rangeProgress ??
             (range && !range.problem

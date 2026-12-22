@@ -45,6 +45,9 @@ export const rowNoteTextSx = {
   whiteSpace: 'nowrap',
 } as const;
 
+/** The gap the rows keep between their parts. */
+export const ROW_GAP = 6;
+
 /**
  * What fills the row after its name, and is the first to give way. In a row
  * that leaves it no room for a word it is not cut down to a letter and an
@@ -58,12 +61,14 @@ export function RowFillingDetail({ children }: { children?: ReactNode }) {
       sx={{
         flex: '1 1000 0px',
         minWidth: 0,
+        // The gap before it is its own, and goes when it does.
+        ml: `${-ROW_GAP}px`,
         height: DETAIL_LINE,
         display: 'flex',
         flexWrap: 'wrap',
         overflow: 'hidden',
         // Holds the first line, so the text has a second one to go to.
-        '&::before': { content: '""', width: 0, height: DETAIL_LINE },
+        '&::before': { content: '""', width: `${ROW_GAP}px`, height: DETAIL_LINE },
       }}
     >
       <Box

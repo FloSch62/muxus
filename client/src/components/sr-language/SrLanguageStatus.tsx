@@ -246,7 +246,7 @@ export function SrLanguageStatus({
         onClose={close}
         anchorOrigin={{ vertical: 'top', horizontal: 'left' }}
         transformOrigin={{ vertical: 'bottom', horizontal: 'left' }}
-        slotProps={{ list: { dense: true, sx: { minWidth: 280, maxWidth: 380 } } }}
+        slotProps={{ list: { sx: { minWidth: 280, maxWidth: 380 } } }}
       >
         <ListSubheader sx={{ lineHeight: 1.4, py: 1, whiteSpace: 'normal' }}>{summary.detail}</ListSubheader>
         {error ? (
@@ -330,7 +330,7 @@ export function SrLanguageStatus({
         onClose={close}
         anchorOrigin={{ vertical: 'top', horizontal: 'left' }}
         transformOrigin={{ vertical: 'bottom', horizontal: 'left' }}
-        slotProps={{ list: { dense: true, sx: { minWidth: 220 } }, paper: { sx: { maxHeight: 420 } } }}
+        slotProps={{ list: { sx: { minWidth: 220 } }, paper: { sx: { maxHeight: 420 } } }}
       >
         <ListSubheader sx={{ lineHeight: 1.4, py: 1, whiteSpace: 'normal' }}>
           Writes the release into the first line; releases without models on this computer download when picked.
@@ -365,7 +365,7 @@ export function SrLanguageStatus({
         onClose={close}
         anchorOrigin={{ vertical: 'top', horizontal: 'left' }}
         transformOrigin={{ vertical: 'bottom', horizontal: 'left' }}
-        slotProps={{ list: { dense: true, sx: { minWidth: 220 } }, paper: { sx: { maxHeight: 420 } } }}
+        slotProps={{ list: { sx: { minWidth: 220 } }, paper: { sx: { maxHeight: 420 } } }}
       >
         {platforms === null ? <MenuItem disabled>Reading platforms…</MenuItem> : null}
         {platforms?.length === 0 ? <MenuItem disabled>No platforms known</MenuItem> : null}

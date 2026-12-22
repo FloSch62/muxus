@@ -44,8 +44,6 @@ export const layout = {
   sidebarWidth: DEFAULT_SIDEBAR_WIDTH,
   /** Tab strip height under the top bar. */
   tabStripHeight: 38,
-  /** Forwarding side panel width. */
-  forwardingPanelWidth: 380,
   /** Themed scrollbar thickness. */
   scrollbarSize: 10,
 } as const;
@@ -72,6 +70,10 @@ export function sheetTheme(outer: Theme): Theme {
 }
 
 const modalBackdropAlpha = 0.5;
+
+/** The rows of a menu, and the windows too low for their full height. */
+const menuText = { fontSize: 13, fontWeight: 450, letterSpacing: -0.1 };
+const shortWindow = '@media (max-height: 640px)';
 
 /** Light uses brighter accents on controls and darker shades for small text. */
 const lightTextColors = {
@@ -262,6 +264,35 @@ export function buildTheme(c: AppTheme, options: { backdropTransition?: ElementT
             border: `1px solid ${divider}`,
             boxShadow: dark ? '0 8px 28px rgba(0, 0, 0, 0.5)' : '0 8px 28px rgba(0, 0, 0, 0.12)',
           },
+        },
+      },
+      // One size for every menu and its submenus. The list of a select field has
+      // the role of a list box and keeps the size of its field.
+      MuiList: {
+        styleOverrides: {
+          root: ({ ownerState }) =>
+            ownerState.role === 'menu' && {
+              padding: 5,
+              '&& .MuiDivider-root': { margin: '5px 8px' },
+              '& .MuiListSubheader-root': { paddingLeft: 10, paddingRight: 10 },
+              [shortWindow]: { '&& .MuiDivider-root': { margin: '3px 8px' } },
+            },
+        },
+      },
+      MuiMenuItem: {
+        styleOverrides: {
+          root: ({ ownerState }) =>
+            ownerState.role !== 'option' && {
+              // Material's own height sits in the same media query and would win over a plain one.
+              '@media (min-width:600px)': { minHeight: 32 },
+              padding: '4px 10px',
+              borderRadius: 6,
+              ...menuText,
+              '& .MuiListItemIcon-root': { minWidth: 28, '& svg': { fontSize: 17 } },
+              '& .MuiListItemText-primary': menuText,
+              '&.Mui-focusVisible, &[aria-expanded="true"]': { backgroundColor: selected },
+              [shortWindow]: { minHeight: 28, paddingTop: 2, paddingBottom: 2 },
+            },
         },
       },
       MuiAutocomplete: {

@@ -87,14 +87,14 @@ import {
   maxSidebarWidth,
   MIN_SIDEBAR_WIDTH,
 } from '../sidebar-width.js';
-import { ENVIRONMENTS_PANEL_LABEL, SESSIONS_PANEL_LABEL, SOURCE_CONTROL_PANEL_LABEL } from '../panel-names.js';
+import { ENVIRONMENTS_PANEL_LABEL, HOSTS_PANEL_LABEL, SOURCE_CONTROL_PANEL_LABEL } from '../panel-names.js';
 import { ALL_APP_THEMES, themeForMode, themeLabel, themePreference } from '../appearance.js';
 import { usePrefsStore } from '../state/prefs.js';
 import type { SftpPlace } from '../sftp-panel-state.js';
 import { useTabsStore } from '../state/tabs.js';
 import { tabTitle } from '../tab-titles.js';
 import { useUiStore, type SidebarView } from '../state/ui.js';
-import { layout, sheetTheme } from '../theme.js';
+import { sheetTheme } from '../theme.js';
 import { openAppWindow } from '../window-management.js';
 
 const SftpPanel = lazyReady(loadSftpPanel, (module) => module.SftpPanel);
@@ -122,7 +122,7 @@ function useViewOrder(): readonly SidebarView[] {
 
 // `drag` determines what opens when the icon is dropped on a pane or the tab strip.
 const VIEW_META: Record<SidebarView, { label: string; icon: ReactNode; preload?: () => void; drag: RailDrag }> = {
-  hosts: { label: SESSIONS_PANEL_LABEL, icon: <DnsOutlinedIcon />, drag: 'pane' },
+  hosts: { label: HOSTS_PANEL_LABEL, icon: <DnsOutlinedIcon />, drag: 'pane' },
   files: { label: 'File browser', icon: <FolderOutlinedIcon />, preload: () => void loadSftpPanel(), drag: 'files' },
   'source-control': {
     label: SOURCE_CONTROL_PANEL_LABEL,
@@ -185,14 +185,9 @@ export const Sidebar = memo(function Sidebar() {
     if (!full) setFullView(null);
   }, [full]);
 
-  // Hosts, files and source control share one width, so switching between them never reflows
-  // the terminals. The other two keep the widths they were designed for.
-  const width =
-    view === 'environments'
-      ? environmentsWidth
-      : view === 'forwarding'
-        ? Math.max(sidebarWidth, layout.forwardingPanelWidth)
-        : sidebarWidth;
+  // All panels but Workloads share one width, so switching between them never
+  // reflows the terminals.
+  const width = view === 'environments' ? environmentsWidth : sidebarWidth;
 
   const frame = (
     <Box
@@ -312,7 +307,7 @@ export const Sidebar = memo(function Sidebar() {
           </Box>
         </ThemeProvider>
       </Box>
-      {full ? null : view === 'hosts' || view === 'files' || view === 'source-control' ? (
+      {full ? null : view !== 'environments' ? (
         <PanelResizeHandle
           panelRef={frameRef}
           inside
@@ -325,7 +320,7 @@ export const Sidebar = memo(function Sidebar() {
           onWidthChange={(nextSidebarWidth) => setPrefs({ sidebarWidth: nextSidebarWidth })}
           label="Resize sidebar"
         />
-      ) : view === 'environments' ? (
+      ) : (
         <PanelResizeHandle
           panelRef={frameRef}
           inside
@@ -338,7 +333,7 @@ export const Sidebar = memo(function Sidebar() {
           onWidthChange={(environmentsPanelWidth) => setPrefs({ environmentsPanelWidth })}
           label="Resize workloads panel"
         />
-      ) : null}
+      )}
     </Box>
   );
 
@@ -609,7 +604,8 @@ function SidebarRail({
         transformOrigin={{ vertical: 'center', horizontal: side }}
         // Just past the rail's edge, level with the item it belongs to.
         slotProps={{
-          list: { 'aria-label': 'Appearance' },
+          // The previews are wider than an icon.
+          list: { 'aria-label': 'Appearance', sx: { '& .MuiListItemIcon-root': { mr: 1 } } },
           paper: { sx: { ml: side === 'left' ? '10px' : '-10px' } },
         }}
       >

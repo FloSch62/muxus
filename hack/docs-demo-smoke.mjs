@@ -16,6 +16,10 @@ async function open(options) {
   page.setDefaultTimeout(12000);
   page.on('pageerror', error => failures.push(error.message));
   page.on('websocket', socket => failures.push(socket.url()));
+  // A request the page's own policy stops never reaches the route below.
+  page.on('console', message => {
+    if (message.text().includes('Content Security Policy')) failures.push(message.text());
+  });
   await page.route('**/*', route => {
     const url = new URL(route.request().url());
     if (url.pathname.startsWith('/api/')) {
@@ -71,24 +75,34 @@ try {
 
   // The rail keeps the keyboard focus while its panels open.
   const rail = app.getByRole('navigation', { name: 'Sidebar' });
-  await rail.getByRole('tab', { name: 'Sessions' }).press('ArrowDown');
+  await rail.getByRole('tab', { name: 'Hosts' }).press('ArrowDown');
   await page.keyboard.press('ArrowDown');
   await rail.locator('[aria-label="Source control"][aria-selected="true"]:focus').waitFor();
   await page.keyboard.press('Home');
-  await rail.locator('[aria-label="Sessions"][aria-selected="true"]:focus').waitFor();
+  await rail.locator('[aria-label="Hosts"][aria-selected="true"]:focus').waitFor();
 
-  // Layout joins the row on the first split and must not push the split buttons away.
+  // Pane layout joins the row on the first split and must not push the split buttons away.
   const left = async name => (await app.getByRole('button', { name }).first().boundingBox()).x;
-  assert.ok(await left('Layout') < await left(/^Split right/));
+  assert.ok(await left('Pane layout') < await left(/^Split right/));
 
   // The pointer passes through a tooltip to whatever it covers.
-  await app.getByRole('button', { name: 'Layout' }).hover();
+  await app.getByRole('button', { name: 'Pane layout' }).hover();
   const tooltip = frame.getByRole('tooltip');
   await tooltip.waitFor();
   assert.equal(await tooltip.evaluate(tip => {
     const { x, y, width, height } = tip.getBoundingClientRect();
     return tip.contains(document.elementFromPoint(x + width / 2, y + height / 2));
   }), false);
+
+  // The dialog waits for settings the demo's server has to know.
+  await app.getByRole('button', { name: 'Add', exact: true }).click();
+  await frame.getByRole('menuitem', { name: /^Add host/ }).click();
+  const add = frame.getByRole('dialog', { name: 'Add host' });
+  await add.getByRole('textbox', { name: 'Alias' }).fill('example');
+  await add.locator('button:enabled', { hasText: /^Save$/ }).waitFor();
+  await add.getByRole('button', { name: 'Cancel' }).click();
+  await frame.getByRole('button', { name: /^Discard/ }).click();
+  await frame.locator('.MuiDialog-root').first().waitFor({ state: 'detached' });
 
   await tour.click();
   await frame.getByText('Open a host', { exact: true }).waitFor();
@@ -141,6 +155,8 @@ try {
   await small.locator('#tour:enabled').waitFor();
   assert.equal(await small.locator('.xterm-screen:visible').count(), 1);
   assert.equal(await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  const last = await small.getByRole('button', { name: 'Enter focus mode' }).boundingBox();
+  assert.ok(last.x + last.width <= 375);
   await small.locator('#tour').tap();
   await small.getByText('db-01', { exact: true }).first().tap();
   await small.locator('.xterm-rows:visible').filter({ hasText: 'postgres@db-01' }).waitFor();

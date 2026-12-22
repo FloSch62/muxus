@@ -12,7 +12,12 @@ import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
-import { useDialogStore, type DialogRequest, type TerminalCloseChoice } from '../state/dialogs.js';
+import {
+  useDialogStore,
+  type DialogRequest,
+  type TerminalCloseChoice,
+  type UnsavedFileChoice,
+} from '../state/dialogs.js';
 import { useUiStore } from '../state/ui.js';
 import { statusTextColor } from '../theme.js';
 
@@ -35,6 +40,9 @@ function RequestDialog({
 }) {
   if (request.kind === 'terminal-close') {
     return <TerminalCloseBody request={request} onResolve={onResolve} />;
+  }
+  if (request.kind === 'unsaved-file') {
+    return <UnsavedFileBody request={request} onResolve={onResolve} />;
   }
   return request.kind === 'confirm' ? (
     <ConfirmBody request={request} onResolve={onResolve} />
@@ -106,6 +114,40 @@ function TerminalCloseBody({
   );
 }
 
+function UnsavedFileBody({
+  request,
+  onResolve,
+}: {
+  request: Extract<DialogRequest, { kind: 'unsaved-file' }>;
+  onResolve: (choice: UnsavedFileChoice) => void;
+}) {
+  const saveRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => saveRef.current?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, []);
+
+  return (
+    <Dialog open onClose={() => onResolve(null)} maxWidth="xs" fullWidth>
+      <DialogTitle sx={{ overflowWrap: 'anywhere' }}>Save changes to {request.name}?</DialogTitle>
+      <DialogContent>
+        <Typography variant="body2" color="textSecondary">
+          This file has unsaved changes. Closing it without saving loses those edits.
+        </Typography>
+      </DialogContent>
+      <DialogActions>
+        <Button color="error" sx={{ mr: 'auto' }} onClick={() => onResolve('discard')}>
+          Discard changes
+        </Button>
+        <Button onClick={() => onResolve(null)}>Cancel</Button>
+        <Button ref={saveRef} variant="contained" onClick={() => onResolve('save')}>
+          Save
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
 function ConfirmBody({
   request,
   onResolve,
@@ -114,12 +156,12 @@ function ConfirmBody({
   onResolve: (value: boolean) => void;
 }) {
   const [checked, setChecked] = useState(false);
-  const confirmRef = useRef<HTMLButtonElement>(null);
+  const enterRef = useRef<HTMLButtonElement>(null);
 
   // A confirmation is often reached from the keyboard, so the keyboard has to
   // be able to finish it: Enter commits, Escape keeps things as they are.
   useEffect(() => {
-    const frame = requestAnimationFrame(() => confirmRef.current?.focus());
+    const frame = requestAnimationFrame(() => enterRef.current?.focus());
     return () => cancelAnimationFrame(frame);
   }, []);
 
@@ -140,11 +182,15 @@ function ConfirmBody({
   ) : request.description;
   const buttons = (
     <>
-      <Button color={request.compact ? 'inherit' : 'primary'} onClick={() => onResolve(false)}>
+      <Button
+        ref={request.enterCancels ? enterRef : undefined}
+        color={request.compact ? 'inherit' : 'primary'}
+        onClick={() => onResolve(false)}
+      >
         {request.cancelLabel ?? 'Cancel'}
       </Button>
       <Button
-        ref={confirmRef}
+        ref={request.enterCancels ? undefined : enterRef}
         variant="contained"
         disableElevation={request.compact}
         color={request.destructive ? 'error' : 'primary'}

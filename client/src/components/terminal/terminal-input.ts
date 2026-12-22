@@ -14,7 +14,7 @@ import { showToast } from '../../state/toast.js';
 import { broadcastTerminalInput } from '../../state/multi-exec.js';
 import { usePasteProgressStore } from '../../state/paste-progress.js';
 import { usePrefsStore } from '../../state/prefs.js';
-import type { FindHighlights } from '../../terminal/find-highlights.js';
+import type { Find } from '../../terminal/find.js';
 import { attachOsc52Clipboard } from '../../terminal/osc52-clipboard.js';
 import { isGraphicsReply } from '../../terminal/rex-replies.js';
 import { registerTerminal } from '../../terminal/terminal-registry.js';
@@ -29,6 +29,7 @@ import type { TerminalClipboardPayload } from '../../terminal/clipboard-paste.js
 /** Type-ahead held for a session that has not finished connecting. */
 const PENDING_INPUT_LIMIT = 64 * 1024;
 const TRANSFER_PREPARE_TIMEOUT_MS = 5_000;
+const CTRL_C = '\x03';
 
 /**
  * The last non-blank lines at or above the cursor — usually the prompt and
@@ -72,7 +73,7 @@ export function attachTerminalInput({
   display: {
     wsRef: React.RefObject<WebSocket | null>;
     zoomRef: React.RefObject<number>;
-    findHighlightsRef: React.RefObject<FindHighlights | null>;
+    findRef: React.RefObject<Find | null>;
     applyZoom: (action: 'in' | 'out' | 'reset') => void;
     currentPastePacing: () => PastePacing;
     currentInputModes: () => TerminalInputModes;
@@ -252,7 +253,7 @@ export function attachTerminalInput({
     hasSelection: () => term.hasSelection(),
     getSelection: () => terminalSelectionText(term),
     clearSelection: () => {
-      if (!display.findHighlightsRef.current?.selected()) term.clearSelection();
+      if (!display.findRef.current?.selected()) term.clearSelection();
     },
     bufferText: () => bufferText(term.buffer.active),
     recentLines: (count) => recentLines(term, count),
@@ -335,7 +336,11 @@ export function attachTerminalInput({
     }
   }
 
-  function listen(mutedReplies: boolean, handleEndedSessionInput: (data: string) => void) {
+  function listen(
+    mutedReplies: boolean,
+    handleEndedSessionInput: (data: string) => void,
+    cancelConnecting: () => boolean,
+  ) {
     // onKey fires synchronously before onData and carries the DOM event that
     // produced the encoded bytes. Keep it only long enough to normalize that
     // one emission; protocol replies and programmatic input have no key event.
@@ -351,6 +356,7 @@ export function attachTerminalInput({
       // xterm's own paste of an unpaced paste, which mirrored terminals paste themselves.
       const pasted = suppressNextInputBroadcast;
       suppressNextInputBroadcast = false;
+      if (data === CTRL_C && !pasted && cancelConnecting()) return;
       const sent = pasted
         ? sendInput(
             term.modes.bracketedPasteMode

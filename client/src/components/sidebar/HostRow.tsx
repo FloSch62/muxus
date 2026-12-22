@@ -21,11 +21,13 @@ import {
 import { EnvironmentBadges } from '../environments/EnvironmentBadges.js';
 import { loadTerminalViewImpl } from '../../lazy-features.js';
 import { managedHostIcon } from '../host-icon.js';
+import { HostName } from '../HostName.js';
 import { claimMiddleClick } from '../keep-focus.js';
 import { requestCloseTabs } from '../../session-actions.js';
 import type { HostSessions } from '../../sidebar-sessions.js';
 import { hostDetailLines } from './host-details.js';
 import { NewOnHost } from './NewOnHost.js';
+import { onShiftEnter } from './open-host.js';
 import { RexHostMark, RexHostNotes, rexListingStale } from './RexHostMark.js';
 import type { HostActivation } from './row-clicks.js';
 import {
@@ -39,6 +41,7 @@ import {
 import {
   TREE_BASE_INSET,
   TREE_CHEVRON_SLOT,
+  TREE_ROW_END,
   indentPx,
   treeLabelSx,
   treeRowSx,
@@ -46,8 +49,8 @@ import {
 import type { LiveCounts } from './useLiveHostCounts.js';
 import { WslRunAction } from './WslRunAction.js';
 
-/** How far the options button, an edge button, reaches past the row's padding. */
-const MENU_EDGE = 3;
+/** How far the button or mark at the row's end reaches past the padding of other rows. */
+const ROW_END_REACH = 3;
 
 export interface HostRowProps {
   row: VisibleNode;
@@ -229,6 +232,7 @@ export const HostRow = memo(function HostRow({
           });
         }}
         onKeyDown={(event) => {
+          onShiftEnter(event, (gesture) => onActivate(host, event.currentTarget, gesture));
           if (!reorderEnabled || !event.altKey) return;
           if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
           event.preventDefault();
@@ -245,6 +249,7 @@ export const HostRow = memo(function HostRow({
           treeRowSx(depth, flat ? undefined : row.railColor),
           {
             gap: 0.75,
+            pr: `${TREE_ROW_END - ROW_END_REACH}px`,
             opacity: dragging ? 0.45 : 1,
             cursor: draggable ? 'grab' : 'pointer',
             ...((match || sessionsOpen) && { bgcolor: 'action.selected' }),
@@ -311,9 +316,7 @@ export const HostRow = memo(function HostRow({
         */}
         <Box sx={{ flex: notedRex || showAddress ? '0 1 auto' : detail ? '1 1 auto' : 1, minWidth: 0 }}>
           <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center', minWidth: 0 }}>
-            <Box component="span" sx={{ ...treeLabelSx, minWidth: 0 }}>
-              {title}
-            </Box>
+            <HostName name={title} sx={treeLabelSx} />
             {!row.expanded && (connected > 0 || connecting > 0) && (
               <Typography component="span" sx={{ ...rowNoteTextSx, flexShrink: 0 }}>
                 {connected ? `${connected} open` : 'Connecting…'}
@@ -330,8 +333,6 @@ export const HostRow = memo(function HostRow({
         ) : notedRex ? (
           <RexHostNotes rex={notedRex} />
         ) : null}
-        {stopped ? null : <EnvironmentBadges hostKey={managedHostKey(host)} />}
-        {rex ? <RexHostMark rex={rex} terse={!!notedRex} endInset={MENU_EDGE} /> : null}
         {match ? (
           <Typography
             component="span"
@@ -365,7 +366,6 @@ export const HostRow = memo(function HostRow({
         <IconButton
           className="host-row-menu"
           size="small"
-          edge="end"
           tabIndex={-1}
           aria-label={`Options for ${title}`}
           // Until the row is hovered it takes no width (nor the row's gap), which
@@ -388,6 +388,9 @@ export const HostRow = memo(function HostRow({
         >
           <MoreVertIcon sx={{ fontSize: 15 }} />
         </IconButton>
+        {/* The buttons unfold ahead of the marks, which stay where the pointer went for them. */}
+        {stopped ? null : <EnvironmentBadges hostKey={managedHostKey(host)} />}
+        {rex ? <RexHostMark rex={rex} terse={!!notedRex} endInset={ROW_END_REACH} /> : null}
       </ListItemButton>
     </Tooltip>
   );

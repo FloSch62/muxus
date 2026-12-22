@@ -10,6 +10,7 @@ import {
 import { isSshError, type SshTransport, type SshChannel, type SshTunnel } from './engine.js';
 import { KnownHostsStore } from './known-hosts.js';
 import { ConnectionLeaseRegistry, type ConnectionLeaseOwner } from './connection-leases.js';
+import { jumpHostIo } from './jump-host-io.js';
 import { JumpHopRegistry, type JumpHop } from './jump-hops.js';
 import { RemoteShellTransportLostError } from './remote-shell-integration.js';
 import {
@@ -35,7 +36,7 @@ import type {
   TerminalShell,
   ConnectionOptions,
 } from './connection-types.js';
-import { type DialedHop, HopDialer } from './hop-dialer.js';
+import { DIAL_CANCELLED, type DialedHop, HopDialer } from './hop-dialer.js';
 import { sessionSettings, environmentSession, registerConnection } from './managed-connection.js';
 
 export {
@@ -78,6 +79,8 @@ interface ConnectOptions {
   /** A dial nobody waits for at a prompt: a request somebody does wait
    *  for never joins it, so its giving up cannot fail their login. */
   unattended?: boolean;
+  /** What the person calls the target, when the profile does not say it. */
+  destination?: string;
 }
 
 /**
@@ -102,7 +105,12 @@ export class SshConnectionManager {
    */
   private readonly pendingDials = new Map<
     string,
-    Array<{ promise: Promise<ManagedConnection>; freshToken?: string; unattended?: boolean }>
+    Array<{
+      promise: Promise<ManagedConnection>;
+      waiters: DialWaiters;
+      freshToken?: string;
+      unattended?: boolean;
+    }>
   >();
   /** Dial plans whose optional integration setup killed the remote transport; reset on app restart. */
   private readonly automaticPlainShellKeys = new Set<string>();
@@ -336,7 +344,12 @@ export class SshConnectionManager {
         ? (this.options.disableSftpForProfile?.(profile.profileId) ?? false)
         : false);
     const key = disableSftp ? muxKey(chain, true, consoleCompatibility) : regularKey;
-    return { chain, target, metadataAlias, consoleCompatibility, disableSftp, key };
+    const destination =
+      opts.destination ??
+      (profile.profileId ? this.options.savedHostName?.(profile.profileId) : undefined) ??
+      (metadataAlias ? this.options.openSshHostName?.(metadataAlias) : undefined) ??
+      target.spec.host;
+    return { chain, target, destination, metadataAlias, consoleCompatibility, disableSftp, key };
   }
 
   /** {@link connect} over one jump route. */
@@ -348,6 +361,7 @@ export class SshConnectionManager {
     opts: ConnectOptions,
     plan: RoutePlan = this.routePlan(doc, profile, opts),
   ): Promise<MuxedConnectionLease> {
+    if (io.signal?.aborted) throw new Error(DIAL_CANCELLED);
     const { chain, target, key } = plan;
     const configForwards = target.resolved.forwards;
     const label = `${target.user}@${target.resolved.hostname}:${target.port}`;
@@ -366,7 +380,7 @@ export class SshConnectionManager {
         io.status(`Reusing the SSH connection to ${label} (multiplexed).`, { transient: true });
         return shared;
       }
-      const pendingList = this.pendingDials.get(key) ?? [];
+      const pendingList = (this.pendingDials.get(key) ?? []).filter(({ waiters }) => !waiters.signal.aborted);
       // A failed dial fails every session waiting on it — auth prompts and
       // errors surface on the session that started the dial. A fresh request
       // never waits on the dial it is trying to escape: it joins an in-flight
@@ -379,6 +393,7 @@ export class SshConnectionManager {
         ? joinable.find((entry) => entry.freshToken === freshToken)
         : joinable.at(-1);
       if (pending) {
+        pending.waiters.add(io.signal);
         io.status(`Waiting for the SSH connection to ${label} …`, { transient: true });
         const conn = await pending.promise;
         const lease = this.connections.acquire(conn.id, owner);
@@ -390,7 +405,9 @@ export class SshConnectionManager {
       }
     }
 
-    const dial = this.dialChain(plan, profile, io, owner, freshToken).then((lease) => {
+    const waiters = new DialWaiters();
+    waiters.add(io.signal);
+    const dial = this.dialChain(plan, profile, io, owner, freshToken, waiters.signal).then((lease) => {
       if (freshToken) {
         // Tag before waiters observe the connection, and retire the replaced
         // transports so no later session multiplexes onto them.
@@ -402,7 +419,7 @@ export class SshConnectionManager {
     const tracked = dial.then((lease) => lease.connection);
     tracked.catch(() => undefined); // waiters observe the rejection through their own await
     if (!opts.dedicatedTransport) {
-      const entry = { promise: tracked, freshToken, ...(opts.unattended ? { unattended: true } : {}) };
+      const entry = { promise: tracked, waiters, freshToken, ...(opts.unattended ? { unattended: true } : {}) };
       const list = this.pendingDials.get(key);
       if (list) list.push(entry);
       else this.pendingDials.set(key, [entry]);
@@ -741,6 +758,7 @@ export class SshConnectionManager {
     io: ConnectIo,
     owner: ConnectionLeaseOwner,
     freshToken: string | undefined,
+    signal: AbortSignal,
     reuseJumpHops = true,
   ): Promise<ConnectionLease> {
     const { chain } = plan;
@@ -761,6 +779,7 @@ export class SshConnectionManager {
     let openingChannel = false;
     try {
       for (let i = first; i < chain.length; i++) {
+        if (signal.aborted) throw new Error(DIAL_CANCELLED);
         const hop = chain[i]!;
         failingHop = i;
         const reusing = route !== undefined && route === reused;
@@ -775,18 +794,19 @@ export class SshConnectionManager {
         if (route) {
           openingChannel = true;
           try {
-            tunnel = await openJumpChannel(route.transport, hop.resolved.hostname, hop.port);
+            tunnel = await openJumpChannel(route.transport, hop.resolved.hostname, hop.port, signal);
             openingChannel = false;
           } catch (err) {
             // A refusal from a live jump host is about the target. Anything
             // else means the shared connection itself is gone or unusable.
-            if (reusing && (route.isClosed || !isChannelOpenRefusal(err))) {
+            if (reusing && !signal.aborted && (route.isClosed || !isChannelOpenRefusal(err))) {
               throw new StaleJumpHopError(route, err);
             }
             throw err;
           }
         }
-        const result = await this.dialer.dial(hop, tunnel, io);
+        const hopIo = i < chain.length - 1 ? jumpHostIo(io, plan.destination) : io;
+        const result = await this.dialer.dial(hop, tunnel, hopIo, signal);
         postAuth.push(result.postAuth);
         if (i === chain.length - 1) {
           dialed = result;
@@ -812,7 +832,7 @@ export class SshConnectionManager {
           { hop: err.hop.label, err: err.cause },
           'shared ssh jump host connection failed; dialing the jump host again',
         );
-        return this.dialChain(plan, profile, io, owner, freshToken, false);
+        return this.dialChain(plan, profile, io, owner, freshToken, signal, false);
       }
       // dial() already logged the raw failure; this adds which hop died.
       this.log.debug({ err, hops: chain.length, from: first }, 'ssh dial chain aborted');
@@ -874,12 +894,41 @@ function mergeConfigForwards(
 }
 
 /** direct-tcpip channel from a jump host to the next hop — the `ssh -W` equivalent. */
-async function openJumpChannel(transport: SshTransport, host: string, port: number): Promise<SshTunnel> {
+async function openJumpChannel(
+  transport: SshTransport,
+  host: string,
+  port: number,
+  signal: AbortSignal,
+): Promise<SshTunnel> {
+  let giveUp: () => void = () => undefined;
+  // The jump host's own attempt cannot be taken back, so it is left to end unheard.
+  const cancelled = new Promise<never>((_resolve, reject) => {
+    giveUp = () => reject(new Error(DIAL_CANCELLED));
+    signal.addEventListener('abort', giveUp);
+  });
   try {
-    return await transport.openTunnel(host, port);
+    return await Promise.race([transport.openTunnel(host, port), cancelled]);
   } catch (err) {
+    if (signal.aborted) throw err;
     const message = err instanceof Error ? err.message : String(err);
     throw new Error(`jump host could not reach ${host}:${port}: ${message}`, { cause: err });
+  } finally {
+    signal.removeEventListener('abort', giveUp);
+  }
+}
+
+/** The attempts that wait for one dial, which is given up once each of them has been. */
+class DialWaiters {
+  private count = 0;
+  private readonly controller = new AbortController();
+  readonly signal = this.controller.signal;
+
+  add(signal: AbortSignal | undefined): void {
+    this.count += 1;
+    signal?.addEventListener('abort', () => {
+      this.count -= 1;
+      if (this.count === 0) this.controller.abort();
+    }, { once: true });
   }
 }
 

@@ -6,8 +6,7 @@ import { rexTerminalName, rexTerminals, rexWindowOf } from './rex-sessions.js';
 import { LOCAL_ENVIRONMENT_KEY, type EnvironmentHost } from './state/environments.js';
 import { orderRexSessions, recordListed, rexLinkOf, type RexHostRecord, type RexLink } from './state/rex-hosts.js';
 import type { TabStatus, TerminalTab } from './state/tabs.js';
-import { tabTitle } from './tab-titles.js';
-import { wslPath } from './terminal/drop-paths.js';
+import { tabFolder, tabTitle } from './tab-titles.js';
 import { isWslHostKey, tabWslDistribution, wslHostKey } from './wsl-hosts.js';
 
 /**
@@ -52,9 +51,7 @@ export function sidebarTabs(tabs: readonly TerminalTab[]): SidebarTab[] {
     const hostKey = sidebarTabHostKey(tab);
     if (!hostKey) continue;
     const target = profile.kind === 'ssh' || profile.kind === 'local' ? profile.environment : undefined;
-    // A shell in WSL is in /home/me, whatever Windows calls it.
-    const cwd =
-      tab.terminalCwd && tab.wsl ? wslPath(tab.terminalCwd, tab.wsl.distribution) : tab.terminalCwd;
+    const cwd = tabFolder(tab);
     listed.push({
       id: tab.id,
       hostKey,

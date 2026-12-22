@@ -11,6 +11,7 @@ import {
   screen,
   session,
   shell,
+  type BaseWindow,
   type BrowserWindowConstructorOptions,
   type MenuItemConstructorOptions,
 } from 'electron';
@@ -57,6 +58,7 @@ import { registerDesktopDialogs } from './desktop-dialogs.js';
 import { localCopyRoot, registerFileHandlers } from './file-ipc.js';
 import { registerLinkHandlers } from './link-ipc.js';
 import { registerUpdateHandlers } from './update-ipc.js';
+import { UnsavedFiles, type UnsavedFilesReply } from './unsaved-files.js';
 import { parseWindowLaunch } from './window-launch.js';
 
 // Name first: userData (and with it the log location) derives from it.
@@ -114,6 +116,9 @@ let lastFocusedWindow: BrowserWindow | undefined;
 /** The one settings window; it is managed, but not an app window. */
 let settingsWindow: BrowserWindow | undefined;
 let quitting = false;
+/** The person was asked about the edited files, and quitting goes ahead. */
+let quitAgreed = false;
+const unsavedFiles = new UnsavedFiles((win) => focusWindow(win as BrowserWindow));
 let appUrl: string | undefined;
 const windowLaunches = new Map<number, AppWindowLaunch>();
 const commandLineLaunches = new Map<number, CommandLineLaunch>();
@@ -214,8 +219,9 @@ function buildMenu(): void {
       // Window scale is a preference instead (Settings → Appearance).
       label: 'View',
       submenu: [
-        { role: 'reload' },
-        { role: 'forceReload' },
+        // Not the stock items: a reload would take edited files with it unasked.
+        { label: 'Reload', accelerator: 'CmdOrCtrl+R', click: (_item, win) => reloadWindow(win, false) },
+        { label: 'Force Reload', accelerator: 'Shift+CmdOrCtrl+R', click: (_item, win) => reloadWindow(win, true) },
         { role: 'toggleDevTools' },
         { type: 'separator' },
         { role: 'togglefullscreen' },
@@ -349,14 +355,21 @@ function createWindow(
   // The menu stays installed so its accelerators (zoom, reload, devtools,
   // fullscreen) keep working, but the bar itself is macOS-only chrome.
   if (!isMac) win.setMenuBarVisibility(false);
-  win.on('close', () => {
+  win.on('close', (event) => {
     if (win === primaryWindow) saveWindowState(win);
+    if (quitting || !unsavedFiles.holds(win)) return;
+    event.preventDefault();
+    void unsavedFiles.closeWhenSettled(win);
   });
+  // A page that crashed or was loaded anew has no edited files any more.
+  win.webContents.on('render-process-gone', () => unsavedFiles.forget(webContentsId));
+  win.webContents.on('did-navigate', () => unsavedFiles.forget(webContentsId));
   win.on('closed', () => {
     managedWindows.delete(win);
     windowLaunches.delete(webContentsId);
     commandLineLaunches.delete(webContentsId);
     activeWorkspaceByWebContents.delete(webContentsId);
+    unsavedFiles.forget(webContentsId);
     if (primaryWindow === win) primaryWindow = undefined;
     if (lastFocusedWindow === win) lastFocusedWindow = undefined;
     // Settings or web pages outliving every app window would keep Muxus
@@ -450,6 +463,30 @@ function createSettingsWindow(
 ipcMain.on('muxus:close-window', (event) => {
   senderWindow(event)?.close();
 });
+
+ipcMain.on('muxus:unsaved-files', (event, unsaved: unknown) => {
+  if (isManagedWindowSender(event)) unsavedFiles.report(event.sender.id, unsaved === true);
+});
+
+const unsavedFilesReplies: readonly unknown[] = ['asking', 'leave', 'stay'] satisfies UnsavedFilesReply[];
+ipcMain.on('muxus:unsaved-files-reply', (event, reply: unknown) => {
+  if (!isManagedWindowSender(event) || !unsavedFilesReplies.includes(reply)) return;
+  unsavedFiles.reply(event.sender.id, reply as UnsavedFilesReply);
+});
+
+function reloadWindow(target: BaseWindow | undefined, ignoreCache: boolean): void {
+  if (!(target instanceof BrowserWindow)) return;
+  void unsavedFiles.mayLeave(target).then((leave) => {
+    if (!leave || target.isDestroyed()) return;
+    if (ignoreCache) target.webContents.reloadIgnoringCache();
+    else target.webContents.reload();
+  });
+}
+
+function quitWithoutAsking(): void {
+  quitAgreed = true;
+  app.quit();
+}
 
 interface TitleBarOverlayOptions {
   color: string;
@@ -621,9 +658,14 @@ registerLinkHandlers(
   stopPageForward,
   environmentReady,
 );
-const updates = registerUpdateHandlers(distributionMetadata, () => primaryWindow, () => {
-  flushClientState();
-  if (primaryWindow && !primaryWindow.isDestroyed()) saveWindowState(primaryWindow);
+const updates = registerUpdateHandlers(distributionMetadata, {
+  primary: () => primaryWindow,
+  persist: () => {
+    flushClientState();
+    if (primaryWindow && !primaryWindow.isDestroyed()) saveWindowState(primaryWindow);
+  },
+  mayLeave: () => unsavedFiles.mayLeaveAll(appWindows()),
+  quit: quitWithoutAsking,
 });
 
 const initialCommandLineLaunch = parseCommandLineLaunch(process.argv);
@@ -876,6 +918,14 @@ if (!app.requestSingleInstanceLock(initialCommandLineLaunch ?? {})) {
   });
 
   app.on('before-quit', (event) => {
+    // Asked while the server still runs, which is what saves the files.
+    if (!quitting && !quitAgreed && appWindows().some((win) => unsavedFiles.holds(win))) {
+      event.preventDefault();
+      void unsavedFiles.mayLeaveAll(appWindows()).then((leave) => {
+        if (leave) quitWithoutAsking();
+      });
+      return;
+    }
     quitting = true;
     clearInterval(launchMenuTimer);
     updates.stop();

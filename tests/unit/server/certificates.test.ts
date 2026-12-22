@@ -1,5 +1,6 @@
+import { generateKeyPairSync } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
-import ssh2, { Server } from 'ssh2';
+import { Server } from 'ssh2';
 import { describe, expect, it } from 'vitest';
 import {
   certificateAlgorithms,
@@ -22,6 +23,12 @@ AAAEB7Cv74aU1Jm9orbp5zddvlnDQYRBBOPf5Y2w9d1uvrbZYzjD4ROyiBhkg9eVIlacrO
 
 const CERTIFICATE =
   'ssh-ed25519-cert-v01@openssh.com AAAAIHNzaC1lZDI1NTE5LWNlcnQtdjAxQG9wZW5zc2guY29tAAAAIMyM6l98PC1DJXz+Dtxy+ONebgpvf/86/nS6ONte+yEXAAAAIJYzjD4ROyiBhkg9eVIlacrO0JC4H7PggA6IjYBKVQINAAAAAAAAAAAAAAABAAAABHRlc3QAAAAIAAAABHRlc3QAAAAAAAAAAP//////////AAAAAAAAAIIAAAAVcGVybWl0LVgxMS1mb3J3YXJkaW5nAAAAAAAAABdwZXJtaXQtYWdlbnQtZm9yd2FyZGluZwAAAAAAAAAWcGVybWl0LXBvcnQtZm9yd2FyZGluZwAAAAAAAAAKcGVybWl0LXB0eQAAAAAAAAAOcGVybWl0LXVzZXItcmMAAAAAAAAAAAAAADMAAAALc3NoLWVkMjU1MTkAAAAgfBX5rZtr934GOp8DZruJhxlEEDuv+RIkW05kWIBoSHcAAABTAAAAC3NzaC1lZDI1NTE5AAAAQO72lXABXCRMOLWJft3FZEg2BzuQ/VF2de09ZPci7i/oE/Z9cOoZj9RjAkfkltBo/aa0S47vjGsU1X+Y9fzEKQc= test';
+
+const HOST_KEY = generateKeyPairSync('rsa', {
+  modulusLength: 2048,
+  publicKeyEncoding: { type: 'pkcs1', format: 'pem' },
+  privateKeyEncoding: { type: 'pkcs1', format: 'pem' },
+}).privateKey;
 
 describe('OpenSSH user certificates', () => {
   it('pairs a CertificateFile with its IdentityFile private key', () => {
@@ -47,7 +54,7 @@ describe('OpenSSH user certificates', () => {
     // signed for. Whether the signature holds is OpenSSH's to judge (see the
     // OpenSSH container tests): this server cannot check one made for a certificate.
     const offered: Array<{ algorithm: string; signed: boolean }> = [];
-    const server = new Server({ hostKeys: [ssh2.utils.generateKeyPairSync('ed25519').private] }, (connection) => {
+    const server = new Server({ hostKeys: [HOST_KEY] }, (connection) => {
       connection.on('authentication', (ctx) => {
         if (ctx.method !== 'publickey' || !ctx.key.data.equals(certificate.publicBlob)) {
           return ctx.reject(['publickey']);

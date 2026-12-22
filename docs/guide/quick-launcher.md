@@ -7,6 +7,11 @@ icon: lucide/search
 Press ++ctrl+k++ (++cmd+k++ on macOS), type a few words and press ++enter++
 to use the highlighted result. For example, `prod db` finds `db-01` in
 `Production/Data`. This works even when the sidebar is hidden.
+The :material-magnify: button in the top bar opens it too.
+
+Before you type, the list starts with the window's other tabs, the last used
+first, so ++ctrl+k++ ++enter++ takes you back to the tab you came from. Then come
+the hosts you used last that aren't open, and your other workspaces.
 
 <figure markdown="span">
   ![The quick launcher](../assets/screenshots/quick-launcher.png#only-light){ .shadow }
@@ -21,7 +26,7 @@ to use the highlighted result. For example, `prod db` finds `db-01` in
 | **Saved hosts** | Connect to a terminal, remote desktop or network device, or open a [web page](web-pages.md) |
 | [Rex](rex.md) and [tmux](tmux.md) terminals | Resume a running terminal by name, program or directory |
 | [Workloads](environments.md) | Open a container, lab node, VM or Kubernetes context |
-| **Open tabs** | Switch to it, or reconnect if it dropped |
+| **Open tabs**, shown with their folder | Switch to it, or reconnect if it dropped |
 | **Editor files** open in a session | Jump to a file or [Git diff](source-control.md#comparing) |
 | **Workspaces** | Open it |
 | **Saved command buttons**, also by group name | Send the command, or type its secret, in the focused terminal |

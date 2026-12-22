@@ -98,7 +98,7 @@ describe('shared session links', () => {
   });
 
   it.each([
-    ['ftp://portal.example.net/list', 'Shared sessions are read from https:// or http:// links, or from a file.'],
+    ['ftp://portal.example.net/list', 'Shared hosts are read from https:// or http:// links, or from a file.'],
     ['portal.example.net/list', 'Enter the full link, starting with https://, or the full path of the file.'],
     ['lists/lab.json', 'Enter the full link, starting with https://, or the full path of the file.'],
     ['https://me:secret@portal.example.net/list', 'A link with a user name or password in it is not supported.'],
@@ -226,7 +226,7 @@ describe('reading a shared sessions file', () => {
       message: 'gone.json was not found. Check the path, and that the drive or share is connected.',
     });
     expect((await fetchLink(folder.id, true)).json()).toEqual({
-      message: `${path.basename(directory)} is a folder. Enter the path of the session list in it.`,
+      message: `${path.basename(directory)} is a folder. Enter the path of the host list in it.`,
     });
     expect((await sources()).find((source) => source.id === missing.id)).toMatchObject({
       lastError: expect.stringContaining('gone.json was not found'),
@@ -510,10 +510,10 @@ describe('applying a shared sessions list', () => {
     const source = await addSource();
     await apply(source.id, { hosts: [node('node0')] });
 
-    const failed = await apply(source.id, { error: 'The link returned a web page instead of a session list.' });
+    const failed = await apply(source.id, { error: 'The link returned a web page instead of a host list.' });
     expect(failed.json()).toMatchObject({
       unchanged: 1,
-      source: { lastError: 'The link returned a web page instead of a session list.' },
+      source: { lastError: 'The link returned a web page instead of a host list.' },
     });
     expect(await profiles()).toHaveLength(1);
 

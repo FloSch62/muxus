@@ -3,7 +3,7 @@ import { viewOfTab, viewsAfterTabs, viewsOfCanvas, type NewViewPlace, type TabVi
 import { isKeptTarget, isTerminalProfile, type SessionProfile } from '@muxus/shared';
 import type { ReattachMode } from '../connection-recovery.js';
 import { closeEditorTab, openEditorTab, type EditorTabs } from '../editor-tabs.js';
-import { SESSIONS_PANEL_LABEL } from '../panel-names.js';
+import { VIEW_TAB_TITLES } from '../panel-names.js';
 import {
   findPane,
   firstPane,
@@ -40,12 +40,10 @@ export function isEmptyTab(tab: TerminalTab): tab is EmptyTab {
   return tab.profile === null && tab.view === undefined;
 }
 
-export const HOST_MONITOR_TAB_TITLE = 'Host monitor';
-export const HOSTS_TAB_TITLE = SESSIONS_PANEL_LABEL;
-
-const VIEW_TAB_TITLES: Record<ViewKind, string> = {
-  monitor: HOST_MONITOR_TAB_TITLE,
-  hosts: HOSTS_TAB_TITLE,
+/** What a tab without a session shows, in the lists of tabs. */
+export const VIEW_TAB_DETAILS: Record<ViewKind, string> = {
+  monitor: 'Statistics of every connected host',
+  hosts: 'Every saved host',
 };
 
 /** Session tabs that dial a transport — everything but local shells. */

@@ -6,9 +6,18 @@ import { kittySequence } from '../../hack/demo-image.mjs';
 import { synthwave } from '../../hack/demo-gallery.mjs';
 import client from '../vite.config.ts';
 
+const { output } = client.build.rolldownOptions;
+
 export default defineConfig({
   base: './',
-  build: { ...client.build, outDir: '../docs/demo', emptyOutDir: true },
+  build: {
+    ...client.build,
+    outDir: '../docs/demo',
+    emptyOutDir: true,
+    // The client asks for its first data as soon as it runs, and shares a file
+    // with its stores: without this it runs before the local transport is there.
+    rolldownOptions: { output: { ...output, strictExecutionOrder: true } },
+  },
   define: { __PICTURE__: JSON.stringify(kittySequence(synthwave(), { columns: 'COLS', rows: 'ROWS' }).trimEnd()) },
   plugins: [
     react(),

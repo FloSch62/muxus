@@ -534,6 +534,34 @@ export function flattenSessionRows(
   return out;
 }
 
+/** Every host of a container, those of the folders inside it included, in render order. */
+export function folderHosts(node: ContainerNode): ManagedHost[] {
+  return node.children.flatMap((child) => (child.kind === 'host' ? [child.host] : folderHosts(child)));
+}
+
+/** A folder with everything inside it, as keys. */
+export function subtreeFolderKeys(node: FolderNode): string[] {
+  return [
+    node.key,
+    ...node.children.flatMap((child) => (child.kind === 'folder' ? subtreeFolderKeys(child) : [])),
+  ];
+}
+
+/** A folder with only the hosts `keep` takes, as a filtered list shows it. */
+export function narrowFolder(node: FolderNode, keep: (host: ManagedHost) => boolean): FolderNode {
+  const children = node.children.flatMap((child): TreeNode[] =>
+    child.kind === 'folder' ? [narrowFolder(child, keep)] : child.kind === 'host' && !keep(child.host) ? [] : [child],
+  );
+  return {
+    ...node,
+    children,
+    descendantHostCount: children.reduce(
+      (count, child) => count + (child.kind === 'folder' ? child.descendantHostCount : 1),
+      0,
+    ),
+  };
+}
+
 /** Sibling host keys of a container, in render order — what reordering acts on. */
 export function siblingHostKeys(node: ContainerNode): string[] {
   return node.children.flatMap((child) => (child.kind === 'host' ? [child.key] : []));

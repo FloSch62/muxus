@@ -142,8 +142,8 @@ export interface SettingsNavigation {
 export function useSettingsNavigation(initial?: SettingsTarget | null): SettingsNavigation {
   const [section, setSection] = useState<SettingsSection>(initial?.section ?? 'appearance');
   const [focusItem, setFocusItem] = useState(initial?.item);
-  const [focusSetting, setFocusSetting] = useState<SettingsFocusTarget>();
   const focusCount = useRef(0);
+  const [focusSetting, setFocusSetting] = useState(() => groupTarget(initial?.item, 0));
   const [loggingDirty, setLoggingDirty] = useState(false);
 
   /** Nothing leaves the logging section behind without the user's say-so. */
@@ -184,7 +184,10 @@ export function useSettingsNavigation(initial?: SettingsTarget | null): Settings
     },
     [leaveSection, section],
   );
-  const show = useCallback((target: SettingsTarget) => open(target), [open]);
+  const show = useCallback(
+    (target: SettingsTarget) => open(target, groupTarget(target.item, ++focusCount.current)),
+    [open],
+  );
   const reveal = useCallback(
     (entry: SettingsSearchEntry) =>
       open(
@@ -215,6 +218,11 @@ export function useSettingsNavigation(initial?: SettingsTarget | null): Settings
     show,
     reveal,
   };
+}
+
+/** Settings can be opened for a group of a section, by the group's title. */
+function groupTarget(title: string | undefined, nonce: number): SettingsFocusTarget | undefined {
+  return title ? { label: title, kind: 'group', nonce } : undefined;
 }
 
 export type SessionImportSource = 'mobaxterm' | 'securecrt';

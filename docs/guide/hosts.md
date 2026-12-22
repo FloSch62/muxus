@@ -1,17 +1,17 @@
 ---
-description: "Connect by name or address, organise hosts in folders, import sessions and share a host list."
+description: "Connect by name or address, organise hosts in folders, import them from other clients and share a host list."
 icon: lucide/server
 ---
 
 # Your hosts
 
-Click a host in **Sessions** to connect. Muxus reads named hosts directly from
+Click a host in **Hosts** to connect. Muxus reads named hosts directly from
 `~/.ssh/config` and files it includes. You can also [save a host in Muxus](adding-hosts.md)
 without changing OpenSSH.
 
 Moving from another client? Import [MobaXterm](#import-from-mobaxterm) or
 [SecureCRT](#import-from-securecrt) sessions. For a team list, use
-[Shared sessions](#shared-sessions).
+[Shared hosts](#shared-sessions).
 
 ## Search and quick connect
 
@@ -19,7 +19,7 @@ Type in the sidebar search box and press ++enter++.
 
 | Type | What happens |
 | --- | --- |
-| `web-01` | Connect to the highlighted host. Exact names rank first, then prefixes and partial matches. |
+| `web-01` | Connect to the highlighted host, or go to its open tab. Exact names rank first, then prefixes and partial matches. |
 | `prod db` | Find hosts matching both words, such as `db-01` in `Production`. |
 | `user@host`, `host:port` or `user@host:port` | If no saved host matches, connect directly. |
 
@@ -39,14 +39,15 @@ previous folder view.
 
 A green dot on the host icon means at least one session is connected.
 Collapse the host to see the connection count. Hover over the row to see the address,
-jump hosts, key, password setting and number of automatic forwards.
+jump hosts, key, password setting and number of automatic forwards. A long name in a
+narrow row leaves out its middle, so `customer-east-prod-web-01` still ends in `web-01`.
 
 | Action | How |
 | --- | --- |
-| Return to an open session | Click the host, then pick a tab by title, directory or recent output |
-| Start another session | Click **+** on the host, choose **New session** or middle-click the row |
-| Edit the connection | Right-click → [**Edit host**](adding-hosts.md) |
-| Copy the SSH command | Right-click → **Copy `ssh …` command** |
+| Return to an open session | Click the host. With several sessions open, pick a tab by title, directory or recent output. |
+| Start another session | Click **+** on the host, middle-click the row or press ++shift+enter++ on it |
+| Edit the connection | Right-click → [**Edit host…**](adding-hosts.md) |
+| Copy the SSH command | Right-click → **Copy ssh command** |
 | Show only busy hosts | Click **_n_ active** below search. Click again to show all hosts. |
 
 <figure markdown="span">
@@ -61,24 +62,25 @@ Click a tab to focus it or reconnect an ended session. Muxus remembers which
 hosts you collapse.
 
 **×** on a tab row closes that tab. **×** on the host row closes all its tabs.
-Right-click the host for more actions, including opening a new window.
+Right-click the host for more actions, including opening a new window. **Move** holds the
+folder and the order, **Tools** holds workloads, scripts, Rex, tmux, gNMI and NETCONF.
 
 ### Host icons
 
 By default, the icon shows the connection type. To choose another, right-click
-the host and select **Organize, color & icon…**. You can pick an operating system,
+the host and select **Color & icon…**. You can pick an operating system,
 device, service or vendor icon. The same icon and colour appear in tabs and the
 quick launcher.
 
 ### Opening with a double-click
 
 Set **Settings → Sidebar & files → Open hosts with** to **Double-click**.
-One click now selects a host. Double-click to connect, including on **Local terminal**.
+One click now selects a host. Double-click to open it, including on **Local terminal**.
 Folders still open with one click.
 
 ### Create a series of hosts
 
-Choose **Duplicate host** or **Add host** and enter a range in the alias.
+Choose **Duplicate…** on a host or **Add host…** and enter a range in the alias.
 
 - `grvdgmapp[2-10]` creates hosts numbered 2 through 10.
 - `web-[01-04]` keeps the leading zeros. You can also use `..` or `:` as the separator.
@@ -100,8 +102,8 @@ to skip the prompt.
 
 ## Folders
 
-1. Choose **+ → New folder…** in the sidebar. Use a folder's menu to create a subfolder.
-2. Drag hosts into it or choose **Move to folder…** on a host.
+1. Choose **+ → Add folder…** in the sidebar. Use a folder's menu to add one inside it.
+2. Drag hosts into it or right-click a host → **Move → To folder…**.
 3. Right-click the folder and choose **Rename, move & style…** to change its name,
    colour or icon.
 
@@ -111,7 +113,7 @@ folder and removes its shared credentials.
 
 Muxus stores folders locally. Hosts that are in no folder follow the folders
 directly, without a heading: only a folder you made is one. To take a host out of
-its folder, drag it beside a host that is in none, or choose **Move to folder…** and
+its folder, drag it beside a host that is in none, or choose **Move → To folder…** and
 clear the folder.
 
 ### Launching a folder
@@ -156,6 +158,10 @@ port and keys.
 3. Change the fields you want to apply to all selected hosts. **Multiple values**
    keeps each host's current value until you change it. Check the count beside each
    change and use **Undo** if needed.
+
+Right-click one of the selected hosts to open, edit, move or delete all of them, or to run
+a script on them. **Open _n_ hosts** gives each a tab of its own, except hosts that have
+one already, and asks first when it would open more than ten.
 
 Press ++esc++ to clear the selection. Moving, dragging or deleting a selection
 includes hosts in collapsed folders. Muxus lists the hosts before deleting them.
@@ -202,13 +208,15 @@ the last button below the sidebar search box. The tab stays in your [workspace](
 - Filter by connection type or search for a host, tab or session. **This computer**
   lists local sessions. Under **Session hosts not saved**, choose **Save as host**
   to keep an address.
+- Right-click a folder heading for the same menu the folder has in the sidebar.
 - Drag cards or rows between folders, the sidebar and the hosts tab. Drop them on
   another pane or on a tab strip to open them there.
 - Clear filters and choose **Arrange by folder** before reordering hosts.
 
 ## Import from MobaXterm
 
-1. Go to **Settings → Backup & import → Import sessions**.
+1. Go to **Settings → Backup & import** and choose **Import hosts** beside MobaXterm.
+   While you have no hosts, **Import hosts…** in the sidebar and the hosts tab leads there too.
 2. Choose `MobaXterm.ini`, `.mxtsessions`, `.mobaconf` or a text export.
    On Windows, **Find sessions** can read the local installation.
 3. Review the SSH, RDP and VNC bookmarks. Choose which to import, whether to
@@ -234,7 +242,8 @@ are referenced by path.
 
 1. In SecureCRT, choose **Tools → Export Settings**. Include **Sessions** and
    **Button Bars**. Leave out saved credentials, keys and passwords.
-2. In Muxus, open **Settings → Backup & import → SecureCRT import** and select the XML.
+2. In Muxus, open **Settings → Backup & import**, choose **Import hosts** beside SecureCRT
+   and select the XML.
 3. Choose sessions and button bars, how to handle matches and where to store SSH hosts.
 
 | Session | What carries over |
@@ -266,22 +275,22 @@ default buttons directly.
     Menu actions, scripts and applications appear as skipped. Replacing a previously
     imported bar replaces only its imported commands. Your own buttons stay in place.
 
-## Shared sessions
+## Shared hosts { #shared-sessions }
 
 Follow a shared file to keep a team folder up to date. Muxus stores these hosts
 in its own database. You can use a colleague's [export](#share-a-folder) or a
-MobaXterm session list from a lab portal.
+MobaXterm session file from a lab portal.
 
 ### Follow a list
 
-1. Choose **+ → Shared sessions link…** or **Follow shared sessions** in the quick launcher.
+1. Choose **+ → Shared hosts link…** or **Follow shared hosts…** in the quick launcher.
 2. Enter an HTTP or HTTPS URL, a local path, a network share or a `file://` URL.
 3. Choose a name, folder and refresh interval. Muxus checks at startup and can
    refresh every 15 minutes, hourly, daily or on demand.
 
-Right-click the folder to **Refresh shared sessions**, edit the link or **Stop following…**.
+Right-click the folder to **Refresh shared hosts**, edit the link or **Stop following…**.
 When you stop, choose whether to keep the hosts. A red mark means the last check failed.
-Manage all links under **Settings → Backup & import → Shared sessions**.
+Manage all links under **Settings → Backup & import → Shared hosts**.
 
 | When the list changes | Result |
 | --- | --- |
@@ -316,7 +325,7 @@ stay on your computer.
 
 ### List formats
 
-- **Muxus session list** from **Share folder…** or a portal.
+- **Muxus host list** from **Share folder…** or a portal.
 - **MobaXterm `.mxtsessions`** with SSH, RDP and VNC bookmarks. The folder and name
   identify each session, so moving or renaming it creates a new host.
 - **Muxus backup** from **Create backup**. Only the hosts are read.
@@ -403,7 +412,7 @@ Muxus rejects embedded passwords and prompts for credentials when needed.
 | ++ctrl+a++ | Select all visible hosts |
 | ++alt+up++ / ++alt+down++ | Reorder hosts, folders or Rex sessions |
 | ++esc++ | Clear the selection, then return to search |
-| ++ctrl+b++ | Toggle the sidebar |
+| ++ctrl+alt+b++ (++cmd+b++ on macOS) | Toggle the sidebar |
 
 With the sidebar hidden, use the [quick launcher](quick-launcher.md) or
 [hosts tab](#the-hosts-tab).

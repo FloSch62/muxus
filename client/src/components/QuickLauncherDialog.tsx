@@ -30,14 +30,13 @@ import { usePasswordVaultStatus } from '../api/password-vault-queries.js';
 import { useForwards, useSavedHostProfiles, useSessionHistory, useSshConfig, useTunnels } from '../api/queries.js';
 import { startTunnel, stopForward } from '../api/tunnels.js';
 import { useActiveCommandButtonGroup } from '../command-button-groups.js';
-import { confirmDiscardRemoteEditors } from '../editor/remote-editor-registry.js';
 import { fileBrowserConnection, toggleFileBrowser } from '../file-browser.js';
 import { useWslShellProfiles } from '../local-shell-launchers.js';
 import { HOTKEY_MOD_LABEL } from '../platform.js';
 import { selectQuickLauncherItems } from '../quick-launcher.js';
 import { connectManagedHost, connectTarget, openLocalShellProfile, openLocalTerminal } from '../session-actions.js';
 import { usePrefsStore } from '../state/prefs.js';
-import { useTabsStore } from '../state/tabs.js';
+import { recentTabIds, useTabsStore } from '../state/tabs.js';
 import { showErrorToast, showToast } from '../state/toast.js';
 import { useUiStore } from '../state/ui.js';
 import { useEnvironmentsStore } from '../state/environments.js';
@@ -47,7 +46,7 @@ import { useWorkspacesStore } from '../state/workspaces.js';
 import { isLineSession, sessionAttached, supportsBreak } from '../terminal/send-break.js';
 import { canSendSpecialKey, isLibvirtConsole } from '../terminal/special-keys.js';
 import { findVaultSecret, runCommandButton } from '../vault-secrets.js';
-import { focusOpenWorkspace, openWorkspace } from '../workspace-persistence.js';
+import { endsSessions, liveSessionCount, openWorkspaceHere, showWorkspaceWindow } from '../workspace-actions.js';
 import { useDialPrompts } from './WindowDialPrompts.js';
 import { chordSx } from './chord-style.js';
 import {
@@ -69,6 +68,7 @@ const RESULT_LIMIT = 40;
 export function QuickLauncherDialog() {
   const queryClient = useQueryClient();
   const setOpen = useUiStore((state) => state.setQuickLauncherOpen);
+  const editingHost = useUiStore((state) => !!state.hostEditor);
   const tabs = useTabsStore((state) => state.tabs);
   const activeId = useTabsStore((state) => state.activeId);
   const commands = usePrefsStore((state) => state.commandButtons);
@@ -129,11 +129,7 @@ export function QuickLauncherDialog() {
     ? isLibvirtConsole(activeTab) ? 'libvirt' : 'terminal'
     : undefined;
   const activeSystemOpenSsh = activeTab?.systemOpenSsh === true;
-  const liveCount = useMemo(() => tabs.filter(
-    (tab) =>
-      tab.profile &&
-      (tab.status === 'connected' || tab.status === 'connecting'),
-  ).length, [tabs]);
+  const liveCount = useMemo(() => liveSessionCount(tabs), [tabs]);
 
   // The catalog is the expensive half and does not depend on the query, so it
   // is built once per data change instead of on every keystroke. Only the
@@ -143,6 +139,7 @@ export function QuickLauncherDialog() {
       buildCatalogResults({
         tabs,
         activeId,
+        recentTabIds: recentTabIds(),
         sshHosts,
         savedHosts,
         workspaces,
@@ -215,6 +212,7 @@ export function QuickLauncherDialog() {
   const actionResults = useMemo(
     () =>
       buildActionResults({
+        editingHost,
         activeFiles: !!activeFiles,
         activeLine,
         activeBreak,
@@ -224,7 +222,7 @@ export function QuickLauncherDialog() {
         sourceControl,
         keybindings,
       }),
-    [activeBreak, activeEditor, activeFiles, activeLine, activeSpecialKeys, activeSystemOpenSsh, keybindings, sourceControl],
+    [activeBreak, activeEditor, activeFiles, activeLine, activeSpecialKeys, activeSystemOpenSsh, editingHost, keybindings, sourceControl],
   );
   const allResults = useMemo(
     () => [...catalogResults, ...queryResults, ...environmentResults, ...actionResults],
@@ -239,6 +237,7 @@ export function QuickLauncherDialog() {
       ),
     [allResults, deferredQuery],
   );
+  const searching = !!deferredQuery.trim();
   const selected = results[selectedIndex];
   const queryStale = query !== deferredQuery;
   const loading =
@@ -279,18 +278,10 @@ export function QuickLauncherDialog() {
   };
 
   const performWorkspaceOpen = async (workspace: WorkspaceSummary) => {
-    if (!(await confirmDiscardRemoteEditors(tabs.map((tab) => tab.id)))) return;
     setBusyResultId(`workspace:${workspace.id}`);
-    try {
-      const opened = await openWorkspace(workspace.id);
-      showToast('success', `Opened workspace “${opened.name}”.`);
-      close();
-    } catch (error) {
-      showErrorToast(error);
-    } finally {
-      setBusyResultId(undefined);
-      setPendingWorkspace(undefined);
-    }
+    if (await openWorkspaceHere(workspace.id)) close();
+    setBusyResultId(undefined);
+    setPendingWorkspace(undefined);
   };
 
   const toggleTunnel = async (
@@ -374,7 +365,7 @@ export function QuickLauncherDialog() {
       case 'tab':
         close();
         useTabsStore.getState().activate(result.tabId);
-        if (result.reconnect) useTabsStore.getState().reconnect([result.tabId]);
+        if (result.status === 'closed') useTabsStore.getState().reconnect([result.tabId]);
         break;
       case 'editor':
         close();
@@ -390,10 +381,7 @@ export function QuickLauncherDialog() {
         connectTarget(result.target);
         break;
       case 'workspace':
-        if (result.workspace.id === activeWorkspaceId) {
-          close();
-        } else if (focusOpenWorkspace(result.workspace.id)) {
-          showToast('info', `Switched to the window showing “${result.workspace.name}”.`);
+        if (result.workspace.id === activeWorkspaceId || showWorkspaceWindow(result.workspace)) {
           close();
         } else if (liveCount > 0) {
           setPendingWorkspace(result.workspace);
@@ -526,7 +514,7 @@ export function QuickLauncherDialog() {
               else if (!busyResultId && !workspaceBusy) close();
             }
           }}
-          placeholder="Search hosts, tabs, workspaces, commands, tunnels, history…"
+          placeholder="Search tabs, hosts, workspaces, commands…"
           variant="standard"
           slotProps={{
             htmlInput: {
@@ -588,8 +576,7 @@ export function QuickLauncherDialog() {
               </Stack>
             }
           >
-            Open “{pendingWorkspace.name}”? This ends {liveCount} live or
-            connecting session{liveCount === 1 ? '' : 's'}.
+            Open “{pendingWorkspace.name}”? {endsSessions(liveCount)}
           </Alert>
         ) : null}
 
@@ -657,7 +644,7 @@ export function QuickLauncherDialog() {
                   onClick={() => execute(result)}
                   sx={{ mx: 0.75, borderRadius: 1, py: 0.7 }}
                 >
-                  <ResultLine result={result} busy={busyResultId === result.id} />
+                  <ResultLine result={result} searching={searching} busy={busyResultId === result.id} />
                 </ListItemButton>
               );
             })}
@@ -665,7 +652,9 @@ export function QuickLauncherDialog() {
               <Stack sx={{ py: 5, px: 3, alignItems: 'center', textAlign: 'center' }}>
                 <SearchIcon sx={{ color: 'text.disabled', fontSize: 34, mb: 1 }} />
                 <Typography variant="body2" color="textSecondary">
-                  No launcher results match “{deferredQuery.trim()}”.
+                  {searching
+                    ? `No launcher results match “${deferredQuery.trim()}”.`
+                    : 'Type to find hosts, commands and settings.'}
                 </Typography>
               </Stack>
             ) : null}
@@ -695,7 +684,15 @@ export function QuickLauncherDialog() {
  * What a result says. Every key greys the results out and brings them back,
  * which touches their rows only.
  */
-const ResultLine = memo(function ResultLine({ result, busy }: { result: LauncherResult; busy: boolean }) {
+const ResultLine = memo(function ResultLine({
+  result,
+  searching,
+  busy,
+}: {
+  result: LauncherResult;
+  searching: boolean;
+  busy: boolean;
+}) {
   return (
     <>
       <ListItemIcon sx={{ minWidth: 38 }}>
@@ -703,7 +700,12 @@ const ResultLine = memo(function ResultLine({ result, busy }: { result: Launcher
       </ListItemIcon>
       <ListItemText
         primary={result.label}
-        secondary={result.disabledReason ?? result.detail}
+        secondary={
+          result.disabledReason ??
+          (searching ? undefined : result.detailWhenEmpty) ??
+          result.shownDetail ??
+          result.detail
+        }
         slotProps={{
           primary: { noWrap: true, sx: { fontWeight: 600 } },
           secondary: { noWrap: true },

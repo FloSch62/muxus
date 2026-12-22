@@ -32,6 +32,7 @@ export function WebHostEditorContent({
   state,
   draft,
   setDraft,
+  onCancel,
 }: ProfileEditorProps<WebHostDraft>) {
   const [section, setSection] = useState<Section>('general');
   const { existing, shell, set } = useProfileEditor({
@@ -39,6 +40,7 @@ export function WebHostEditorContent({
     kind: 'web',
     draft,
     setDraft,
+    onCancel,
     problem: webDraftProblem(draft),
     toInput: (id) => webDraftToInput(draft, id),
     metadata: webDraftMetadataPatch,
@@ -70,6 +72,8 @@ export function WebHostEditorContent({
           <TextField
             fullWidth
             required
+            // oxlint-disable-next-line jsx-a11y/no-autofocus -- A new page is filled in from the top.
+            autoFocus={state.mode === 'new'}
             label="Name"
             placeholder="Grafana"
             helperText="How this page appears in the host list"
@@ -90,6 +94,7 @@ export function WebHostEditorContent({
             onChange={(event) => set({ url: event.target.value })}
             onBlur={() => set({ url: normalizeWebUrl(draft.url) })}
           />
+          <ProfileMetadataFields kind="web" draft={draft} set={set} example="Monitoring/EU" />
           {tabs ? (
             <FormControlLabel
               control={
@@ -110,7 +115,6 @@ export function WebHostEditorContent({
               }
             />
           ) : null}
-          <ProfileMetadataFields kind="web" draft={draft} set={set} example="Monitoring/EU" />
         </Stack>
       )}
       {section === 'route' && (

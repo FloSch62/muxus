@@ -14,7 +14,9 @@ import {
 import { SYSTEM_OPENSSH_UNAVAILABLE, tunnelUsesSystemOpenSsh } from '../system-openssh.js';
 import { commandButtonGroupOf, commandButtonLabel } from '../command-buttons.js';
 import { folderSegments } from '../host-tree.js';
-import { managedHostAddress, managedHostDisplayName, type ManagedHost } from '../managed-hosts.js';
+import { tabHostKey } from '../host-sessions.js';
+import { formatLastUsed, lastConnectedTime } from '../hosts-table.js';
+import { managedHostAddress, managedHostDisplayName, managedHostKey, type ManagedHost } from '../managed-hosts.js';
 import type { KeybindingOverrides } from '../keymap/bindings.js';
 import { COMMAND_CATEGORY_LABELS, KEY_COMMANDS, type KeyCommand } from '../keymap/commands.js';
 import { chordLabels } from '../keymap/hints.js';
@@ -22,19 +24,20 @@ import type { QuickLauncherItem } from '../quick-launcher.js';
 import { isQuickConnectTarget } from '../session-actions.js';
 import { ENVIRONMENTS_PANEL_LABEL, SOURCE_CONTROL_PANEL_LABEL } from '../panel-names.js';
 import type { CommandButton, CommandButtonGroup, LocalShellProfileConfig } from '../state/prefs.js';
-import type { TerminalTab, TabStatus } from '../state/tabs.js';
+import { VIEW_TAB_DETAILS, type TabStatus, type TerminalTab, type ViewKind } from '../state/tabs.js';
 import { diffTabFile, parseDiffTabPath } from '../source-control.js';
-import { tabTitle } from '../tab-titles.js';
+import { runningTabFolder, tabTitle } from '../tab-titles.js';
 import type { EnvironmentLaunchItem } from '../environment-launcher.js';
 import { specialKeyDescription } from '../terminal/special-keys.js';
 import { formatTimestamp } from '../time-format.js';
 import { findVaultSecret } from '../vault-secrets.js';
+import { selectWorkspaces } from '../workspace-list.js';
 
 type ResultBase = Omit<QuickLauncherItem, 'kind'>;
 
 export type LauncherResult = ResultBase &
   (
-    | { kind: 'tab'; tabId: string; reconnect: boolean }
+    | { kind: 'tab'; tabId: string; status: TerminalTab['status']; view?: ViewKind }
     | { kind: 'editor'; tabId: string; path: string }
     | { kind: 'host'; host: ManagedHost; protocol: SavedHostProfile['kind'] }
     | { kind: 'quick-connect'; target: string }
@@ -61,10 +64,23 @@ export type LauncherAction =
   | 'source-control'
   | 'sftp';
 
+/** Before anything is typed, tabs come first, then hosts, then workspaces, and the rest by its `priority`. */
+const FIRST_TAB = 3_000;
+const FIRST_HOST = 2_000;
+const FIRST_WORKSPACE = 1_000;
+const RECENT_HOSTS = 8;
+const RECENT_WORKSPACES = 5;
+
+/** Where a result stands before anything is typed; without a place it is left out there. */
+function startAt(first: number, place: number | undefined): Pick<QuickLauncherItem, 'priority' | 'showWhenEmpty'> {
+  return { priority: first - (place ?? 0), showWhenEmpty: place !== undefined };
+}
+
 /** Everything the launcher can offer that does not depend on the query. */
 export function buildCatalogResults({
   tabs,
   activeId,
+  recentTabIds,
   sshHosts,
   savedHosts,
   workspaces,
@@ -82,6 +98,8 @@ export function buildCatalogResults({
 }: {
   tabs: readonly TerminalTab[];
   activeId: string | null;
+  /** The tabs that were in front, the last one first. */
+  recentTabIds: readonly string[];
   sshHosts: readonly SshHostEntry[];
   savedHosts: readonly SavedHostProfile[];
   workspaces: readonly WorkspaceSummary[];
@@ -101,22 +119,41 @@ export function buildCatalogResults({
 }): LauncherResult[] {
   const results: LauncherResult[] = [];
 
+  const tabPlaces = new Map(
+    [...new Set([...recentTabIds, ...tabs.map((tab) => tab.id)])].map((id, place) => [id, place]),
+  );
   for (const tab of tabs) {
+    const start = startAt(FIRST_TAB, tab.id === activeId ? undefined : tabPlaces.get(tab.id));
+    if (tab.view) {
+      results.push({
+        id: `tab:${tab.id}`,
+        kind: 'tab',
+        tabId: tab.id,
+        status: tab.status,
+        view: tab.view,
+        label: tabTitle(tab),
+        detail: VIEW_TAB_DETAILS[tab.view],
+        ...start,
+        // Once something is typed, the commands that open these views lead here.
+        lastResort: true,
+      });
+    }
     if (!tab.profile) continue;
-    const reconnect = tab.status === 'closed';
+    const folder = runningTabFolder(tab);
     const title = tabTitle(tab);
     results.push({
       id: `tab:${tab.id}`,
       kind: 'tab',
       tabId: tab.id,
-      reconnect,
+      status: tab.status,
       label: title,
       detail: `${tabStatusLabel(tab.status)} · ${profileSummary(tab.profile)}`,
+      shownDetail: folder && `${folder} · ${profileKind(tab.profile)}`,
       keywords: [tab.profile.kind, ...tab.editorPaths],
-      priority:
+      ...start,
+      typedPriority:
         (tab.id === activeId ? 500 : 0) +
         (tab.status === 'connected' ? 350 : tab.status === 'connecting' ? 250 : 120),
-      showWhenEmpty: tab.id === activeId || tab.status !== 'closed',
     });
     for (const path of tab.editorPaths) {
       const diff = parseDiffTabPath(path);
@@ -134,10 +171,22 @@ export function buildCatalogResults({
           shown,
         ],
         priority: tab.id === activeId ? 420 : 300,
-        showWhenEmpty: path === tab.activeEditorPath,
+        showWhenEmpty: path === tab.activeEditorPath && (tab.id !== activeId || !!tab.terminalShown),
       });
     }
   }
+
+  // One with only a file browser or another tool open has no session to go to yet.
+  const openHosts = new Set(tabs.filter((tab) => !tab.tool).map(tabHostKey));
+  const recentHosts = [
+    ...sshHosts.map((entry): ManagedHost => ({ kind: 'ssh', entry })),
+    ...savedHosts.map((entry): ManagedHost => ({ kind: 'profile', entry })),
+  ]
+    .map((host) => ({ key: managedHostKey(host), used: lastConnectedTime(host) ?? 0 }))
+    .filter(({ key, used }) => used > 0 && !openHosts.has(key))
+    .sort((a, b) => b.used - a.used)
+    .slice(0, RECENT_HOSTS);
+  const hostPlaces = new Map(recentHosts.map(({ key }, place) => [key, place]));
 
   for (const entry of sshHosts) {
     const host: ManagedHost = { kind: 'ssh', entry };
@@ -149,6 +198,7 @@ export function buildCatalogResults({
       protocol: 'ssh',
       label: managedHostDisplayName(host),
       detail: `${folderDetail(metadata?.group)}${managedHostAddress(host)}`,
+      detailWhenEmpty: lastUsedDetail(host),
       keywords: [
         'ssh',
         ...entry.aliases,
@@ -159,10 +209,10 @@ export function buildCatalogResults({
         entry.resolved.hostname,
         entry.resolved.user ?? '',
       ],
-      priority:
+      ...startAt(FIRST_HOST, hostPlaces.get(managedHostKey(host))),
+      typedPriority:
         Math.min(metadata?.connectCount ?? 0, 80) +
         (metadata?.lastConnectedAt ? 60 : 0),
-      showWhenEmpty: (metadata?.connectCount ?? 0) > 0,
     });
   }
 
@@ -176,20 +226,26 @@ export function buildCatalogResults({
       protocol: entry.kind,
       label: managedHostDisplayName(host),
       detail: `${folderDetail(entry.metadata.group)}${address}`,
+      detailWhenEmpty: lastUsedDetail(host),
       keywords: [
         entry.kind,
         entry.name,
         ...folderSegments(entry.metadata.group),
         address,
       ],
-      priority:
+      ...startAt(FIRST_HOST, hostPlaces.get(managedHostKey(host))),
+      typedPriority:
         Math.min(entry.metadata.connectCount, 80) +
         (entry.metadata.lastConnectedAt ? 60 : 0),
-      showWhenEmpty: entry.metadata.connectCount > 0,
     });
   }
 
-  for (const [index, workspace] of workspaces.entries()) {
+  const workspacePlaces = new Map(
+    selectWorkspaces(workspaces.filter(({ id }) => id !== activeWorkspaceId), '', 'recent')
+      .slice(0, RECENT_WORKSPACES)
+      .map(({ id }, place) => [id, place]),
+  );
+  for (const workspace of workspaces) {
     const otherWindowCount = openWorkspaceWindowCounts[workspace.id] ?? 0;
     results.push({
       id: `workspace:${workspace.id}`,
@@ -205,8 +261,8 @@ export function buildCatalogResults({
               : `Open in ${otherWindowCount} other windows`
           : `Workspace · ${formatTimestamp(workspace.lastOpenedAt ?? workspace.updatedAt)}`,
       keywords: ['workspace', workspace.isStartup ? 'startup' : ''],
-      priority: workspace.id === activeWorkspaceId ? 360 : 150,
-      showWhenEmpty: workspace.id === activeWorkspaceId || index < 5,
+      ...startAt(FIRST_WORKSPACE, workspacePlaces.get(workspace.id)),
+      typedPriority: workspace.id === activeWorkspaceId ? 360 : 150,
     });
   }
 
@@ -374,6 +430,7 @@ export function buildQueryResults({
 
 /** App actions and the searchable keymap, both independent of the query. */
 export function buildActionResults({
+  editingHost,
   activeFiles,
   activeLine,
   activeBreak,
@@ -383,6 +440,8 @@ export function buildActionResults({
   sourceControl,
   keybindings,
 }: {
+  /** A host is open for editing, and adding one would take its place. */
+  editingHost: boolean;
   /** The active tab has files to browse: a connected SSH session's, or a local session's. */
   activeFiles: boolean;
   /** Send text file only exists for serial, Telnet and SSH tabs. */
@@ -405,17 +464,24 @@ export function buildActionResults({
       'shell',
       'local',
     ]),
-    actionResult('new-host', 'Add host', 'Create an SSH, Telnet, serial, RDP, VNC, gNMI, or NETCONF host', [
-      'new',
-      'connection',
-      'profile',
-    ]),
-    actionResult(
-      'shared-sessions',
-      'Follow shared sessions',
-      'Keep a folder of hosts up to date from a link or a shared file',
-      ['link', 'url', 'subscribe', 'team', 'lab', 'mobaxterm', 'mxtsessions', 'sync'],
-    ),
+    {
+      ...actionResult('new-host', 'Add host…', 'Create an SSH, Telnet, serial, RDP, VNC, gNMI, or NETCONF host', [
+        'new host',
+        'connection',
+        'profile',
+      ]),
+      disabledReason: editingHost ? 'Close the open host editor first' : undefined,
+    },
+    {
+      ...actionResult(
+        'shared-sessions',
+        'Follow shared hosts…',
+        'Keep a folder of hosts up to date from a link or a shared file',
+        ['shared sessions', 'link', 'url', 'subscribe', 'team', 'lab', 'mobaxterm', 'mxtsessions', 'sync'],
+      ),
+      // "hosts" means the hosts tab, not this dialog.
+      typedPriority: -40,
+    },
     actionResult('settings', 'Open settings', 'Appearance, terminal, behavior, and shortcuts', [
       'preferences',
       'configure',
@@ -424,9 +490,10 @@ export function buildActionResults({
       'light mode',
       'paste',
       'right-click',
-      'import',
+      'import hosts',
+      'import sessions',
     ]),
-    actionResult('workspaces', 'Manage workspaces', 'Save or open terminal layouts', [
+    actionResult('workspaces', 'Manage workspaces…', 'Save or open terminal layouts', [
       'layout',
       'sessions',
     ]),
@@ -435,7 +502,7 @@ export function buildActionResults({
       'transcript',
       'replay',
     ]),
-    actionResult('commands', 'Manage saved commands', 'Create and edit command buttons', [
+    actionResult('commands', 'Manage saved commands…', 'Create and edit command buttons', [
       'buttons',
       'snippets',
     ]),
@@ -504,6 +571,8 @@ export function buildActionResults({
         : category,
       keywords: [...(command.keywords ?? []), ...chords, command.category, 'shortcut'],
       priority: -30,
+      // It ends what runs in every session: "sessions" alone must not lead there first.
+      ...(command.id === 'terminal.force-reconnect-all' && { typedPriority: -600 }),
       typesIntoSession: command.typesIntoSession || command.id === 'terminal.send-break',
       showWhenEmpty: false,
       disabledReason:
@@ -530,6 +599,11 @@ function actionResult(
     priority: -20,
     showWhenEmpty: false,
   };
+}
+
+/** The first word of {@link profileSummary}. */
+function profileKind(profile: SessionProfile): string {
+  return profileSummary(profile).split(' · ', 1)[0]!;
 }
 
 function profileSummary(profile: SessionProfile): string {
@@ -581,6 +655,12 @@ function stripMarkup(value: string): string {
     .replace(/<[^>]*>/g, '')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+/** `Production / EU · last used today`, in the words of the hosts tab. */
+function lastUsedDetail(host: ManagedHost): string {
+  const used = `last used ${formatLastUsed(lastConnectedTime(host), Date.now()).toLowerCase()}`;
+  return `${folderDetail(host.entry.metadata?.group)}${used}`;
 }
 
 /** `Production / EU · ` — spaced so a folder path does not read like a URL. */

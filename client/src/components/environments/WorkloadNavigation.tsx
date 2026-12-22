@@ -63,7 +63,6 @@ export function GroupingMenu({
         {GROUPINGS.map(({ value: grouping, label, Icon }) => (
           <MenuItem
             key={grouping}
-            dense
             selected={value === grouping}
             onClick={() => {
               setAnchor(null);
@@ -233,12 +232,11 @@ export function HostPicker({
           <MenuItem
             key={host?.key ?? 'all'}
             selected={selected === host}
-            dense
             onClick={() => {
               setAnchor(null);
               onSelect(host?.key);
             }}
-            sx={{ gap: 1.25, py: 1 }}
+            sx={{ gap: 1.25 }}
           >
             <HostChoice host={host} now={now} />
           </MenuItem>

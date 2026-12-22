@@ -10,7 +10,7 @@ sites through an SSH gateway. See [what works in the browser version](#in-the-br
 
 ## Adding a page
 
-In **Sessions**, choose **+ → New host… → Web**. Fill in **Name** and **Address**.
+In **Hosts**, choose **+ → Add host… → Web**. Fill in **Name** and **Address**.
 Include `https://` for HTTPS. Without a scheme Muxus uses `http://`.
 Choose **Save & connect** to save the page locally and open it.
 

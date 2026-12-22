@@ -37,6 +37,7 @@ export function RemoteDesktopHostEditorContent({
   kind,
   draft,
   setDraft,
+  onCancel,
 }: ProfileEditorProps<DesktopHostDraft> & { kind: DesktopKind }) {
   const [section, setSection] = useState<Section>('general');
   const { shell, set } = useProfileEditor({
@@ -44,6 +45,7 @@ export function RemoteDesktopHostEditorContent({
     kind,
     draft,
     setDraft,
+    onCancel,
     problem: desktopDraftProblem(draft, kind),
     toInput: (id) => desktopDraftToInput(draft, kind, id),
     metadata: desktopDraftMetadataPatch,
@@ -77,7 +79,7 @@ export function RemoteDesktopHostEditorContent({
       section={section}
       onSection={setSection}
     >
-      {section === 'general' && <GeneralSection kind={kind} draft={draft} set={set} />}
+      {section === 'general' && <GeneralSection key={kind} kind={kind} draft={draft} set={set} isNew={state.mode === 'new'} />}
       {section === 'logon' && <LogonSection kind={kind} draft={draft} set={set} />}
       {section === 'route' && <RouteSection kind={kind} draft={draft} set={set} />}
       {section === 'options' && <OptionsSection kind={kind} draft={draft} set={set} />}
@@ -91,12 +93,14 @@ interface SectionProps {
   set: (patch: Partial<DesktopHostDraft>) => void;
 }
 
-function GeneralSection({ kind, draft, set }: SectionProps) {
+function GeneralSection({ kind, draft, set, isNew }: SectionProps & { isNew: boolean }) {
   return (
     <Stack spacing={2}>
       <TextField
         fullWidth
         required
+        // oxlint-disable-next-line jsx-a11y/no-autofocus -- A new host is filled in from the top.
+        autoFocus={isNew}
         label="Name"
         placeholder={kind === 'rdp' ? 'Build server' : 'Lab console'}
         helperText="How this host appears in the host list"
@@ -121,32 +125,39 @@ function GeneralSection({ kind, draft, set }: SectionProps) {
           sx={{ width: { sm: 130 } }}
         />
       </Stack>
-      <ProfileMetadataFields kind={kind} draft={draft} set={set} example="Lab/Windows" />
+      <UserNameField kind={kind} draft={draft} set={set} />
       {kind === 'vnc' && !draft.sshGateway && (
         <Alert severity="warning">
           Most VNC servers do not encrypt their traffic. Outside a trusted network, reach the host through an SSH
           gateway (Connection route).
         </Alert>
       )}
+      <ProfileMetadataFields kind={kind} draft={draft} set={set} example="Lab/Windows" />
     </Stack>
+  );
+}
+
+function UserNameField({ kind, draft, set }: SectionProps) {
+  return (
+    <TextField
+      fullWidth
+      label="User name"
+      placeholder={kind === 'rdp' ? 'Administrator' : 'Only when the server asks for one'}
+      helperText={
+        kind === 'rdp'
+          ? 'Leave empty to be asked when connecting. DOMAIN\\user and user@domain work too.'
+          : 'VNC servers usually ask for a password only; some (macOS, VeNCrypt) also want a user name.'
+      }
+      value={draft.username}
+      onChange={(event) => set({ username: event.target.value })}
+    />
   );
 }
 
 function LogonSection({ kind, draft, set }: SectionProps) {
   return (
     <Stack spacing={2}>
-      <TextField
-        fullWidth
-        label="User name"
-        placeholder={kind === 'rdp' ? 'Administrator' : 'Only when the server asks for one'}
-        helperText={
-          kind === 'rdp'
-            ? 'Leave empty to be asked when connecting. DOMAIN\\user and user@domain work too.'
-            : 'VNC servers usually ask for a password only; some (macOS, VeNCrypt) also want a user name.'
-        }
-        value={draft.username}
-        onChange={(event) => set({ username: event.target.value })}
-      />
+      <UserNameField kind={kind} draft={draft} set={set} />
       {kind === 'rdp' && (
         <TextField
           fullWidth

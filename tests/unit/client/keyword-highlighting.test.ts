@@ -56,6 +56,11 @@ describe('findKeywordMatches', () => {
     ).toEqual([0, 27]);
   });
 
+  it('takes letters of any language as part of a word', () => {
+    const word = rule('ber', 'ber', { wholeWord: true });
+    expect(findKeywordMatches('über ber berät', [word]).map((match) => match.start)).toEqual([5]);
+  });
+
   it('matches regex rules, honoring case and whole-word options', () => {
     const text = 'Port 1/1/1 Up, port 1/1/12 up, 21/1/1x';
     const port = rule('port', String.raw`\d+/\d+/\d+`, { regex: true, wholeWord: true });

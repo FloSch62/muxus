@@ -71,8 +71,8 @@ function terminal(target) {
 const steps = [
   {
     title: 'Open a host',
-    description: 'Select db-01 in Sessions to open a tab. On your computer, Muxus lists hosts from ~/.ssh/config here.',
-    control: 'Sessions',
+    description: 'Select db-01 in Hosts to open a tab. On your computer, Muxus lists hosts from ~/.ssh/config here.',
+    control: 'Hosts',
     show() {
       terminal('web-01');
       useUiStore.getState().setSidebarView('hosts');

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { savedHostHop, type SavedHostProfile, type SshHostEntry } from '@muxus/shared';
+import { draftChanged, hostDraftChanged } from '../../../client/src/components/host-editor/draft-changes.js';
 import {
   authChoice,
   blankDraft,
@@ -11,7 +12,11 @@ import {
   identityAgentForDetection,
   keyFilesCaption,
   keyModeHelp,
+  signInChoice,
+  signInHelp,
+  signInWay,
   typedHops,
+  type HostDraft,
 } from '../../../client/src/components/host-editor/draft.js';
 import { expandDraftRange } from '../../../client/src/components/host-editor/name-range.js';
 
@@ -647,5 +652,132 @@ describe('text typed but not added', () => {
   it('holds back every host of a range', () => {
     const range = expandDraftRange({ ...jump, aliasText: 'app[1-2]', pendingJump: 'edge' }, undefined);
     expect(range?.drafts.map(draftProblem)).toEqual(Array(2).fill('Add or clear the jump host you typed.'));
+  });
+});
+
+describe('signing in as one choice', () => {
+  const passwordRef = { sourceId: 'kp', entryId: 'e1', title: 'web admin' };
+  const pick = (draft: HostDraft, way: Parameters<typeof signInChoice>[0]): HostDraft => ({
+    ...draft,
+    ...signInChoice(way),
+  });
+
+  it('reads every combination a host can hold', () => {
+    const draft = blankDraft('web-01');
+    expect(signInWay(draft)).toBe('default');
+    expect(signInWay({ ...draft, authMode: 'key' })).toBe('key');
+    expect(signInWay({ ...draft, authMode: 'password' })).toBe('password');
+    expect(signInWay({ ...draft, authMode: 'password', passwordRef })).toBe('entry');
+    expect(signInWay({ ...draft, authMode: 'password', pendingEntry: true })).toBe('entry');
+    // Keys first and an entry as well: the entry only answers when no key is accepted.
+    const both = { ...draft, passwordRef };
+    expect(signInWay(both)).toBe('default');
+    expect(signInHelp('default', both)).toContain('“web admin”');
+    expect(signInHelp('default', { ...both, systemOpenSsh: true })).not.toContain('web admin');
+  });
+
+  it('writes what the Authentication page writes for the same choice', () => {
+    const draft = blankDraft('web-01');
+    expect(draftToRequest(pick(draft, 'password')).options.passwordOnly).toBe(true);
+    expect(draftToRequest(pick(draft, 'entry')).options.passwordOnly).toBe(true);
+    expect(draftToRequest(pick({ ...draft, identityFiles: ['~/.ssh/web'] }, 'key')).options).toMatchObject({
+      identityFiles: ['~/.ssh/web'],
+      identitiesOnly: true,
+    });
+    expect(draftToRequest(pick(pick(draft, 'password'), 'default'))).toEqual(draftToRequest(draft));
+  });
+
+  it('lets go of the entry only for a password asked for when connecting', () => {
+    const linked: HostDraft = { ...blankDraft('web-01'), authMode: 'password', passwordRef };
+    expect(pick(linked, 'password').passwordRef).toBeUndefined();
+    expect(pick(linked, 'default').passwordRef).toEqual(passwordRef);
+    expect(pick(linked, 'key').passwordRef).toEqual(passwordRef);
+  });
+
+  it('stays on the entry until there is one, and does not save without it', () => {
+    const chosen = pick({ ...blankDraft('web-01'), hostname: 'web-01.test' }, 'entry');
+    expect(signInWay(chosen)).toBe('entry');
+    expect(draftProblem(chosen)).toContain('password manager entry');
+    expect(draftProblem({ ...chosen, passwordRef, pendingEntry: false })).toBeNull();
+    expect(draftProblem(pick(chosen, 'password'))).toBeNull();
+    expect(signInWay({ ...chosen, ...authChoice({ authMode: 'password' }) })).toBe('password');
+  });
+
+  it('promises exactly the chosen keys only where that is what happens, and names them beside a certificate', () => {
+    const one = { ...blankDraft('web-01'), authMode: 'key' as const, identityFiles: ['~/.ssh/web'] };
+    expect(signInHelp('key', { ...one, identityFiles: [] })).toBe('Choose the key below');
+    expect(signInHelp('key', one)).toBe('Offers exactly this key');
+    expect(signInHelp('key', { ...one, identityFiles: ['~/.ssh/web', '~/.ssh/ops'] })).toBe('Offers exactly these keys');
+    expect(signInHelp('key', { ...one, identitiesOnly: undefined })).toContain('SSH agent');
+    const help = signInHelp('key', {
+      ...one,
+      identityFiles: ['~/.ssh/web', 'C:\\keys\\ops'],
+      certificateFiles: ['~/.ssh/web-cert.pub'],
+    });
+    expect(help).toContain('web, ops and certificate web-cert.pub');
+    expect(help).toContain('Authentication');
+  });
+});
+
+describe('a host that is opened and saved without a change', () => {
+  const ways: Array<[string, SshHostEntry['options']]> = [
+    ['agent and default keys', {}],
+    ['one key without IdentitiesOnly', { identityFiles: ['~/.ssh/web'], certificateFiles: [] }],
+    ['one key with it', { identityFiles: ['~/.ssh/web'], certificateFiles: [], identitiesOnly: true }],
+    ['several keys and a certificate', { identityFiles: ['~/.ssh/a', '~/.ssh/b'], certificateFiles: ['~/.ssh/a-cert.pub'], identitiesOnly: false }],
+    ['password only', { passwordOnly: true }],
+  ];
+
+  it.each(ways)('keeps %s', (_name, options) => {
+    for (const passwordRef of [undefined, { sourceId: 'kp', entryId: 'e1', title: 'web admin' }]) {
+      const draft = draftFromEntry(
+        { ...entry, options, metadata: { profileId: 'p', connectCount: 0, passwordRef } },
+        false,
+      );
+      expect(JSON.parse(JSON.stringify(draftToRequest(draft).options))).toEqual(options);
+      expect(draft.passwordRef).toEqual(passwordRef);
+    }
+  });
+});
+
+describe('changes that closing the editor would lose', () => {
+  const opened = draftFromEntry(entry, false);
+
+  it('finds none in a host that was only opened, or changed and changed back', () => {
+    expect(hostDraftChanged(opened, opened)).toBe(false);
+    expect(hostDraftChanged({ ...opened, user: 'ops' }, opened)).toBe(true);
+    expect(hostDraftChanged({ ...opened, user: opened.user, extras: [] }, opened)).toBe(false);
+  });
+
+  it('ignores the trace that trying another sign-in leaves', () => {
+    const plain: HostDraft = { ...opened, authMode: 'default', identitiesOnly: undefined };
+    const back = { ...plain, ...signInChoice('password'), ...signInChoice('default') };
+    expect(hostDraftChanged(back, plain)).toBe(false);
+    // For key files it decides whether the agent is offered too, so there it counts.
+    expect(hostDraftChanged({ ...opened, identitiesOnly: true }, opened)).toBe(true);
+  });
+
+  it('takes the main config file for the file a new host goes to by default', () => {
+    const fresh = blankDraft();
+    const root = '/home/test/.ssh/config';
+    expect(hostDraftChanged({ ...fresh, file: root }, fresh, root)).toBe(false);
+    expect(hostDraftChanged({ ...fresh, file: `${root}.d/work` }, fresh, root)).toBe(true);
+  });
+
+  it('counts text that is typed but not added yet', () => {
+    const fresh = blankDraft();
+    for (const typed of ['pendingKey', 'pendingCertificate', 'pendingJump', 'pendingFallback'] as const) {
+      expect(hostDraftChanged({ ...fresh, [typed]: 'x' }, fresh)).toBe(true);
+    }
+    const forward = fresh.pendingForward;
+    expect(hostDraftChanged({ ...fresh, pendingForward: { ...forward, bindPort: '8080' } }, fresh)).toBe(true);
+    expect(hostDraftChanged({ ...fresh, pendingForward: { ...forward, type: 'remote' } }, fresh)).toBe(false);
+  });
+
+  it('does not count steps that were switched off again', () => {
+    const fresh = blankDraft();
+    const steps = [{ id: 's', kind: 'send' as const, text: 'enable', enter: true }];
+    expect(draftChanged({ ...fresh, loginSequence: { mode: 'custom', steps } }, fresh)).toBe(true);
+    expect(draftChanged({ ...fresh, loginSequence: { mode: 'inherit', steps } }, fresh)).toBe(false);
   });
 });

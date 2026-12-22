@@ -3,7 +3,7 @@ import Divider from '@mui/material/Divider';
 import IconButton from '@mui/material/IconButton';
 import ListItemIcon from '@mui/material/ListItemIcon';
 import ListItemText from '@mui/material/ListItemText';
-import Menu from '@mui/material/Menu';
+import Menu, { type MenuProps } from '@mui/material/Menu';
 import MenuItem from '@mui/material/MenuItem';
 import SvgIcon, { type SvgIconProps } from '@mui/material/SvgIcon';
 import Tooltip from '@mui/material/Tooltip';
@@ -25,8 +25,9 @@ import ViewQuiltOutlinedIcon from '@mui/icons-material/ViewQuiltOutlined';
 import { useChordLabel } from '../keymap/hints.js';
 import { ChordHint, withChord } from './ChordHint.js';
 import { arrangeOpenTabs, openEmptyTab, requestClosePane, splitActivePane } from '../session-actions.js';
-import { useTabsStore, type PaneDirection, type TabArrangement, type TerminalTab } from '../state/tabs.js';
-import { tabTitle } from '../tab-titles.js';
+import { VIEW_TAB_DETAILS, useTabsStore, type PaneDirection, type TabArrangement, type TerminalTab } from '../state/tabs.js';
+import { focusActiveTab } from '../tab-focus.js';
+import { runningTabFolder, tabTitle } from '../tab-titles.js';
 import { useSessionHostIcon } from './host-icon.js';
 import { viewTabIcon } from './pane-icons.js';
 import { environmentTabIcon } from './host-kind-icon.js';
@@ -48,8 +49,7 @@ const LAYOUTS: Array<{ value: TabArrangement; label: string; Icon: typeof TabOut
 ];
 
 export function tabStatusLabel(tab: TerminalTab): string {
-  if (tab.view === 'monitor') return 'Statistics of every connected host';
-  if (tab.view === 'hosts') return 'Every saved host';
+  if (tab.view) return VIEW_TAB_DETAILS[tab.view];
   if (tab.profile === null) return 'Choose a session';
   switch (tab.status) {
     case 'connected':
@@ -66,6 +66,83 @@ export function tabStatusLabel(tab: TerminalTab): string {
 }
 
 type MenuPosition = { top: number; left: number } | null;
+
+/** Every tab of a strip, for the ones that do not fit in it. */
+export function AllTabsMenu({
+  tabs,
+  activeId,
+  onClose,
+  ...menu
+}: Pick<MenuProps, 'id' | 'open' | 'anchorEl' | 'anchorReference' | 'anchorPosition'> & {
+  tabs: readonly TerminalTab[];
+  activeId: string | null;
+  onClose: () => void;
+}) {
+  const sessionHostIcon = useSessionHostIcon();
+  const unreadOutputIds = useTabsStore((s) => s.unreadOutputIds);
+  const activate = useTabsStore((s) => s.activate);
+
+  return (
+    <Menu
+      {...menu}
+      onClose={onClose}
+      variant="menu"
+      slotProps={{
+        paper: {
+          sx: {
+            width: 320,
+            maxWidth: 'calc(100vw - 24px)',
+            maxHeight: 'min(460px, calc(100vh - 48px))',
+          },
+        },
+      }}
+    >
+      {tabs.map((tab) => {
+        const active = tab.id === activeId;
+        const hasUnreadOutput = unreadOutputIds.has(tab.id);
+        const TabIcon =
+          tab.profile === null
+            ? viewTabIcon(tab.view)
+            : environmentTabIcon(tab.profile) ??
+              (tab.profile.kind === 'local' ? TerminalIcon : sessionHostIcon(tab.profile));
+        return (
+          <MenuItem
+            key={tab.id}
+            selected={active}
+            onClick={() => {
+              onClose();
+              activate(tab.id);
+              focusActiveTab();
+            }}
+            sx={{ gap: 1 }}
+          >
+            <ListItemIcon sx={{ minWidth: 30 }}>
+              <LocalShellIcon
+                launch={tab.profile?.kind === 'local' ? tab.profile : {}}
+                size={20}
+                fallback={
+                  <TabIcon
+                    fontSize="small"
+                    color={hasUnreadOutput ? 'info' : active ? 'primary' : 'inherit'}
+                  />
+                }
+              />
+            </ListItemIcon>
+            <ListItemText
+              primary={tabTitle(tab)}
+              // The folder tells the terminals of one host apart.
+              secondary={runningTabFolder(tab) ?? tabStatusLabel(tab)}
+              slotProps={{ primary: { noWrap: true }, secondary: { noWrap: true } }}
+            />
+            <ProgramStatusBadge tabId={tab.id} sx={{ ml: 1 }} />
+            {tab.pinned ? <PinIcon aria-label="Pinned" sx={{ ml: 1, fontSize: 14 }} /> : null}
+            {active ? <CheckIcon aria-label="Active tab" sx={{ ml: 0.5, fontSize: 18 }} /> : null}
+          </MenuItem>
+        );
+      })}
+    </Menu>
+  );
+}
 
 /** Independent pane controls and the menus anchored to this strip. */
 export const TabPaneActions = memo(function TabPaneActions({
@@ -86,11 +163,8 @@ export const TabPaneActions = memo(function TabPaneActions({
   setPaneMenu: (menu: MenuPosition) => void;
 }) {
   const tabCount = useTabsStore((s) => s.tabs.length);
-  const sessionHostIcon = useSessionHostIcon();
-  const unreadOutputIds = useTabsStore((s) => s.unreadOutputIds);
   const canClosePane = useTabsStore((s) => s.root.type === 'split');
   const tiling = useTabsStore((s) => s.tiling);
-  const activate = useTabsStore((s) => s.activate);
   const focusPane = useTabsStore((s) => s.focusPane);
   const toggleZoom = useTabsStore((s) => s.toggleZoom);
   const equalizePanes = useTabsStore((s) => s.equalizePanes);
@@ -199,11 +273,11 @@ export const TabPaneActions = memo(function TabPaneActions({
         </IconButton>
       </Tooltip>
       {canClosePane && (
-        <Tooltip title={withChord(zoomed ? 'Restore layout' : 'Zoom pane', zoomChord)}>
+        <Tooltip title={withChord(zoomed ? 'Restore panes' : 'Maximize pane', zoomChord)}>
           <IconButton
             className="muxus-pane-action-full"
             size="small"
-            aria-label={zoomed ? 'Restore pane layout' : 'Zoom pane'}
+            aria-label={zoomed ? 'Restore panes' : 'Maximize pane'}
             onClick={() => toggleZoom(paneId)}
             sx={{ alignSelf: 'center', color: zoomed ? 'primary.main' : undefined }}
           >
@@ -243,64 +317,14 @@ export const TabPaneActions = memo(function TabPaneActions({
         </Tooltip>
       )}
 
-      <Menu
+      <AllTabsMenu
         id={`pane-${paneId}-all-tabs-menu`}
         open={!!allTabsMenuAnchor}
         anchorEl={allTabsMenuAnchor}
         onClose={() => setAllTabsMenuAnchor(null)}
-        variant="menu"
-        slotProps={{
-          paper: {
-            sx: {
-              width: 320,
-              maxWidth: 'calc(100vw - 24px)',
-              maxHeight: 'min(460px, calc(100vh - 48px))',
-            },
-          },
-        }}
-      >
-        {tabs.map((tab) => {
-          const active = tab.id === activeId;
-          const hasUnreadOutput = unreadOutputIds.has(tab.id);
-          const TabIcon =
-            tab.profile === null
-              ? viewTabIcon(tab.view)
-              : environmentTabIcon(tab.profile) ??
-                (tab.profile.kind === 'local' ? TerminalIcon : sessionHostIcon(tab.profile));
-          return (
-            <MenuItem
-              key={tab.id}
-              selected={active}
-              onClick={() => {
-                activate(tab.id);
-                setAllTabsMenuAnchor(null);
-              }}
-              sx={{ gap: 1 }}
-            >
-              <ListItemIcon sx={{ minWidth: 30 }}>
-                <LocalShellIcon
-                  launch={tab.profile?.kind === 'local' ? tab.profile : {}}
-                  size={20}
-                  fallback={
-                    <TabIcon
-                      fontSize="small"
-                      color={hasUnreadOutput ? 'info' : active ? 'primary' : 'inherit'}
-                    />
-                  }
-                />
-              </ListItemIcon>
-              <ListItemText
-                primary={tabTitle(tab)}
-                secondary={tabStatusLabel(tab)}
-                slotProps={{ primary: { noWrap: true }, secondary: { noWrap: true } }}
-              />
-              <ProgramStatusBadge tabId={tab.id} sx={{ ml: 1 }} />
-              {tab.pinned ? <PinIcon aria-label="Pinned" sx={{ ml: 1, fontSize: 14 }} /> : null}
-              {active ? <CheckIcon aria-label="Active tab" sx={{ ml: 0.5, fontSize: 18 }} /> : null}
-            </MenuItem>
-          );
-        })}
-      </Menu>
+        tabs={tabs}
+        activeId={activeId}
+      />
 
       <Menu
         open={!!paneMenu}
@@ -343,7 +367,7 @@ export const TabPaneActions = memo(function TabPaneActions({
               <OpenInFullOutlinedIcon fontSize="small" />
             )}
           </ListItemIcon>
-          <ListItemText>{zoomed ? 'Restore layout' : 'Zoom pane'}</ListItemText>
+          <ListItemText>{zoomed ? 'Restore panes' : 'Maximize pane'}</ListItemText>
           <ChordHint chord={zoomChord} />
         </MenuItem>
         <MenuItem

@@ -72,6 +72,7 @@ import { paneIcon, tabIcon } from './pane-icons.js';
 import { splitLabel } from './SplitMenuItems.js';
 import { STICKY_GROUP_WIDTH, TAB_COLOR_VAR, groupSurfaceSx, layoutAccent, tabInkSx } from './tab-style.js';
 import { tabDragHandlers } from './tab-drag-handlers.js';
+import { HostName } from './HostName.js';
 import { LayoutDiagram, TabViewIcon, TabViewRightIcon, placementItems, saveSplitAction, groupActions } from './TabPlacement.js';
 
 export { LayoutDiagram, TabViewIcon, tabPlacementItems, type SplitChords } from './TabPlacement.js';
@@ -81,7 +82,7 @@ const stripTextSx = { fontSize: 13, lineHeight: '16px', letterSpacing: -0.1 } as
 const groupButtonSx = { width: 27, height: 27, color: 'text.secondary' };
 
 const DROP_HINTS = {
-  join: { Icon: VerticalSplitOutlinedIcon, label: 'Tile right' },
+  join: { Icon: VerticalSplitOutlinedIcon, label: 'Place right' },
   swap: { Icon: SwapHorizRoundedIcon, label: 'Swap' },
   separate: { Icon: CropSquareOutlinedIcon, label: 'Separate' },
   open: { Icon: TabOutlinedIcon, label: 'Open tab' },
@@ -198,7 +199,7 @@ export function SessionTabGroup({
     ? serverName(kept.kind) + ' session'
     : (connectionProtocol(tab.profile) ?? (tab.profile.kind === 'local' ? 'Local terminals' : 'SSH'));
   const hint = `${label} · ${kind}`;
-  const actionHint = visible ? `Hide ${label}` : `Show ${label} to the right`;
+  const actionHint = visible ? `Hide ${label}` : `Place ${label} right`;
   const store = useTabsStore.getState;
   return (
     <Stack
@@ -291,7 +292,7 @@ export function SessionTabGroup({
             </Box>
             <Box component="span" sx={{ display: 'flex', alignItems: 'baseline', gap: 0.75, minWidth: 0 }}>
               <Typography component="span" variant="body2" noWrap sx={{ fontWeight: 550, letterSpacing: -0.1 }}>
-                {label}
+                {kept || tab.profile.kind === 'local' ? label : <HostName name={label} sx={{}} />}
               </Typography>
             </Box>
             {members.some((item) => unread.has(item.id)) && (
@@ -551,10 +552,10 @@ export function GroupActions({ viewId }: { viewId?: string }) {
       {/* Ahead of the split buttons: the row grows to the left, so those stay under the pointer. */}
       {laidOut && (
         <>
-          <Tooltip title="Layout">
+          <Tooltip title="Pane layout">
             <IconButton
               size="small"
-              aria-label="Layout"
+              aria-label="Pane layout"
               aria-haspopup="menu"
               aria-expanded={anchor ? 'true' : undefined}
               // The layout is the window's: a terminal must not take the focus from the menu.
@@ -566,10 +567,10 @@ export function GroupActions({ viewId }: { viewId?: string }) {
             </IconButton>
           </Tooltip>
           {zoomedPaneId && (
-            <Tooltip title={withChord('Restore layout', zoomChord)}>
+            <Tooltip title={withChord('Restore panes', zoomChord)}>
               <IconButton
                 size="small"
-                aria-label="Restore layout"
+                aria-label="Restore panes"
                 onClick={() => {
                   store().toggleZoom(zoomedPaneId);
                   focusActiveTab();

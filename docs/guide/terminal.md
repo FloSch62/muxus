@@ -17,8 +17,8 @@ icon: lucide/square-terminal
 
 ## Search the scrollback
 
-Open Find and start typing. Matches appear in the scrollbar.
-Use ++enter++ and ++shift+enter++ to move between them.
+Open Find and start typing. It goes to the newest match, and all matches appear in the scrollbar.
+++enter++ goes up to the older ones, ++shift+enter++ back down.
 You can match case, whole words or a regular expression.
 
 <figure markdown="span">

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import CircularProgress from '@mui/material/CircularProgress';
@@ -23,16 +23,17 @@ import PodcastsOutlinedIcon from '@mui/icons-material/PodcastsOutlined';
 import { requestCloseTabTerminal, requestCloseTabs } from '../session-actions.js';
 import { usePrefsStore } from '../state/prefs.js';
 import { useTabsStore, type TabStatus, type TerminalTab } from '../state/tabs.js';
-import { automaticTitle, renamePatch, tabTitle, tabTitleHint } from '../tab-titles.js';
+import { automaticTitle, renamePatch, tabTitle, tabTitleAndFolder, tabTitleHint } from '../tab-titles.js';
 import { bringToFront, focusActiveTab, focusTab } from '../tab-focus.js';
 import { findPane } from '../state/workspace-layout.js';
 import { layout, statusTextColor } from '../theme.js';
 import { useMultiExecStore } from '../state/multi-exec.js';
+import { HostName } from './HostName.js';
 import { useSessionHostIcon } from './host-icon.js';
 import { claimMiddleClick, keepFocusOnPress } from './keep-focus.js';
 import { SessionTabGroup, GroupActions, TabMark, TileDropHint } from './GroupControls.js';
 import { groupsInStrip, tabsInStrip, type TabLabel } from '../state/tab-groups.js';
-import { closeButtonLabel, groupName, memberName } from '../pane-actions.js';
+import { closeButtonLabel, groupName, memberName, namedByHost } from '../pane-actions.js';
 import { TabPasteProgress } from './PasteProgress.js';
 import { ProgramStatusBadge } from './ProgramStatusBadge.js';
 import { STICKY_GROUP_WIDTH, TAB_COLOR_VAR, insertionLineSx, tileSurfaceSx, tabSurfaceSx } from './tab-style.js';
@@ -40,7 +41,15 @@ import { tabDragHandlers } from './tab-drag-handlers.js';
 import { useTabDrop } from './useTabDrop.js';
 import { useTabViewport } from './useTabViewport.js';
 import { TabContextMenu } from './TabContextMenu.js';
-import { PinIcon, TabPaneActions, tabStatusLabel } from './TabPaneActions.js';
+import { AllTabsMenu, PinIcon, TabPaneActions, tabStatusLabel } from './TabPaneActions.js';
+
+/**
+ * A long host name is cut in its middle, except in a tab with room for hardly
+ * more than its end. That goes by the tab and not by the room for the name,
+ * which the close button takes some of: the name would change under the pointer.
+ */
+const TAB_CONTAINER = 'tab';
+const NARROW_TAB = `@container ${TAB_CONTAINER} (max-width: 100px)`;
 
 /**
  * A tab shows its connection only when something is off: a ring in place of
@@ -123,6 +132,7 @@ export function TabStrip({
   });
   const [menu, setMenu] = useState<{ position: { top: number; left: number }; id: string } | null>(null);
   const [paneMenu, setPaneMenu] = useState<{ top: number; left: number } | null>(null);
+  const [allTabsMenu, setAllTabsMenu] = useState<{ top: number; left: number } | null>(null);
   const [renaming, setRenaming] = useState<TerminalTab | null>(null);
   const [renameValue, setRenameValue] = useState('');
   const renameInputRef = useRef<HTMLInputElement>(null);
@@ -139,6 +149,20 @@ export function TabStrip({
   const menuTab = menu && tabsById.get(menu.id);
   // Bulk close is scoped to the group under a group name, otherwise to the row.
   const menuGroup = menuTab && headers?.find(({ members }) => members.includes(menuTab));
+
+  /** For the two arrows: a right-click lists every tab of the row. */
+  const listAllTabs = {
+    'aria-haspopup': 'menu',
+    onMouseDown: (event: MouseEvent) => {
+      // The list gives the keyboard back to where it was.
+      if (event.button !== 0) event.preventDefault();
+    },
+    onContextMenu: (event: MouseEvent<HTMLElement>) => {
+      event.preventDefault();
+      const rect = event.currentTarget.getBoundingClientRect();
+      setAllTabsMenu({ top: Math.round(rect.bottom) + 3, left: Math.round(rect.left) });
+    },
+  } as const;
 
   const startRename = (tab: TerminalTab) => {
     setRenameValue(tabTitle(tab));
@@ -250,8 +274,9 @@ export function TabStrip({
             zIndex: 3,
           }}
         >
-          <Tooltip title="Earlier tabs">
+          <Tooltip title="Earlier tabs. Right-click lists all tabs.">
             <IconButton
+              {...listAllTabs}
               size="small"
               aria-label="Show earlier tabs"
               onClick={() => scrollTabs(-1)}
@@ -285,7 +310,7 @@ export function TabStrip({
           return other.autoTitle && !name.includes(host) ? `${name} (${host})` : name;
         });
         const related = partners && `Tiled with ${partners.join(', ')}`;
-        const hint = [tabTitleHint(tab), related].filter(Boolean).join('\n');
+        const hint = [tabTitleAndFolder(tab), related].filter(Boolean).join('\n');
         const hasUnreadOutput = unreadOutputIds.has(tab.id);
         const closeLabel = closeButtonLabel(tab, closeAction, allTabs);
         const gone = tab.status === 'closed';
@@ -352,6 +377,7 @@ export function TabStrip({
               pl: 1.25,
               pr: flat ? 0.5 : 0.75,
               ...tabWidth,
+              ...(stripMode !== 'grouped' && { container: `${TAB_CONTAINER} / inline-size` }),
               position: 'relative',
               cursor: 'grab',
               userSelect: 'none',
@@ -468,7 +494,7 @@ export function TabStrip({
                   minWidth: 0,
                 }}
               >
-                {title}
+                {!headers && namedByHost(tab) ? <HostName name={title} sx={{}} narrow={NARROW_TAB} /> : title}
               </Typography>
             </Tooltip>
             {tab.pinned ? (
@@ -591,8 +617,9 @@ export function TabStrip({
         })}
       >
         {scrollState.canScrollRight ? (
-          <Tooltip title="Later tabs">
+          <Tooltip title="Later tabs. Right-click lists all tabs.">
             <IconButton
+              {...listAllTabs}
               size="small"
               aria-label="Show later tabs"
               onClick={() => scrollTabs(1)}
@@ -658,6 +685,16 @@ export function TabStrip({
           onClose={() => setMenu(null)}
         />
       )}
+
+      <AllTabsMenu
+        open={!!allTabsMenu}
+        // The arrow it was opened from is gone once the row has scrolled to its end.
+        anchorReference="anchorPosition"
+        anchorPosition={allTabsMenu ?? undefined}
+        onClose={() => setAllTabsMenu(null)}
+        tabs={groups ? tabsInStrip(groups, allTabs, !!headers) : tabs}
+        activeId={activeId}
+      />
 
       <Dialog open={!!renaming} onClose={endRename} maxWidth="xs" fullWidth>
         <DialogTitle>Rename tab</DialogTitle>

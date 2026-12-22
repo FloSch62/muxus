@@ -292,10 +292,10 @@ export function railTabAction(item: RailDrag, paneId: string, targetId?: string)
   };
 }
 
-function tileRight(zone: Extract<DropZone, { kind: 'center' }>, effect: CanvasAim['effect']): CanvasAim {
+function placeRight(zone: Extract<DropZone, { kind: 'center' }>, effect: CanvasAim['effect']): CanvasAim {
   return {
     zone: { kind: 'side', paneId: zone.paneId, direction: 'right', rect: halfRect(zone.rect, 'right') },
-    label: 'Tile right', effect,
+    label: 'Place right', effect,
   };
 }
 
@@ -327,7 +327,7 @@ export function aimCanvasDrop(drag: CanvasDrag, zone: DropZone | undefined): Can
       if (tab.paneId === zone.paneId) return undefined;
       if (!state.groups) return { zone, label: 'Move here', effect: 'move' };
       if (!there) return undefined;
-      if (part.node.type === 'pane') return tileRight(zone, 'move');
+      if (part.node.type === 'pane') return placeRight(zone, 'move');
       // In view beside it, the two trade places. From anywhere else, it takes the place.
       const stage = tabViewOf(state, there.id)?.stage;
       return { zone, label: stage && findPane(stage, tab.id) ? 'Swap panes' : 'Replace pane', effect: 'move' };
@@ -352,7 +352,7 @@ export function aimCanvasDrop(drag: CanvasDrag, zone: DropZone | undefined): Can
   if (drag.kind === 'session' || drag.kind === 'external' || drag.kind === 'hosts') {
     if (!state.groups && (zone.kind === 'edge' || (drag.kind === 'session' && zone.kind === 'side'))) return undefined;
     const effect = drag.kind === 'hosts' ? 'copy' : 'move';
-    if (state.groups && there && part.node.type === 'pane' && zone.kind === 'center') return tileRight(zone, effect);
+    if (state.groups && there && part.node.type === 'pane' && zone.kind === 'center') return placeRight(zone, effect);
     const label = zone.kind === 'center' ? 'Open here' : drag.kind === 'session' ? 'Resume session' : undefined;
     return { zone, label, effect };
   }

@@ -5,7 +5,7 @@ icon: lucide/monitor
 
 # Remote desktop (RDP & VNC)
 
-Choose **Add host → RDP** or **VNC**, enter the address and save it.
+Choose **Add host… → RDP** or **VNC**, enter the address and save it.
 Click the host to open its desktop in a tab. You can
 [split the window](tabs-and-panes.md) to keep a terminal beside it.
 
@@ -28,7 +28,7 @@ Muxus includes [IronRDP](https://github.com/Devolutions/IronRDP) and
 
 | Section | Setting |
 | --- | --- |
-| **General** | Name, host, port (3389 for RDP, 5900 for VNC when left empty), folder and colour |
+| **General** | Name, host, port (3389 for RDP, 5900 for VNC when left empty), user name, folder and colour |
 | **Logon** | User name, and a domain for RDP. `DOMAIN\user` and `user@domain` also work as typed |
 | **Connection route** | An optional [SSH gateway](#through-an-ssh-gateway) |
 | **Options** | Clipboard sharing; for VNC also remote resizing and view-only mode |
@@ -116,8 +116,9 @@ which most servers leave unencrypted, then crosses the network inside SSH.
 - **Keyboard.** Keys go to the remote computer as physical key positions, so the remote
   keyboard layout decides which character a key types. Set it to match your keyboard.
   Muxus shortcuts keep working; keys Muxus does not use reach the desktop.
-- **Toolbar.** Move the pointer to the top edge of the desktop for **Ctrl+Alt+Del**, the
-  **Windows key** (RDP), **Reconnect** and **Disconnect**.
+- **Toolbar.** Touch the top edge of the pane anywhere with the pointer for
+  **Ctrl+Alt+Del**, the **Windows key** (RDP), **Reconnect** and **Disconnect**.
+  **Send Ctrl+Alt+Del** is in the tab's right-click menu as well.
 - **Clipboard.** Text copied on one side can be pasted on the other. Muxus offers your
   clipboard to the server when the desktop gets focus. VNC servers without the extended
   clipboard (x11vnc, for example) only carry Latin-1 characters.

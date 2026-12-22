@@ -20,11 +20,13 @@ import { useMutation } from '@tanstack/react-query';
 import type { ConfigForward, SshHostEntry, TunnelRecord, TunnelSshOptions } from '@muxus/shared';
 import { saveTunnel } from '../api/tunnels.js';
 import { useSshConfig, useSshKeys } from '../api/queries.js';
+import { confirmDiscard } from '../state/dialogs.js';
 import { showErrorToast } from '../state/toast.js';
-import { portOk } from '../forward-rule.js';
+import { portOk, type ForwardDraft } from '../forward-rule.js';
 import { ForwardDialog } from './ForwardDialog.js';
 import { ForwardRuleForm, PortField, useForwardRule } from './ForwardRuleForm.js';
 import { AuthSection } from './host-editor/AuthSection.js';
+import { draftChanged, hostDraftChanged } from './host-editor/draft-changes.js';
 import { blankDraft, type HostDraft } from './host-editor/draft.js';
 import { RouteSection } from './host-editor/RouteSection.js';
 import { SYSTEM_OPENSSH_UNAVAILABLE, tunnelUsesSystemOpenSsh } from '../system-openssh.js';
@@ -37,6 +39,25 @@ export interface TunnelEditorState {
 }
 
 type ConnectionMode = 'host' | 'custom';
+
+/** What the tunnel editor holds, for telling whether closing it loses something. */
+export interface TunnelDraft {
+  rule: ForwardDraft;
+  name: string;
+  mode: ConnectionMode;
+  hostTarget: string;
+  custom: HostDraft;
+  autoStart: boolean;
+  autoReconnect: boolean;
+}
+
+/** Of the two connections, only the one that is chosen counts. */
+export function tunnelDraftChanged(draft: TunnelDraft, opened: TunnelDraft): boolean {
+  const { custom, hostTarget, ...rest } = draft;
+  const { custom: openedCustom, hostTarget: openedTarget, ...openedRest } = opened;
+  if (draftChanged(rest, openedRest)) return true;
+  return draft.mode === 'custom' ? hostDraftChanged(custom, openedCustom) : hostTarget.trim() !== openedTarget;
+}
 
 /** Create/edit a persistent tunnel and the SSH transport it should use. */
 export function TunnelEditorDialog({
@@ -83,6 +104,13 @@ function TunnelEditorForm({
     mode === 'host'
       ? !!hostTarget.trim() && !hostNeedsSystemOpenSsh
       : !!custom.aliasText.trim() && !invalidHostname && (!custom.port || portOk(custom.port)) && !keyProblem && !jumpProblem;
+  const draft: TunnelDraft = { rule: fields.draft, name, mode, hostTarget, custom, autoStart, autoReconnect };
+  const [opened] = useState(draft);
+  const cancel = async () => {
+    if (save.isPending) return;
+    if (tunnelDraftChanged(draft, opened) && !(await confirmDiscard('The tunnel has unsaved changes.'))) return;
+    onClose();
+  };
   const save = useMutation({
     mutationFn: ({ start, forward }: { start: boolean; forward: ConfigForward }) =>
       saveTunnel({
@@ -113,10 +141,10 @@ function TunnelEditorForm({
 
   return (
     <ForwardDialog
-      title={editing ? 'Edit persistent tunnel' : 'New persistent tunnel'}
+      title={editing ? 'Edit tunnel' : 'Add tunnel'}
       description="Saved locally. Runs without an open terminal."
       contentRef={content}
-      onClose={onClose}
+      onClose={() => void cancel()}
       actions={
         <>
           <Button

@@ -88,6 +88,21 @@ function openSocket(login: (io: ConnectIo) => Promise<void>) {
 
 const sent = (socket: TestSocket, op: string) => socket.frames().some((frame) => frame.op === op);
 
+describe('giving up a login over the terminal socket', () => {
+  it('tells the login when the window closes the terminal', async () => {
+    let signal: AbortSignal | undefined;
+    const { socket } = openSocket((io) => {
+      signal = io.signal;
+      return new Promise(() => undefined);
+    });
+    await vi.waitFor(() => expect(signal).toBeDefined());
+    expect(signal!.aborted).toBe(false);
+
+    socket.close(1000, TERMINAL_SESSION_CLOSE_REASON);
+    expect(signal!.aborted).toBe(true);
+  });
+});
+
 describe('sign-in prompts over the terminal socket', () => {
   it('keeps a password prompt open while the window is resized', async () => {
     const answers: string[][] = [];

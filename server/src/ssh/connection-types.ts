@@ -25,6 +25,8 @@ export interface HostKeyChallenge {
   previous?: string;
   /** Set when verifying an intermediate ProxyJump hop, not the final target. */
   hop?: string;
+  /** Set for a jump host: the host the connection is for. */
+  destination?: string;
 }
 
 /** Interactive hooks a connection attempt needs from the UI. */
@@ -40,6 +42,8 @@ export interface ConnectIo {
    * returning true leaves that step out.
    */
   unattended?(): boolean;
+  /** Aborted once whoever asked for the connection has given it up. */
+  signal?: AbortSignal;
 }
 
 /**
@@ -187,6 +191,10 @@ export interface ConnectionOptions {
   passwordRefs?: PasswordRefLookups;
   /** Current database-owned SSH profile, keyed by stable profile ID. */
   savedSshProfile?: (id: string) => SshProfile | undefined;
+  /** What the sidebar calls a database-owned host. */
+  savedHostName?: (id: string) => string | undefined;
+  /** What the sidebar calls an ssh config host, if not by its alias. */
+  openSshHostName?: (alias: string) => string | undefined;
   /** The shared sessions link a database-owned host came from, if any. */
   sharedSourceForProfile?: (id: string) => string | undefined;
   /** Folder-inherited connection defaults per alias (Muxus sidebar folders). */

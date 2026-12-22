@@ -1,5 +1,5 @@
 import { generateKeyPairSync } from 'node:crypto';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -7,6 +7,8 @@ import { Server } from 'ssh2';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import type { SshProfile } from '@muxus/shared/ws-protocol';
 import { SshConnectionManager, type ConnectIo } from '../../../server/src/ssh/connection-manager.js';
+import type { ConnectionOptions } from '../../../server/src/ssh/connection-types.js';
+import { jumpHostIo } from '../../../server/src/ssh/jump-host-io.js';
 import { KnownHostsStore } from '../../../server/src/ssh/known-hosts.js';
 import { loadConfigDocument } from '../../../server/src/ssh/ssh-config.js';
 
@@ -51,6 +53,8 @@ function startServer(opts: {
   disconnectOnExec?: boolean;
   /** End the connection instead of serving its second forward. */
   dropOnSecondForward?: boolean;
+  /** Never answer forwards to this port, as while the target drops packets. */
+  silentForwardPort?: () => number | undefined;
 } = {}): Promise<FakeServer> {
   const stats: ServerStats = {
     connections: 0,
@@ -114,6 +118,7 @@ function startServer(opts: {
           conn.end();
           return;
         }
+        if (info.destPort === opts.silentForwardPort?.()) return;
         const socket = net.connect(info.destPort, info.destIP, () => {
           stats.forwards += 1;
           stats.forwardsByConnection[index] = (stats.forwardsByConnection[index] ?? 0) + 1;
@@ -176,7 +181,7 @@ function writeConfig(jumpPort: number, targets: Record<string, number>): string 
 
 let configCounter = 0;
 
-function makeManager(configFile: string): SshConnectionManager {
+function makeManager(configFile: string, options: Partial<ConnectionOptions> = {}): SshConnectionManager {
   const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
   return new SshConnectionManager(log as never, {
     knownHosts: new KnownHostsStore(
@@ -185,6 +190,7 @@ function makeManager(configFile: string): SshConnectionManager {
     ),
     loadConfig: () => loadConfigDocument(configFile),
     jumpHopIdleMs: 50,
+    ...options,
   });
 }
 
@@ -325,6 +331,100 @@ describe('jump host reuse', () => {
     expect(jump.stats.connections).toBe(2);
     expect(jump.stats.forwardsByConnection).toEqual([1, 3]);
   }, 15_000);
+
+  it('gives up a target the jump host cannot reach, without touching who else uses the jump host', async () => {
+    let silent: number | undefined;
+    const jump = await start({ silentForwardPort: () => silent });
+    const app = await start();
+    const gone = await closedPort();
+    manager = makeManager(writeConfig(jump.port, { app: app.port, gone }));
+
+    const opener = new AbortController();
+    const first = await manager.connect(ssh('app'), { ...makeIo().io, signal: opener.signal });
+    const second = await manager.connect(ssh('app'), makeIo().io);
+    silent = gone;
+    const stop = new AbortController();
+    const statuses: string[] = [];
+    const dial = manager.connect(ssh('gone'), {
+      ...makeIo().io,
+      status: (message) => statuses.push(message),
+      signal: stop.signal,
+    });
+    dial.catch(() => undefined);
+    await vi.waitFor(() => expect(statuses.at(-1)).toContain('via bastion over its open connection'));
+    stop.abort();
+    await expect(dial).rejects.toThrow('connection cancelled');
+    expect(jump.stats).toMatchObject({ connections: 1, live: 1 });
+
+    // Closing the terminal that dialed leaves the connection to the other one.
+    opener.abort();
+    first.release();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(second.connection.transport.closed).toBe(false);
+    expect(app.stats.live).toBe(1);
+  }, 15_000);
+
+  it('says in the questions of every jump host where the connection is going', async () => {
+    const outer = await start();
+    const inner = await start();
+    const db = await start();
+    const file = writeConfig(outer.port, { inner: inner.port, db: db.port });
+    // db is reached through inner, and inner through bastion.
+    writeFileSync(file, readFileSync(file, 'utf8').replace(/(Host db\n(?:  .*\n)*?  ProxyJump) bastion/, '$1 inner'));
+    manager = makeManager(file);
+    const asked: unknown[] = [];
+    const lease = await manager.connect(ssh('db'), {
+      status: () => undefined,
+      prompt: (info) => {
+        asked.push([info.host, info.destination]);
+        return Promise.resolve({ answers: info.prompts.map(() => PASSWORD) });
+      },
+      hostKey: (challenge) => {
+        asked.push(['key', challenge.hop, challenge.destination]);
+        return Promise.resolve(true);
+      },
+    });
+    lease.release();
+
+    expect(asked).toEqual([
+      ['key', 'bastion', 'db'],
+      ['bastion', 'db'],
+      ['key', 'inner', 'db'],
+      ['inner', 'db'],
+      ['key', undefined, undefined],
+      ['db', undefined],
+    ]);
+  }, 15_000);
+
+  it('calls the host in them what the sidebar calls it', async () => {
+    const jump = await start();
+    const app = await start();
+    const names = new Map([['app', 'Billing database']]);
+    manager = makeManager(writeConfig(jump.port, { app: app.port }), {
+      openSshHostName: (alias) => names.get(alias),
+    });
+    const asked: unknown[] = [];
+    const lease = await manager.connect(ssh('app'), {
+      ...makeIo().io,
+      hostKey: (challenge) => {
+        asked.push([challenge.hop, challenge.destination]);
+        return Promise.resolve(true);
+      },
+    });
+    lease.release();
+    expect(asked).toEqual([['bastion', 'Billing database'], [undefined, undefined]]);
+  }, 15_000);
+
+  it('uses the name the person gave the connection, but not for a question of the vault', async () => {
+    const prompt = vi.fn(() => Promise.resolve({ answers: [] }));
+    const io = jumpHostIo({ status: () => undefined, prompt, hostKey: () => Promise.resolve(true) }, 'win-build');
+    await io.prompt({ host: 'bastion', destination: 'gateway', prompts: [] });
+    await io.prompt({ name: 'Unlock password vault', prompts: [] });
+    expect(prompt.mock.calls).toEqual([
+      [{ host: 'bastion', destination: 'win-build', prompts: [] }],
+      [{ name: 'Unlock password vault', prompts: [] }],
+    ]);
+  });
 
   it('names the jump hosts in the session summary', async () => {
     const jump = await start();

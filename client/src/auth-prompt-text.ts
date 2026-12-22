@@ -19,3 +19,8 @@ export function authPromptText(prompt: string): AuthPromptText {
   const text = lines.join('\n').trimEnd();
   return text ? { label, text } : { label };
 }
+
+/** Which host is asking, and for a jump host, which host the sign-in leads to. */
+export function askingHostText(host: string, destination?: string): string {
+  return destination ? `${host}, jump host for ${destination}` : host;
+}

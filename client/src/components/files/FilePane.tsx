@@ -62,6 +62,7 @@ import { rowParentPath, type FileRow } from '../../sftp-view.js';
 import { usePrefsStore } from '../../state/prefs.js';
 import { showErrorToast, showToast } from '../../state/toast.js';
 import { SYSTEM_OPENSSH_UNAVAILABLE } from '../../system-openssh.js';
+import { whenIdle } from '../../when-idle.js';
 import { TransferProgress } from '../TransferProgress.js';
 import { useSelectOnFocus } from '../useSelectOnFocus.js';
 import { FileListing } from './FileListing.js';
@@ -206,16 +207,10 @@ export function FilePane({
   const editorInReach = onOpenFile !== undefined;
   useEffect(() => {
     if (!shown || !editorInReach) return undefined;
-    const load = () => {
+    return whenIdle(() => {
       void loadRemoteEditorWorkspace().catch(() => undefined);
       void loadMonacoTextEditor().catch(() => undefined);
-    };
-    if (typeof window.requestIdleCallback !== 'function') {
-      const timer = window.setTimeout(load, EDITOR_PRELOAD_DELAY_MS);
-      return () => window.clearTimeout(timer);
-    }
-    const idle = window.requestIdleCallback(load, { timeout: 4 * EDITOR_PRELOAD_DELAY_MS });
-    return () => window.cancelIdleCallback(idle);
+    }, EDITOR_PRELOAD_DELAY_MS);
   }, [shown, editorInReach]);
 
   const sendToPeer = (targets: readonly FileRow[]) => {
@@ -883,7 +878,7 @@ export function FilePane({
             <ListItemIcon>
               <DriveFileRenameOutlineIcon fontSize="small" />
             </ListItemIcon>
-            <ListItemText>Rename</ListItemText>
+            <ListItemText>Rename…</ListItemText>
           </MenuItem>
         )}
         <MenuItem
@@ -897,7 +892,7 @@ export function FilePane({
             <DeleteOutlineIcon fontSize="small" />
           </ListItemIcon>
           <ListItemText>
-            {menuTargets.length > 1 ? `Delete ${menuTargets.length} items` : 'Delete'}
+            {menuTargets.length > 1 ? `Delete ${menuTargets.length} items…` : 'Delete…'}
           </ListItemText>
         </MenuItem>
         <Divider />

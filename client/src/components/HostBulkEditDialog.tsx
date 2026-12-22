@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactElement } from 'react';
+import { useMemo, useRef, useState, type ReactElement, type RefObject } from 'react';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Dialog from '@mui/material/Dialog';
@@ -31,11 +31,12 @@ import {
 } from '../host-bulk-edit.js';
 import { managedHostDisplayName, managedHostKey } from '../managed-hosts.js';
 import { hostSessionLoggingDraft } from '../session-logging-policy.js';
+import { confirmDiscard } from '../state/dialogs.js';
 import { useUiStore } from '../state/ui.js';
 import { FolderPathField } from './FolderPathField.js';
 import { HostColorPicker } from './HostColorPicker.js';
 import { HostIconPicker } from './HostIconPicker.js';
-import { EditorShell, type EditorSectionDef } from './host-editor/EditorShell.js';
+import { EditorShell, editorSaving, type EditorSectionDef } from './host-editor/EditorShell.js';
 import { useAllManagedHosts } from './sidebar/useAllManagedHosts.js';
 import {
   MULTIPLE_VALUES,
@@ -115,23 +116,41 @@ const SECTIONS: ReadonlyArray<{
 export function HostBulkEditDialog() {
   const hostKeys = useUiStore((state) => state.hostBulkEditor);
   const setHostBulkEditor = useUiStore((state) => state.setHostBulkEditor);
+  const unsaved = useRef(false);
   if (!hostKeys) return null;
   const close = () => setHostBulkEditor(false);
+  const cancel = async () => {
+    if (editorSaving.current) return;
+    if (unsaved.current && !(await confirmDiscard('The changes are not applied to the hosts yet.'))) return;
+    // Applying may have closed this editor behind the question.
+    if (useUiStore.getState().hostBulkEditor === hostKeys) close();
+  };
 
   return (
     <Dialog
       open
-      onClose={close}
+      onClose={() => void cancel()}
       maxWidth="md"
       fullWidth
       slotProps={{ paper: { sx: { height: 650 } } }}
     >
-      <BulkEditBody hostKeys={hostKeys} onClose={close} />
+      <BulkEditBody hostKeys={hostKeys} unsaved={unsaved} onClose={close} onCancel={() => void cancel()} />
     </Dialog>
   );
 }
 
-function BulkEditBody({ hostKeys, onClose }: { hostKeys: readonly string[]; onClose: () => void }) {
+function BulkEditBody({
+  hostKeys,
+  unsaved,
+  onClose,
+  onCancel,
+}: {
+  hostKeys: readonly string[];
+  /** Kept up to date with whether closing now would lose something. */
+  unsaved: RefObject<boolean>;
+  onClose: () => void;
+  onCancel: () => void;
+}) {
   const allHosts = useAllManagedHosts();
   // Resolved live, so a host deleted meanwhile simply drops out of the edit.
   const hosts = useMemo(() => {
@@ -152,6 +171,7 @@ function BulkEditBody({ hostKeys, onClose }: { hostKeys: readonly string[]; onCl
   const [changes, setChanges] = useState<BulkHostChanges>({});
   const [chosenSection, setSection] = useState<Section>('organize');
   const plan = useMemo(() => bulkEditPlan(hosts, changes, policies), [hosts, changes, policies]);
+  unsaved.current = plan.hosts.length > 0;
   // A partial failure keeps the dialog open: once the hosts refetch, the plan
   // only holds what is still missing, and Apply retries exactly that.
   const apply = useApplyBulkHostEdit((result) => {
@@ -232,7 +252,7 @@ function BulkEditBody({ hostKeys, onClose }: { hostKeys: readonly string[]; onCl
       problem={problem}
       loading={idle}
       busy={apply.isPending}
-      onClose={onClose}
+      onClose={onCancel}
       onSave={() => apply.mutate(plan)}
       saveLabel={
         plan.hosts.length > 0

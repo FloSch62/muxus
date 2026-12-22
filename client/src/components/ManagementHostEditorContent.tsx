@@ -44,6 +44,7 @@ export function ManagementHostEditorContent({
   kind,
   draft,
   setDraft,
+  onCancel,
 }: ProfileEditorProps<ManagementHostDraft> & { kind: ManagementKind }) {
   const [section, setSection] = useState<Section>('general');
   const { shell, set } = useProfileEditor({
@@ -51,6 +52,7 @@ export function ManagementHostEditorContent({
     kind,
     draft,
     setDraft,
+    onCancel,
     problem: managementDraftProblem(draft, kind),
     toInput: (id) => managementDraftToInput(draft, kind, id),
     metadata: managementDraftMetadataPatch,
@@ -85,7 +87,7 @@ export function ManagementHostEditorContent({
       section={visible}
       onSection={setSection}
     >
-      {visible === 'general' && <GeneralSection kind={kind} draft={draft} set={set} />}
+      {visible === 'general' && <GeneralSection key={kind} kind={kind} draft={draft} set={set} isNew={state.mode === 'new'} />}
       {visible === 'login' && <LoginSection kind={kind} draft={draft} set={set} />}
       {visible === 'security' && <SecuritySection draft={draft} set={set} />}
       {visible === 'route' && <RouteSection kind={kind} draft={draft} set={set} />}
@@ -100,12 +102,14 @@ interface SectionProps {
   set: (patch: Partial<ManagementHostDraft>) => void;
 }
 
-function GeneralSection({ kind, draft, set }: SectionProps) {
+function GeneralSection({ kind, draft, set, isNew }: SectionProps & { isNew: boolean }) {
   return (
     <Stack spacing={2}>
       <TextField
         fullWidth
         required
+        // oxlint-disable-next-line jsx-a11y/no-autofocus -- A new host is filled in from the top.
+        autoFocus={isNew}
         label="Name"
         placeholder={kind === 'gnmi' ? 'leaf1 telemetry' : 'leaf1 config'}
         helperText="How this host appears in the host list"
@@ -136,31 +140,38 @@ function GeneralSection({ kind, draft, set }: SectionProps) {
           sx={{ width: { sm: 130 } }}
         />
       </Stack>
-      <ProfileMetadataFields kind={kind} draft={draft} set={set} example="Lab/Fabric" />
+      <UserNameField kind={kind} draft={draft} set={set} />
       <Typography variant="body2" color="textSecondary">
         {kind === 'gnmi'
           ? 'gNMI runs over gRPC, usually on port 57400 (SR Linux, Arista EOS) or 9339 (the IANA port). The session opens a workbench to browse, get, set and stream telemetry.'
           : 'NETCONF runs over SSH on port 830. The session opens a workbench to browse configuration and state, edit the candidate and commit.'}
       </Typography>
+      <ProfileMetadataFields kind={kind} draft={draft} set={set} example="Lab/Fabric" />
     </Stack>
+  );
+}
+
+function UserNameField({ kind, draft, set }: SectionProps) {
+  return (
+    <TextField
+      fullWidth
+      label="User name"
+      placeholder={kind === 'netconf' ? 'From ssh_config, or your local user' : 'admin'}
+      helperText={
+        kind === 'gnmi'
+          ? 'Leave empty to be asked when connecting, or for devices that accept unauthenticated gNMI.'
+          : 'Leave empty to use the User from ssh_config.'
+      }
+      value={draft.username}
+      onChange={(event) => set({ username: event.target.value })}
+    />
   );
 }
 
 function LoginSection({ kind, draft, set }: SectionProps) {
   return (
     <Stack spacing={2}>
-      <TextField
-        fullWidth
-        label="User name"
-        placeholder={kind === 'netconf' ? 'From ssh_config, or your local user' : 'admin'}
-        helperText={
-          kind === 'gnmi'
-            ? 'Leave empty to be asked when connecting, or for devices that accept unauthenticated gNMI.'
-            : 'Leave empty to use the User from ssh_config.'
-        }
-        value={draft.username}
-        onChange={(event) => set({ username: event.target.value })}
-      />
+      <UserNameField kind={kind} draft={draft} set={set} />
       <Typography variant="body2" color="textSecondary">
         {kind === 'gnmi'
           ? 'Muxus asks for the password when it connects and sends it with every gNMI call, as gNMI requires. Tick “Remember this password” there to keep it in the encrypted password vault.'

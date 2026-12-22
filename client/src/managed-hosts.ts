@@ -267,6 +267,16 @@ export function alphabetizeManagedHosts(hosts: readonly ManagedHost[]): ManagedH
   );
 }
 
+/** Hosts in the order a list shows them, followed by those it does not show. */
+export function inListOrder(
+  hosts: readonly ManagedHost[],
+  listed: readonly ManagedHost[],
+): ManagedHost[] {
+  const place = new Map(listed.map((host, index) => [managedHostKey(host), index]));
+  const placeOf = (host: ManagedHost) => place.get(managedHostKey(host)) ?? listed.length;
+  return hosts.toSorted((left, right) => placeOf(left) - placeOf(right));
+}
+
 export function managedHostAddress(host: ManagedHost): string {
   if (host.kind === 'wsl') return `WSL · ${host.entry.name}`;
   return host.kind === 'ssh' ? hostAddress(host.entry) : savedHostAddress(host.entry);

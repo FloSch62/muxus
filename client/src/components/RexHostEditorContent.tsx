@@ -38,11 +38,13 @@ export function RexHostEditorContent({
   state,
   typed,
   setTyped,
+  onCancel,
 }: {
   state: EditorState;
   /** What is in the host field; kept by the dialog across a change of connection type. */
   typed: string;
   setTyped: (text: string) => void;
+  onCancel: () => void;
 }) {
   const setState = useUiStore((s) => s.setHostEditor);
   const managed = useAllManagedHosts();
@@ -111,7 +113,7 @@ export function RexHostEditorContent({
       problem={problem ? null : typed.trim() && !chosen ? 'This is not a host or a destination like user@host.' : null}
       loading={busy ? `Connecting to ${chosen?.label ?? 'the host'}…` : !chosen ? 'Name the host the sessions run on.' : null}
       busy={busy}
-      onClose={() => setState(false)}
+      onClose={onCancel}
       onSave={() => void add()}
       saveLabel="Add"
       connectAction={false}
@@ -161,6 +163,8 @@ export function RexHostEditorContent({
             <TextField
               {...params}
               required
+              // oxlint-disable-next-line jsx-a11y/no-autofocus -- The form has nothing else to fill in.
+              autoFocus
               label="Host"
               placeholder="This computer, a host, or user@host"
               helperText="This computer, an SSH host of the sidebar, or a destination typed as for ssh. A host that needs its own key, port or jump host is added as an SSH host first."

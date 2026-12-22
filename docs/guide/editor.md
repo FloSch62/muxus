@@ -1,5 +1,5 @@
 ---
-description: "Edit remote files over SSH in Monaco, the VS Code editor, straight from a terminal path or the SFTP browser in Muxus."
+description: "Edit remote files over SSH in Monaco, the VS Code editor, straight from a terminal path or the file browser in Muxus."
 icon: lucide/file-pen
 ---
 
@@ -39,6 +39,11 @@ Press ++f1++ for its command palette.
   opening a terminal path keeps the tab automatically.
 - Each open file keeps its edits, undo history and scroll position.
   Use **Save all** for multiple files.
+- Closing an edited file offers to save it. Closing a tab or pane with several edited
+  files names them before their changes are discarded. If you type while the file is
+  being saved, it stays open with the new text.
+- Closing or reloading a window, quitting and **Restart to update** ask in the same way
+  and wait for your answer. **Cancel** keeps the window open.
 
 See [Opening files](files.md#opening-files) for images, recordings, PDFs and fonts.
 

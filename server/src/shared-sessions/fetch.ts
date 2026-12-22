@@ -39,7 +39,7 @@ export function sharedSessionsLocation(value: string): SharedSessionsLocation {
       }
     }
     if (url.protocol !== 'https:' && url.protocol !== 'http:') {
-      throw new HttpProblem(400, 'Shared sessions are read from https:// or http:// links, or from a file.');
+      throw new HttpProblem(400, 'Shared hosts are read from https:// or http:// links, or from a file.');
     }
     if (url.username || url.password) {
       throw new HttpProblem(400, 'A link with a user name or password in it is not supported.');
@@ -84,7 +84,7 @@ function request(url: URL, signal: AbortSignal): Promise<Answer> {
       response.on('data', (chunk: Buffer) => {
         size += chunk.byteLength;
         if (size > MAX_SHARED_SESSIONS_BYTES) {
-          response.destroy(new HttpProblem(502, 'The shared sessions file is larger than 10 MB.'));
+          response.destroy(new HttpProblem(502, 'The shared hosts file is larger than 10 MB.'));
           return;
         }
         chunks.push(chunk);
@@ -135,7 +135,7 @@ function fileProblem(error: unknown, file: string): HttpProblem {
     return new HttpProblem(502, `${name} was not found. Check the path, and that the drive or share is connected.`);
   }
   if (code === 'EACCES' || code === 'EPERM') return new HttpProblem(502, `${name} cannot be read: access is denied.`);
-  if (code === 'EISDIR') return new HttpProblem(502, `${name} is a folder. Enter the path of the session list in it.`);
+  if (code === 'EISDIR') return new HttpProblem(502, `${name} is a folder. Enter the path of the host list in it.`);
   const detail = error instanceof Error && error.message ? error.message : String(error);
   return new HttpProblem(502, `${name} could not be read: ${detail}`);
 }
@@ -147,7 +147,7 @@ async function readSharedSessionsFile(file: string): Promise<string> {
     const info = await stat(file);
     if (info.isDirectory()) throw Object.assign(new Error('is a directory'), { code: 'EISDIR' });
     if (info.size > MAX_SHARED_SESSIONS_BYTES) {
-      throw new HttpProblem(502, 'The shared sessions file is larger than 10 MB.');
+      throw new HttpProblem(502, 'The shared hosts file is larger than 10 MB.');
     }
     return decodeImportedText(await readFile(file, { signal }));
   } catch (error) {

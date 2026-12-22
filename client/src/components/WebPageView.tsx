@@ -123,6 +123,8 @@ export function WebPageView({
   currentRef.current = current;
   const key = webPageKey(profile);
   const title = tabTitle(tab);
+  const titleRef = useRef(title);
+  titleRef.current = title;
 
   useEffect(() => {
     if (reconnectRequest === lastReconnectRequestRef.current) return;
@@ -143,6 +145,7 @@ export function WebPageView({
     updateTab(tab.id, { status: 'connecting', failureReason: undefined, disconnectReason: undefined });
     prepareWebPage(currentRef.current, {
       fresh,
+      title: titleRef.current,
       signal: abort.signal,
       onStatus: (message) => {
         if (!abort.signal.aborted) setStatusText(message.split('\n')[0]);

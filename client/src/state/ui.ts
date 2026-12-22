@@ -93,6 +93,8 @@ interface UiState {
   settingsTarget: SettingsTarget | null;
   commandButtonMenuOpen: boolean;
   commandButtonsOpen: boolean;
+  /** The saved command the dialog opens at; null opens it as a whole. */
+  commandButtonToEdit: string | null;
   /** The Scripts dialog, with the hosts to run on already picked when opened from a selection. */
   scriptsDialog: false | { hostKeys?: string[] };
   /** The Send secret… picker beside the active terminal cursor. */
@@ -148,7 +150,7 @@ interface UiState {
   setSettingsOpen: (open: boolean) => void;
   openSettings: (target: SettingsTarget) => void;
   setCommandButtonMenuOpen: (open: boolean) => void;
-  setCommandButtonsOpen: (open: boolean) => void;
+  setCommandButtonsOpen: (open: boolean, buttonToEdit?: string) => void;
   setScriptsDialog: (state: false | { hostKeys?: string[] }) => void;
   setSendSecretMenuOpen: (open: boolean) => void;
   setCommandButtonGroupForTab: (tabId: string, groupId: string) => void;
@@ -216,6 +218,7 @@ export const useUiStore = create<UiState>()((set) => ({
   settingsTarget: null,
   commandButtonMenuOpen: false,
   commandButtonsOpen: false,
+  commandButtonToEdit: null,
   scriptsDialog: false,
   sendSecretMenuOpen: false,
   commandButtonGroupByTab: {},
@@ -248,7 +251,8 @@ export const useUiStore = create<UiState>()((set) => ({
     set({ settingsOpen: true, settingsTarget });
   },
   setCommandButtonMenuOpen: (commandButtonMenuOpen) => set({ commandButtonMenuOpen }),
-  setCommandButtonsOpen: (commandButtonsOpen) => set({ commandButtonsOpen }),
+  setCommandButtonsOpen: (commandButtonsOpen, buttonToEdit) =>
+    set({ commandButtonsOpen, commandButtonToEdit: buttonToEdit ?? null }),
   setScriptsDialog: (scriptsDialog) => set({ scriptsDialog }),
   setSendSecretMenuOpen: (sendSecretMenuOpen) => set({ sendSecretMenuOpen }),
   setCommandButtonGroupForTab: (tabId, groupId) =>

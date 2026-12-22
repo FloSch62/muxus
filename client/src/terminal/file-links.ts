@@ -384,7 +384,7 @@ export function wslTerminalFilePath(
   return file && wslWindowsPath(file, distribution);
 }
 
-function logicalLineAt(term: Terminal, bufferLineNumber: number): { text: string; startLine: number } | undefined {
+export function logicalLineAt(term: Terminal, bufferLineNumber: number): { text: string; startLine: number } | undefined {
   const buffer = term.buffer.active;
   let startLine = bufferLineNumber - 1;
   let line = buffer.getLine(startLine);
@@ -414,7 +414,7 @@ function logicalLineAt(term: Terminal, bufferLineNumber: number): { text: string
 }
 
 /** Map a UTF-16 string offset back to xterm's zero-based buffer coordinates. */
-function bufferPosition(
+export function bufferPosition(
   term: Terminal,
   initialLine: number,
   stringOffset: number,

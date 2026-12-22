@@ -35,9 +35,14 @@ export function forwardRule({ type, bindPort, targetHost, targetPort }: ForwardD
   return { type, bindPort: Number(bindPort), targetHost: targetHost.trim(), targetPort: Number(targetPort) };
 }
 
+/** Where a forward listens, on this computer or for a remote one on the server, as one types it. */
+export function forwardAddress(f: Pick<ConfigForward, 'bindPort'>): string {
+  return `127.0.0.1:${f.bindPort}`;
+}
+
 export function describeForward(f: Pick<ConfigForward, 'type' | 'bindPort' | 'targetHost' | 'targetPort'>): string {
-  if (f.type === 'dynamic') return `SOCKS5 on 127.0.0.1:${f.bindPort}`;
-  if (f.type === 'local') return `127.0.0.1:${f.bindPort} → ${f.targetHost}:${f.targetPort}`;
+  if (f.type === 'dynamic') return `SOCKS5 on ${forwardAddress(f)}`;
+  if (f.type === 'local') return `${forwardAddress(f)} → ${f.targetHost}:${f.targetPort}`;
   return `remote :${f.bindPort} → ${f.targetHost}:${f.targetPort}`;
 }
 

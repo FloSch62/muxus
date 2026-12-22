@@ -70,6 +70,10 @@ describe('replay tail trimming', () => {
   });
 });
 
+const COLORS = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'g');
+/** What is left to read of a buffer, without its colors. */
+const uncolored = (data: string | undefined) => data?.replace(COLORS, '');
+
 describe('history divider', () => {
   it('is a dim single line between restored and live output', () => {
     expect(TERMINAL_HISTORY_DIVIDER.replace(/[\u200b\u2060\u2063]/g, '')).toContain(
@@ -85,21 +89,43 @@ describe('history divider', () => {
       `second restore${TERMINAL_HISTORY_DIVIDER}` +
       'live output';
 
-    expect(stripTerminalHistoryDividers(nested)).toBe(
+    expect(uncolored(stripTerminalHistoryDividers(nested))).toBe(
       'first restore\r\nsecond restore\r\nlive output',
     );
-    expect(serializeScrollback(literalAddon(nested))).toBe(
+    expect(uncolored(serializeScrollback(literalAddon(nested)))).toBe(
       'first restore\r\nsecond restore\r\nlive output',
     );
   });
 
+  it('leaves the colors it set to the text that follows', () => {
+    const divider = uncolored(TERMINAL_HISTORY_DIVIDER)!.trim();
+    const buffer =
+      '\x1b[1;36many other key to reconnect\r\n' +
+      `\x1b[22;90m${divider}\r\n` +
+      'Connecting to web-01 …\r\n' +
+      '\x1b[39mdeploy@web-01:~$ ';
+
+    expect(stripTerminalHistoryDividers(buffer)).toBe(
+      '\x1b[1;36many other key to reconnect\r\n' +
+        '\x1b[22;90mConnecting to web-01 …\r\n' +
+        '\x1b[39mdeploy@web-01:~$ ',
+    );
+  });
+
+  it('does not pile up blank rows where nothing followed', () => {
+    const divider = TERMINAL_HISTORY_DIVIDER.split('\r\n')[1]!;
+    for (const tail of ['', '\r\n', '\x1b[1B\x1b[24D\x1b[0m', '\r\n\r\n\r\n\x1b[2A\x1b[5C']) {
+      expect(serializeScrollback(literalAddon(`$ uptime\r\n${divider}${tail}`))).toBe('$ uptime');
+    }
+  });
+
   it('recognizes serialized divider rows independent of their SGR encoding', () => {
     const serializedDivider = TERMINAL_HISTORY_DIVIDER
-      .replace('\x1b[90m', '\x1b[38;5;8m')
+      .replace('\x1b[0;90m', '\x1b[38;5;8m')
       .replace('\x1b[0m', '\x1b[39m');
     const serialized = `before${serializedDivider}after`;
 
-    expect(stripTerminalHistoryDividers(serialized)).toBe('before\r\nafter');
+    expect(uncolored(stripTerminalHistoryDividers(serialized))).toBe('before\r\nafter');
   });
 
   it('keeps genuine terminal output equal to the divider text', () => {
@@ -119,7 +145,7 @@ describe('history divider', () => {
       '\x1b[38;5;8m[end of restored output]\x1b[39m\r\n' +
       'after';
 
-    expect(stripTerminalHistoryDividers(stored, { includeLegacy: true })).toBe(
+    expect(uncolored(stripTerminalHistoryDividers(stored, { includeLegacy: true }))).toBe(
       'before\r\nafter',
     );
   });

@@ -17,8 +17,12 @@ import TableRowsOutlinedIcon from '@mui/icons-material/TableRowsOutlined';
 import TerminalIcon from '@mui/icons-material/Terminal';
 import { useSavedHostProfiles, useSshConfig } from '../../api/queries.js';
 import { hostSections, type HostSection } from '../../host-sections.js';
-import { tabHostKey } from '../../host-sessions.js';
-import { buildHostTree, flattenSessionRows, type VisibleNode } from '../../host-tree.js';
+import {
+  buildHostTree,
+  flattenSessionRows,
+  narrowFolder,
+  type VisibleNode,
+} from '../../host-tree.js';
 import {
   HOST_KIND_LABELS,
   hostsTableRow,
@@ -32,15 +36,16 @@ import { useWslLauncherHosts, useWslShellProfiles } from '../../local-shell-laun
 import {
   bestManagedHostMatch,
   groupManagedHosts,
+  inListOrder,
   managedHostKey,
   type ManagedHost,
 } from '../../managed-hosts.js';
 import { openScriptsFor } from '../../scripts/script-jobs.js';
 import {
-  connectManagedHost,
   connectTarget,
   isQuickConnectTarget,
   openLocalTerminal,
+  openManagedHosts,
   requestCloseTabs,
 } from '../../session-actions.js';
 import { canMoveSessionRow, closeSessionRow, moveSessionRow, openSessionRow } from '../../session-row-actions.js';
@@ -48,11 +53,21 @@ import { localRowMatches, type SessionNode } from '../../sidebar-sessions.js';
 import { LOCAL_ENVIRONMENT_KEY, type EnvironmentHost } from '../../state/environments.js';
 import { usePrefsStore } from '../../state/prefs.js';
 import { useRexHostsStore } from '../../state/rex-hosts.js';
-import { useTabsStore } from '../../state/tabs.js';
 import { useUiStore } from '../../state/ui.js';
+import { FolderContextMenu } from '../sidebar/FolderContextMenu.js';
 import { HostContextMenu, type HostMenuState } from '../sidebar/HostContextMenu.js';
 import { HostSessionsMenu, type HostSessionsMenuState } from '../sidebar/HostSessionsMenu.js';
+import { LaunchGroupDialog } from '../sidebar/LaunchGroupDialog.js';
 import { LocalShellContextMenu, type LocalShellMenuState } from '../sidebar/LocalShellContextMenu.js';
+import { ImportHostsButton } from '../sidebar/ImportHostsButton.js';
+import {
+  openHost,
+  savedHost,
+  sessionsUnderSearch,
+  typedHost,
+  type OpenableHost,
+  type OpenGesture,
+} from '../sidebar/open-host.js';
 import { hostClickOutcome, type HostActivation } from '../sidebar/row-clicks.js';
 import { SelectionBar } from '../sidebar/SelectionBar.js';
 import {
@@ -63,6 +78,7 @@ import {
 } from '../sidebar/SessionRowMenu.js';
 import type { SessionRowHandlers } from '../sidebar/SidebarPinnedRows.js';
 import { useListedHosts } from '../sidebar/useAllManagedHosts.js';
+import { useFolderMenu } from '../sidebar/useFolderMenu.js';
 import { useFolderPrefs } from '../sidebar/useFolderPrefs.js';
 import { useHostActions } from '../sidebar/useHostActions.js';
 import { useLiveHostCounts } from '../sidebar/useLiveHostCounts.js';
@@ -73,7 +89,7 @@ import { RunCard, type CardRunning } from './HostCard.js';
 import { useHostsDnd } from './useHostsDnd.js';
 import { TableHeader, RunTableRow, UnsavedRexHost } from './HostTable.js';
 import { HostCardItem, HostTableItem, firstScreenful, outlinesSx, useWatchNear } from './HostListItem.js';
-import { KindChip, LayoutToggle, SectionHeading, Heading, DropHint, EmptyState } from './HostListControls.js';
+import { KindChip, LayoutToggle, SectionHeading, Heading, EmptyFolder, EmptyState } from './HostListControls.js';
 import { rangeOf, neighbourKey } from './host-navigation.js';
 
 const EMPTY_KEYS: ReadonlySet<string> = new Set();
@@ -204,14 +220,30 @@ export function HostsViewImpl({ visible }: { visible: boolean }) {
     anchorRef.current = undefined;
     setSelection(EMPTY_KEYS);
   }, []);
-  const { editHosts, requestDelete, requestDeleteHosts, moveHosts, commitOrder, dropHosts, mutating } =
-    useHostActions(hostByKey, clearSelection);
+  const hostActions = useHostActions(hostByKey, clearSelection);
+  const { editHosts, requestDelete, requestDeleteHosts, moveHosts, commitOrder, dropHosts, mutating } = hostActions;
 
   const filtering = !!needle || kind !== 'all';
   // Cards always follow the folders; the table does until a column is picked.
   const arranged = mode === 'cards' || !sort.column;
   // Only the hosts' own order, whole, can take a drop that says where to go.
   const droppable = sshConfigReady && savedProfilesReady && !filtering && arranged && !mutating;
+
+  const { openFolderMenu, folderMenu, launch } = useFolderMenu({
+    tree,
+    allHosts,
+    folders,
+    reorderEnabled: droppable,
+    hostActions,
+  });
+  // As in the sidebar, the menu acts on the hosts a search leaves of the folder.
+  const openSectionMenu = useCallback(
+    (section: HostSection, anchor: HTMLElement, position: { top: number; left: number }) => {
+      const node = tree.foldersByKey.get(section.key);
+      if (node) openFolderMenu(filtering ? narrowFolder(node, shows) : node, anchor, position);
+    },
+    [tree, filtering, shows, openFolderMenu],
+  );
 
   const shownSections = useMemo(
     () => sections.map((section) => ({ section, hosts: section.hosts.filter(shows) })),
@@ -353,11 +385,21 @@ export function HostsViewImpl({ visible }: { visible: boolean }) {
     (position: { top: number; left: number }) => setShellMenu({ position, profile: null, wsl: false }),
     [],
   );
-  const openLocal = useCallback(() => void openLocalTerminal(), []);
-  const openLocalPlain = useCallback(() => void openLocalTerminal(undefined, { plain: true }), []);
-  const connectUnsaved = useCallback((host: EnvironmentHost, plain = false) => {
-    if (host.profile?.kind === 'ssh') connectTarget(host.profile.target, undefined, undefined, { plain });
+  const activateLocal = useCallback(
+    (_anchor: HTMLElement | undefined, { plain }: OpenGesture) => void openLocalTerminal(undefined, { plain }),
+    [],
+  );
+  const open = useCallback((host: OpenableHost, anchor: HTMLElement | undefined, gesture: OpenGesture) => {
+    openHost(host, gesture, () => {
+      if (anchor) setSessionsMenu({ anchor, position: gesture.position, host, openedAt: performance.now() });
+    });
   }, []);
+  const activateUnsaved = useCallback(
+    (host: EnvironmentHost, anchor: HTMLElement | undefined, gesture: OpenGesture) => {
+      if (host.profile?.kind === 'ssh') open(typedHost(host.profile.target), anchor, gesture);
+    },
+    [open],
+  );
   const openRexHostMenu = useCallback(
     (host: EnvironmentHost, position: { top: number; left: number }) => setRexHostMenu({ host, position }),
     [],
@@ -367,7 +409,7 @@ export function HostsViewImpl({ visible }: { visible: boolean }) {
   /**
    * The sidebar's click rules: Ctrl/Cmd-click toggles, Shift-click selects a
    * range, and a plain click connects — or selects, where hosts open on a
-   * double-click. A host with tabs in this window lists them first.
+   * double-click.
    */
   const activate = useCallback(
     (host: ManagedHost, anchor: HTMLElement | undefined, gesture: HostActivation) => {
@@ -392,20 +434,15 @@ export function HostsViewImpl({ visible }: { visible: boolean }) {
           return;
         case 'open': {
           if ((gesture.clicks ?? 0) > 0) anchorRef.current = key;
-          const hasSessions = useTabsStore
-            .getState()
-            .tabs.some((tab) => tabHostKey(tab) === key);
           const repeat = gestureRef.current === 'click' && gesture.repeat;
-          if (gesture.plain) connectManagedHost(host, undefined, { plain: true });
-          else if (!anchor || !hasSessions || gesture.newSession || repeat) connectManagedHost(host);
-          else setSessionsMenu({ anchor, position: gesture.position, host, openedAt: performance.now() });
+          open(savedHost(host), anchor, { ...gesture, repeat });
           return;
         }
         case 'ignore':
           return;
       }
     },
-    [],
+    [open],
   );
   const toggleSelected = useCallback((key: string) => {
     setSelection((current) => {
@@ -459,7 +496,9 @@ export function HostsViewImpl({ visible }: { visible: boolean }) {
     // neither deleted nor part of the walk through them.
     if ((event.target as HTMLElement).closest('[data-running-rows], [data-run-head]')) return;
     if (event.key === 'Delete' && !modifier) {
-      const targets = selectedHosts.length > 0 ? selectedHosts : hostsOf(hostByKey, tabStop);
+      // A heading or the button of an empty folder stands for no host.
+      const pressedOn = (event.target as HTMLElement).closest<HTMLElement>('[data-host-key]')?.dataset.hostKey;
+      const targets = selectedHosts.length > 0 ? selectedHosts : hostsOf(hostByKey, pressedOn);
       if (targets.length === 0) return;
       event.preventDefault();
       requestDeleteHosts(targets);
@@ -491,11 +530,18 @@ export function HostsViewImpl({ visible }: { visible: boolean }) {
   const bestKey = bestMatch && managedHostKey(bestMatch);
   // The name of a host that is not listed is no address, nor is a bare word among other kinds than SSH.
   const dials = !savedMatch && (kind === 'all' || kind === 'ssh' || query.includes('@'));
-  const onSearchEnter = () => {
-    if (bestMatch) connectManagedHost(bestMatch);
-    else if (dials && isQuickConnectTarget(query)) connectTarget(query.trim());
+  const onSearchEnter = (field: HTMLElement, newSession: boolean) => {
+    const clear = () => setQuery('');
+    if (bestMatch) {
+      const host = savedHost(bestMatch);
+      const opened = openHost(host, { newSession, repeat: false }, () =>
+        setSessionsMenu(sessionsUnderSearch(host, field, 'right', clear)),
+      );
+      // While the list asks which session, the search still shows whose they are.
+      if (!opened) return;
+    } else if (dials && isQuickConnectTarget(query)) connectTarget(query.trim());
     else return;
-    setQuery('');
+    clear();
   };
 
   const total = allHosts.length;
@@ -504,7 +550,8 @@ export function HostsViewImpl({ visible }: { visible: boolean }) {
   const renderedSections = shownSections.filter(
     ({ section, hosts: list }) =>
       list.length > 0 ||
-      // Mid-drag every folder is somewhere to drop, the empty ones included.
+      (section.empty && !filtering) ||
+      // Mid-drag every folder is somewhere to drop, also one that holds only folders.
       (draggingHere && section.kind === 'folder'),
   );
   const menuSection = menu
@@ -536,6 +583,15 @@ export function HostsViewImpl({ visible }: { visible: boolean }) {
   const renderSection = ({ section, hosts: list }: (typeof renderedSections)[number]) => {
     const style = sectionStyle(section);
     const accepting = draggingHere && dnd.target?.sectionKey === section.key;
+    const placeholder =
+      list.length === 0 ? (
+        <EmptyFolder
+          dragging={draggingHere}
+          accepting={accepting}
+          table={!cards}
+          onAdd={() => setHostEditor({ mode: 'new', group: section.path })}
+        />
+      ) : null;
     return (
       <Box key={section.key} data-section-key={section.key} sx={sectionSx}>
         {section.headless ? null : (
@@ -546,15 +602,16 @@ export function HostsViewImpl({ visible }: { visible: boolean }) {
             iconId={style?.icon}
             accepting={accepting}
             table={mode === 'table'}
+            onMenu={openSectionMenu}
           />
         )}
         {mode === 'cards' ? (
-          <Box sx={{ ...gridSx, minHeight: list.length === 0 ? 36 : undefined }}>
+          <Box sx={gridSx}>
             {list.map((host) => {
               const key = managedHostKey(host);
               return <HostCardItem key={key} {...itemProps(host, key)} />;
             })}
-            {list.length === 0 ? <DropHint accepting={accepting} /> : null}
+            {placeholder}
           </Box>
         ) : (
           <>
@@ -565,7 +622,7 @@ export function HostsViewImpl({ visible }: { visible: boolean }) {
                 <HostTableItem key={key} {...itemProps(host, key)} row={row} now={now} onToggleSelected={toggleSelected} />
               ) : null;
             })}
-            {list.length === 0 ? <DropHint accepting={accepting} /> : null}
+            {placeholder}
           </>
         )}
       </Box>
@@ -592,7 +649,7 @@ export function HostsViewImpl({ visible }: { visible: boolean }) {
             if (event.target.value.trim()) void loadTerminalViewImpl();
           }}
           onKeyDown={(event) => {
-            if (event.key === 'Enter') onSearchEnter();
+            if (event.key === 'Enter') onSearchEnter(event.currentTarget, event.shiftKey);
             if (event.key === 'Escape' && query) {
               event.stopPropagation();
               setQuery('');
@@ -676,7 +733,7 @@ export function HostsViewImpl({ visible }: { visible: boolean }) {
           onFocus={() => void loadHostEditorDialog()}
           onClick={() => setHostEditor({ mode: 'new' })}
         >
-          Add host
+          Add host…
         </Button>
       </Stack>
 
@@ -721,8 +778,7 @@ export function HostsViewImpl({ visible }: { visible: boolean }) {
                   subtitle="Shell on this computer"
                   icon={<TerminalIcon sx={{ fontSize: cards ? 17 : 16, color: 'text.secondary' }} />}
                   plainLabel="New terminal"
-                  onOpen={openLocal}
-                  onPlain={openLocalPlain}
+                  onActivate={activateLocal}
                   onMenu={openLocalMenu}
                   running={running.get(LOCAL_ENVIRONMENT_KEY) ?? idle}
                 />
@@ -752,7 +808,7 @@ export function HostsViewImpl({ visible }: { visible: boolean }) {
                       rex={rex}
                       running={entry}
                       cards={cards}
-                      onConnect={connectUnsaved}
+                      onActivate={activateUnsaved}
                       onSave={saveRexHost}
                       onMenu={openRexHostMenu}
                     />
@@ -798,7 +854,9 @@ export function HostsViewImpl({ visible }: { visible: boolean }) {
               title="No saved hosts yet."
               action="Add your first host"
               onAction={() => setHostEditor({ mode: 'new' })}
-            />
+            >
+              <ImportHostsButton />
+            </EmptyState>
           ) : shown === 0 && !localShown && unsavedKeys.length === 0 ? (
             <EmptyState
               title="No hosts match."
@@ -837,16 +895,25 @@ export function HostsViewImpl({ visible }: { visible: boolean }) {
         }}
         onDelete={requestDelete}
         onMoveToFolder={(host) => moveHosts([host])}
-        selectedCount={menu && selection.has(managedHostKey(menu.host)) ? selectedHosts.length : 0}
-        onEditSelected={() => editHosts(selectedHosts)}
-        onMoveSelected={() => moveHosts(selectedHosts)}
-        onDeleteSelected={() => requestDeleteHosts(selectedHosts)}
-        onRunScript={(host) => {
-          const inSelection = selection.has(managedHostKey(host)) && selectedHosts.length > 1;
-          if (inSelection) openScriptsFor(selectedHosts, 'The selection');
-          else openScriptsFor([host], 'This host');
-        }}
+        onRunScript={(host) => openScriptsFor([host], 'This host')}
+        selection={
+          menu && selectedHosts.length > 1 && selection.has(managedHostKey(menu.host))
+            ? {
+                count: selectedHosts.length,
+                onOpen: () =>
+                  void openManagedHosts(
+                    inListOrder(selectedHosts, orderedKeys.flatMap((key) => hostByKey.get(key) ?? [])),
+                  ),
+                onEdit: () => editHosts(selectedHosts),
+                onMove: () => moveHosts(selectedHosts),
+                onRunScript: () => openScriptsFor(selectedHosts, 'The selection'),
+                onDelete: () => requestDeleteHosts(selectedHosts),
+              }
+            : undefined
+        }
       />
+      <FolderContextMenu {...folderMenu} />
+      <LaunchGroupDialog {...launch} />
       <HostSessionsMenu menu={sessionsMenu} placement="right" onClose={() => setSessionsMenu(null)} />
       <SessionRowMenu
         menu={sessionMenu}

@@ -82,7 +82,7 @@ changing its key files, writes `IdentitiesOnly yes`, which skips the login agent
 <figure markdown="span">
   ![A keyboard-interactive prompt](../assets/screenshots/auth-prompt.png#only-light){ .shadow }
   ![A keyboard-interactive prompt](../assets/screenshots/auth-prompt-dark.png#only-dark){ .shadow }
-  <figcaption>Each prompt names the hop that issued it, which identifies the hop in a jump chain.</figcaption>
+  <figcaption>Each prompt names the host that asks. A jump host's prompt also names where you are going: “bastion, jump host for db-01”.</figcaption>
 </figure>
 
 ### Remember a password
@@ -107,9 +107,10 @@ time a login needs it, so changing it there is enough.
 
 1. In **Settings → Passwords**, under **Password managers**, choose **Connect** and pick
    the manager. The same dialog opens from the entry picker when none is connected yet.
-2. Edit the host, open **Authentication** and choose **Choose from a password manager…**.
-   Search by title, user name, address or group and pick the entry. RDP and VNC hosts have
-   the same field under **Logon**, and a folder has it under
+2. Edit the host, choose **An entry of a password manager…** under **Sign in with** and then
+   **Choose from a password manager…**. Search by title, user name, address or group and
+   pick the entry. To try keys first, choose the entry under **Authentication** instead.
+   RDP and VNC hosts have the same field under **Logon**, and a folder has it under
    [**Shared SSH credentials**](hosts.md#shared-credentials).
 3. Connect. When the server asks for a password, Muxus answers with the entry's.
 
@@ -167,7 +168,7 @@ rejected.
 stdin/stdout, which supports tools such as `cloudflared access ssh` and corporate
 `ProxyCommand` wrappers. Names from your own `ssh_config` and your own saved hosts reach
 the command through `%h`, `%n` and `%r` as written. Other names, such as those of a shared
-sessions list or one typed to connect, are checked the way OpenSSH checks names on its
+host list or one typed to connect, are checked the way OpenSSH checks names on its
 command line: they must not start with `-` or contain characters a shell acts on, such as
 quotes, `;`, `|` or parentheses. A host name must not contain spaces, `$` or `\` either; a
 user name may, as in `DOMAIN\user`. A name that does not pass is refused, and so is the
@@ -178,7 +179,7 @@ with the session, and `ForwardAgent` applies when an agent is present.
 
 ## One connection per host
 
-A second shell, SFTP browser, editor or tunnel can share a live SSH connection.
+A second shell, file browser, editor or tunnel can share a live SSH connection.
 This usually means one login, even when a workspace opens several tabs together.
 
 - Closing one tab leaves the others connected. A [saved tunnel](tunnels.md)
@@ -208,7 +209,7 @@ connection details.
   • Authentication   : public key (SSH agent)
   • Encryption       : chacha20-poly1305@openssh.com  (curve25519-sha256)
   • Compression      : ✘  (disabled)
-  • SFTP browser     : ✔
+  • File browser     : ✔
   • X11 forwarding   : ✘  (refused by the server)
   • Agent forwarding : ✔
 ```
@@ -232,6 +233,10 @@ By default Muxus retries a few times, then waits for a key press.
 Turn off **Automatically reconnect remote sessions** under **Settings → SSH**
 to skip retries.
 
+While a terminal connects or waits for its next retry, ++ctrl+c++ in it gives up, on
+macOS too. The last line of an ended session names the keys that diagnose the connection
+or reconnect. Clicking those words does the same.
+
 | Tab menu | What happens |
 | --- | --- |
 | **Reconnect** | Retry the session |
@@ -244,8 +249,8 @@ to reconnect several tabs together. Running saved tunnels keep their existing co
 ### Diagnosing a failed connection
 
 When an SSH or Telnet session fails or drops, press ++d++ in its terminal instead of
-reconnecting. Muxus checks the connection from this computer and prints the result below
-the failure:
+reconnecting, or click **diagnose the connection**. Muxus checks the connection from this
+computer and prints the result below the failure:
 
 | Check | What it tells you |
 | --- | --- |

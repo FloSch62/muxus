@@ -16,6 +16,7 @@ import { useRexHostsStore } from '../../state/rex-hosts.js';
 import { useSessionDragStore } from '../../state/session-drag.js';
 import { isOnScreen, useTabsStore } from '../../state/tabs.js';
 import { EnvironmentLogo, rowMarkSize } from '../environments/environment-icons.js';
+import { paneIcon } from '../pane-icons.js';
 import { tabDragHandlers } from '../tab-drag-handlers.js';
 import { clickOpensRow } from './row-clicks.js';
 import { useReadAgo } from './RexHostMark.js';
@@ -167,6 +168,10 @@ export const SessionRow = memo(function SessionRow({
   const status = useProgramStatusStore(
     useShallow((state) => sessionRowStatus(data, expanded, showReports ? state.byTab : {})),
   );
+  const tabIcon = useTabsStore((state) => {
+    const tab = data.kind === 'tab' ? state.tabs.find((item) => item.id === data.tabId) : undefined;
+    return tab?.profile ? paneIcon(tab.profile, tab.tool) : undefined;
+  });
   let detail: string;
   let closeLabel: string | undefined;
   if (data.kind === 'rex-session') {
@@ -294,7 +299,7 @@ export const SessionRow = memo(function SessionRow({
         label={expanded ? 'Hide its terminals' : 'Show its terminals'}
         onToggle={() => onToggle(row)}
       />
-      {status ? <SessionStatusIcon status={status} /> : null}
+      {status ? <SessionStatusIcon status={status} open={tabIcon} /> : null}
       <Box component="span" sx={rowTextSx}>
         <Box component="span" sx={rowLeadSx}>
           <Box
@@ -316,7 +321,6 @@ export const SessionRow = memo(function SessionRow({
           </Box>
         ) : null}
       </Box>
-      {data.kind === 'rex-session' ? <RexMark server={sessionServer(data.session)} /> : null}
       {closeLabel ? (
         <RowAction label={closeLabel} onClick={() => onClose(node)}>
           <CloseIcon sx={{ fontSize: 15 }} />
@@ -333,6 +337,7 @@ export const SessionRow = memo(function SessionRow({
           <MoreVertIcon sx={{ fontSize: 15 }} />
         </RowAction>
       ) : null}
+      {data.kind === 'rex-session' ? <RexMark server={sessionServer(data.session)} /> : null}
     </ListItemButton>
   );
 });

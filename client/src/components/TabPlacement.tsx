@@ -166,8 +166,8 @@ export function saveSplitAction(tabId: string): PlacementAction {
 
 /** Out of sight, a tab comes to a side of the pane in focus. */
 const showActions = (tabId: string): PlacementAction[] => [
-  { label: 'Show to the right', Icon: VerticalSplitOutlinedIcon, run: () => showBesideFocus(tabId, 'right') },
-  { label: 'Show below', Icon: HorizontalSplitOutlinedIcon, run: () => showBesideFocus(tabId, 'down') },
+  { label: 'Place right', Icon: VerticalSplitOutlinedIcon, run: () => showBesideFocus(tabId, 'right') },
+  { label: 'Place below', Icon: HorizontalSplitOutlinedIcon, run: () => showBesideFocus(tabId, 'down') },
 ];
 
 /**

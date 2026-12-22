@@ -1,5 +1,5 @@
 ---
-description: "SSH tunnels and port forwarding in Muxus: saved persistent tunnels plus local, remote and dynamic forwards on each live connection."
+description: "SSH tunnels and port forwarding in Muxus: saved tunnels plus local, remote and dynamic forwards on each live connection."
 icon: lucide/arrow-left-right
 ---
 
@@ -20,7 +20,7 @@ The badge counts active forwards.
   <figcaption>Saved tunnels in the upper section, per-connection forwards in the lower one.</figcaption>
 </figure>
 
-## Persistent tunnels
+## Tunnels { #persistent-tunnels }
 
 Choose an SSH host and enter the forwarding rule. The tunnel name is optional.
 Click **Save** to keep it for later or **Save & start** to use it immediately.
@@ -67,7 +67,7 @@ The lower section lists each connected host and the forwards running on it:
   [listening ports](environments.md#listening-ports), or by opening a
   [link to the host](#links-a-server-prints) in its terminal. Two actions make them
   durable:
-    - :material-content-save: **Save as tunnel** moves it into the persistent list, so it
+    - :material-content-save: **Save as tunnel** moves it into the list of tunnels, so it
       can be started later without a terminal;
     - :material-bookmark-plus: **Save to ssh config** writes it into that host's `Host`
       block, so every future connection starts it, including from `ssh` on the command
@@ -111,9 +111,13 @@ show the same diagram. Follow the arrows from the app to its destination.
     - A forward needed while working on that host belongs on the host, so it starts with
       the session.
     - A forward needed independently of a terminal session, such as one used by a database
-      GUI or a browser, belongs in the persistent tunnel list.
+      GUI or a browser, belongs in the list of tunnels.
 
 ## Reaching a tunnel
+
+Click the underlined address of a running local forward to open it in your browser. Its
+right-click menu has **Open in browser** as well, and **Copy address** for other programs,
+such as a database client. SOCKS and remote forwards only have **Copy address**.
 
 Bindings are on `127.0.0.1`. A local forward on port 3000 is reachable at
 `http://127.0.0.1:3000`. A dynamic forward on 1080 is a SOCKS5 proxy at `127.0.0.1:1080`,

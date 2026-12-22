@@ -13,7 +13,7 @@ import { useListedHosts } from './sidebar/useAllManagedHosts.js';
 import { useTabsStore, type TerminalTab } from '../state/tabs.js';
 import type { StripDropAction } from './GroupControls.js';
 import { groupKey, type TabLabel } from '../state/tab-groups.js';
-import { activeTabTransfer, endTabDrag, hasTabTransfer, readTabTransfer } from '../tab-drag.js';
+import { activeTabTransfer, endTabDrag, hasTabTransfer, inTileZone, readTabTransfer } from '../tab-drag.js';
 import { focusActiveTab } from '../tab-focus.js';
 import type { StripGroup, TabGroup } from '../state/tab-groups.js';
 import { TAB_SCROLL_EDGE } from './useTabViewport.js';
@@ -107,7 +107,7 @@ export function useTabDrop({
     }
   }
 
-  // The ends of a tab reorder. Its centre targets that tab's layout, even
+  // The ends of a tab reorder. Its middle targets that tab's layout, even
   // when it is behind the one on screen or under a different host name.
   function stripDrop(event: DragEvent<HTMLElement>, source?: TerminalTab, opening = false): StripDrop | undefined {
     const element = event.target as HTMLElement;
@@ -134,7 +134,7 @@ export function useTabDrop({
     if (groups) {
       const target = item?.dataset.muxusTab ?? (header && group ? group.front.id : undefined);
       const rect = (item ?? header)?.getBoundingClientRect();
-      if (target && target !== source?.id && rect && Math.abs(event.clientX - rect.left - rect.width / 2) < rect.width * 0.24) {
+      if (target && target !== source?.id && rect && inTileZone(event.clientX, rect)) {
         const tile = source && labels.get(source.id)?.tile;
         const same = tile && tile === labels.get(target)?.tile;
         return { targetId: target, group: !item, edge: 'after', action: same ? 'swap' : 'join' };

@@ -1,4 +1,5 @@
 import { chordSignature, eventSignature, parseChord, type ChordEvent } from './chords.js';
+import { IS_LINUX, IS_MAC } from '../platform.js';
 import { KEY_COMMANDS, keyCommand, type KeyCommand } from './commands.js';
 
 /** Command id → chords, replacing that command's defaults. */
@@ -41,17 +42,24 @@ function sameChord(left: string, right: string | undefined): boolean {
 const NO_COMMANDS: readonly KeyCommand[] = [];
 
 /**
- * Signature → commands, in catalog order, then `extra` (command buttons with
- * a shortcut). Several commands can share a signature after rebinding; the
- * dispatcher tries each until one applies and the shortcut settings surface
- * them as a conflict.
+ * Signature → commands: those whose chords the user chose, then `extra`
+ * (command buttons with a shortcut), then the defaults, so a new default never
+ * takes a chord away from what it was given to. Several commands can share a
+ * signature after rebinding; the dispatcher tries each until one applies and
+ * the shortcut settings surface them as a conflict.
  */
 export function buildBindingIndex(
   overrides: KeybindingOverrides = NO_OVERRIDES,
   extra: readonly KeyCommand[] = NO_COMMANDS,
 ): Map<string, KeyCommand[]> {
   const index = new Map<string, KeyCommand[]>();
-  for (const command of [...KEY_COMMANDS, ...extra]) {
+  const chosen = (command: KeyCommand) => overrides[command.id] !== undefined;
+  const byChoice = [
+    ...KEY_COMMANDS.filter(chosen),
+    ...extra,
+    ...KEY_COMMANDS.filter((command) => !chosen(command)),
+  ];
+  for (const command of byChoice) {
     for (const text of commandChords(command, overrides)) {
       const chord = parseChord(text);
       if (!chord) continue;
@@ -98,6 +106,21 @@ export function conflictingCommandIds(
   return conflicts;
 }
 
+/**
+ * Windows can report AltGr as Ctrl+Alt. A symbol from a letter key, such as {
+ * from AltGr+B on a Hungarian keyboard, is typing and no shortcut.
+ */
+function typesWithAltGr(event: ChordEvent): boolean {
+  return (
+    !IS_MAC &&
+    !IS_LINUX &&
+    event.ctrlKey &&
+    event.altKey &&
+    /^Key[A-Z]$/.test(event.code) &&
+    /^[^\p{L}]$/u.test(event.key)
+  );
+}
+
 let cachedOverrides: KeybindingOverrides | undefined;
 let cachedExtra: readonly KeyCommand[] | undefined;
 let cachedIndex: Map<string, KeyCommand[]> = new Map();
@@ -108,6 +131,7 @@ export function commandsForEvent(
   overrides: KeybindingOverrides,
   extra: readonly KeyCommand[] = NO_COMMANDS,
 ): KeyCommand[] {
+  if (typesWithAltGr(event)) return [];
   if (cachedOverrides !== overrides || cachedExtra !== extra) {
     cachedOverrides = overrides;
     cachedExtra = extra;

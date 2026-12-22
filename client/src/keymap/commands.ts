@@ -175,10 +175,10 @@ export const KEY_COMMANDS: readonly KeyCommand[] = [
   },
   {
     id: 'pane.zoom',
-    title: 'Zoom pane / restore layout',
+    title: 'Maximize pane / restore panes',
     category: 'panes',
     defaultChords: ['Mod+Shift+Z'],
-    keywords: ['maximize', 'fullscreen', 'expand', 'tmux'],
+    keywords: ['zoom', 'layout', 'fullscreen', 'expand', 'tmux'],
     run: () => tabs().toggleZoom(),
   },
   {
@@ -615,7 +615,8 @@ export const KEY_COMMANDS: readonly KeyCommand[] = [
     id: 'app.sidebar',
     title: 'Toggle sidebar',
     category: 'app',
-    defaultChords: ['Mod+B'],
+    // Ctrl+B is tmux's prefix and moves back a character in every shell.
+    defaultChords: [IS_MAC ? 'Mod+B' : 'Ctrl+Alt+B'],
     keywords: ['hosts', 'sessions', 'sidebar', 'hide', 'show'],
     run: () => {
       const prefs = usePrefsStore.getState();
@@ -640,7 +641,7 @@ export const KEY_COMMANDS: readonly KeyCommand[] = [
     title: 'Open hosts tab',
     category: 'app',
     defaultChords: [],
-    keywords: ['hosts', 'inventory', 'cards', 'table', 'all hosts', 'arrange', 'folders'],
+    keywords: ['hosts', 'sessions', 'inventory', 'cards', 'table', 'all hosts', 'arrange', 'folders'],
     run: () => {
       useTabsStore.getState().openHosts();
       return true;

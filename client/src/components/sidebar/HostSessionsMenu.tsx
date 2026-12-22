@@ -9,25 +9,22 @@ import Typography from '@mui/material/Typography';
 import AddIcon from '@mui/icons-material/Add';
 import TerminalIcon from '@mui/icons-material/Terminal';
 import { hostSessionTabs } from '../../host-sessions.js';
-import {
-  managedHostDisplayName,
-  managedHostKey,
-  type ManagedHost,
-} from '../../managed-hosts.js';
-import { connectManagedHost } from '../../session-actions.js';
 import { windowTabs, useTabsStore, type SessionTab } from '../../state/tabs.js';
-import { focusTab } from '../../tab-focus.js';
+import { goToTab } from '../../tab-focus.js';
 import { tabTitle } from '../../tab-titles.js';
 import { terminalHandle } from '../../terminal/terminal-registry.js';
 import { useSessionHostIcon } from '../host-icon.js';
+import type { OpenableHost } from './open-host.js';
 
 export interface HostSessionsMenuState {
   anchor: HTMLElement;
   /** Opens here instead of beside the anchor. */
   position?: { top: number; left: number };
-  host: ManagedHost;
+  host: OpenableHost;
   /** `performance.now()` when the row was clicked. */
   openedAt: number;
+  /** A session was picked or another one started: not when the list is merely closed. */
+  onChosen?: () => void;
 }
 
 /**
@@ -63,7 +60,7 @@ function statusDetail(tab: SessionTab): string | undefined {
 }
 
 /**
- * Clicking a host that already has sessions in this window lists them, the way
+ * Clicking a host that has several sessions in this window lists them, the way
  * a taskbar button lists an app's open windows: pick one to jump to it, or
  * start another. Middle-click on the row skips the list.
  */
@@ -84,7 +81,7 @@ export function HostSessionsMenu({
   const groups = useTabsStore((s) => s.groups);
   const headers = useTabsStore((s) => s.groupHeaders);
   const tabViews = useTabsStore((s) => s.tabViews);
-  const hostKey = menu ? managedHostKey(menu.host) : undefined;
+  const hostKey = menu?.host.key;
   const ordered = useMemo(
     () => windowTabs({ root, tabs, groups, groupHeaders: headers, tabViews }),
     [root, tabs, groups, headers, tabViews],
@@ -93,18 +90,15 @@ export function HostSessionsMenu({
   // The numbers the tab strips show, which Alt+N also answers to.
   const tabNumbers = useMemo(() => new Map(ordered.map((tab, index) => [tab.id, index + 1])), [ordered]);
 
-  const jumpTo = (tab: SessionTab) => {
+  const choose = (action: () => void) => {
     onClose();
-    const state = useTabsStore.getState();
-    state.activate(tab.id);
-    if (tab.status === 'closed') state.reconnect([tab.id]);
-    // After the menu hands focus back to the row it was opened from.
-    requestAnimationFrame(() => focusTab(tab.id));
+    menu?.onChosen?.();
+    action();
   };
 
   const toward = placement === 'right' ? 'right' : 'left';
   const away = placement === 'right' ? 'left' : 'right';
-  const hostName = menu ? managedHostDisplayName(menu.host) : '';
+  const hostName = menu?.host.name ?? '';
 
   return (
     <Menu
@@ -130,7 +124,6 @@ export function HostSessionsMenu({
         backdrop: { onMouseDown: (event) => event.preventDefault() },
         list: {
           'aria-label': `Open sessions on ${hostName}`,
-          dense: true,
           // Near the edge of the window the menu opens under the pointer, where
           // the second click of a double-click would pick whatever lies there.
           onClickCapture: (event: MouseEvent) => {
@@ -162,7 +155,7 @@ export function HostSessionsMenu({
             key={tab.id}
             selected={current}
             aria-current={current ? 'page' : undefined}
-            onClick={() => jumpTo(tab)}
+            onClick={() => choose(() => goToTab(tab.id))}
             sx={{ alignItems: 'flex-start', gap: 1.25, py: 0.75 }}
           >
             <Box sx={{ position: 'relative', display: 'flex', flexShrink: 0, mt: '2px' }}>
@@ -242,9 +235,7 @@ export function HostSessionsMenu({
       <Divider />
       <MenuItem
         onClick={() => {
-          const host = menu?.host;
-          onClose();
-          if (host) connectManagedHost(host);
+          if (menu) choose(() => menu.host.connect());
         }}
         sx={{ gap: 1.25 }}
       >

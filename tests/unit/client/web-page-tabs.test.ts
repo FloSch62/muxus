@@ -58,7 +58,7 @@ describe('the keys a page leaves to the app', () => {
   });
 
   it('never include what a page needs for its text', () => {
-    // The quick launcher and the sidebar are on Ctrl+K and Ctrl+B, which pages use themselves.
+    // The quick launcher is on Ctrl+K, which pages use themselves, as they do Ctrl+B.
     expect(reserved).not.toContain('C:KeyK');
     expect(reserved).not.toContain('C:KeyB');
     // Splitting is on Ctrl+Shift+arrow, which selects words in every text field.

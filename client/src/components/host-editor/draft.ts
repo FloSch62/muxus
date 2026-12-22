@@ -107,6 +107,8 @@ export interface HostDraft {
   /** Typed but not added yet; kept here so saving can point at them. */
   pendingKey: string;
   pendingCertificate: string;
+  /** Signing in with a password manager entry was chosen, but not yet which one. */
+  pendingEntry: boolean;
   pendingJump: string;
   pendingFallback: string;
   pendingForward: ForwardDraft;
@@ -189,6 +191,7 @@ function nothingPending() {
   return {
     pendingKey: '',
     pendingCertificate: '',
+    pendingEntry: false,
     pendingJump: '',
     pendingFallback: '',
     pendingForward: forwardDraft(),
@@ -389,7 +392,10 @@ export function draftProblem(draft: HostDraft): string | null {
   if (draft.authMode === 'key') {
     if (draft.pendingKey.trim()) return 'Add or clear the key file you typed.';
     if (draft.pendingCertificate.trim()) return 'Add or clear the certificate you typed.';
-    if (!draft.identityFiles.some((f) => f.trim())) return 'Pick at least one key file, or switch the auth mode.';
+    if (!draft.identityFiles.some((f) => f.trim())) return 'Pick at least one key file, or another way to sign in.';
+  }
+  if (signInWay(draft) === 'entry' && !draft.passwordRef) {
+    return 'Choose the password manager entry, or another way to sign in.';
   }
   if (draft.identityAgentMode === 'custom' && !draft.identityAgent.trim()) {
     return 'Enter an agent socket path or choose another agent source.';
@@ -566,7 +572,58 @@ export function draftToRequest(draft: HostDraft, previousAlias?: string): HostUp
 export function authChoice(
   patch: Partial<Pick<HostDraft, 'authMode' | 'identityFiles' | 'certificateFiles'>>,
 ): Partial<HostDraft> {
-  return { ...patch, identitiesOnly: true };
+  return { ...patch, identitiesOnly: true, ...(patch.authMode ? { pendingEntry: false } : {}) };
+}
+
+/** The General page's "Sign in with", a second view of the authentication fields. */
+export type SignInWay = HostDraft['authMode'] | 'entry';
+
+export function signInWay(draft: Pick<HostDraft, 'authMode' | 'passwordRef' | 'pendingEntry'>): SignInWay {
+  return draft.authMode === 'password' && (draft.passwordRef || draft.pendingEntry) ? 'entry' : draft.authMode;
+}
+
+/** "Password" is the one asked for when connecting, so choosing it lets go of an entry. */
+export function signInChoice(way: SignInWay): Partial<HostDraft> {
+  if (way === 'entry') return { ...authChoice({ authMode: 'password' }), pendingEntry: true };
+  return { ...authChoice({ authMode: way }), ...(way === 'password' ? { passwordRef: undefined } : {}) };
+}
+
+export function signInHelp(
+  way: SignInWay,
+  draft: Pick<
+    HostDraft,
+    'identityFiles' | 'certificateFiles' | 'identitiesOnly' | 'passwordRef' | 'systemOpenSsh'
+  >,
+): string {
+  // The system's ssh program asks for the password itself.
+  const entry = draft.systemOpenSsh ? undefined : draft.passwordRef;
+  switch (way) {
+    case 'key': {
+      const password = entry ? `, then the password of “${entry.title}”` : '';
+      const { identityFiles: keys, certificateFiles: certificates } = draft;
+      if (certificates.length > 0) {
+        const names = (files: string[]) => files.map((file) => file.split(/[\\/]/).pop()).join(', ');
+        const offered = [
+          keys.length > 0 ? names(keys) : '',
+          `${certificates.length > 1 ? 'certificates' : 'certificate'} ${names(certificates)}`,
+        ].filter(Boolean);
+        return `Offers ${offered.join(' and ')}${password} — details under Authentication`;
+      }
+      if (keys.length === 0) return 'Choose the key below';
+      const these = keys.length > 1 ? 'these keys' : 'this key';
+      return draft.identitiesOnly
+        ? `Offers exactly ${these}${password}`
+        : `Offers ${these} and those of the SSH agent, unless another setting turns that off${password}`;
+    }
+    case 'password':
+      return 'Asked when you connect; keys are not tried';
+    case 'entry':
+      return 'Read from the entry you choose, never stored';
+    default:
+      return entry
+        ? `Takes the password from “${entry.title}” when no key is accepted`
+        : 'Asks for a password only when no key is accepted';
+  }
 }
 
 /**

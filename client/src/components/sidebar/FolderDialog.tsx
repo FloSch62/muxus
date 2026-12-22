@@ -282,7 +282,7 @@ export function FolderDialog() {
       ? `Move “${movingHosts.hostName}”`
       : `Move ${movingHosts.hostKeys.length} hosts`
     : mode === 'new'
-      ? 'New folder'
+      ? 'Add folder'
       : `Edit “${folderLabel(sourcePath)}”`;
   const parentPreview = folderParentPath(target);
 
@@ -603,7 +603,7 @@ export function FolderDialog() {
               applyMoves.isPending
             }
           >
-            {movingHosts ? 'Move' : mode === 'new' ? 'Create' : 'Save'}
+            {movingHosts ? 'Move' : mode === 'new' ? 'Add' : 'Save'}
           </Button>
         </DialogActions>
       </Box>

@@ -257,9 +257,6 @@ importers:
       '@xterm/addon-image':
         specifier: ^0.10.0-beta.335
         version: 0.10.0-beta.335(patch_hash=608d207821cb4844e7f3aa50206b5d25a6f6cedc94106d59e48b583a00ef9128)(@xterm/xterm@6.1.0-beta.340(patch_hash=493b37b022149fb8f81f6897605131edc9e96667a9b54a804a256f6d840194d8))
-      '@xterm/addon-search':
-        specifier: ^0.17.0-beta.334
-        version: 0.17.0-beta.334(@xterm/xterm@6.1.0-beta.340(patch_hash=493b37b022149fb8f81f6897605131edc9e96667a9b54a804a256f6d840194d8))
       '@xterm/addon-serialize':
         specifier: ^0.15.0-beta.334
         version: 0.15.0-beta.334(@xterm/xterm@6.1.0-beta.340(patch_hash=493b37b022149fb8f81f6897605131edc9e96667a9b54a804a256f6d840194d8))
@@ -2411,11 +2408,6 @@ packages:
 
   '@xterm/addon-image@0.10.0-beta.335':
     resolution: {integrity: sha512-7iGE2455YETmJF+BePQthrC9MKdeMHZ+usY9j4G/U8l8wu7bCukgvAsWu0y1vQYW8UN1s6GQFOESqEhdvVwuew==}
-    peerDependencies:
-      '@xterm/xterm': ^6.1.0-beta.340
-
-  '@xterm/addon-search@0.17.0-beta.334':
-    resolution: {integrity: sha512-EWfEkYY5Dx7/NxPkjsd/11s81TXgdnPa2fSpDmI9dEzqrk3OTdNqFArmDlunmKs6WSsawwjGpacxfkihDfRvTA==}
     peerDependencies:
       '@xterm/xterm': ^6.1.0-beta.340
 
@@ -5771,10 +5763,6 @@ snapshots:
       '@xterm/xterm': 6.1.0-beta.340(patch_hash=493b37b022149fb8f81f6897605131edc9e96667a9b54a804a256f6d840194d8)
 
   '@xterm/addon-image@0.10.0-beta.335(patch_hash=608d207821cb4844e7f3aa50206b5d25a6f6cedc94106d59e48b583a00ef9128)(@xterm/xterm@6.1.0-beta.340(patch_hash=493b37b022149fb8f81f6897605131edc9e96667a9b54a804a256f6d840194d8))':
-    dependencies:
-      '@xterm/xterm': 6.1.0-beta.340(patch_hash=493b37b022149fb8f81f6897605131edc9e96667a9b54a804a256f6d840194d8)
-
-  '@xterm/addon-search@0.17.0-beta.334(@xterm/xterm@6.1.0-beta.340(patch_hash=493b37b022149fb8f81f6897605131edc9e96667a9b54a804a256f6d840194d8))':
     dependencies:
       '@xterm/xterm': 6.1.0-beta.340(patch_hash=493b37b022149fb8f81f6897605131edc9e96667a9b54a804a256f6d840194d8)
 

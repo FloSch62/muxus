@@ -24,6 +24,7 @@ import { useToastStore } from './state/toast.js';
 import { useLocalCopiesStore } from './state/local-copies.js';
 import { useFileTransfersStore } from './state/file-transfers.js';
 import { startupSelection } from './startup.js';
+import { whenIdle } from './when-idle.js';
 import {
   loadHostEditorDialog,
   loadFolderDialog,
@@ -90,6 +91,8 @@ const SettingsWindow = lazyReady(
 );
 
 const themeOptions = dimsTitleBar ? { backdropTransition: BackdropFade } : {};
+/** How long after the start the quick launcher is loaded where the browser does not say when it is idle. */
+const LAUNCHER_PRELOAD_DELAY_MS = 1000;
 
 export default function App({ launch }: { launch?: AppWindowLaunch }) {
   const interfaceZoom = usePrefsStore((s) => s.interfaceZoom);
@@ -126,6 +129,13 @@ export default function App({ launch }: { launch?: AppWindowLaunch }) {
     window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light',
   );
   const finishStartup = useCallback(() => setStartupReady(true), []);
+  const hasLauncher = launch?.kind !== 'sftp' && launch?.kind !== 'settings';
+  useEffect(() => {
+    if (!startupReady || !hasLauncher) return undefined;
+    // A shortcut opens the launcher, and whoever pressed it types on at once.
+    // Loading it only then would let the first keys through to the terminal.
+    return whenIdle(() => void loadQuickLauncherDialog().catch(() => undefined), LAUNCHER_PRELOAD_DELAY_MS);
+  }, [startupReady, hasLauncher]);
   const appTheme = usePrefsStore((prefs) =>
     themeForMode(prefs, prefs.themeMode === 'os' ? osTheme : prefs.themeMode),
   );

@@ -46,9 +46,9 @@ export const SETTINGS_SEARCH_INDEX: readonly SettingsSearchEntry[] = [
   { section: 'tabs', group: 'Split panes', label: 'Outline the focused pane', keywords: ['border', 'highlight', 'active pane'] },
 
   // Sidebar & files
-  { section: 'sidebar', group: 'Sessions sidebar', label: 'Open hosts with', keywords: ['single click', 'double-click', 'sidebar'] },
-  { section: 'sidebar', group: 'Sessions sidebar', label: 'Find containers, clusters and VMs', keywords: ['docker', 'podman', 'kubernetes', 'containerlab', 'proxmox', 'libvirt', 'virsh', 'discover', 'badges'] },
-  { section: 'sidebar', group: 'Sessions sidebar', label: 'Refresh containers, clusters and VMs', keywords: ['docker', 'kubernetes', 'containerlab', 'interval', 'poll', 'update'] },
+  { section: 'sidebar', group: 'Hosts', label: 'Open hosts with', keywords: ['single click', 'double-click', 'sidebar', 'sessions'] },
+  { section: 'sidebar', group: 'Hosts', label: 'Find containers, clusters and VMs', keywords: ['docker', 'podman', 'kubernetes', 'containerlab', 'proxmox', 'libvirt', 'virsh', 'discover', 'badges'] },
+  { section: 'sidebar', group: 'Hosts', label: 'Refresh containers, clusters and VMs', keywords: ['docker', 'kubernetes', 'containerlab', 'interval', 'poll', 'update'] },
   { section: 'sidebar', group: 'File browser', label: 'Open files and folders with', keywords: ['single click', 'double-click', 'sftp', 'files', 'editor', 'preview'] },
   { section: 'sidebar', group: 'Nokia SR configs', label: 'Check SR OS and SR Linux configs', keywords: ['nokia', 'sros', 'sr linux', 'srlinux', 'md-cli', 'yang', 'srpls', 'language server', 'lsp', 'completion', 'config', 'validate'] },
   { section: 'sidebar', group: 'Nokia SR configs', label: 'Downloaded for checking', keywords: ['nokia', 'yang models', 'srpls', 'download', 'disk space', 'remove'] },
@@ -138,9 +138,9 @@ export const SETTINGS_SEARCH_INDEX: readonly SettingsSearchEntry[] = [
   { section: 'data', group: 'Backup & restore', label: 'Back up your setup', keywords: ['export', 'backup', 'settings file'] },
   { section: 'data', group: 'Backup & restore', label: 'Restore a backup', keywords: ['import', 'backup'] },
   { section: 'data', group: 'Export', label: 'OpenSSH config', keywords: ['ssh_config', 'export hosts'] },
-  { section: 'data', group: 'Import from other clients', label: 'MobaXterm', keywords: ['import sessions', 'migrate'] },
-  { section: 'data', group: 'Import from other clients', label: 'SecureCRT', keywords: ['import sessions', 'migrate', 'button bar'] },
-  { section: 'data', kind: 'group', label: 'Shared sessions', keywords: ['link', 'url', 'subscribe', 'shared hosts', 'lab', 'team', 'mobaxterm', 'mxtsessions', 'auto update', 'sync'] },
+  { section: 'data', group: 'Import from other clients', label: 'MobaXterm', keywords: ['import hosts', 'import sessions', 'migrate'] },
+  { section: 'data', group: 'Import from other clients', label: 'SecureCRT', keywords: ['import hosts', 'import sessions', 'migrate', 'button bar'] },
+  { section: 'data', kind: 'group', label: 'Shared hosts', keywords: ['link', 'url', 'subscribe', 'shared sessions', 'lab', 'team', 'mobaxterm', 'mxtsessions', 'auto update', 'sync'] },
 
   // About
   { section: 'about', group: 'Updates', label: 'Notify me when a new version is available', keywords: ['update', 'upgrade', 'release'] },

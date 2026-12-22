@@ -67,6 +67,11 @@ describe('monitor columns', () => {
     expect(DEFAULT_MONITOR_COLUMNS).not.toContain('gpu');
   });
 
+  it('leaves the uptime off until it is asked for, so the table fits the default window', () => {
+    expect(DEFAULT_MONITOR_COLUMNS).not.toContain('uptime');
+    expect(withMonitorColumn(DEFAULT_MONITOR_COLUMNS, 'uptime', true)).toContain('uptime');
+  });
+
   it('turns a column on or off without disturbing the table order', () => {
     expect(withMonitorColumn(['cpu', 'uptime'], 'memory', true)).toEqual(['cpu', 'memory', 'uptime']);
     expect(withMonitorColumn(['cpu', 'memory', 'uptime'], 'memory', false)).toEqual(['cpu', 'uptime']);

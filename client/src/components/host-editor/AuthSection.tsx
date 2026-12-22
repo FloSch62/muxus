@@ -48,17 +48,7 @@ export function AuthSection({
   /** Offer to log in with a password-manager entry; only saved hosts keep one. */
   passwordEntry?: boolean;
 }) {
-  const { pendingKey, pendingCertificate } = draft;
-  const available = (keys?.keys ?? []).filter((k) => !draft.identityFiles.includes(k.path) && !draft.identityFiles.includes(`~/.ssh/${k.name}`));
-
-  const addKey = (value: string) => {
-    const file = value.trim();
-    if (!file) return;
-    const known = draft.identityFiles.includes(file);
-    set({ ...(known ? {} : authChoice({ identityFiles: [...draft.identityFiles, file] })), pendingKey: '' });
-  };
-
-  const keyMeta = (file: string) => keys?.keys.find((k) => k.path === file || `~/.ssh/${k.name}` === file || k.name === file.split(/[\\/]/).pop());
+  const { pendingCertificate } = draft;
   const addCertificate = () => {
     const file = pendingCertificate.trim();
     if (!file) return;
@@ -93,86 +83,7 @@ export function AuthSection({
 
       {draft.authMode === 'key' && (
         <Stack spacing={1} sx={{ pl: 1, borderLeft: 2, borderColor: 'divider' }}>
-          {draft.identityFiles.map((file, i) => {
-            const meta = keyMeta(file);
-            return (
-              <Stack key={`${file}-${i}`} direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-                <KeyOutlinedIcon sx={{ fontSize: 16, color: 'text.secondary' }} />
-                <Typography sx={{ flex: 1, fontFamily: '"JetBrains Mono", monospace', fontSize: 12, overflowWrap: 'anywhere' }}>{file}</Typography>
-                {meta?.inAgent && (
-                  <Tooltip title="Loaded in the SSH agent">
-                    <Chip size="small" icon={<CheckCircleOutlinedIcon />} label="agent" color="success" variant="outlined" sx={{ height: 20 }} />
-                  </Tooltip>
-                )}
-                {meta?.encrypted && (
-                  <Tooltip title="Passphrase-protected — you may be prompted on connect">
-                    <LockOutlinedIcon sx={{ fontSize: 14, color: 'text.disabled' }} />
-                  </Tooltip>
-                )}
-                <IconButton size="small" aria-label={`Remove ${file}`} onClick={() => set(authChoice({ identityFiles: draft.identityFiles.filter((_, j) => j !== i) }))}>
-                  <DeleteOutlineIcon fontSize="small" />
-                </IconButton>
-              </Stack>
-            );
-          })}
-          <Autocomplete
-            freeSolo
-            // Holds no value, so MUI never writes the added key back into the input.
-            value={null}
-            options={available}
-            getOptionLabel={(o) => (typeof o === 'string' ? o : o.path)}
-            inputValue={pendingKey}
-            onInputChange={(_e, v) => set({ pendingKey: v })}
-            onChange={(_e, v) => {
-              if (v) addKey(typeof v === 'string' ? v : v.path);
-            }}
-            renderOption={(props, o) => (
-              <Box component="li" {...props} key={o.path}>
-                <Stack direction="row" spacing={1} sx={{ alignItems: 'center', width: '100%' }}>
-                  <KeyOutlinedIcon sx={{ fontSize: 16, color: 'text.secondary' }} />
-                  <Box sx={{ flex: 1, minWidth: 0 }}>
-                    <Typography variant="body2">{o.name}</Typography>
-                    <Typography variant="caption" color="textSecondary" sx={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                      {[o.type, o.comment].filter(Boolean).join(' · ') || o.path}
-                    </Typography>
-                  </Box>
-                  {o.inAgent && <Chip size="small" label="agent" color="success" variant="outlined" sx={{ height: 18 }} />}
-                  {o.encrypted && <LockOutlinedIcon sx={{ fontSize: 14, color: 'text.disabled' }} />}
-                </Stack>
-              </Box>
-            )}
-            renderInput={(params) => (
-              <TextField
-                {...params}
-                label="Add key"
-                placeholder="pick from ~/.ssh or type a path"
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && pendingKey.trim()) {
-                    e.preventDefault();
-                    addKey(pendingKey);
-                  }
-                }}
-              />
-            )}
-          />
-          {window.muxusDesktop && (
-            <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
-              <Typography variant="caption" color="textSecondary">
-                Key stored elsewhere?
-              </Typography>
-              <Button
-                variant="outlined"
-                startIcon={<FolderOpenOutlinedIcon />}
-                onClick={() => {
-                  void window.muxusDesktop?.selectPrivateKey().then((path) => {
-                    if (path) addKey(path);
-                  });
-                }}
-              >
-                Browse files…
-              </Button>
-            </Stack>
-          )}
+          <KeyFilesField draft={draft} set={set} keys={keys} />
           <Stack spacing={1} sx={{ pt: 1 }}>
             <Box>
               <Typography variant="body2">User certificates</Typography>
@@ -240,16 +151,7 @@ export function AuthSection({
                 password login above.
               </Typography>
             </Box>
-            <PasswordEntryField
-              value={draft.passwordRef}
-              onChange={(passwordRef) => set({ passwordRef })}
-              suggestion={draft.hostname || draft.aliasText}
-              helperText={
-                draft.systemOpenSsh
-                  ? 'Not used while this host connects with the system OpenSSH program, which asks for the password itself.'
-                  : undefined
-              }
-            />
+            <HostPasswordEntry draft={draft} set={set} />
           </Stack>
         </>
       ) : null}
@@ -349,6 +251,136 @@ export function AuthSection({
         </TextField>
       </Stack>
     </Stack>
+  );
+}
+
+/** The key files a host offers, and the field that adds one: from ~/.ssh, a typed path or a file dialog. */
+export function KeyFilesField({
+  draft,
+  set,
+  keys,
+}: {
+  draft: HostDraft;
+  set: (patch: Partial<HostDraft>) => void;
+  keys: SshKeysResponse | undefined;
+}) {
+  const { pendingKey } = draft;
+  const available = (keys?.keys ?? []).filter((k) => !draft.identityFiles.includes(k.path) && !draft.identityFiles.includes(`~/.ssh/${k.name}`));
+
+  const addKey = (value: string) => {
+    const file = value.trim();
+    if (!file) return;
+    const known = draft.identityFiles.includes(file);
+    set({ ...(known ? {} : authChoice({ identityFiles: [...draft.identityFiles, file] })), pendingKey: '' });
+  };
+
+  const keyMeta = (file: string) => keys?.keys.find((k) => k.path === file || `~/.ssh/${k.name}` === file || k.name === file.split(/[\\/]/).pop());
+
+  return (
+    <>
+      {draft.identityFiles.map((file, i) => {
+        const meta = keyMeta(file);
+        return (
+          <Stack key={`${file}-${i}`} direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+            <KeyOutlinedIcon sx={{ fontSize: 16, color: 'text.secondary' }} />
+            <Typography sx={{ flex: 1, fontFamily: '"JetBrains Mono", monospace', fontSize: 12, overflowWrap: 'anywhere' }}>{file}</Typography>
+            {meta?.inAgent && (
+              <Tooltip title="Loaded in the SSH agent">
+                <Chip size="small" icon={<CheckCircleOutlinedIcon />} label="agent" color="success" variant="outlined" sx={{ height: 20 }} />
+              </Tooltip>
+            )}
+            {meta?.encrypted && (
+              <Tooltip title="Passphrase-protected — you may be prompted on connect">
+                <LockOutlinedIcon sx={{ fontSize: 14, color: 'text.disabled' }} />
+              </Tooltip>
+            )}
+            <IconButton size="small" aria-label={`Remove ${file}`} onClick={() => set(authChoice({ identityFiles: draft.identityFiles.filter((_, j) => j !== i) }))}>
+              <DeleteOutlineIcon fontSize="small" />
+            </IconButton>
+          </Stack>
+        );
+      })}
+      <Autocomplete
+        freeSolo
+        // Holds no value, so MUI never writes the added key back into the input.
+        value={null}
+        options={available}
+        getOptionLabel={(o) => (typeof o === 'string' ? o : o.path)}
+        inputValue={pendingKey}
+        onInputChange={(_e, v) => set({ pendingKey: v })}
+        onChange={(_e, v) => {
+          if (v) addKey(typeof v === 'string' ? v : v.path);
+        }}
+        renderOption={(props, o) => (
+          <Box component="li" {...props} key={o.path}>
+            <Stack direction="row" spacing={1} sx={{ alignItems: 'center', width: '100%' }}>
+              <KeyOutlinedIcon sx={{ fontSize: 16, color: 'text.secondary' }} />
+              <Box sx={{ flex: 1, minWidth: 0 }}>
+                <Typography variant="body2">{o.name}</Typography>
+                <Typography variant="caption" color="textSecondary" sx={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  {[o.type, o.comment].filter(Boolean).join(' · ') || o.path}
+                </Typography>
+              </Box>
+              {o.inAgent && <Chip size="small" label="agent" color="success" variant="outlined" sx={{ height: 18 }} />}
+              {o.encrypted && <LockOutlinedIcon sx={{ fontSize: 14, color: 'text.disabled' }} />}
+            </Stack>
+          </Box>
+        )}
+        renderInput={(params) => (
+          <TextField
+            {...params}
+            label="Add key"
+            placeholder="pick from ~/.ssh or type a path"
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && pendingKey.trim()) {
+                e.preventDefault();
+                addKey(pendingKey);
+              }
+            }}
+          />
+        )}
+      />
+      {window.muxusDesktop && (
+        <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
+          <Typography variant="caption" color="textSecondary">
+            Key stored elsewhere?
+          </Typography>
+          <Button
+            variant="outlined"
+            startIcon={<FolderOpenOutlinedIcon />}
+            onClick={() => {
+              void window.muxusDesktop?.selectPrivateKey().then((path) => {
+                if (path) addKey(path);
+              });
+            }}
+          >
+            Browse files…
+          </Button>
+        </Stack>
+      )}
+    </>
+  );
+}
+
+/** The password-manager entry a host logs in with. */
+export function HostPasswordEntry({
+  draft,
+  set,
+}: {
+  draft: HostDraft;
+  set: (patch: Partial<HostDraft>) => void;
+}) {
+  return (
+    <PasswordEntryField
+      value={draft.passwordRef}
+      onChange={(passwordRef) => set({ passwordRef, pendingEntry: false })}
+      suggestion={draft.hostname || draft.aliasText}
+      helperText={
+        draft.systemOpenSsh
+          ? 'Not used while this host connects with the system OpenSSH program, which asks for the password itself.'
+          : undefined
+      }
+    />
   );
 }
 

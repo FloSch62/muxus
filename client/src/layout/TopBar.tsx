@@ -51,8 +51,10 @@ import { terminalHandle } from '../terminal/terminal-registry.js';
 import { ChordHint, withChord } from '../components/ChordHint.js';
 import { keepFocusOnPress } from '../components/keep-focus.js';
 import { MultiExecControl } from '../components/MultiExecControl.js';
-import { SpecialKeyMenuItem, TerminalMenu } from '../components/TerminalMenu.js';
-import { loadCommandButtonsDialog, loadWorkspaceDialog } from '../lazy-features.js';
+import { NestedMenu } from '../components/NestedMenu.js';
+import { SpecialKeyMenuItem } from '../components/TerminalMenu.js';
+import { WorkspaceMenu } from '../components/WorkspaceMenu.js';
+import { loadCommandButtonsDialog, loadQuickLauncherDialog, loadWorkspaceDialog } from '../lazy-features.js';
 
 export const TopBar = memo(function TopBar() {
   const sidebarCollapsed = usePrefsStore((s) => s.sidebarCollapsed);
@@ -60,13 +62,15 @@ export const TopBar = memo(function TopBar() {
   const focusMode = useUiStore((s) => s.focusMode);
   const setFocusMode = useUiStore((s) => s.setFocusMode);
   const setCommandButtonsOpen = useUiStore((s) => s.setCommandButtonsOpen);
-  const setWorkspacesOpen = useUiStore((s) => s.setWorkspacesOpen);
+  const setQuickLauncherOpen = useUiStore((s) => s.setQuickLauncherOpen);
   const workspaceName = useWorkspacesStore((s) => s.activeName);
   const workspacesReady = useWorkspacesStore((s) => s.ready);
   const activeTab = useTabsStore((s) => s.tabs.find((t) => t.id === s.activeId));
   const requestSearch = useTabsStore((s) => s.requestSearch);
   const terminalReady = !!activeTab?.profile && !activeTab.tool;
   const [terminalMenu, setTerminalMenu] = useState<HTMLElement | null>(null);
+  const [workspaceMenu, setWorkspaceMenu] = useState<HTMLElement | null>(null);
+  const quickLauncherChord = useChordLabel('app.quick-launcher');
   const focusModeChord = useChordLabel('app.focus-mode');
   const sidebarChord = useChordLabel('app.sidebar');
   const findChord = useChordLabel('terminal.find');
@@ -87,7 +91,10 @@ export const TopBar = memo(function TopBar() {
   useLayoutEffect(() => {
     // Focus mode can be entered through the global shortcut while a portaled
     // menu is open. Clear both anchors before paint for every entry path.
-    if (focusMode) setTerminalMenu(null);
+    if (focusMode) {
+      setTerminalMenu(null);
+      setWorkspaceMenu(null);
+    }
     setTitleBarHeight(focusMode ? layout.focusTopBarHeight : layout.topBarHeight);
   }, [focusMode]);
 
@@ -133,7 +140,8 @@ export const TopBar = memo(function TopBar() {
         </Tooltip>
         <Stack direction="row" spacing={1} sx={{ mr: 1.5, alignItems: 'center' }}>
           <Box component="img" src={`${import.meta.env.BASE_URL}muxus.svg`} alt="" aria-hidden sx={{ width: 28, height: 28, display: 'block' }} />
-          <Typography variant="h6" sx={{ fontWeight: 700, letterSpacing: 0 }}>
+          {/* A phone, on which the browser demo runs too, has no room for the name beside the buttons. */}
+          <Typography variant="h6" sx={{ fontWeight: 700, letterSpacing: 0, '@media (max-width: 440px)': { display: 'none' } }}>
             Muxus
           </Typography>
         </Stack>
@@ -142,9 +150,11 @@ export const TopBar = memo(function TopBar() {
           color="inherit"
           startIcon={<WorkspacesOutlinedIcon fontSize="small" />}
           disabled={!workspacesReady}
+          aria-haspopup="menu"
+          aria-expanded={!!workspaceMenu}
           onMouseEnter={() => void loadWorkspaceDialog()}
           onFocus={() => void loadWorkspaceDialog()}
-          onClick={() => setWorkspacesOpen(true)}
+          onClick={(event) => setWorkspaceMenu(event.currentTarget)}
           sx={{ maxWidth: 240, textTransform: 'none', justifyContent: 'flex-start' }}
         >
           <Typography variant="body2" noWrap>
@@ -152,6 +162,17 @@ export const TopBar = memo(function TopBar() {
           </Typography>
         </Button>
         <Box sx={{ flex: 1 }} />
+        <Tooltip title={withChord('Quick launcher', quickLauncherChord)}>
+          <IconButton
+            size="small"
+            aria-label="Quick launcher"
+            onMouseEnter={() => void loadQuickLauncherDialog()}
+            onFocus={() => void loadQuickLauncherDialog()}
+            onClick={() => setQuickLauncherOpen(true)}
+          >
+            <SearchOutlinedIcon fontSize="small" />
+          </IconButton>
+        </Tooltip>
         <MultiExecControl />
         <Tooltip title="Saved command buttons">
           <IconButton
@@ -188,7 +209,8 @@ export const TopBar = memo(function TopBar() {
         </Tooltip>
       </Toolbar>
 
-      <TerminalMenu open={!!terminalMenu} anchorEl={terminalMenu} onClose={closeMenu}>
+      <WorkspaceMenu anchor={workspaceMenu} onClose={() => setWorkspaceMenu(null)} />
+      <NestedMenu open={!!terminalMenu} anchorEl={terminalMenu} onClose={closeMenu}>
         <MenuItem
           onClick={() => {
             closeMenu();
@@ -408,11 +430,11 @@ export const TopBar = memo(function TopBar() {
             setZoomTick((n) => n + 1);
           }}
         >
-          <ListItemIcon sx={{ fontSize: 12 }}>{`${handle()?.zoomPercent() ?? 100}%`}</ListItemIcon>
+          <ListItemIcon sx={{ fontSize: 10, letterSpacing: -0.3 }}>{`${handle()?.zoomPercent() ?? 100}%`}</ListItemIcon>
           <ListItemText>Reset zoom</ListItemText>
           <ChordHint chord={zoomResetChord} />
         </MenuItem>
-      </TerminalMenu>
+      </NestedMenu>
     </AppBar>
   );
 });

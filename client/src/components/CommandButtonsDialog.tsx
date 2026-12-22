@@ -81,8 +81,8 @@ export function CommandButtonsDialog() {
   // Opens on the group the bar shows, so "Manage" edits what you were looking at.
   const { shownId } = useActiveCommandButtonGroup();
   const [selectedId, setSelectedId] = useState(shownId);
-  // A button or group just created, whose name field should take focus.
-  const [focusId, setFocusId] = useState<string | null>(null);
+  // A button or group just created, or the button to edit, whose name field should take focus.
+  const [focusId, setFocusId] = useState(() => useUiStore.getState().commandButtonToEdit);
   const group = groups.find((candidate) => candidate.id === selectedId) ?? groups[0]!;
   const groupButtons = commandButtonsInGroup(buttons, groups, group.id);
   const grouped = groups.length > 1;
@@ -478,7 +478,7 @@ function CommandButtonCard({
   groups: readonly CommandButtonGroup[];
   first: boolean;
   last: boolean;
-  /** Just created: select the label so typing replaces it. */
+  /** Just created or opened to be edited: select the label so typing replaces it. */
   focusRequested: boolean;
   onFocused: () => void;
   recordingShortcut: boolean;
@@ -504,7 +504,17 @@ function CommandButtonCard({
   return (
     <Paper variant="outlined" sx={{ p: 1.5 }}>
       <Stack spacing={1.25}>
-        <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-start' }}>
+        <Stack
+          direction="row"
+          useFlexGap
+          // In a narrow window the command has a line of its own, below the label and the buttons.
+          sx={{
+            alignItems: 'flex-start',
+            gap: 1,
+            flexWrap: { xs: 'wrap', md: 'nowrap' },
+            '& > :nth-of-type(2)': { order: { xs: 1, md: 0 }, flex: { xs: '1 0 100%', md: 1 }, minWidth: 0 },
+          }}
+        >
           <TextField
             inputRef={labelRef}
             label="Button label"
@@ -542,7 +552,7 @@ function CommandButtonCard({
               slotProps={{ htmlInput: { spellCheck: false } }}
             />
           )}
-          <Stack direction="row" spacing={0} sx={{ pt: 0.25, alignItems: 'center' }}>
+          <Stack direction="row" spacing={0} sx={{ pt: 0.25, ml: 'auto', alignItems: 'center' }}>
             {button.shortcut || recordingShortcut ? (
               <Tooltip title={recordingShortcut ? 'Press the new shortcut' : 'Change the shortcut'}>
                 <Chip
@@ -808,6 +818,7 @@ function useSelectWhen(requested: boolean, onDone: () => void) {
   useEffect(() => {
     if (!requested) return;
     const frame = requestAnimationFrame(() => {
+      ref.current?.scrollIntoView({ block: 'center' });
       ref.current?.select();
       done.current();
     });

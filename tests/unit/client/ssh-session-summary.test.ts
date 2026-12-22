@@ -37,7 +37,7 @@ describe('SSH session summary', () => {
       '  • Authentication   : public key (SSH agent)',
       '  • Encryption       : chacha20-poly1305@openssh.com  (curve25519-sha256)',
       '  • Compression      : ✘  (disabled)',
-      '  • SFTP browser     : ✔',
+      '  • File browser     : ✔',
       '  • X11 forwarding   : ✘  (disabled)',
       '  • Agent forwarding : ✘  (disabled)',
     ]);
@@ -72,7 +72,7 @@ describe('SSH session summary', () => {
     expect(text).toEqual(
       expect.arrayContaining([
         '  • Compression      : ✘  (not supported by the server)',
-        '  • SFTP browser     : ✘  (disabled for this host)',
+        '  • File browser     : ✘  (disabled for this host)',
         '  • X11 forwarding   : ✘  (refused by the server)',
         '  • Agent forwarding : ✘  (no SSH agent available)',
       ]),

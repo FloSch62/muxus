@@ -28,11 +28,12 @@ const MARKED_TERMINAL_HISTORY_DIVIDER_TEXT =
 
 /** Written after replayed history, before the new session's output. */
 export const TERMINAL_HISTORY_DIVIDER =
-  `\r\n\x1b[90m${MARKED_TERMINAL_HISTORY_DIVIDER_TEXT}\x1b[0m\r\n`;
+  `\r\n\x1b[0;90m${MARKED_TERMINAL_HISTORY_DIVIDER_TEXT}\x1b[0m\r\n`;
 
 const ESC = String.fromCharCode(27);
 const CURSOR_MOVE_FINALS = 'ABCDEFGHdf`';
 const CSI_SEQUENCE = new RegExp(`${ESC}\\[[0-?]*[ -/]*[@-~]`, 'g');
+const COLOR_SEQUENCE = new RegExp(`${ESC}\\[[0-9:;]*m`, 'g');
 const LEGACY_DIVIDER_COLOR = new RegExp(
   `${ESC}\\[(?:[0-9:;]*;)?(?:90|38[;:]5[;:]8)(?:;[0-9:;]*)?m`,
 );
@@ -75,22 +76,36 @@ export function trimReplayTail(data: string): string {
  * New dividers carry an invisible marker, so a remote process can safely emit
  * the same visible text. Previously saved dividers have no provenance; migrate
  * only rows that also use the dark-gray color written by older clients.
+ *
+ * A serialized buffer only names the colors that change, so what a removed row
+ * changed moves on to the next row with text or colors. Blank rows stay blank:
+ * the end of the buffer is trimmed.
  */
 export function stripTerminalHistoryDividers(
   data: string,
   options: { includeLegacy?: boolean } = {},
 ): string {
-  return data
-    .split('\r\n')
-    .filter((row) => {
-      const visible = row.replace(CSI_SEQUENCE, '');
-      if (visible === MARKED_TERMINAL_HISTORY_DIVIDER_TEXT) return false;
-      if (!options.includeLegacy || visible !== TERMINAL_HISTORY_DIVIDER_TEXT) return true;
+  const isDivider = (row: string) => {
+    const visible = row.replace(CSI_SEQUENCE, '');
+    if (visible === MARKED_TERMINAL_HISTORY_DIVIDER_TEXT) return true;
+    if (!options.includeLegacy || visible !== TERMINAL_HISTORY_DIVIDER_TEXT) return false;
 
-      const textStart = row.indexOf(TERMINAL_HISTORY_DIVIDER_TEXT);
-      return !LEGACY_DIVIDER_COLOR.test(row.slice(0, textStart));
-    })
-    .join('\r\n');
+    const textStart = row.indexOf(TERMINAL_HISTORY_DIVIDER_TEXT);
+    return LEGACY_DIVIDER_COLOR.test(row.slice(0, textStart));
+  };
+  const rows: string[] = [];
+  let colors = '';
+  for (const row of data.split('\r\n')) {
+    if (isDivider(row)) {
+      colors += row.match(COLOR_SEQUENCE)?.join('') ?? '';
+    } else if (colors && (row.search(COLOR_SEQUENCE) >= 0 || row.replace(CSI_SEQUENCE, ''))) {
+      rows.push(colors + row);
+      colors = '';
+    } else {
+      rows.push(row);
+    }
+  }
+  return rows.join('\r\n');
 }
 
 export function snapshotRequestBody(data: string): string {

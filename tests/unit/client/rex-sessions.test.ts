@@ -128,11 +128,11 @@ describe('closing attached terminals and session groups', () => {
     usePrefsStore.setState({ confirmRexEnd: false });
     const tab = attach('tmux', '1');
     const sibling = attach('tmux', '2');
-    const unregister = registerRemoteEditor(sibling.id, { hasDirty: () => true, closeActive: () => false });
+    const unregister = registerRemoteEditor(sibling.id, { unsaved: () => [{ name: 'notes.md', folder: '/srv' }], closeActive: () => false });
     try {
       const end = askEndGroupSession(tab);
       await vi.waitFor(() => {
-        expect(useDialogStore.getState().queue[0]).toMatchObject({ kind: 'confirm', title: 'Discard unsaved files?' });
+        expect(useDialogStore.getState().queue[0]).toMatchObject({ kind: 'confirm', title: 'Discard changes to notes.md?' });
       });
       useDialogStore.getState().resolveHead(false);
       await end;
@@ -207,10 +207,10 @@ describe('closing attached terminals and session groups', () => {
   it('protects unsaved files even on one-click detach', async () => {
     usePrefsStore.setState({ keptTabCloseAction: 'detach' });
     const tab = attach('tmux', '1');
-    const unregister = registerRemoteEditor(tab.id, { hasDirty: () => true, closeActive: () => false });
+    const unregister = registerRemoteEditor(tab.id, { unsaved: () => [{ name: 'notes.md', folder: '/srv' }], closeActive: () => false });
     try {
       const detach = requestCloseTabTerminal(tab);
-      expect(useDialogStore.getState().queue[0]).toMatchObject({ kind: 'confirm', title: 'Discard unsaved files?' });
+      expect(useDialogStore.getState().queue[0]).toMatchObject({ kind: 'confirm', title: 'Discard changes to notes.md?' });
       useDialogStore.getState().resolveHead(false);
       await detach;
       expect(tabs()).toHaveLength(1);

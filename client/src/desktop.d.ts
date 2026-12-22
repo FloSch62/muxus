@@ -75,8 +75,11 @@ declare global {
       /** Store installations only: open the Muxus page in Microsoft Store. */
       openStore(): Promise<void>;
       downloadUpdate(): Promise<DesktopUpdateState | undefined>;
-      /** Restart into a downloaded update, or start a Store update. */
-      installUpdate(): Promise<boolean>;
+      /**
+       * Restart into a downloaded update, or start a Store update. False when that
+       * failed, undefined when the person kept a file with unsaved edits instead.
+       */
+      installUpdate(): Promise<boolean | undefined>;
       /** Turn background update checks on or off (the "Notify me" preference). */
       setAutomaticUpdateChecks(enabled: boolean): void;
       onUpdateState(callback: (state: DesktopUpdateState) => void): () => void;
@@ -161,6 +164,10 @@ declare global {
       onCycleTab(callback: (backwards: boolean) => void): () => void;
       /** Close this window (the main window when no terminal tab is open). */
       closeWindow(): void;
+      /** Whether this window has files with unsaved edits, which it then asks about before it closes. */
+      setUnsavedFiles?(unsaved: boolean): void;
+      /** Subscribe to that question; the callback resolves to whether the window may go. Returns unsubscribe. */
+      onUnsavedFilesQuestion?(callback: () => Promise<boolean>): () => void;
       /** Where a file dropped into the window lives on disk; empty when it is not a file on disk. */
       getPathForFile?(file: File): string;
     };

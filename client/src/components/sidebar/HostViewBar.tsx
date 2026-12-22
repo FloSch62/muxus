@@ -75,17 +75,21 @@ export const HostViewBar = memo(function HostViewBar({
       sx={{ alignItems: 'center', gap: 0.5, minHeight: 24, px: 1.25, pt: 0.25, pb: 0.75 }}
     >
       {view === 'tree' ? (
+        // Half a number is a wrong one: without room for all of it, the text wraps out of sight.
         <Box
-          component="span"
           sx={{
             ...textSx,
+            display: 'flex',
+            flexWrap: 'wrap',
             flex: 1,
             minWidth: 0,
+            height: 18,
+            lineHeight: '18px',
             pl: 0.25,
             color: 'text.secondary',
             overflow: 'hidden',
-            textOverflow: 'ellipsis',
             whiteSpace: 'nowrap',
+            '&::before': { content: '""', height: 18 },
           }}
         >
           {summary}

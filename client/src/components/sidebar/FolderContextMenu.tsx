@@ -64,7 +64,8 @@ export function FolderContextMenu({
   onEditHosts: (node: FolderNode) => void;
   /** Open Scripts with the folder's SSH hosts, subfolders included. */
   onRunScript: (node: FolderNode) => void;
-  onCollapseAll: (node: FolderNode) => void;
+  /** Only where folders fold. */
+  onCollapseAll?: (node: FolderNode) => void;
   onDelete: (node: FolderNode) => void;
   onMove: (node: FolderNode, delta: -1 | 1) => void;
   onSortHosts: (node: FolderNode) => void;
@@ -129,13 +130,13 @@ export function FolderContextMenu({
               <ListItemIcon>
                 <RefreshIcon fontSize="small" />
               </ListItemIcon>
-              {linkBusy ? 'Reading shared sessions…' : 'Refresh shared sessions'}
+              {linkBusy ? 'Reading shared hosts…' : 'Refresh shared hosts'}
             </MenuItem>,
             <MenuItem key="edit-link" onClick={runLink(onEditLink)}>
               <ListItemIcon>
                 <LinkOutlinedIcon fontSize="small" />
               </ListItemIcon>
-              Edit shared sessions link…
+              Edit shared hosts link…
             </MenuItem>,
             <Divider key="link-divider" />,
           ]
@@ -167,7 +168,7 @@ export function FolderContextMenu({
         <ListItemIcon>
           <DnsOutlinedIcon fontSize="small" />
         </ListItemIcon>
-        New host…
+        Add host…
       </MenuItem>
       <MenuItem
         onMouseEnter={() => void loadFolderDialog()}
@@ -177,7 +178,7 @@ export function FolderContextMenu({
         <ListItemIcon>
           <CreateNewFolderOutlinedIcon fontSize="small" />
         </ListItemIcon>
-        New folder inside
+        Add folder inside…
       </MenuItem>
       <MenuItem
         onMouseEnter={() => void loadFolderDialog()}
@@ -189,12 +190,14 @@ export function FolderContextMenu({
         </ListItemIcon>
         Rename, move &amp; style…
       </MenuItem>
-      <MenuItem onClick={run(onCollapseAll)}>
-        <ListItemIcon>
-          <UnfoldLessIcon fontSize="small" />
-        </ListItemIcon>
-        Collapse all inside
-      </MenuItem>
+      {onCollapseAll ? (
+        <MenuItem onClick={run(onCollapseAll)}>
+          <ListItemIcon>
+            <UnfoldLessIcon fontSize="small" />
+          </ListItemIcon>
+          Collapse all inside
+        </MenuItem>
+      ) : null}
       <MenuItem disabled={count === 0} onClick={run(onShare)}>
         <ListItemIcon>
           <IosShareOutlinedIcon fontSize="small" />
@@ -215,7 +218,7 @@ export function FolderContextMenu({
           <ListItemIcon sx={{ color: 'error.main' }}>
             <DeleteOutlineIcon fontSize="small" />
           </ListItemIcon>
-          Delete folder
+          Delete folder…
         </MenuItem>
       )}
     </Menu>
