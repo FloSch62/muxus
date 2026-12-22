@@ -294,6 +294,8 @@ export function FolderDialog() {
           event.preventDefault();
           submit();
         }}
+        // Only the content scrolls: the title and the buttons stay in view.
+        sx={{ display: 'flex', flexDirection: 'column', minHeight: 0 }}
       >
         <DialogTitle sx={{ pb: 0.75 }}>{title}</DialogTitle>
         <DialogContent>
@@ -304,6 +306,8 @@ export function FolderDialog() {
           <Stack spacing={2.25}>
             {!movingHosts && (
               <TextField
+                // oxlint-disable-next-line jsx-a11y/no-autofocus -- A new folder is named first.
+                autoFocus={mode === 'new'}
                 label="Folder name"
                 value={name}
                 onChange={(event) => setName(event.target.value)}

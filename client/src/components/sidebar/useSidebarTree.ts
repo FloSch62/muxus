@@ -157,9 +157,20 @@ export function useSidebarTree(filter: string, activeOnly: boolean) {
   );
   // The list itself lags behind typing, but quick-connect must answer for the
   // text as typed, so the winner is scored against the flat host list instead.
-  const bestMatch = useMemo(
+  const savedMatch = useMemo(
     () => bestManagedHostMatch(allHosts, normalizedFilter),
     [allHosts, normalizedFilter],
+  );
+  // Of the hosts that are listed, that is.
+  const bestMatch = useMemo(
+    () =>
+      activeOnly
+        ? bestManagedHostMatch(
+            allHosts.filter((host) => sessions.active.has(managedHostKey(host))),
+            normalizedFilter,
+          )
+        : savedMatch,
+    [activeOnly, allHosts, normalizedFilter, savedMatch, sessions],
   );
   // Highlight it in the tree, once the tree has caught up with the query.
   const matchKey = bestMatch ? managedHostKey(bestMatch) : undefined;
@@ -254,7 +265,7 @@ export function useSidebarTree(filter: string, activeOnly: boolean) {
 
   return {
     config, allHosts, liveByKey, wslLauncherHosts, wslShellProfiles, visibleLocalShellProfiles,
-    normalizedFilter, bestMatch, matchKey, needle, filtering, narrowed, hostCatalogsReady,
+    normalizedFilter, savedMatch, bestMatch, matchKey, needle, filtering, narrowed, hostCatalogsReady,
     tree, shownTree, hostView, hostGrouping, sessions, folders, hostDetail, scope, setScopePath,
     isExpandedShown, setExpandedShown, collapseSubtree, empty, setPrefs,
   };

@@ -96,7 +96,7 @@ export const HostViewBar = memo(function HostViewBar({
           component="fieldset"
           aria-label="Group hosts by"
           useFlexGap
-          sx={{ flex: 1, minWidth: 0, gap: 0.25, m: 0, p: 0, border: 0 }}
+          sx={{ flex: 1, minWidth: 0, m: 0, p: 0, border: 0, overflow: 'hidden' }}
         >
           {GROUPINGS.map((entry) => {
             const checked = entry.grouping === grouping;
@@ -108,7 +108,8 @@ export const HostViewBar = memo(function HostViewBar({
                 sx={{
                   ...textSx,
                   height: 22,
-                  px: 0.875,
+                  px: 0.5,
+                  minWidth: 0,
                   borderRadius: '6px',
                   color: checked ? 'text.primary' : 'text.secondary',
                   bgcolor: checked ? 'action.selected' : 'transparent',
@@ -116,7 +117,9 @@ export const HostViewBar = memo(function HostViewBar({
                   '&.Mui-focusVisible': { outline: 2, outlineColor: 'primary.main', outlineOffset: -2 },
                 }}
               >
-                {entry.label}
+                <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {entry.label}
+                </Box>
               </ButtonBase>
             );
           })}
@@ -149,14 +152,24 @@ export const HostViewBar = memo(function HostViewBar({
               alignItems: 'center',
               overflow: 'hidden',
               whiteSpace: 'nowrap',
-              // The deepest folder is the one that has to stay readable.
               justifyContent: 'flex-start',
             }}
           >
             {[{ label: 'All hosts', path: '' }, ...crumbs].map((crumb, index, all) => {
               const current = index === all.length - 1;
               return (
-                <Box key={crumb.path} sx={{ display: 'flex', alignItems: 'center', minWidth: current ? 0 : undefined, flexShrink: current ? 1 : 0 }}>
+                // The deepest folder is the one that has to stay readable.
+                <Box
+                  key={crumb.path}
+                  sx={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    minWidth: 0,
+                    maxWidth: '100%',
+                    flexShrink: current ? 0 : 1,
+                    overflow: 'hidden',
+                  }}
+                >
                   {index > 0 ? (
                     <Box component="span" aria-hidden sx={{ ...textSx, px: 0.25, color: 'text.disabled' }}>
                       /
@@ -203,7 +216,7 @@ export const HostViewBar = memo(function HostViewBar({
               ...textSx,
               flexShrink: 0,
               height: 22,
-              px: 0.75,
+              px: 0.5,
               gap: 0.625,
               borderRadius: '6px',
               whiteSpace: 'nowrap',

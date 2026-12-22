@@ -18,6 +18,8 @@ export interface HostActivation {
   extendSelection?: boolean;
   /** An ordinary session, also where new terminals are sessions a server keeps: the entry beside "New Rex session". */
   plain?: boolean;
+  /** Where to list the open sessions, for a row too wide to list them beside it. */
+  position?: { top: number; left: number };
 }
 
 /**

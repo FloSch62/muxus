@@ -6,7 +6,6 @@ import Typography from '@mui/material/Typography';
 import CloseIcon from '@mui/icons-material/Close';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlined';
 import DriveFileMoveOutlinedIcon from '@mui/icons-material/DriveFileMoveOutlined';
-import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import TerminalOutlinedIcon from '@mui/icons-material/TerminalOutlined';
 import {
   loadFolderDialog,
@@ -40,7 +39,7 @@ export function SelectionBar({
   return (
     <Stack
       direction="row"
-      spacing={0.5}
+      spacing={0.25}
       sx={{ alignItems: 'center', px: 1.25, py: 0.75, borderTop: 1, borderColor: 'divider' }}
     >
       <Typography variant="body2" noWrap aria-live="polite" sx={{ flex: 1, minWidth: 0 }}>
@@ -49,7 +48,7 @@ export function SelectionBar({
       <Button
         size="small"
         variant="contained"
-        startIcon={<EditOutlinedIcon />}
+        sx={{ minWidth: 0 }}
         onMouseEnter={preload}
         onFocus={preload}
         onClick={onEdit}

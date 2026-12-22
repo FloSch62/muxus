@@ -179,7 +179,7 @@ export const FolderRow = memo(function FolderRow({
         <ErrorOutlineIcon aria-hidden sx={{ fontSize: 14, flexShrink: 0, color: 'error.main' }} />
       ) : null}
       {section ? null : (
-      <Tooltip title={count > 0 ? `Launch all ${count} hosts…` : ''} disableInteractive>
+      <Tooltip title={count > 0 ? `Launch ${count === 1 ? '1 host' : `all ${count} hosts`}…` : ''} disableInteractive>
         {/* Flex, not inline: an inline wrapper takes the body line height and
             makes folder rows taller than host rows. */}
         <span style={{ display: 'flex' }}>

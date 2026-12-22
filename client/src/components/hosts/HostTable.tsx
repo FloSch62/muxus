@@ -1,4 +1,4 @@
-import { memo, type DragEvent, type ReactNode } from 'react';
+import { memo, useRef, type DragEvent, type ReactNode } from 'react';
 import Box from '@mui/material/Box';
 import ButtonBase from '@mui/material/ButtonBase';
 import IconButton from '@mui/material/IconButton';
@@ -399,6 +399,7 @@ export const HostTableRow = memo(function HostTableRow({
   registerRef,
   running,
 }: HostTableRowProps) {
+  const nameRef = useRef<HTMLElement>(null);
   const Icon = managedHostIcon(host);
   const color = host.entry.metadata?.color;
   const connected = live?.connected ?? 0;
@@ -417,12 +418,14 @@ export const HostTableRow = memo(function HostTableRow({
         onDragStart={(event: DragEvent<HTMLElement>) => onDragStart(event, hostKey)}
         onDragEnd={onDragEnd}
         onClick={(event) =>
-          onActivate(host, event.currentTarget, {
+          onActivate(host, nameRef.current ?? undefined, {
             newSession: event.shiftKey && event.detail === 0,
             repeat: event.detail > 1,
             clicks: event.detail,
             toggleSelection: event.ctrlKey || event.metaKey,
             extendSelection: event.shiftKey,
+            // From the keyboard there is no pointer: the sessions are listed at the name.
+            position: event.detail > 0 ? { top: event.clientY, left: event.clientX } : undefined,
           })
         }
         onMouseDown={claimMiddleClick}
@@ -444,7 +447,7 @@ export const HostTableRow = memo(function HostTableRow({
           <TableIcon live={connected > 0 ? 'connected' : open ? 'connecting' : undefined}>
             <Icon sx={{ fontSize: 16, color: color ?? 'text.secondary' }} />
           </TableIcon>
-          <Box component="span" sx={{ ...cellSx, pr: 0, fontWeight: 450, color: 'sidebarInk' }}>
+          <Box component="span" ref={nameRef} sx={{ ...cellSx, pr: 0, fontWeight: 450, color: 'sidebarInk' }}>
             {row.name}
           </Box>
           <EnvironmentBadges hostKey={hostKey} />

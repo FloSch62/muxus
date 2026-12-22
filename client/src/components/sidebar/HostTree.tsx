@@ -48,8 +48,8 @@ import { useTreeKeyboard } from './useTreeKeyboard.js';
 import type { LiveCounts } from './useLiveHostCounts.js';
 
 export interface HostTreeHandle {
-  /** Move focus to the first row, scrolling it into view. */
-  focusFirst: () => void;
+  /** Move focus to the host Enter would connect, else to the first row, scrolling it into view. */
+  focusMatch: () => void;
 }
 
 export interface HostTreeProps {
@@ -365,12 +365,13 @@ export function HostTree({
   useImperativeHandle(
     ref,
     () => ({
-      focusFirst: () => {
-        const first = nodesRef.current[0];
-        if (first) focusKey(first.key);
+      focusMatch: () => {
+        const rows = nodesRef.current;
+        const row = rows.find((entry) => entry.key === matchKey) ?? rows[0];
+        if (row) focusKey(row.key);
       },
     }),
-    [focusKey],
+    [focusKey, matchKey],
   );
 
   const activate = useCallback(

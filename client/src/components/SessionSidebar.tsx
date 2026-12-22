@@ -12,6 +12,7 @@ import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
 import AddIcon from '@mui/icons-material/Add';
 import BoltIcon from '@mui/icons-material/Bolt';
+import ClearIcon from '@mui/icons-material/Clear';
 import DnsOutlinedIcon from '@mui/icons-material/DnsOutlined';
 import SearchIcon from '@mui/icons-material/Search';
 import { useQueryClient } from '@tanstack/react-query';
@@ -106,7 +107,7 @@ export const SessionSidebar = memo(function SessionSidebar() {
   const catalog = useSidebarTree(filter, activeOnly);
   const {
     config, allHosts, liveByKey, wslLauncherHosts, wslShellProfiles, visibleLocalShellProfiles,
-    normalizedFilter, bestMatch, matchKey, needle, filtering, tree, shownTree, hostView, hostGrouping,
+    normalizedFilter, savedMatch, bestMatch, matchKey, needle, filtering, tree, shownTree, hostView, hostGrouping,
     sessions, folders, hostDetail, scope, setScopePath, isExpandedShown, setExpandedShown,
     collapseSubtree, empty, setPrefs,
   } = catalog;
@@ -151,7 +152,7 @@ export const SessionSidebar = memo(function SessionSidebar() {
     [folders],
   );
 
-  const quickConnectable = !!normalizedFilter && !bestMatch && isQuickConnectTarget(filter);
+  const quickConnectable = !!normalizedFilter && !savedMatch && isQuickConnectTarget(filter);
 
   const onEnter = () => {
     if (bestMatch) connectManagedHost(bestMatch);
@@ -379,7 +380,7 @@ export const SessionSidebar = memo(function SessionSidebar() {
             if (e.key === 'ArrowDown') {
               // Hand off to the tree rather than moving the text cursor.
               e.preventDefault();
-              treeRef.current?.focusFirst();
+              treeRef.current?.focusMatch();
             }
           }}
           slotProps={{
@@ -390,6 +391,25 @@ export const SessionSidebar = memo(function SessionSidebar() {
                   <SearchIcon sx={{ fontSize: 17 }} />
                 </InputAdornment>
               ),
+              endAdornment: filter ? (
+                <InputAdornment position="end">
+                  <Tooltip title="Clear search">
+                    <IconButton
+                      edge="end"
+                      size="small"
+                      // Escape does this from the keyboard, and Enter here would also connect.
+                      tabIndex={-1}
+                      aria-label="Clear search"
+                      onClick={() => {
+                        setFilter('');
+                        searchRef.current?.focus();
+                      }}
+                    >
+                      <ClearIcon sx={{ fontSize: 15 }} />
+                    </IconButton>
+                  </Tooltip>
+                </InputAdornment>
+              ) : undefined,
               sx: { height: layout.tabStripHeight - 6, fontSize: 13, pl: 1.25 },
             },
           }}
