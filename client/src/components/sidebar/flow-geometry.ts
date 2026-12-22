@@ -31,6 +31,16 @@ export const RAIL_ITEM_INSET_PINNED = 6;
 
 export const RAIL_MOTION = '160ms cubic-bezier(0.4, 0, 0.2, 1)';
 
+/** Height of a rail with this many items, the least space between its two groups included. */
+export function railHeight(items: number): number {
+  return RAIL_PADDING_TOP + items * (RAIL_ITEM_SIZE + RAIL_ITEM_GAP) + RAIL_ITEM_GAP + RAIL_PADDING_BOTTOM;
+}
+
+/** How many of a rail's items have to go for the rest to fit into `height`. */
+export function railItemsOver(height: number, items: number): number {
+  return Math.max(0, Math.ceil((railHeight(items) - height) / (RAIL_ITEM_SIZE + RAIL_ITEM_GAP)));
+}
+
 /** Top of the item at `index`, from the top of the rail. */
 export function railItemTop(index: number): number {
   return RAIL_PADDING_TOP + index * (RAIL_ITEM_SIZE + RAIL_ITEM_GAP);

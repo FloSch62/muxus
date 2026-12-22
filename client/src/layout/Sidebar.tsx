@@ -2,10 +2,13 @@ import {
   memo,
   useCallback,
   useEffect,
+  useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
+  type RefObject,
 } from 'react';
 import Box from '@mui/material/Box';
 import Divider from '@mui/material/Divider';
@@ -57,6 +60,7 @@ import {
   RAIL_PINNED_WIDTH,
   RAIL_WIDTH,
   railItemTop,
+  railItemsOver,
 } from '../components/sidebar/flow-geometry.js';
 import { PanelHeader } from '../components/sidebar/PanelHeader.js';
 import { SourceControlIcon } from '../components/source-control-icon.js';
@@ -392,6 +396,29 @@ function SidebarPanel({
   );
 }
 
+/**
+ * What the rail leaves out in a window too short for all of it, the first one
+ * first. All but the pin are in the launcher or the settings as well.
+ */
+const RAIL_SPARE_ITEMS = ['pin', 'shortcuts', 'appearance', 'history', 'monitor'] as const;
+
+function useRailItemsLeftOut(rail: RefObject<HTMLElement | null>, views: number): ReadonlySet<string> {
+  const [height, setHeight] = useState(Infinity);
+  // Before the first paint, or the items that go would flash up.
+  useLayoutEffect(() => {
+    const element = rail.current;
+    if (!element) return;
+    const measure = () => setHeight(element.clientHeight);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [rail]);
+  // The settings are the one item beside the views that always stays.
+  const over = railItemsOver(height, views + 1 + RAIL_SPARE_ITEMS.length);
+  return useMemo(() => new Set(RAIL_SPARE_ITEMS.slice(0, over)), [over]);
+}
+
 function SidebarRail({
   side,
   pinned,
@@ -436,6 +463,8 @@ function SidebarRail({
     sourceControlTabId,
     connectedView === 'source-control' || activeTab?.tool === 'git',
   );
+  const railRef = useRef<HTMLElement>(null);
+  const leftOut = useRailItemsLeftOut(railRef, views.length);
   const connectedIndex = connectedView ? views.indexOf(connectedView) : -1;
   /** A label carved beside the joined item ends flat on its edge instead of cutting into it. */
   const carveEnd = (neighbor: number): RailCarveEnd =>
@@ -466,6 +495,7 @@ function SidebarRail({
   return (
     <Box
       component="nav"
+      ref={railRef}
       aria-label="Sidebar"
       data-sidebar-rail
       data-pinned={pinned}
@@ -538,64 +568,76 @@ function SidebarRail({
           );
         })}
       </Box>
-      <RailItem
-        label="Host monitor"
-        icon={<MonitorHeartOutlinedIcon />}
-        pinned={pinned}
-        side={side}
-        above={carveEnd(views.length - 1)}
-        active={activeTab?.view === 'monitor'}
-        onIntent={() => void loadHostMonitorViewImpl()}
-        onClick={() => openMonitor()}
-        drag="monitor"
-      />
+      {leftOut.has('monitor') ? null : (
+        <RailItem
+          label="Host monitor"
+          icon={<MonitorHeartOutlinedIcon />}
+          pinned={pinned}
+          side={side}
+          above={carveEnd(views.length - 1)}
+          active={activeTab?.view === 'monitor'}
+          onIntent={() => void loadHostMonitorViewImpl()}
+          onClick={() => openMonitor()}
+          drag="monitor"
+        />
+      )}
       <Box sx={{ flex: 1, minHeight: RAIL_ITEM_GAP }} />
-      <RailItem
-        label="Session history"
-        icon={<HistoryOutlinedIcon />}
-        pinned={pinned}
-        side={side}
-        onIntent={() => void loadSessionHistoryDialog()}
-        onClick={() => setHistoryOpen(true)}
-      />
-      <RailItem
-        label={`Appearance: ${appearance?.name ?? 'System'}`}
-        shortLabel="Appearance"
-        icon={APPEARANCE_ICONS[appearance?.mode ?? 'os']}
-        pinned={pinned}
-        side={side}
-        hasPopup="menu"
-        expanded={appearanceMenu ? true : undefined}
-        // Lit while its menu is open, so the two read as one.
-        active={!!appearanceMenu}
-        onClick={(anchor) => setAppearanceMenu(anchor)}
-      />
-      <RailItem
-        label="Keyboard shortcuts"
-        icon={<KeyboardOutlinedIcon />}
-        pinned={pinned}
-        side={side}
-        onIntent={() => void loadShortcutsDialog()}
-        onClick={() => setShortcutsOpen(true)}
-      />
+      {leftOut.has('history') ? null : (
+        <RailItem
+          label="Session history"
+          icon={<HistoryOutlinedIcon />}
+          pinned={pinned}
+          side={side}
+          onIntent={() => void loadSessionHistoryDialog()}
+          onClick={() => setHistoryOpen(true)}
+        />
+      )}
+      {leftOut.has('appearance') ? null : (
+        <RailItem
+          label={`Appearance: ${appearance?.name ?? 'System'}`}
+          shortLabel="Appearance"
+          icon={APPEARANCE_ICONS[appearance?.mode ?? 'os']}
+          pinned={pinned}
+          side={side}
+          hasPopup="menu"
+          expanded={appearanceMenu ? true : undefined}
+          // Lit while its menu is open, so the two read as one.
+          active={!!appearanceMenu}
+          onClick={(anchor) => setAppearanceMenu(anchor)}
+        />
+      )}
+      {leftOut.has('shortcuts') ? null : (
+        <RailItem
+          label="Keyboard shortcuts"
+          icon={<KeyboardOutlinedIcon />}
+          pinned={pinned}
+          side={side}
+          onIntent={() => void loadShortcutsDialog()}
+          onClick={() => setShortcutsOpen(true)}
+        />
+      )}
       <RailItem
         label="Settings"
         icon={<SettingsOutlinedIcon />}
         pinned={pinned}
         side={side}
+        // The last one without the pin below it.
+        below={leftOut.has('pin') ? 'open' : 'shoulder'}
         onIntent={() => void loadSettingsDialog()}
         onClick={() => setSettingsOpen(true)}
       />
-      <RailItem
-        label={pinned ? 'Unpin labels' : 'Pin labels'}
-        icon={pinned ? <PushPinIcon /> : <PushPinOutlinedIcon />}
-        pinned={pinned}
-        side={side}
-        // The last item stands at the bottom of the sheet beside the rail.
-        below="open"
-        pressed={pinned}
-        onClick={() => setPrefs({ sidebarRailPinned: !pinned })}
-      />
+      {leftOut.has('pin') ? null : (
+        <RailItem
+          label={pinned ? 'Unpin labels' : 'Pin labels'}
+          icon={pinned ? <PushPinIcon /> : <PushPinOutlinedIcon />}
+          pinned={pinned}
+          side={side}
+          // The last item stands at the bottom of the sheet beside the rail.
+          below="open"
+          pressed={pinned}
+          onClick={() => setPrefs({ sidebarRailPinned: !pinned })}
+        />
+      )}
       <Menu
         open={!!appearanceMenu}
         anchorEl={appearanceMenu}

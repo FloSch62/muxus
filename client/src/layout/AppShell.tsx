@@ -52,7 +52,8 @@ export const AppShell = memo(function AppShell({
   return (
     <Box
       data-focus-mode={focusMode ? 'true' : 'false'}
-      sx={{ height: '100%', display: 'flex', flexDirection: 'column', bgcolor: 'sidebar' }}
+      // The window itself never scrolls, however little room there is.
+      sx={{ height: '100%', display: 'flex', flexDirection: 'column', overflow: 'clip', bgcolor: 'sidebar' }}
     >
       <CommandLineLaunchHandler />
       <PaneExitDrop />
