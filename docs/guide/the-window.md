@@ -52,7 +52,8 @@ Use ++ctrl+alt+b++ (++cmd+b++ on macOS) to hide or restore the entire sidebar.
 | :material-pin-outline: **Pin labels** | Widen the rail so every icon keeps its label beside it |
 
 Hover over an icon to see its label. Use the arrow keys to switch panels
-while an icon has focus.
+while an icon has focus. In a short window the rail leaves out its last icons, **Pin labels**
+first. The panels and **Settings** always stay.
 
 ### Hosts { #sessions }
 
