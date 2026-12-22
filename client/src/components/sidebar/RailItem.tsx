@@ -1,4 +1,4 @@
-import { memo, useRef, type KeyboardEvent, type ReactNode, type Ref } from 'react';
+import { memo, useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from 'react';
 import Box from '@mui/material/Box';
 import ButtonBase from '@mui/material/ButtonBase';
 import Tooltip from '@mui/material/Tooltip';
@@ -99,17 +99,25 @@ export const RailItem = memo(function RailItem({
   drag,
 }: RailItemProps) {
   const itemRef = useRef<HTMLDivElement>(null);
+  const [tooltipOpen, setTooltipOpen] = useState(false);
   const carved = !pinned && !connected;
+  const joined = !pinned && connected;
   const lit = active || connected;
   const away = side === 'left' ? 'right' : 'left';
   // A click answers the label; it steps aside until the pointer comes back.
   const suppress = () => itemRef.current?.setAttribute('data-suppressed', 'true');
   const release = () => itemRef.current?.removeAttribute('data-suppressed');
+  // The tooltip reports no close once the panel has gone from under it. Left
+  // open here, it would come back by itself with the panel.
+  useEffect(() => {
+    if (!joined) setTooltipOpen(false);
+  }, [joined]);
 
   const item = (
     <Box
       ref={itemRef}
       className="muxus-rail-item"
+      onPointerEnter={release}
       onPointerLeave={release}
       onFocusCapture={release}
       sx={{
@@ -177,7 +185,8 @@ export const RailItem = memo(function RailItem({
           borderRadius: '6px',
           overflow: 'visible',
           color: lit ? 'primary.main' : 'text.secondary',
-          transition: `max-width ${RAIL_MOTION}, color ${RAIL_MOTION}`,
+          // Joining the panel takes the label's surface away at once, so its text goes at once too.
+          transition: joined ? `color ${RAIL_MOTION}` : `max-width ${RAIL_MOTION}, color ${RAIL_MOTION}`,
           '.muxus-rail-item:hover &, &.Mui-focusVisible': {
             color: lit ? 'primary.main' : 'text.primary',
           },
@@ -264,7 +273,7 @@ export const RailItem = memo(function RailItem({
               side === 'left'
                 ? 'translateX(var(--rail-label-offset))'
                 : 'translateX(calc(var(--rail-label-offset) * -1))',
-            transition: `opacity ${RAIL_MOTION}, transform ${RAIL_MOTION}`,
+            transition: joined ? 'none' : `opacity ${RAIL_MOTION}, transform ${RAIL_MOTION}`,
           }}
         >
           {pinned ? (shortLabel ?? label) : label}
@@ -273,14 +282,26 @@ export const RailItem = memo(function RailItem({
     </Box>
   );
 
-  // Nothing can be carved where the connector already is, so this one item
-  // names itself the ordinary way.
-  return !pinned && connected ? (
-    <Tooltip title={label} placement={away} enterDelay={400} disableInteractive>
+  // Nothing can be carved where the connector already is, so the joined item
+  // names itself the ordinary way. The tooltip's frame stays around the others
+  // as well: adding it on the way in would put a new button in place of the one
+  // just used, which loses the keyboard focus and forgets that a click has
+  // answered the label. The tooltip would then open over the panel's first rows.
+  return (
+    <Tooltip
+      // Not a plain string: that would name the frame as well as the button in it.
+      title={<>{label}</>}
+      open={joined && tooltipOpen}
+      onOpen={() => {
+        if (joined && !itemRef.current?.hasAttribute('data-suppressed')) setTooltipOpen(true);
+      }}
+      onClose={() => setTooltipOpen(false)}
+      placement={away}
+      enterDelay={400}
+      disableInteractive
+    >
       {item}
     </Tooltip>
-  ) : (
-    item
   );
 });
 
