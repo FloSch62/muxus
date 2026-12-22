@@ -177,6 +177,28 @@ describe('default bindings', () => {
     useUiStore.getState().setCommandButtonMenuOpen(false);
   });
 
+  it('drops the selection once Copy selection has copied it', async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+    const clearSelection = vi.fn();
+    const unregister = registerTerminal('tab-copy', {
+      hasSelection: () => true,
+      getSelection: () => 'uptime',
+      clearSelection,
+    } as unknown as TerminalHandle);
+    useTabsStore.setState({ activeId: 'tab-copy' });
+    try {
+      expect(keyCommand('terminal.copy')?.run()).toBe(true);
+      expect(writeText).toHaveBeenCalledWith('uptime');
+      expect(clearSelection).not.toHaveBeenCalled();
+      await vi.waitFor(() => expect(clearSelection).toHaveBeenCalledOnce());
+    } finally {
+      unregister();
+      useTabsStore.setState({ activeId: null });
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('opens the Send secret picker with its own chord, only beside a terminal', () => {
     useUiStore.getState().setSendSecretMenuOpen(false);
     const commands = commandsForChord('Mod+Shift+P');

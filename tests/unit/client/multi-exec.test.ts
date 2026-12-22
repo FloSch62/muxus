@@ -33,6 +33,7 @@ function handle(
     selectAll: vi.fn(),
     hasSelection: () => false,
     getSelection: () => '',
+    clearSelection: vi.fn(),
     bufferText: () => '',
     recentLines: () => [],
     bufferHtml: () => '',

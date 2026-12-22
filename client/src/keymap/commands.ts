@@ -359,7 +359,9 @@ export const KEY_COMMANDS: readonly KeyCommand[] = [
     run: () => {
       const handle = activeTerminal();
       if (!handle?.hasSelection()) return false;
-      void copyToClipboard(handle.getSelection());
+      void copyToClipboard(handle.getSelection()).then((ok) => {
+        if (ok) handle.clearSelection();
+      });
       return true;
     },
   },
