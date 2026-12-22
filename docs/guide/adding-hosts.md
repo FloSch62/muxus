@@ -6,8 +6,10 @@ icon: lucide/square-pen
 
 1. In the sidebar, choose **+ → New host… → SSH**.
 2. Enter an **Alias**, the **HostName** or IP address, and your **User**.
-3. Choose where to save it and how to [sign in](#authentication).
+3. Choose how to sign in under **Sign in with**, and a **Folder** if you use them.
 4. Click **Save & connect**. To change it later, right-click the host → **Edit host…**.
+
+Further down, choose where to save the host.
 
 | Save host in | Who can use it |
 | --- | --- |
@@ -34,16 +36,23 @@ Folder, colour, icon, highlighting, logging and login steps always stay in Muxus
 
 | Field | Writes |
 | --- | --- |
-| **Save host in** | Selects Muxus app data or an OpenSSH configuration file for a new SSH host. |
 | **Alias** | The `Host` line. Several aliases separated by spaces are accepted; the first one names the session. |
 | **HostName** | `HostName`. Empty means the alias is used as the hostname, as in OpenSSH. |
 | **Port** | `Port`, omitted when it is 22. |
 | **User** | `User`, omitted to use the local username. |
-| **Description** | A `#` comment above the block, shown in the sidebar's hover card. |
+| **Sign in with** | The most common choices of the [Authentication](#authentication) section. |
+| **Folder** | Muxus's own database. A host added from a folder's menu starts in that folder. |
+| **Save host in** | Selects Muxus app data or an OpenSSH configuration file for a new SSH host. |
 | **Config file** | Which file the block lands in: the main config, an existing `Include`d file, or a new group file that Muxus creates and includes. |
-| **Display name**, **folder**, **colour**, **icon** | Muxus's own database, not the configuration file. The [icon](hosts.md#host-icons) replaces the one for the connection kind. |
+| **Description** | A `#` comment above the block, shown in the sidebar's hover card. |
+| **Display name**, **colour**, **icon** | Muxus's own database, not the configuration file. The [icon](hosts.md#host-icons) replaces the one for the connection kind. |
 
 ## Authentication
+
+**Sign in with** in the General section covers the agent and default keys, one key file, a
+password and an [entry of a password manager](connecting.md#passwords-from-a-password-manager). This
+section shows the same choice with every detail, such as several keys, certificates
+and the agent.
 
 | Choose | What Muxus tries |
 | --- | --- |
@@ -52,8 +61,10 @@ Folder, colour, icon, highlighting, logging and login steps always stay in Muxus
 | **Password / interactive** | Prompt at login. Writes `PubkeyAuthentication no`. |
 
 The key picker shows the key type, comment, passphrase protection and agent status.
-For a CA-signed key, add its `CertificateFile` under **User certificates**. The host
-cannot be saved while a path you typed is neither added nor cleared.
+For a CA-signed key, add its `CertificateFile` under **User certificates**.
+
+Press ++enter++ to add a key or certificate you typed. The host cannot be saved until
+you add or clear it.
 
 An existing `IdentityFile` keeps its `IdentitiesOnly` setting until you add
 or remove a key or certificate.

@@ -646,7 +646,8 @@ function SshHostEditorContent({
           draft={draft}
           set={set}
           config={config}
-          canChooseStorage={state.mode === 'new'}
+          keys={keys}
+          isNew={state.mode === 'new'}
           nameHelper={
             rangeProgress ??
             (range && !range.problem

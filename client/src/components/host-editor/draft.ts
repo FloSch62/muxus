@@ -569,6 +569,62 @@ export function authChoice(
   return { ...patch, identitiesOnly: true };
 }
 
+/** The General page's "Sign in with", a second view of the authentication fields. */
+export type SignInWay = HostDraft['authMode'] | 'entry';
+
+export function signInWay(draft: Pick<HostDraft, 'authMode' | 'passwordRef'>): SignInWay {
+  return draft.authMode === 'password' && draft.passwordRef ? 'entry' : draft.authMode;
+}
+
+/** "Password" is the one asked for when connecting, so choosing it lets go of an entry. */
+export function signInChoice(way: SignInWay): Partial<HostDraft> {
+  if (way === 'entry') return authChoice({ authMode: 'password' });
+  return { ...authChoice({ authMode: way }), ...(way === 'password' ? { passwordRef: undefined } : {}) };
+}
+
+/** Whether the host has more key files than the one the General page shows. */
+export function severalKeyFiles(draft: Pick<HostDraft, 'identityFiles' | 'certificateFiles'>): boolean {
+  return draft.identityFiles.length > 1 || draft.certificateFiles.length > 0;
+}
+
+export function signInHelp(
+  way: SignInWay,
+  draft: Pick<
+    HostDraft,
+    'identityFiles' | 'certificateFiles' | 'identitiesOnly' | 'passwordRef' | 'systemOpenSsh'
+  >,
+): string {
+  // The system's ssh program asks for the password itself.
+  const entry = draft.systemOpenSsh ? undefined : draft.passwordRef;
+  switch (way) {
+    case 'key': {
+      const password = entry ? `, then the password of “${entry.title}”` : '';
+      if (severalKeyFiles(draft)) {
+        const names = (files: string[]) => files.map((file) => file.split(/[\\/]/).pop()).join(', ');
+        const { identityFiles: keys, certificateFiles: certificates } = draft;
+        const offered = [
+          keys.length > 0 ? names(keys) : '',
+          certificates.length > 0
+            ? `${certificates.length > 1 ? 'certificates' : 'certificate'} ${names(certificates)}`
+            : '',
+        ].filter(Boolean);
+        return `Offers ${offered.join(' and ')}${password} — details under Authentication`;
+      }
+      return draft.identitiesOnly
+        ? `Offers exactly this key${password}`
+        : `Offers this key and those of the SSH agent, unless another setting turns that off${password}`;
+    }
+    case 'password':
+      return 'Asked when you connect; keys are not tried';
+    case 'entry':
+      return 'Read from the entry you choose, never stored';
+    default:
+      return entry
+        ? `Takes the password from “${entry.title}” when no key is accepted`
+        : 'Asks for a password only when no key is accepted';
+  }
+}
+
 /**
  * Sub-label of the specific-key choice. Choosing it sets IdentitiesOnly yes,
  * but a host loaded in key mode without it only lists its files.

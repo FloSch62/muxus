@@ -11,7 +11,11 @@ import {
   identityAgentForDetection,
   keyFilesCaption,
   keyModeHelp,
+  signInChoice,
+  signInHelp,
+  signInWay,
   typedHops,
+  type HostDraft,
 } from '../../../client/src/components/host-editor/draft.js';
 import { expandDraftRange } from '../../../client/src/components/host-editor/name-range.js';
 
@@ -647,5 +651,78 @@ describe('text typed but not added', () => {
   it('holds back every host of a range', () => {
     const range = expandDraftRange({ ...jump, aliasText: 'app[1-2]', pendingJump: 'edge' }, undefined);
     expect(range?.drafts.map(draftProblem)).toEqual(Array(2).fill('Add or clear the jump host you typed.'));
+  });
+});
+
+describe('signing in as one choice', () => {
+  const passwordRef = { sourceId: 'kp', entryId: 'e1', title: 'web admin' };
+  const pick = (draft: HostDraft, way: Parameters<typeof signInChoice>[0]): HostDraft => ({
+    ...draft,
+    ...signInChoice(way),
+  });
+
+  it('reads every combination a host can hold', () => {
+    const draft = blankDraft('web-01');
+    expect(signInWay(draft)).toBe('default');
+    expect(signInWay({ ...draft, authMode: 'key' })).toBe('key');
+    expect(signInWay({ ...draft, authMode: 'password' })).toBe('password');
+    expect(signInWay({ ...draft, authMode: 'password', passwordRef })).toBe('entry');
+    // Keys first and an entry as well: the entry only answers when no key is accepted.
+    const both = { ...draft, passwordRef };
+    expect(signInWay(both)).toBe('default');
+    expect(signInHelp('default', both)).toContain('“web admin”');
+    expect(signInHelp('default', { ...both, systemOpenSsh: true })).not.toContain('web admin');
+  });
+
+  it('writes what the Authentication page writes for the same choice', () => {
+    const draft = blankDraft('web-01');
+    expect(draftToRequest(pick(draft, 'password')).options.passwordOnly).toBe(true);
+    expect(draftToRequest(pick(draft, 'entry')).options.passwordOnly).toBe(true);
+    expect(draftToRequest(pick({ ...draft, identityFiles: ['~/.ssh/web'] }, 'key')).options).toMatchObject({
+      identityFiles: ['~/.ssh/web'],
+      identitiesOnly: true,
+    });
+    expect(draftToRequest(pick(pick(draft, 'password'), 'default'))).toEqual(draftToRequest(draft));
+  });
+
+  it('lets go of the entry only for a password asked for when connecting', () => {
+    const linked: HostDraft = { ...blankDraft('web-01'), authMode: 'password', passwordRef };
+    expect(pick(linked, 'password').passwordRef).toBeUndefined();
+    expect(pick(linked, 'default').passwordRef).toEqual(passwordRef);
+    expect(pick(linked, 'key').passwordRef).toEqual(passwordRef);
+  });
+
+  it('promises one exact key only where that is what happens, and names several', () => {
+    const one = { ...blankDraft('web-01'), authMode: 'key' as const, identityFiles: ['~/.ssh/web'] };
+    expect(signInHelp('key', one)).toBe('Offers exactly this key');
+    expect(signInHelp('key', { ...one, identitiesOnly: undefined })).toContain('SSH agent');
+    const help = signInHelp('key', {
+      ...one,
+      identityFiles: ['~/.ssh/web', 'C:\\keys\\ops'],
+      certificateFiles: ['~/.ssh/web-cert.pub'],
+    });
+    expect(help).toContain('web, ops and certificate web-cert.pub');
+    expect(help).toContain('Authentication');
+  });
+});
+
+describe('a host that is opened and saved without a change', () => {
+  const ways: Array<[string, SshHostEntry['options']]> = [
+    ['agent and default keys', {}],
+    ['one key without IdentitiesOnly', { identityFiles: ['~/.ssh/web'], certificateFiles: [] }],
+    ['one key with it', { identityFiles: ['~/.ssh/web'], certificateFiles: [], identitiesOnly: true }],
+    ['several keys and a certificate', { identityFiles: ['~/.ssh/a', '~/.ssh/b'], certificateFiles: ['~/.ssh/a-cert.pub'], identitiesOnly: false }],
+    ['password only', { passwordOnly: true }],
+  ];
+
+  it.each(ways)('keeps %s', (_name, options) => {
+    for (const passwordRef of [undefined, { sourceId: 'kp', entryId: 'e1', title: 'web admin' }]) {
+      const draft = draftFromEntry(
+        { ...entry, options, metadata: { profileId: 'p', connectCount: 0, passwordRef } },
+        false,
+      );
+      expect(JSON.parse(JSON.stringify(draftToRequest(draft).options))).toEqual(options);
+      expect(draft.passwordRef).toEqual(passwordRef);
+    }
   });
 });

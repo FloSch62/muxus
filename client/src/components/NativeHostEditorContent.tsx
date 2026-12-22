@@ -150,7 +150,7 @@ export function NativeHostEditorContent({
       loading={loading}
     >
       {activeSection === 'general' && (
-        <GeneralSection kind={kind} draft={draft} set={set} />
+        <GeneralSection key={kind} kind={kind} draft={draft} set={set} isNew={state.mode === 'new'} />
       )}
       {activeSection === 'line' && <LineSettingsSection draft={draft} set={set} />}
       {activeSection === 'login' && (
@@ -188,16 +188,20 @@ function GeneralSection({
   kind,
   draft,
   set,
+  isNew,
 }: {
   kind: 'telnet' | 'serial';
   draft: NativeHostDraft;
   set: (patch: Partial<NativeHostDraft>) => void;
+  isNew: boolean;
 }) {
   return (
     <Stack spacing={2}>
       <TextField
         fullWidth
         required
+        // oxlint-disable-next-line jsx-a11y/no-autofocus -- A new host is filled in from the top.
+        autoFocus={isNew}
         label="Name"
         placeholder={kind === 'telnet' ? 'Core router' : 'Console cable'}
         helperText="How this host appears in the host list"

@@ -107,9 +107,10 @@ time a login needs it, so changing it there is enough.
 
 1. In **Settings → Passwords**, under **Password managers**, choose **Connect** and pick
    the manager. The same dialog opens from the entry picker when none is connected yet.
-2. Edit the host, open **Authentication** and choose **Choose from a password manager…**.
-   Search by title, user name, address or group and pick the entry. RDP and VNC hosts have
-   the same field under **Logon**, and a folder has it under
+2. Edit the host, choose **An entry of a password manager…** under **Sign in with** and then
+   **Choose from a password manager…**. Search by title, user name, address or group and
+   pick the entry. To try keys first, choose the entry under **Authentication** instead.
+   RDP and VNC hosts have the same field under **Logon**, and a folder has it under
    [**Shared SSH credentials**](hosts.md#shared-credentials).
 3. Connect. When the server asks for a password, Muxus answers with the entry's.
 

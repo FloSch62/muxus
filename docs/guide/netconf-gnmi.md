@@ -22,7 +22,7 @@ gNMI uses TLS by default.
 
 | Section | Setting |
 | --- | --- |
-| **General** | Name, host, port (57400 for gNMI, 830 for NETCONF when left empty), folder and colour |
+| **General** | Name, host, port (57400 for gNMI, 830 for NETCONF when left empty), user name, folder and colour |
 | **Login** | User name. Leave it empty to be asked when connecting |
 | **Security** (gNMI) | TLS, TLS without verification, or plain text; a CA certificate, the name the certificate carries, and a client certificate for mutual TLS |
 | **Connection route** | An optional [SSH gateway or jump host](#through-an-ssh-gateway) |

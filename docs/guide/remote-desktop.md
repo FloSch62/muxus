@@ -28,7 +28,7 @@ Muxus includes [IronRDP](https://github.com/Devolutions/IronRDP) and
 
 | Section | Setting |
 | --- | --- |
-| **General** | Name, host, port (3389 for RDP, 5900 for VNC when left empty), folder and colour |
+| **General** | Name, host, port (3389 for RDP, 5900 for VNC when left empty), user name, folder and colour |
 | **Logon** | User name, and a domain for RDP. `DOMAIN\user` and `user@domain` also work as typed |
 | **Connection route** | An optional [SSH gateway](#through-an-ssh-gateway) |
 | **Options** | Clipboard sharing; for VNC also remote resizing and view-only mode |

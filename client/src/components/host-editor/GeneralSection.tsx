@@ -5,12 +5,13 @@ import MenuItem from '@mui/material/MenuItem';
 import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
-import type { SshConfigResponse } from '@muxus/shared';
+import type { SshConfigResponse, SshKeysResponse } from '@muxus/shared';
 import { FolderPathField } from '../FolderPathField.js';
 import { HostColorPicker } from '../HostColorPicker.js';
 import { HostIconPicker } from '../HostIconPicker.js';
 import type { HostDraft, RemoteCommandMode, RequestTtyMode } from './draft.js';
 import { draftAliases } from './draft.js';
+import { SignInFields } from './SignInFields.js';
 
 const NEW_FILE = '__new__';
 
@@ -19,22 +20,24 @@ export function shortenPath(p: string): string {
 }
 
 /**
- * Alias, target address, description, which config file the block lives in,
- * and the Muxus-only presentation metadata. The Telnet/serial editor offers
- * the same metadata in the same place, so organizing a host never depends on
- * which kind it is.
+ * What a host cannot do without comes first, as for every kind of host: its
+ * name, address, sign-in and folder. Below the line follow where the block is saved
+ * and the rest of the Muxus-only presentation metadata.
  */
 export function GeneralSection({
   draft,
   set,
   config,
-  canChooseStorage = false,
+  keys,
+  isNew = false,
   nameHelper,
 }: {
   draft: HostDraft;
   set: (patch: Partial<HostDraft>) => void;
   config: SshConfigResponse | undefined;
-  canChooseStorage?: boolean;
+  keys: SshKeysResponse | undefined;
+  /** A new host starts in its name and can choose where it is saved. */
+  isNew?: boolean;
   /** Replaces the name field's help, e.g. to describe a [from-to] range. */
   nameHelper?: string;
 }) {
@@ -56,30 +59,13 @@ export function GeneralSection({
 
   return (
     <Stack spacing={2}>
-      {canChooseStorage ? (
-        <TextField
-          select
-          label="Save host in"
-          value={draft.storage}
-          onChange={(event) =>
-            set({ storage: event.target.value as HostDraft['storage'] })
-          }
-          helperText={
-            configBacked
-              ? 'Writes a standard Host block that also works with ssh in any terminal.'
-              : 'Keeps this connection in the Muxus database and does not change ssh_config.'
-          }
-          fullWidth
-        >
-          <MenuItem value="muxus">Muxus app data only</MenuItem>
-          <MenuItem value="openssh">OpenSSH config</MenuItem>
-        </TextField>
-      ) : null}
       <Stack direction="row" spacing={1.5}>
         <TextField
           label={configBacked ? 'Alias' : 'Name'}
           value={draft.aliasText}
           onChange={(e) => set({ aliasText: e.target.value })}
+          // oxlint-disable-next-line jsx-a11y/no-autofocus -- A new host is filled in from the top.
+          autoFocus={isNew}
           required
           fullWidth
           helperText={
@@ -110,17 +96,32 @@ export function GeneralSection({
         />
       </Stack>
       <TextField label="User" value={draft.user} onChange={(e) => set({ user: e.target.value })} placeholder="current user" fullWidth />
-      {configBacked ? (
+      <SignInFields draft={draft} set={set} keys={keys} />
+      <FolderPathField
+        value={draft.group}
+        onChange={(group: string) => set({ group })}
+        helperText="Optional — use / to nest, e.g. Production/EU."
+      />
+
+      <Divider />
+      {isNew ? (
         <TextField
-          label="Description"
-          value={draft.description}
-          onChange={(e) => set({ description: e.target.value })}
-          placeholder="shown in the host list"
-          helperText="Stored as a # comment above the Host block"
+          select
+          label="Save host in"
+          value={draft.storage}
+          onChange={(event) =>
+            set({ storage: event.target.value as HostDraft['storage'] })
+          }
+          helperText={
+            configBacked
+              ? 'Writes a standard Host block that also works with ssh in any terminal.'
+              : 'Keeps this connection in the Muxus database and does not change ssh_config.'
+          }
           fullWidth
-          multiline
-          maxRows={3}
-        />
+        >
+          <MenuItem value="muxus">Muxus app data only</MenuItem>
+          <MenuItem value="openssh">OpenSSH config</MenuItem>
+        </TextField>
       ) : null}
       {configBacked ? (
         <Stack spacing={1}>
@@ -159,6 +160,35 @@ export function GeneralSection({
           ) : null}
         </Stack>
       ) : null}
+      {configBacked ? (
+        <TextField
+          label="Description"
+          value={draft.description}
+          onChange={(e) => set({ description: e.target.value })}
+          placeholder="shown in the host list"
+          helperText="Stored as a # comment above the Host block"
+          fullWidth
+          multiline
+          maxRows={3}
+        />
+      ) : null}
+      {configBacked ? (
+        <TextField
+          label="Display name"
+          value={draft.displayName}
+          onChange={(e) => set({ displayName: e.target.value })}
+          placeholder={primary ?? 'the alias'}
+          helperText="Optional — how this host appears in Muxus. Like the folder, color and icon, it never touches your ssh config."
+          fullWidth
+        />
+      ) : null}
+      <HostColorPicker value={draft.color} onChange={(color) => set({ color })} />
+      <HostIconPicker
+        value={draft.icon}
+        onChange={(icon) => set({ icon })}
+        kind="ssh"
+        color={draft.color}
+      />
 
       <Divider />
       <Stack spacing={1.5}>
@@ -213,35 +243,6 @@ export function GeneralSection({
           <MenuItem value="force">Force terminal allocation</MenuItem>
         </TextField>
       </Stack>
-
-      <Divider />
-      <Typography variant="caption" color="textSecondary">
-        {configBacked
-          ? 'Display name, group, color and icon are local to Muxus — they never touch your ssh config.'
-          : 'Group, color and icon are stored with this connection in Muxus app data.'}
-      </Typography>
-      {configBacked ? (
-        <TextField
-          label="Display name"
-          value={draft.displayName}
-          onChange={(e) => set({ displayName: e.target.value })}
-          placeholder={primary ?? 'the alias'}
-          helperText="Optional — only changes how this host appears in Muxus."
-          fullWidth
-        />
-      ) : null}
-      <FolderPathField
-        value={draft.group}
-        onChange={(group: string) => set({ group })}
-        helperText="Optional — use / to nest, e.g. Production/EU."
-      />
-      <HostColorPicker value={draft.color} onChange={(color) => set({ color })} />
-      <HostIconPicker
-        value={draft.icon}
-        onChange={(icon) => set({ icon })}
-        kind="ssh"
-        color={draft.color}
-      />
     </Stack>
   );
 }

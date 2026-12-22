@@ -161,6 +161,8 @@ export function RexHostEditorContent({
             <TextField
               {...params}
               required
+              // oxlint-disable-next-line jsx-a11y/no-autofocus -- The form has nothing else to fill in.
+              autoFocus
               label="Host"
               placeholder="This computer, a host, or user@host"
               helperText="This computer, an SSH host of the sidebar, or a destination typed as for ssh. A host that needs its own key, port or jump host is added as an SSH host first."
