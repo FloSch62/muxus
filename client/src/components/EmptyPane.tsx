@@ -715,7 +715,7 @@ function NewPane({
             setCursor(0);
           }}
           slotProps={{
-            htmlInput: { 'aria-label': 'Search hosts and sessions' },
+            htmlInput: { 'aria-label': 'Search hosts and sessions', 'data-app-shortcuts': true },
             input: {
               startAdornment: (
                 <InputAdornment position="start">

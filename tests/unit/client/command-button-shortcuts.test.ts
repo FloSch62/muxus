@@ -245,6 +245,14 @@ class StandInTextField extends StandInElement {
 }
 const textFieldFocus = new StandInTextField(false);
 
+/** The search field of the sidebar or of a new tab. */
+class StandInSearchField extends StandInTextField {
+  override closest(selector: string): StandInElement | null {
+    return selector === '[data-app-shortcuts]' ? this : super.closest(selector);
+  }
+}
+const searchFieldFocus = new StandInSearchField(false);
+
 class StandInWindow extends EventTarget {
   override removeEventListener(
     type: string,
@@ -270,7 +278,7 @@ describe('pressing a button shortcut', () => {
     return (
       key: string,
       code: string,
-      modifiers: { ctrlKey?: boolean; altKey?: boolean },
+      modifiers: { ctrlKey?: boolean; altKey?: boolean; shiftKey?: boolean },
       repeat = false,
       focus = terminalFocus,
     ) => {
@@ -337,6 +345,35 @@ describe('pressing a button shortcut', () => {
     // App commands still answer from there.
     expect(press(' ', 'Space', { ctrlKey: true }, false, elsewhereFocus)).toBe(true);
     expect(useUiStore.getState().commandButtonMenuOpen).toBe(true);
+  });
+
+  it('runs pane, tab and app shortcuts from a search field, except those that edit its text', () => {
+    const first = openTab({ kind: 'local' });
+    openTab({ kind: 'local' });
+    usePrefsStore.setState({
+      commandButtons: buttons,
+      keybindings: { 'app.sidebar': ['Ctrl+KeyA'], 'app.focus-mode': ['Ctrl+Shift+KeyZ'] },
+    });
+    const press = install();
+    const typed = (key: string, code: string, modifiers: Parameters<typeof press>[2], focus = searchFieldFocus) =>
+      press(key, code, modifiers, false, focus);
+    try {
+      expect(typed('k', 'KeyK', { ctrlKey: true }, textFieldFocus)).toBe(false);
+      expect(typed('k', 'KeyK', { ctrlKey: true })).toBe(true);
+      expect(useUiStore.getState().quickLauncherOpen).toBe(true);
+      expect(typed('1', 'Digit1', { altKey: true })).toBe(true);
+      expect(useTabsStore.getState().activeId).toBe(first);
+
+      expect(typed('a', 'KeyA', { ctrlKey: true })).toBe(false);
+      expect(typed('Z', 'KeyZ', { ctrlKey: true, shiftKey: true })).toBe(false);
+      expect(typed('ArrowRight', 'ArrowRight', { ctrlKey: true, shiftKey: true })).toBe(false);
+      // Terminal commands and command buttons need the terminal.
+      expect(typed(' ', 'Space', { ctrlKey: true })).toBe(false);
+      expect(typed('v', 'KeyV', { ctrlKey: true, altKey: true })).toBe(false);
+    } finally {
+      usePrefsStore.setState({ keybindings: {} });
+      useUiStore.getState().setQuickLauncherOpen(false);
+    }
   });
 
   it('sends a bound special key once per press, only with terminal focus', () => {

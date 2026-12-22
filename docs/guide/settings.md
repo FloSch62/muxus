@@ -80,6 +80,7 @@ to 5–60 seconds or **Only when asked** to skip background checks with the pane
 1. Search for a command or shortcut in **Filter shortcuts**.
 2. Click the current shortcut to replace it, **+** to add another or **×** to remove it.
 3. Check for conflicts. If two commands share a shortcut, the first applicable one runs.
+   Hover the warning sign to see which other command uses it.
 
 Use the arrow to restore one command or **Restore defaults** for the full keymap.
 The [shortcut sheet](../reference/keyboard-shortcuts.md) opens with ++ctrl+shift+slash++.

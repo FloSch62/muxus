@@ -75,6 +75,16 @@ export function commandsForChord(
   return buildBindingIndex(overrides, extra).get(chordSignature(chord)) ?? [];
 }
 
+/** The other commands that answer to one of a command's chords. */
+export function commandsSharingChords(
+  command: KeyCommand,
+  overrides: KeybindingOverrides = NO_OVERRIDES,
+  extra: readonly KeyCommand[] = NO_COMMANDS,
+): KeyCommand[] {
+  const sharing = commandChords(command, overrides).flatMap((chord) => commandsForChord(chord, overrides, extra));
+  return [...new Set(sharing)].filter((other) => other.id !== command.id);
+}
+
 /** Command ids that share at least one chord with another command. */
 export function conflictingCommandIds(
   overrides: KeybindingOverrides = NO_OVERRIDES,

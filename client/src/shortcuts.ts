@@ -1,6 +1,6 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { buildBindingIndex, commandsForEvent, type KeybindingOverrides } from './keymap/bindings.js';
-import { isModifierCode } from './keymap/chords.js';
+import { chordFromEvent, isModifierCode } from './keymap/chords.js';
 import { commandButtonCommands } from './keymap/command-buttons.js';
 import { runKeyCommand, type KeyCommand } from './keymap/commands.js';
 import { IS_MAC } from './platform.js';
@@ -69,12 +69,15 @@ export function swallowKeyUp(code: string): void {
  * Text entry always wins: bindings never fire inside inputs or any editable
  * element. The terminal is the exception — its helper textarea is where
  * terminal chords are supposed to work — and Monaco only passes the commands
- * marked `inEditor`.
+ * marked `inEditor`. A search field marked `data-app-shortcuts` keeps only the
+ * chords that edit its text: a new tab puts the keyboard there by itself, and
+ * no shortcut would work until it is clicked away.
  */
-function typingTarget(target: EventTarget | null): 'text' | 'editor' | undefined {
+function typingTarget(target: EventTarget | null): 'text' | 'search' | 'editor' | undefined {
   if (!(target instanceof Element)) return undefined;
   if (target.closest('.xterm')) return undefined;
   if (target.closest('.monaco-editor')) return 'editor';
+  if (target.closest('[data-app-shortcuts]')) return 'search';
   return target.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]')
     ? 'text'
     : undefined;
@@ -91,6 +94,18 @@ const TEXT_KEYS = new Set([
   'Backspace',
   'Delete',
 ]);
+
+/**
+ * Chords that edit the text of a search field: caret keys, select all, copy,
+ * cut, paste, undo and redo. On macOS, Option alone moves by word and types
+ * characters.
+ */
+function searchFieldKeepsChord(event: KeyboardEvent): boolean {
+  const { code, ctrl, alt, shift, meta } = chordFromEvent(event);
+  if (IS_MAC && alt && !ctrl && !meta) return true;
+  if (TEXT_KEYS.has(code)) return !alt;
+  return (ctrl || meta) && !alt && (shift ? /^Key[VZ]$/ : /^Key[ACVXYZ]$/).test(code);
+}
 
 /**
  * Chords a web page keeps even when an app command is bound to them, because
@@ -168,7 +183,7 @@ export function installShortcuts(queryClient?: QueryClient): () => void {
     if (capturing || event.defaultPrevented || event.isComposing) return;
     if (isModifierCode(event.code)) return;
     const typing = typingTarget(event.target);
-    if (typing === 'text') return;
+    if (typing === 'text' || (typing === 'search' && searchFieldKeepsChord(event))) return;
     const inTerminal = event.target instanceof Element && event.target.closest('.xterm') !== null;
     const { keybindings, commandButtons } = usePrefsStore.getState();
     for (const command of commandsForEvent(event, keybindings, shortcutCommands(commandButtons))) {
@@ -177,6 +192,7 @@ export function installShortcuts(queryClient?: QueryClient): () => void {
       // A button, like any command that types into the active session, only answers
       // keys the terminal itself would have taken, never one aimed at a dialog or the sidebar.
       if ((button || command.typesIntoSession) && !inTerminal) continue;
+      if (typing === 'search' && command.category === 'terminal') continue;
       const once = button || !!command.specialKey;
       const handled = once && event.repeat ? command.id === heldCommandId : command.run();
       if (!handled) continue;

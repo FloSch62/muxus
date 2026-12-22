@@ -383,6 +383,7 @@ export const SessionSidebar = memo(function SessionSidebar() {
             }
           }}
           slotProps={{
+            htmlInput: { 'data-app-shortcuts': true },
             input: {
               startAdornment: (
                 <InputAdornment position="start">

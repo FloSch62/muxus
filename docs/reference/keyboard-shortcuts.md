@@ -11,7 +11,7 @@ resetting them.
 <figure markdown="span">
   ![The keyboard shortcut sheet](../assets/screenshots/shortcuts.png#only-light){ .shadow }
   ![The keyboard shortcut sheet](../assets/screenshots/shortcuts-dark.png#only-dark){ .shadow }
-  <figcaption>A chord is recorded by pressing it. Conflicts are flagged, and defaults are restored in one click.</figcaption>
+  <figcaption>A shortcut is recorded by pressing it. Conflicts are flagged, and defaults are restored in one click.</figcaption>
 </figure>
 
 !!! info "`Mod` is Ctrl, or Command on macOS"
@@ -39,7 +39,7 @@ resetting them.
 | Grow / shrink pane | ++ctrl+shift+period++, ++ctrl+shift+comma++ |
 | Even out panes | *(unbound by default)* |
 | Tile tabs vertically / horizontally | *(unbound by default)* |
-| Tabs | *(unbound by default)* |
+| Gather tabs into one pane | *(unbound by default)* |
 | Close pane | ++ctrl+shift+x++ |
 
 ## Tabs
@@ -85,6 +85,7 @@ resetting them.
 | --- | --- |
 | Quick launcher | ++ctrl+k++ |
 | Toggle sidebar | ++ctrl+b++ |
+| Toggle focus mode | ++ctrl+shift+b++ |
 | Toggle [status bar](../guide/the-window.md#status-bar) | *(unbound by default)* |
 | Open [host monitor](../guide/host-monitor.md) | *(unbound by default)* |
 | Open [hosts tab](../guide/hosts.md#the-hosts-tab) | *(unbound by default)* |
@@ -100,7 +101,8 @@ resetting them.
 | Paste into a terminal | Middle-click it. [Settings → Input & clipboard](../guide/settings.md#input-clipboard) can turn this off. |
 | Resize a split, reset it to half | Drag the divider, double-click it |
 | Split a pane | **Split right** or **Split down** at the end of the tab strip, or right-click the tab |
-| Pane actions (split, zoom, tile, close) | Right-click the tab strip |
+| Pane actions (split, show alone, hide) | Right-click a tab |
+| Pane actions (split, zoom, tile, close) with **Use one tab strip for all panes** turned off | Right-click the tab strip |
 | Rename a tab, close a tab | Double-click it, middle-click it |
 | New session to a host that already has one open | Middle-click it in the sidebar |
 | Select hosts in the sidebar to [edit, move or delete them together](../guide/hosts.md#editing-several-hosts-at-once) | ++ctrl++ + click (++cmd++ + click on macOS) for one, ++shift++ + click for a range from the last host clicked |
@@ -130,11 +132,15 @@ Monaco's own bindings apply inside the [file editor](../guide/editor.md):
   the shortcuts for tabs and panes still work, except those on ++ctrl++ + one letter, on
   ++ctrl+shift++ + an arrow key and on ++ctrl+shift+z++, which pages use for their text.
   ++ctrl+w++ closes a page's tab.
+- **A text field keeps its keys.** No shortcut runs while you type in one. The search
+  fields of the sidebar and of a new tab are the exception: shortcuts for panes, tabs and
+  the application work there, except those that edit text, such as ++ctrl+shift+left++
+  and ++ctrl+shift+z++.
 - **Numbered tabs are window-wide.** Hold ++alt++ to reveal the number on every tab;
   ++alt+1++ … ++alt+9++ activate those exact tabs across all panes. On macOS the key is
   ++cmd++, for the numbers and for the chords.
 - **Option keeps typing on macOS.** Keyboard layouts put characters on ++option++, so no
-  default takes ++option++ with a character key. A chord you record there yourself replaces
+  default takes ++option++ with a character key. A shortcut you record there yourself replaces
   the character it types. To send the shell's ++alt++ chords, make an Option key Meta with
   **Option key** under [Settings → Keyboard](../guide/settings.md#keyboard).
 - **Keys fall through when they do not apply.** ++alt+left++ moves focus only when a pane
@@ -143,5 +149,5 @@ Monaco's own bindings apply inside the [file editor](../guide/editor.md):
 - **Chords follow the printed key cap.** ++ctrl+shift+z++ is the key labelled `Z` on QWERTZ
   and AZERTY. Arrows and keys whose character a modifier mangles use their physical
   position.
-- **Rebinding is supported.** A command can take a second chord, replace one, or be
-  unbound. Conflicts are flagged during recording.
+- **Rebinding is supported.** A command can take a second shortcut, replace one, or
+  have none. Conflicts are flagged during recording.
