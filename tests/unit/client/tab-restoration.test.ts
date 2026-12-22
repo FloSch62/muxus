@@ -1,4 +1,5 @@
 import { settle, answerDialog } from './tab-fixtures.js';
+import type { WorkspaceLayoutV1 } from '@muxus/shared';
 import { describe, expect, it } from 'vitest';
 import { requestForceReconnect, requestForceReconnectAll } from '../../../client/src/session-actions.js';
 import { useDialogStore } from '../../../client/src/state/dialogs.js';
@@ -46,6 +47,38 @@ describe('workspace restoration', () => {
         restored: true,
       }),
     ]);
+  });
+
+  it('starts tabs over that are open under the ids of the layout', () => {
+    const layout: WorkspaceLayoutV1 = {
+      version: 1,
+      root: {
+        id: 'pane-restored',
+        type: 'pane',
+        activeTabId: 'ssh-tab',
+        tabs: [
+          {
+            id: 'ssh-tab',
+            kind: 'terminal',
+            title: 'Router',
+            profile: { kind: 'ssh', target: 'router' },
+            offerReconnect: true,
+          },
+        ],
+      },
+      activePaneId: 'pane-restored',
+    };
+    const store = useTabsStore.getState;
+    store().restore(layout, { connectRemote: true });
+    store().update('ssh-tab', { status: 'connected' });
+    const { restoreCount } = store();
+
+    store().restore(layout, { connectRemote: true });
+    expect(store().tabs).toEqual([
+      expect.objectContaining({ id: 'ssh-tab', status: 'connecting', connectOnMount: true }),
+    ]);
+    // The canvas shows new views for them, which connect.
+    expect(store().restoreCount).toBe(restoreCount + 1);
   });
 
   it('dials restored remote sessions when the restore opts in', () => {

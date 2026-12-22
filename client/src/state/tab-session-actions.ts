@@ -142,6 +142,7 @@ type SessionActions = Pick<TabsState,
   | 'closeEditor'
   | 'showTerminal'
   | 'restore'
+  | 'restoreCount'
   | 'launchSet'
   | 'reconnect'
   | 'reconnectAll'
@@ -437,6 +438,7 @@ export function createSessionActions(
           ),
         };
       }),
+    restoreCount: 0,
     restore: (layout, options) =>
       set((state) => {
         if (!layout.root) {
@@ -456,6 +458,7 @@ export function createSessionActions(
         if (!restored) return state;
         const patch = {
           ...restored,
+          restoreCount: state.restoreCount + 1,
           zoomedPaneId: null,
           unreadOutputIds: new Set<string>(),
           tabs: restored.tabs.map((tab): TerminalTab => {

@@ -75,6 +75,7 @@ const RemoteEditorWorkspace = lazyReady(loadRemoteEditorWorkspace, (module) => m
  */
 export const PaneCanvas = memo(function PaneCanvas({ hideChrome }: { hideChrome: boolean }) {
   const tabs = useTabsStore((state) => state.tabs);
+  const restoreCount = useTabsStore((state) => state.restoreCount);
   const root = useTabsStore((state) => state.root);
   const activeId = useTabsStore((state) => state.activeId);
   const activePaneId = useTabsStore((state) => state.activePaneId);
@@ -377,7 +378,8 @@ export const PaneCanvas = memo(function PaneCanvas({ hideChrome }: { hideChrome:
         const upper = headerHeightOf(tab.paneId) === 0 ? INNER_RADIUS : 0;
         return (
           <Box
-            key={tab.id}
+            // A restored tab may have the id of one that is open: its view starts over with it.
+            key={`${restoreCount}:${tab.id}`}
             id={`tab-panel-${tab.id}`}
             ref={(element: HTMLDivElement | null) => registerBox(tabRefs.current, tab.id, element)}
             data-pane-id={tab.paneId}

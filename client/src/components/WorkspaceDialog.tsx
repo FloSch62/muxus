@@ -59,6 +59,7 @@ import {
 } from '../workspace-list.js';
 import { confirmDiscardRemoteEditors } from '../editor/remote-editor-registry.js';
 import { confirmAction } from '../state/dialogs.js';
+import { usePrefsStore } from '../state/prefs.js';
 import { isRemoteSessionTab, useTabsStore } from '../state/tabs.js';
 import { showErrorToast, showToast } from '../state/toast.js';
 import { useUiStore } from '../state/ui.js';
@@ -198,12 +199,18 @@ export function WorkspaceDialog() {
     }
   };
 
+  /** Without automatic reconnecting the dialog stays: it lists the sessions to reconnect. */
+  const closeAfterOpening = () => {
+    if (usePrefsStore.getState().autoReconnectRemote) setOpen(false);
+  };
+
   const performOpen = async (id: string) => {
     if (!(await confirmDiscardRemoteEditors(tabs.map((tab) => tab.id)))) return;
     try {
       const workspace = await openWorkspace(id);
       setPendingOpenId(undefined);
       setSelectedIds([]);
+      closeAfterOpening();
       showToast('success', `Opened workspace “${workspace.name}”.`);
     } catch (error) {
       showErrorToast(error);
@@ -252,6 +259,7 @@ export function WorkspaceDialog() {
       const restored = await openWorkspace(workspace.id);
       setPendingOpenId(undefined);
       setSelectedIds([]);
+      closeAfterOpening();
       showToast('success', `Restored workspace “${restored.name}”.`);
     } catch (error) {
       showErrorToast(error);

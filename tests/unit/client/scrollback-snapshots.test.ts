@@ -1,5 +1,7 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  fetchTerminalSnapshot,
+  putTerminalSnapshot,
   serializeScrollback,
   snapshotBodyBytes,
   SNAPSHOT_SCROLLBACK_LADDER,
@@ -209,5 +211,42 @@ describe('snapshot changes', () => {
     watchSnapshotChanges(terminal, changed).dispose();
     switchTo('alternate');
     expect(changed).not.toHaveBeenCalled();
+  });
+});
+
+describe('a snapshot asked for while it is being saved', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('waits for the save, so a tab opened again shows its last output', async () => {
+    let stored = 'before';
+    let finishSave = () => {};
+    vi.stubGlobal('fetch', async (_path: string, init?: RequestInit) => {
+      if (init?.method !== 'PUT') return Response.json({ snapshot: { data: stored, formatVersion: 2 } });
+      await new Promise<void>((resolve) => {
+        finishSave = resolve;
+      });
+      stored = 'after';
+      return Response.json({});
+    });
+
+    const saving = putTerminalSnapshot('tab', 'after');
+    const read = fetchTerminalSnapshot('tab');
+    await new Promise((resolve) => setTimeout(resolve));
+    finishSave();
+    await saving;
+    expect(await read).toBe('after');
+  });
+
+  it('is still read when the save fails', async () => {
+    vi.stubGlobal('fetch', async (_path: string, init?: RequestInit) =>
+      init?.method === 'PUT'
+        ? new Response(null, { status: 500 })
+        : Response.json({ snapshot: { data: 'before', formatVersion: 2 } }));
+
+    const saving = putTerminalSnapshot('tab', 'after');
+    expect(await fetchTerminalSnapshot('tab')).toBe('before');
+    expect(await saving).toBe(false);
   });
 });
