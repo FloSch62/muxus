@@ -38,6 +38,8 @@ import {
   closesTabOnExit,
   CONNECTION_INTERRUPTION_GRACE_MS,
   connectionFailureReason,
+  ENDED_SESSION_ROOM,
+  endedSessionLine,
   isDiagnoseKey,
   reattachCommand,
   reconnectPrompt,
@@ -146,7 +148,7 @@ export function runTerminalSession({
 
   /** The line that says what a key does while there is no session. */
   const writeReconnectLine = (line: string) => {
-    term.write(`${PLAIN_INPUT}\x1b[1;36m${line}\x1b[0m\r\n`);
+    term.write(PLAIN_INPUT + endedSessionLine(line, '1;36', term.cols));
   };
 
   const reconnectFromTerminalInput = (): boolean => {
@@ -174,7 +176,8 @@ export function runTerminalSession({
     }
     const controller = new AbortController();
     diagnosis = controller;
-    term.write(`\r\n${DIAGNOSIS_PROGRESS}`);
+    // The report is long: it takes the place of what a program left below.
+    term.write(`\r\n\x1b[J${DIAGNOSIS_PROGRESS}`);
     const settle = (text: string) => {
       if (disposed || controller.signal.aborted) return;
       diagnosis = undefined;
@@ -207,7 +210,8 @@ export function runTerminalSession({
    * nothing: a key held a moment longer must not connect once more.
    */
   const cancelConnecting = (): boolean => {
-    if (tab.profile.kind === 'local') return false;
+    // A session that is on its way from another window is running: the key is for it.
+    if (tab.profile.kind === 'local' || pendingTransferId) return false;
     if (autoReconnectTimer !== undefined) {
       clearTimeout(autoReconnectTimer);
       autoReconnectTimer = undefined;
@@ -233,7 +237,7 @@ export function runTerminalSession({
     // What was being tried stays on screen above the note.
     if (transientStatusVisible) term.write('\r\n');
     transientStatusVisible = false;
-    term.write('\x1b[90mCancelled.\x1b[0m\r\n');
+    term.write(endedSessionLine('Cancelled.', '90', term.cols));
     writeReconnectLine(reconnectPrompt(diagnosable));
     return true;
   };
@@ -751,11 +755,9 @@ export function runTerminalSession({
           attempts: autoReconnectAttemptsRef.current,
           sawAuthPrompt,
         });
-        term.write(
-          `\r\n\x1b[${reasonKind === 'completed' ? '33' : '31'}m[${
-            sessionEndHeading(tab.profile.kind, reasonKind, ready)
-          }: ${terminalNotice(reason)}]\x1b[0m\r\n`,
-        );
+        const ending = `[${sessionEndHeading(tab.profile.kind, reasonKind, ready)}: ${terminalNotice(reason)}]`;
+        const color = reasonKind === 'completed' ? '33' : '31';
+        term.write(ENDED_SESSION_ROOM + endedSessionLine(ending, color, term.cols));
         diagnosable = canDiagnoseConnection(tab.profile.kind, reasonKind);
         loggingRef.current = redialDelay === undefined ? undefined : logging;
         if (redialDelay === undefined) {

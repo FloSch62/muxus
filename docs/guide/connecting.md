@@ -234,8 +234,8 @@ Turn off **Automatically reconnect remote sessions** under **Settings → SSH**
 to skip retries.
 
 While a terminal connects or waits for its next retry, ++ctrl+c++ in it gives up, on
-macOS too. In the last line of an ended session you can also click the words **reconnect**
-and **diagnose the connection** instead of pressing a key.
+macOS too. The last line of an ended session names the keys that diagnose the connection
+or reconnect. Clicking those words does the same.
 
 | Tab menu | What happens |
 | --- | --- |

@@ -156,28 +156,31 @@ describe('the clickable words of a reconnect line', () => {
 
   it('are found in every wording of the line', () => {
     expect(words(reconnectPrompt(true, 'ssh'))).toEqual([
-      ['diagnose', 'diagnose the connection', diagnose],
-      ['reconnect', 'reconnect', 'Click to reconnect'],
+      ['diagnose', 'Press D to diagnose the connection', diagnose],
+      ['reconnect', 'any other key to reconnect', 'Click to reconnect'],
     ]);
-    expect(words(reconnectPrompt(false))).toEqual([['reconnect', 'reconnect', 'Click to reconnect']]);
+    expect(words(reconnectPrompt(false))).toEqual([
+      ['reconnect', 'Press any key to reconnect', 'Click to reconnect'],
+    ]);
     expect(words(reconnectPrompt(false, 'local'))).toEqual([
-      ['reconnect', 'start it again', 'Click to start it again'],
+      ['reconnect', 'Press any key to start it again', 'Click to start it again'],
     ]);
     expect(words(autoReconnectNotice(2_000, 1, true))).toEqual([
-      ['diagnose', 'diagnoses', diagnose],
-      ['reconnect', 'reconnects now', 'Click to reconnect'],
+      ['diagnose', 'D diagnoses', diagnose],
+      ['reconnect', 'any other key reconnects now', 'Click to reconnect'],
     ]);
     expect(words(autoReconnectNotice(2_000, 1, false))).toEqual([
-      ['reconnect', 'reconnects now', 'Click to reconnect'],
+      ['reconnect', 'any other key reconnects now', 'Click to reconnect'],
     ]);
     expect(words(`Automatic reconnect disabled. ${reconnectPrompt(false)}`)).toEqual([
-      ['reconnect', 'reconnect', 'Click to reconnect'],
+      ['reconnect', 'Press any key to reconnect', 'Click to reconnect'],
     ]);
   });
 
   it('are not found in other output', () => {
     expect(words('[connection lost: The remote connection closed unexpectedly.]')).toEqual([]);
     expect(words('Checking the connection …')).toEqual([]);
+    expect(words('the device will reconnect')).toEqual([]);
   });
 });
 
@@ -242,10 +245,10 @@ describe('connection diagnostics key', () => {
       'Press D to diagnose the connection, any other key to reconnect',
     );
     expect(autoReconnectNotice(2_000, 1, false)).toBe(
-      `Reconnecting in 2s (attempt 1 of ${AUTO_RECONNECT_DELAYS_MS.length}) — any key reconnects now`,
+      `Reconnecting in 2s (attempt 1 of ${AUTO_RECONNECT_DELAYS_MS.length}) — Ctrl+C stops, any other key reconnects now`,
     );
     expect(autoReconnectNotice(5_000, 2, true)).toBe(
-      `Reconnecting in 5s (attempt 2 of ${AUTO_RECONNECT_DELAYS_MS.length}) — D diagnoses, any other key reconnects now`,
+      `Reconnecting in 5s (attempt 2 of ${AUTO_RECONNECT_DELAYS_MS.length}) — D diagnoses, Ctrl+C stops, any other key reconnects now`,
     );
   });
 });

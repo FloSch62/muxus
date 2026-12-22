@@ -110,8 +110,20 @@ export function autoReconnectNotice(
   attempt: number,
   diagnose: boolean,
 ): string {
-  const keys = diagnose ? 'D diagnoses, any other key reconnects now' : 'any key reconnects now';
+  const keys = `${diagnose ? 'D diagnoses, ' : ''}Ctrl+C stops, any other key reconnects now`;
   return `Reconnecting in ${Math.round(delayMs / 1000)}s (attempt ${attempt} of ${AUTO_RECONNECT_DELAYS_MS.length}) — ${keys}`;
+}
+
+/**
+ * Makes room below the cursor for what is said about an ended session. A
+ * program that was cut off leaves its screen there, and maybe a region it
+ * scrolled: that screen moves down, behind a blank row.
+ */
+export const ENDED_SESSION_ROOM = '\x1b7\x1b[r\x1b8\r\n\x1b[0m\x1b[L';
+
+/** A line in that room, which moves the rest down by the rows it takes. */
+export function endedSessionLine(text: string, color: string, cols: number): string {
+  return `\x1b[0m\x1b[${Math.ceil(text.length / cols)}L\x1b[${color}m${text}\x1b[0m\r\n`;
 }
 
 export interface RecoveryWords {
@@ -122,18 +134,18 @@ export interface RecoveryWords {
   end: number;
 }
 
-/** The words of a reconnect line that name what its keys do. */
+/** The phrases of a reconnect line, each with the key it names and what that key does. */
 export function recoveryWords(line: string): RecoveryWords[] {
   const words: RecoveryWords[] = [];
-  const reconnect = /(?:reconnect|reconnects now|start it again)$/.exec(line);
+  const reconnect = /(?:Press )?any (?:other )?key (?:to reconnect|reconnects now|to start it again)$/.exec(line);
   if (!reconnect) return words;
-  const diagnose = /diagnose the connection|diagnoses/.exec(line);
+  const diagnose = /(?:Press )?D (?:to diagnose the connection|diagnoses)/.exec(line);
   if (diagnose) {
     const { 0: text, index: start } = diagnose;
     words.push({ action: 'diagnose', hint: 'Click to diagnose the connection', start, end: start + text.length });
   }
   const { 0: text, index: start } = reconnect;
-  const hint = text === 'start it again' ? 'Click to start it again' : 'Click to reconnect';
+  const hint = text.endsWith('start it again') ? 'Click to start it again' : 'Click to reconnect';
   words.push({ action: 'reconnect', hint, start, end: line.length });
   return words;
 }
