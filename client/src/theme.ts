@@ -240,7 +240,11 @@ export function buildTheme(c: AppTheme, options: { backdropTransition?: ElementT
         styleOverrides: { root: { fontWeight: 500 } },
       },
       MuiTooltip: {
-        defaultProps: { arrow: true },
+        // The pointer passes through a tooltip. One that could be moved onto
+        // would stay open over the control below and take its clicks. A few hold
+        // text found nowhere else, such as an error: those say
+        // disableInteractive={false}, so that it can be selected.
+        defaultProps: { arrow: true, disableInteractive: true },
         styleOverrides: {
           tooltip: { backgroundColor: tooltipBg, fontSize: 12, padding: '6px 10px', borderRadius: 6 },
           arrow: { color: tooltipBg },

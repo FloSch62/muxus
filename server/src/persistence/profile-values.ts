@@ -10,7 +10,7 @@ import type {
 } from '@muxus/shared';
 import { TERMINAL_BACKSPACE_KEYS, TERMINAL_ENTER_KEYS } from '@muxus/shared';
 import type { OpenSshMetadata } from './records.js';
-import { type SqlRow, optionalString, nullableString, nullableNumber } from './sql.js';
+import { type SqlRow, optionalString, nullableString, nullableNumber, isoTimestamp, optionalTimestamp } from './sql.js';
 
 /**
  * Reject secrets at the persistence boundary. Profiles may contain key paths
@@ -69,7 +69,7 @@ export function metadataFromRow(row: SqlRow): OpenSshProfileMetadata {
     antiIdle: antiIdleFromJson(row.anti_idle_json),
     loginSequence: loginSequenceFromJson(row.login_sequence_json),
     passwordRef: passwordRefFromJson(row.password_ref_json),
-    lastConnectedAt: optionalString(row.last_connected_at),
+    lastConnectedAt: optionalTimestamp(row.last_connected_at),
     connectCount: Number(row.connect_count),
   };
   if (row.ssh_alias === null) {
@@ -117,8 +117,8 @@ export function savedHostFromRow(row: SqlRow): SavedHostProfile {
     name: String(row.name),
     profile: { kind, ...config, profileId: id } as SavedHostProfile['profile'],
     metadata: metadataFromRow(row),
-    createdAt: String(row.created_at),
-    updatedAt: String(row.updated_at),
+    createdAt: isoTimestamp(row.created_at),
+    updatedAt: isoTimestamp(row.updated_at),
   };
 }
 

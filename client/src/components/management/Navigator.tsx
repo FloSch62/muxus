@@ -642,6 +642,7 @@ function DevicePanel() {
           <Tooltip
             title={<Box component="pre" sx={{ m: 0, fontFamily: MONO_FONT, fontSize: 10.5, whiteSpace: 'pre' }}>{banner}</Box>}
             slotProps={{ tooltip: { sx: { maxWidth: 'none' } } }}
+            disableInteractive={false}
           >
             <Typography variant="caption" color="primary" sx={{ cursor: 'default', alignSelf: 'flex-start' }}>
               Login banner

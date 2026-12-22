@@ -11,7 +11,7 @@ import type {
   EncryptedCredentialSecretInput,
   EncryptedCredentialRecord,
 } from './records.js';
-import { type SqlRow, nullableString, requireNonEmpty, transaction } from './sql.js';
+import { type SqlRow, nullableString, requireNonEmpty, transaction, isoTimestamp } from './sql.js';
 import { assertSecretFree } from './profile-values.js';
 
 const CREDENTIAL_SELECT = `
@@ -355,8 +355,8 @@ function passwordVaultConfigFromRow(row: SqlRow): PasswordVaultConfigRecord {
       row.key_check instanceof Uint8Array
         ? Buffer.from(row.key_check)
         : undefined,
-    createdAt: String(row.created_at),
-    updatedAt: String(row.updated_at),
+    createdAt: isoTimestamp(row.created_at),
+    updatedAt: isoTimestamp(row.updated_at),
   };
 }
 
@@ -372,8 +372,8 @@ function encryptedCredentialFromRow(row: SqlRow): EncryptedCredentialRecord {
     nonce: blob(row, 'nonce'),
     ciphertext: blob(row, 'ciphertext'),
     authTag: blob(row, 'auth_tag'),
-    createdAt: String(row.created_at),
-    updatedAt: String(row.updated_at),
+    createdAt: isoTimestamp(row.created_at),
+    updatedAt: isoTimestamp(row.updated_at),
   };
 }
 
@@ -383,7 +383,7 @@ function passwordManagerSourceFromRow(row: SqlRow): PasswordManagerSourceRow {
     kind: String(row.kind) as PasswordManagerKind,
     name: String(row.name),
     config: JSON.parse(String(row.config_json)) as PasswordManagerConfig,
-    createdAt: String(row.created_at),
-    updatedAt: String(row.updated_at),
+    createdAt: isoTimestamp(row.created_at),
+    updatedAt: isoTimestamp(row.updated_at),
   };
 }

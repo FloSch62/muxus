@@ -76,6 +76,7 @@ export function Notice({
       <Tooltip
         title={detail ? <Box sx={{ whiteSpace: 'pre-wrap', fontFamily: 'monospace', fontSize: 11 }}>{detail}</Box> : ''}
         placement="right"
+        disableInteractive={false}
       >
         <Typography
           variant="caption"

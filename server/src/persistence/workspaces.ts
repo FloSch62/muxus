@@ -8,7 +8,7 @@ import {
   WorkspaceLockedError,
   type TerminalSnapshotRecord,
 } from './records.js';
-import { type SqlRow, optionalString, requireNonEmpty, transaction } from './sql.js';
+import { type SqlRow, requireNonEmpty, transaction, isoTimestamp, optionalTimestamp } from './sql.js';
 import { assertSecretFree } from './profile-values.js';
 
 const WORKSPACE_SELECT = `
@@ -186,7 +186,7 @@ export class Workspaces {
       tabId: String(row.tab_id),
       data: String(row.data),
       formatVersion: Number(row.format_version),
-      updatedAt: String(row.updated_at),
+      updatedAt: isoTimestamp(row.updated_at),
     };
   }
 
@@ -238,9 +238,9 @@ function workspaceSummaryFromRow(row: SqlRow): WorkspaceSummary {
     name: String(row.name),
     isLocked: Number(row.is_locked) === 1,
     isStartup: Number(row.is_startup) === 1,
-    createdAt: String(row.created_at),
-    updatedAt: String(row.updated_at),
-    lastOpenedAt: optionalString(row.last_opened_at),
+    createdAt: isoTimestamp(row.created_at),
+    updatedAt: isoTimestamp(row.updated_at),
+    lastOpenedAt: optionalTimestamp(row.last_opened_at),
   };
 }
 

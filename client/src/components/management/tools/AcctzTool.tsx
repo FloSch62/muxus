@@ -216,7 +216,7 @@ export function AcctzTool() {
                   </Typography>
                   <Box sx={{ width: 70, textAlign: 'right' }}>
                     {record.authz && (
-                      <Tooltip title={record.authzDetail ?? ''}>
+                      <Tooltip title={record.authzDetail ?? ''} disableInteractive={false}>
                         <Chip
                           size="small"
                           color={record.authz === 'permit' ? 'success' : 'error'}

@@ -148,6 +148,28 @@ describe('workspace routes', () => {
     );
   });
 
+  it('says when a workspace was used in UTC, not in a time without a zone', async () => {
+    const before = Math.floor(Date.now() / 1000) * 1000;
+    const { id } = (
+      await app.inject({
+        method: 'PUT',
+        url: '/api/workspaces',
+        headers: auth(),
+        payload: { name: 'Shift', layout },
+      })
+    ).json<{ id: string }>();
+    await app.inject({ method: 'POST', url: `/api/workspaces/${id}/open`, headers: auth() });
+    const listed = (
+      await app.inject({ method: 'GET', url: '/api/workspaces', headers: auth() })
+    ).json<{ workspaces: { createdAt: string; updatedAt: string; lastOpenedAt: string }[] }>();
+    const { createdAt, updatedAt, lastOpenedAt } = listed.workspaces[0]!;
+    for (const time of [createdAt, updatedAt, lastOpenedAt]) {
+      expect(time).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
+      expect(Date.parse(time)).toBeGreaterThanOrEqual(before);
+      expect(Date.parse(time)).toBeLessThanOrEqual(Date.now());
+    }
+  });
+
   it('renames, opens, and configures a startup workspace', async () => {
     const save = await app.inject({
       method: 'PUT',

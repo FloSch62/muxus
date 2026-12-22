@@ -13,7 +13,7 @@ import {
   isDescendantFolderPath,
   renameFolderPathUnder,
 } from '../util/folder-paths.js';
-import { type SqlRow, optionalString, requireNonEmpty, transaction } from './sql.js';
+import { type SqlRow, optionalString, requireNonEmpty, transaction, isoTimestamp, optionalTimestamp } from './sql.js';
 import { SAVED_HOST_KINDS_SQL, type HostProfiles } from './host-profiles.js';
 
 export class SharedSessions {
@@ -241,8 +241,8 @@ const SHARED_SESSION_SOURCE_SELECT = `
 `;
 
 function sharedSessionSourceFromRow(row: SqlRow): SharedSessionSource {
-  const lastCheckedAt = optionalString(row.last_checked_at);
-  const lastSyncedAt = optionalString(row.last_synced_at);
+  const lastCheckedAt = optionalTimestamp(row.last_checked_at);
+  const lastSyncedAt = optionalTimestamp(row.last_synced_at);
   const lastError = optionalString(row.last_error);
   return {
     id: String(row.id),
@@ -254,8 +254,8 @@ function sharedSessionSourceFromRow(row: SqlRow): SharedSessionSource {
     ...(lastCheckedAt ? { lastCheckedAt } : {}),
     ...(lastSyncedAt ? { lastSyncedAt } : {}),
     ...(lastError ? { lastError } : {}),
-    createdAt: String(row.created_at),
-    updatedAt: String(row.updated_at),
+    createdAt: isoTimestamp(row.created_at),
+    updatedAt: isoTimestamp(row.updated_at),
   };
 }
 

@@ -33,7 +33,7 @@ import type {
   EncryptedCredentialInput,
   EncryptedCredentialSecretInput,
 } from './records.js';
-import { type SqlRow, optionalString, requireNonEmpty } from './sql.js';
+import { type SqlRow, optionalString, requireNonEmpty, isoTimestamp } from './sql.js';
 import { migrate } from './migrations.js';
 import { assertSecretFree } from './profile-values.js';
 import { type HostKey, HostProfiles } from './host-profiles.js';
@@ -512,8 +512,8 @@ function tunnelFromRow(row: SqlRow): TunnelRecord {
     targetPort: type === 'dynamic' ? undefined : Number(row.target_port),
     autoStart: Number(row.auto_start) === 1,
     autoReconnect: Number(row.auto_reconnect) === 1,
-    createdAt: String(row.created_at),
-    updatedAt: String(row.updated_at),
+    createdAt: isoTimestamp(row.created_at),
+    updatedAt: isoTimestamp(row.updated_at),
   };
 }
 
@@ -522,8 +522,8 @@ function scriptFromRow(row: SqlRow): SavedScript {
     id: String(row.id),
     name: String(row.name),
     body: String(row.body),
-    createdAt: String(row.created_at),
-    updatedAt: String(row.updated_at),
+    createdAt: isoTimestamp(row.created_at),
+    updatedAt: isoTimestamp(row.updated_at),
   };
 }
 
@@ -535,7 +535,7 @@ function managementRequestFromRow(row: SqlRow): SavedManagementRequest {
     ...(profileId ? { profileId } : {}),
     name: String(row.name),
     request: JSON.parse(String(row.request_json)) as Record<string, unknown>,
-    createdAt: String(row.created_at),
-    updatedAt: String(row.updated_at),
+    createdAt: isoTimestamp(row.created_at),
+    updatedAt: isoTimestamp(row.updated_at),
   };
 }

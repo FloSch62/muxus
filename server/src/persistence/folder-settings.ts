@@ -9,7 +9,7 @@ import {
   renameFolderPathUnder,
 } from '../util/folder-paths.js';
 import type { FolderSettingsRow } from './records.js';
-import { type SqlRow, requireNonEmpty, transaction } from './sql.js';
+import { type SqlRow, requireNonEmpty, transaction, isoTimestamp } from './sql.js';
 import { assertSecretFree, loginSequenceFromJson } from './profile-values.js';
 
 export class FolderSettings {
@@ -148,7 +148,7 @@ function folderSettingsFromRow(row: SqlRow): FolderSettingsRow {
     pathKey: String(row.path_key),
     auth: JSON.parse(String(row.auth_json)) as FolderAuthSettings,
     loginSequence: loginSequenceFromJson(row.login_sequence_json),
-    createdAt: String(row.created_at),
-    updatedAt: String(row.updated_at),
+    createdAt: isoTimestamp(row.created_at),
+    updatedAt: isoTimestamp(row.updated_at),
   };
 }
