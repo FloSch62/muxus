@@ -16,6 +16,10 @@ async function open(options) {
   page.setDefaultTimeout(12000);
   page.on('pageerror', error => failures.push(error.message));
   page.on('websocket', socket => failures.push(socket.url()));
+  // A request the page's own policy stops never reaches the route below.
+  page.on('console', message => {
+    if (message.text().includes('Content Security Policy')) failures.push(message.text());
+  });
   await page.route('**/*', route => {
     const url = new URL(route.request().url());
     if (url.pathname.startsWith('/api/')) {
@@ -90,6 +94,16 @@ try {
     return tip.contains(document.elementFromPoint(x + width / 2, y + height / 2));
   }), false);
 
+  // The dialog waits for settings the demo's server has to know.
+  await app.getByRole('button', { name: 'Add', exact: true }).click();
+  await frame.getByRole('menuitem', { name: /^Add host/ }).click();
+  const add = frame.getByRole('dialog', { name: 'Add host' });
+  await add.getByRole('textbox', { name: 'Alias' }).fill('example');
+  await add.locator('button:enabled', { hasText: /^Save$/ }).waitFor();
+  await add.getByRole('button', { name: 'Cancel' }).click();
+  await frame.getByRole('button', { name: /^Discard/ }).click();
+  await frame.locator('.MuiDialog-root').first().waitFor({ state: 'detached' });
+
   await tour.click();
   await frame.getByText('Open a host', { exact: true }).waitFor();
   await frame.locator('#watch').click();
@@ -141,6 +155,8 @@ try {
   await small.locator('#tour:enabled').waitFor();
   assert.equal(await small.locator('.xterm-screen:visible').count(), 1);
   assert.equal(await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  const last = await small.getByRole('button', { name: 'Enter focus mode' }).boundingBox();
+  assert.ok(last.x + last.width <= 375);
   await small.locator('#tour').tap();
   await small.getByText('db-01', { exact: true }).first().tap();
   await small.locator('.xterm-rows:visible').filter({ hasText: 'postgres@db-01' }).waitFor();

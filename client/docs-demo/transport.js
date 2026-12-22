@@ -51,6 +51,9 @@ const responses = {
   '/api/logs/settings': { debugEnabled: false },
   '/api/x11': { source: 'none', enabled: false, forwardByDefault: false, clipboard: false, defaults: {} },
   '/api/session-history': { sessions: [] },
+  '/api/session-history/policy': {
+    profileKey: '', enabled: false, captureInput: false, maxPartBytes: 5 * 1024 * 1024, maxParts: 10, logToFile: false, overridden: false,
+  },
   '/api/password-vault': { configured: false, locked: false, credentials: [], secrets: [], credentialCount: 0 },
   '/api/workspaces/latest': { workspace: initial },
   '/api/workspaces/startup': { workspace: null },
