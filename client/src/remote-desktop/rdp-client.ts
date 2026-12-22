@@ -185,7 +185,7 @@ export class RdpConnection {
           for (const item of data.items()) {
             const value: unknown = item.value();
             if (item.mimeType() === 'text/plain' && typeof value === 'string') {
-              connection?.rememberClipboard(value);
+              if (connection) connection.lastClipboardText = value;
               options.onRemoteClipboard(value);
               return;
             }
@@ -383,10 +383,6 @@ export class RdpConnection {
     } catch {
       /* servers without display control keep their size; the view scales instead */
     }
-  }
-
-  private rememberClipboard(text: string): void {
-    this.lastClipboardText = text;
   }
 
   /** Offer local clipboard text to the remote side (announced, fetched on paste). */
