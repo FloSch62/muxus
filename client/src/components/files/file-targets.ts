@@ -1,4 +1,4 @@
-import type { SftpEntry } from '@muxus/shared';
+import { localNativePath, type SftpEntry } from '@muxus/shared';
 import { isFolderEntry } from '../../sftp-panel-state.js';
 import type { FileRow } from '../../sftp-view.js';
 import { eachInTurn } from '../../transfer-queue.js';
@@ -7,6 +7,17 @@ import { eachInTurn } from '../../transfer-queue.js';
 export interface FileTarget {
   entry: SftpEntry;
   path: string;
+}
+
+/** What "Copy path" copies: one path to a line, spelled as the system the files are on spells them. */
+export function copiedPaths(targets: readonly Pick<FileTarget, 'path'>[], windows: boolean): string {
+  return targets.map(({ path }) => localNativePath(path, windows) ?? path).join('\n');
+}
+
+/** The part of a name that Rename selects: without the extension of a file, but all of a name such as .bashrc. */
+export function renamedPart(entry: SftpEntry): string {
+  const dot = isFolderEntry(entry) ? -1 : entry.name.lastIndexOf('.');
+  return dot > 0 ? entry.name.slice(0, dot) : entry.name;
 }
 
 /** Delete a selected tree only once, even when children were selected first. */

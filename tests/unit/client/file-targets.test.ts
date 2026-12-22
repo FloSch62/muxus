@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '../../../client/src/api/http.js';
-import { deleteInTurn, deletionRoots } from '../../../client/src/components/files/file-targets.js';
+import { copiedPaths, deleteInTurn, deletionRoots, renamedPart } from '../../../client/src/components/files/file-targets.js';
 import type { FileRow } from '../../../client/src/sftp-view.js';
 
 declare global {
@@ -44,6 +44,17 @@ describe('file pane deletion targets', () => {
   });
 });
 
+describe('copying paths', () => {
+  it('puts one path on each line, spelled as on the system the files are on', () => {
+    expect(copiedPaths([row('notes'), row('my files', 'dir')], false)).toBe('/home/notes\n/home/my files');
+    expect(copiedPaths([{ path: '/C:/Users/me/my files' }, { path: '/D:' }], true)).toBe('C:\\Users\\me\\my files\nD:\\');
+  });
+
+  it('keeps the path of a place Windows has no path for', () => {
+    expect(copiedPaths([{ path: '/wsl.localhost' }], true)).toBe('/wsl.localhost');
+  });
+});
+
 describe('deleting what is selected', () => {
   /** The paths in the order their deletion began, and those that ran beside a folder's. */
   function host(refuse: string) {
@@ -74,5 +85,19 @@ describe('deleting what is selected', () => {
     await expect(deleteInTurn(rows, remove)).rejects.toThrow('Permission denied');
     expect(log.asked.filter((path) => path === '/home/d')).toHaveLength(2);
     expect(log.asked).not.toContain('/home/h');
+  });
+});
+
+describe('what Rename selects', () => {
+  it('leaves the extension of a file alone', () => {
+    expect(renamedPart(row('README.md').entry)).toBe('README');
+    expect(renamedPart(row('backup.tar.gz').entry)).toBe('backup.tar');
+  });
+
+  it('takes the whole name of a folder, of a dotfile and of a file without an extension', () => {
+    expect(renamedPart(row('release.d', 'dir').entry)).toBe('release.d');
+    expect(renamedPart(row('current.d', 'link').entry)).toBe('current.d');
+    expect(renamedPart(row('.bashrc').entry)).toBe('.bashrc');
+    expect(renamedPart(row('Makefile').entry)).toBe('Makefile');
   });
 });

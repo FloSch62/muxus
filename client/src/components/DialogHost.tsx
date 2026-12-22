@@ -187,9 +187,12 @@ function PromptBody({
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    const frame = requestAnimationFrame(() => inputRef.current?.select());
+    const frame = requestAnimationFrame(() => {
+      inputRef.current?.select();
+      if (request.initialSelection !== undefined) inputRef.current?.setSelectionRange(0, request.initialSelection);
+    });
     return () => cancelAnimationFrame(frame);
-  }, []);
+  }, [request.initialSelection]);
 
   const entered = request.masked ? value : value.trim();
   const problem = entered ? (request.validate?.(entered) ?? null) : null;

@@ -30,7 +30,7 @@ import { useLocalCopiesStore } from '../../state/local-copies.js';
 import { showErrorToast, showToast } from '../../state/toast.js';
 import { reportStoppedTransfer, type TransferProgressState } from '../../transfer-progress.js';
 import { useOpenWith } from '../OpenWithDialog.js';
-import { type FileTarget, deleteInTurn, deletionRoots } from './file-targets.js';
+import { type FileTarget, deleteInTurn, deletionRoots, renamedPart } from './file-targets.js';
 
 export function useFileOperations({
   connId,
@@ -330,6 +330,7 @@ export function useFileOperations({
       title: `Rename ${row.entry.name}`,
       label: 'New name',
       initialValue: row.entry.name,
+      initialSelection: renamedPart(row.entry).length,
       confirmLabel: 'Rename',
       validate: validName,
     }).then((name) => {

@@ -32,6 +32,8 @@ export interface PromptOptions {
   description?: ReactNode;
   label: string;
   initialValue?: string;
+  /** How much of the initial value starts selected, all of it by default. */
+  initialSelection?: number;
   placeholder?: string;
   confirmLabel?: string;
   /** Lets an empty value be submitted, e.g. to clear an optional name. */
