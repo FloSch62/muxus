@@ -23,7 +23,7 @@ import PodcastsOutlinedIcon from '@mui/icons-material/PodcastsOutlined';
 import { requestCloseTabTerminal, requestCloseTabs } from '../session-actions.js';
 import { usePrefsStore } from '../state/prefs.js';
 import { useTabsStore, type TabStatus, type TerminalTab } from '../state/tabs.js';
-import { automaticTitle, renamePatch, tabTitle, tabTitleHint } from '../tab-titles.js';
+import { automaticTitle, renamePatch, tabTitle, tabTitleAndFolder, tabTitleHint } from '../tab-titles.js';
 import { bringToFront, focusActiveTab, focusTab } from '../tab-focus.js';
 import { findPane } from '../state/workspace-layout.js';
 import { layout, statusTextColor } from '../theme.js';
@@ -301,7 +301,7 @@ export function TabStrip({
           return other.autoTitle && !name.includes(host) ? `${name} (${host})` : name;
         });
         const related = partners && `Tiled with ${partners.join(', ')}`;
-        const hint = [tabTitleHint(tab), related].filter(Boolean).join('\n');
+        const hint = [tabTitleAndFolder(tab), related].filter(Boolean).join('\n');
         const hasUnreadOutput = unreadOutputIds.has(tab.id);
         const closeLabel = closeButtonLabel(tab, closeAction, allTabs);
         const gone = tab.status === 'closed';

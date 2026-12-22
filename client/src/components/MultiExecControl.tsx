@@ -21,9 +21,15 @@ import { alpha } from '@mui/material/styles';
 import { useChordLabel } from '../keymap/hints.js';
 import { useMultiExecStore } from '../state/multi-exec.js';
 import { isMultiExecTarget, splitTabIds, useTabsStore } from '../state/tabs.js';
-import { tabTitle } from '../tab-titles.js';
+import { runningTabFolder, tabTitle } from '../tab-titles.js';
 import { visibleTabIds } from '../state/workspace-layout.js';
 import { withChord } from './ChordHint.js';
+
+/** Where a listed terminal is, so that two on one host can be told apart. */
+function targetDetail(folder: string | undefined, inSplit: boolean): string {
+  if (!folder) return inSplit ? 'Current split' : 'Live session';
+  return inSplit ? `${folder} · current split` : folder;
+}
 
 /** Target picker for automatic mirrored terminal input. */
 export function MultiExecControl() {
@@ -213,7 +219,7 @@ export function MultiExecControl() {
               />
               <ListItemText
                 primary={tabTitle(tab)}
-                secondary={splitIds.has(tab.id) ? 'Current split' : 'Live session'}
+                secondary={targetDetail(runningTabFolder(tab), splitIds.has(tab.id))}
                 slotProps={{ primary: { noWrap: true }, secondary: { noWrap: true } }}
               />
             </ListItemButton>

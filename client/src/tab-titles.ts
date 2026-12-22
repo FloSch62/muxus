@@ -1,5 +1,6 @@
 import { listedHostFor, type PaneTool, type SessionProfile, type SshHostEntry } from '@muxus/shared';
 import type { TerminalTab } from './state/tabs.js';
+import { wslPath } from './terminal/drop-paths.js';
 
 /*
  * What a tab is called. Its `title` is the name it has for good: the one
@@ -31,6 +32,23 @@ export function tabTitle(tab: TabNames): string {
 export function tabTitleHint(tab: TabNames): string {
   const shown = tabTitle(tab);
   return shown === tab.title ? shown : `${shown} · ${tab.title}`;
+}
+
+/** The folder a tab was last in, as the lists write it. A shell in WSL is in /home/me, whatever Windows calls it. */
+export function tabFolder({ terminalCwd, wsl }: Pick<TerminalTab, 'terminalCwd' | 'wsl'>): string | undefined {
+  return terminalCwd && wsl ? wslPath(terminalCwd, wsl.distribution) : terminalCwd;
+}
+
+/** The folder a running terminal is in, where its shell reports it. */
+export function runningTabFolder(tab: Pick<TerminalTab, 'status' | 'tool' | 'terminalCwd' | 'wsl'>): string | undefined {
+  return tab.status === 'connected' && !tab.tool ? tabFolder(tab) : undefined;
+}
+
+/** What a tab is called and the folder it is in, which tells the terminals of one host apart. */
+export function tabTitleAndFolder(tab: TabNames & Pick<TerminalTab, 'status' | 'terminalCwd' | 'wsl'>): string {
+  const title = tabTitleHint(tab);
+  const folder = runningTabFolder(tab);
+  return folder && !title.includes(folder) ? `${title} · ${folder}` : title;
 }
 
 /** The name Muxus gives a tab, whether or not the person gave it another. */

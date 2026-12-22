@@ -261,8 +261,8 @@ and [links](hosts.md#opening-ssh-and-telnet-links) start with the address.
 - Telnet uses the terminal title set by the device. A lab console might show
   **R3** in place of `192.168.1.10:30013`.
 
-Your own title takes priority. Hover to see the address, which stays in workspaces,
-history and logs.
+Your own title takes priority. Hover to see the folder the terminal is in
+and the address, which stays in workspaces, history and logs.
 
 ### Program status
 
