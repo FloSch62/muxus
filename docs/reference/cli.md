@@ -152,7 +152,7 @@ The site uses [Zensical](https://zensical.org) for the docs and Vite for the bro
 | `pnpm build-docs-demo` | Refreshes the embedded client in `docs/demo/` during a live preview |
 | `node hack/docs-demo-smoke.mjs` | Tests the built demo in Chrome |
 | `pnpm capture-docs` | Regenerates every screenshot, light and dark |
-| `pnpm record-docs` | Updates the desktop recording in the tour |
+| `pnpm record-docs` | Updates the desktop recording on the landing page |
 
 To capture just one theme, build the app and run the [screenshot tools](../community/development.md#documentation-and-screenshots).
 

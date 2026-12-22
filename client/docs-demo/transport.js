@@ -2,7 +2,7 @@
 // dials a host, or reads or writes the visitor's saved Muxus preferences.
 import { version } from '../package.json';
 import { PORTS, sampleFor, WEB_CONTAINERS } from '../../hack/capture-fakes.mjs';
-import { configPath, hosts, volume } from './hosts.js';
+import { addedHost, addHost, configPath, hosts, isWeb, releases, volume } from './hosts.js';
 import { shell } from './shell.js';
 
 for (const key of ['localStorage', 'sessionStorage']) {
@@ -40,7 +40,7 @@ const connections = () => [...new Set([...sessions].map(s => s.name))].map(id =>
 const responses = {
   '/api/app/info': { name: 'Muxus', version, platform: 'linux', homeDir: '/home/ops', defaultShell: '/bin/bash', sshAlgorithms: {} },
   '/api/app/update-check': { currentVersion: version, updateAvailable: false },
-  '/api/ssh/config': { path: configPath, files: [configPath], hosts: [...hosts.values()] },
+  get '/api/ssh/config'() { return { path: configPath, files: [configPath], hosts: [...hosts.values()] }; },
   '/api/ssh/keys': { keys: [], agentKeys: [], agentAvailable: false },
   '/api/profiles': { profiles: [] },
   '/api/folders/settings': { folders: [] },
@@ -80,14 +80,50 @@ function fileRequest(name, action, method, params, body) {
   if (action === 'download') return new Response(file.content);
 }
 
+/** Hosts are added, changed and deleted in memory. */
+function hostRequest(alias, action, method, body) {
+  if (!alias && method === 'POST') {
+    const name = body.aliases[0];
+    const before = hosts.get(body.previousAlias ?? name)?.metadata;
+    if (body.previousAlias) hosts.delete(body.previousAlias);
+    const set = Object.fromEntries(Object.entries(body.options).filter(([, value]) => value !== undefined));
+    const host = addHost({ alias: name, ...set });
+    if (before) host.metadata = before;
+    return json({ file: configPath });
+  }
+  const host = hosts.get(alias);
+  if (!host) return error('No such host in this demo.');
+  if (action === 'metadata' && method === 'PATCH') {
+    for (const [key, value] of Object.entries(body)) host.metadata[key] = value ?? undefined;
+    if (isWeb(alias)) host.metadata.icon ??= 'debian';
+    return json(host.metadata);
+  }
+  if (method === 'DELETE') {
+    hosts.delete(alias);
+    return json({ ok: true });
+  }
+}
+
+function preview({ aliases, options }) {
+  const lines = [['HostName', options.hostname], ['User', options.user], ['Port', options.port]];
+  return 'Host ' + aliases.join(' ') + lines.map(([key, value]) => value ? '\n    ' + key + ' ' + value : '').join('') + '\n';
+}
+
 window.fetch = async (input, { method = 'GET', body } = {}) => {
   const { pathname: path, searchParams } = new URL(input, location.href);
   if (Object.hasOwn(responses, path) && (method === 'GET' || path === '/api/logs/settings')) {
     return json(responses[path]);
   }
+  if (path === '/api/session-history/policy') return json(responses[path]);
   if (path === '/api/connections') return json({ connections: connections() });
   const [, , section, id, action] = path.split('/');
   const data = typeof body === 'string' ? JSON.parse(body) : undefined;
+  if (path === '/api/ssh/config/preview') return json({ text: preview(data) });
+  if (path.startsWith('/api/ssh/config/hosts')) {
+    const [, , , , , alias, what] = path.split('/');
+    const result = hostRequest(alias && decodeURIComponent(alias), what, method, data);
+    if (result) return result;
+  }
   if (section === 'workspaces') {
     if (!id && method === 'GET') return json({ workspaces: [...workspaces.values()] });
     if (!id && method === 'PUT') {
@@ -113,11 +149,23 @@ window.fetch = async (input, { method = 'GET', body } = {}) => {
   if (section === 'environments' && method === 'GET') {
     if (path.endsWith('/ports')) return json({ status: 'ok', tool: 'ss', ports: PORTS[name] ?? [] });
     if (path.endsWith('/sessions')) return json({ rex: {}, tmux: {} });
-    return json(name?.startsWith('web-') ? WEB_CONTAINERS(name)
+    return json(name && isWeb(name) ? containersOf(name)
       : { status: 'ok', sampledAt: Date.now(), environments: [], problems: [] });
   }
   return error('This action needs the desktop app. The demo only uses sample data.');
 };
+
+/** What a web server runs, with the release ./deploy.sh put there. */
+function containersOf(name) {
+  const reading = WEB_CONTAINERS(name);
+  const deployed = releases.get(name);
+  if (deployed) {
+    const edge = reading.environments[0].containers.find(container => container.name === 'edge');
+    edge.image = 'registry.internal/edge:' + deployed.release;
+    edge.status = 'Up ' + Math.max(1, Math.round((Date.now() - deployed.at) / 1000)) + ' seconds';
+  }
+  return reading;
+}
 
 const encoder = new TextEncoder();
 const welcome = new Map([
@@ -148,7 +196,7 @@ window.WebSocket = class DemoSocket extends EventTarget {
 
   send(frame) {
     if (typeof frame !== 'string') {
-      this.input?.(this.decoder.decode(frame, { stream: true }));
+      this.shell?.type(this.decoder.decode(frame, { stream: true }));
       return;
     }
     const { op, profile, cols, rows, intervalMs } = JSON.parse(frame);
@@ -157,10 +205,17 @@ window.WebSocket = class DemoSocket extends EventTarget {
         const rows = [{ id: 'local', kind: 'local', connIds: [] },
           ...connections().map(c => ({ ...c, kind: 'ssh', connIds: [c.id] }))];
         this.message({ op: 'hosts', hosts: rows });
-        for (const { id } of rows) this.message({
-          op: 'sample', id, sample: sampleFor(id), latencyMs: id === 'local' ? 0 : 14, sampledAt: Date.now(),
-        });
+        // The first reading comes with the one before it, so rates show at once.
+        for (const age of first ? [2000, 0] : [0]) {
+          const sampledAt = Date.now() - age;
+          for (const { id } of rows) this.message({
+            op: 'sample', id, sample: sampleFor(id, sampledAt), sampledAt,
+            latencyMs: id === 'local' ? 0 : 9 + [...id].reduce((sum, c) => sum + c.charCodeAt(0), 0) * 7 % 23,
+          });
+        }
+        first = false;
       };
+      let first = true;
       clearInterval(this.timer);
       refresh();
       this.timer = setInterval(refresh, intervalMs);
@@ -175,15 +230,24 @@ window.WebSocket = class DemoSocket extends EventTarget {
       return this.finish('Choose a sample host from Hosts. The demo cannot connect to other hosts.');
     }
     if (this.name !== 'local') sessions.add(this);
+    // A host that was just saved: the client has to have it in its list first, as it has over a network.
+    if (addedHost() === this.name) setTimeout(() => this.start(op, profile), 350);
+    else this.start(op, profile);
+  }
+
+  start(op, profile) {
+    if (this.readyState !== 1) return;
     this.message({ op: 'session', terminalId: crypto.randomUUID() });
     this.message({ op: 'ready', connId: this.name, sftpAvailable: true });
     if (op === 'dial') return;
     const write = text => {
       if (this.readyState === 1) this.onmessage?.({ data: encoder.encode(text).buffer });
     };
-    this.input = shell(this.name, this.size, write, () => this.finish());
-    if (welcome.has(this.name)) {
-      this.input(welcome.get(this.name));
+    const { kind, container } = profile.environment ?? {};
+    this.shell = shell(container ? this.name + '/' + container : this.name, this.size, write, () => this.finish());
+    if (kind === 'container-logs') this.shell.type('tail -f logs/access.log\r');
+    else if (!container && welcome.has(this.name)) {
+      this.shell.type(welcome.get(this.name));
       welcome.delete(this.name);
     }
   }
@@ -198,6 +262,7 @@ window.WebSocket = class DemoSocket extends EventTarget {
     this.readyState = 3;
     sessions.delete(this);
     clearInterval(this.timer);
+    this.shell?.dispose();
     queueMicrotask(() => this.onclose?.({ code: 1000, wasClean: true }));
   }
 };

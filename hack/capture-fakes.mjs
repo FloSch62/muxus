@@ -13,15 +13,17 @@ const MACHINES = {
   local: { os: 'Ubuntu 24.04.1 LTS', kernel: 'Linux 6.8.0-49-generic', cores: 12, cpu: 0.09, load: [0.62, 0.71, 0.66], mem: [32, 19.4], disk: [512, 231], rx: 48_000, tx: 12_000, users: ['ops'], days: 3.2 },
   'web-01': { os: 'Debian GNU/Linux 12 (bookworm)', kernel: 'Linux 6.1.0-27-amd64', cores: 4, cpu: 0.21, load: [0.31, 0.28, 0.22], mem: [8, 4.9], disk: [80, 37], rx: 1_840_000, tx: 2_610_000, users: ['deploy'], days: 12.4 },
   'web-02': { os: 'Debian GNU/Linux 12 (bookworm)', kernel: 'Linux 6.1.0-27-amd64', cores: 4, cpu: 0.17, load: [0.24, 0.26, 0.2], mem: [8, 5.3], disk: [80, 35], rx: 1_520_000, tx: 2_190_000, users: ['deploy'], days: 12.4 },
+  'web-03': { os: 'Debian GNU/Linux 12 (bookworm)', kernel: 'Linux 6.1.0-27-amd64', cores: 4, cpu: 0.26, load: [0.42, 0.35, 0.31], mem: [8, 4.4], disk: [80, 35], rx: 1_910_000, tx: 2_190_000, users: ['deploy'], days: 12.4 },
+  'web-04': { os: 'Debian GNU/Linux 12 (bookworm)', kernel: 'Linux 6.1.0-27-amd64', cores: 4, cpu: 0.12, load: [0.18, 0.2, 0.17], mem: [8, 3.9], disk: [80, 35], rx: 1_260_000, tx: 2_190_000, users: ['deploy'], days: 12.4 },
   'cache-01': { os: 'Ubuntu 22.04.5 LTS', kernel: 'Linux 5.15.0-125-generic', cores: 2, cpu: 0.06, load: [0.08, 0.05, 0.04], mem: [4, 1.1], disk: [40, 11], rx: 420_000, tx: 610_000, users: ['deploy'], days: 41.7 },
   bastion: { os: 'Alpine Linux v3.20', kernel: 'Linux 6.6.58-0-virt', cores: 1, cpu: 0.02, load: [0.01, 0.02, 0.0], mem: [1, 0.72], disk: [10, 2.1], rx: 9_000, tx: 7_000, users: ['jump', 'jump'], days: 88.1 },
   'db-01': { os: 'Rocky Linux 9.4 (Blue Onyx)', kernel: 'Linux 5.14.0-427.42.1.el9_4.x86_64', cores: 8, cpu: 0.34, load: [2.1, 1.88, 1.7], mem: [64, 21.6], disk: [1024, 702], rx: 3_100_000, tx: 1_200_000, users: ['postgres'], days: 27.9 },
   'build-01': { os: 'Ubuntu 24.04.1 LTS', kernel: 'Linux 6.8.0-49-generic', cores: 16, cpu: 0.58, load: [7.9, 6.4, 5.1], mem: [64, 30.2], disk: [960, 512], rx: 6_400_000, tx: 880_000, users: ['ci'], days: 5.6 },
 };
 
-export function sampleFor(name) {
+export function sampleFor(name, now = Date.now()) {
   const m = MACHINES[name] ?? MACHINES['web-02'];
-  const t = Date.now() / 1000;
+  const t = now / 1000;
   // Counters only ever grow; a slow wobble in the idle time makes successive
   // CPU shares differ the way real ones do, within ±15% of the base share.
   const ticks = t * 100 * m.cores;
