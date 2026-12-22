@@ -114,6 +114,30 @@ export function autoReconnectNotice(
   return `Reconnecting in ${Math.round(delayMs / 1000)}s (attempt ${attempt} of ${AUTO_RECONNECT_DELAYS_MS.length}) — ${keys}`;
 }
 
+export interface RecoveryWords {
+  action: 'reconnect' | 'diagnose';
+  /** What a click on them does. */
+  hint: string;
+  start: number;
+  end: number;
+}
+
+/** The words of a reconnect line that name what its keys do. */
+export function recoveryWords(line: string): RecoveryWords[] {
+  const words: RecoveryWords[] = [];
+  const reconnect = /(?:reconnect|reconnects now|start it again)$/.exec(line);
+  if (!reconnect) return words;
+  const diagnose = /diagnose the connection|diagnoses/.exec(line);
+  if (diagnose) {
+    const { 0: text, index: start } = diagnose;
+    words.push({ action: 'diagnose', hint: 'Click to diagnose the connection', start, end: start + text.length });
+  }
+  const { 0: text, index: start } = reconnect;
+  const hint = text === 'start it again' ? 'Click to start it again' : 'Click to reconnect';
+  words.push({ action: 'reconnect', hint, start, end: line.length });
+  return words;
+}
+
 const ANSI_CSI_PATTERN = new RegExp(
   `${String.fromCharCode(27)}\\[[0-?]*[ -/]*[@-~]`,
   'g',

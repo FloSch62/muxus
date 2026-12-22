@@ -27,6 +27,7 @@ import {
 } from '../../terminal/file-link-activation.js';
 import { linkConnectionOf } from '../../terminal/host-links.js';
 import { attachTerminalLinks } from '../../terminal/links.js';
+import { attachRecoveryLinks } from '../../terminal/recovery-links.js';
 import type { AuthPromptRequest } from '../AuthPromptDialog.js';
 import type { HostKeyRequest } from '../HostKeyDialog.js';
 import {
@@ -306,6 +307,10 @@ export function runTerminalSession({
         (current?.profile?.kind === 'ssh' && current.sftpAvailable === true);
     },
     openFile: (candidate, position) => openLinkedTerminalFile(tab.id, candidate, position),
+  });
+  const recoveryLinks = attachRecoveryLinks(term, () => currentTab()?.status === 'closed', {
+    reconnect: reconnectFromTerminalInput,
+    diagnose: diagnoseFromTerminalInput,
   });
 
   const snapshots = attachSnapshotWriter(tab.id, term, serialize);
@@ -873,6 +878,7 @@ export function runTerminalSession({
     programTitles.dispose();
     cwdTracker?.dispose();
     links.dispose();
+    recoveryLinks.dispose();
     if (interruptionTimer !== undefined) clearTimeout(interruptionTimer);
     if (rendererReattachTimer !== undefined) clearTimeout(rendererReattachTimer);
     if (rendererStableTimer !== undefined) clearTimeout(rendererStableTimer);

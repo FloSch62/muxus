@@ -234,7 +234,8 @@ Turn off **Automatically reconnect remote sessions** under **Settings → SSH**
 to skip retries.
 
 While a terminal connects or waits for its next retry, ++ctrl+c++ in it gives up, on
-macOS too.
+macOS too. In the last line of an ended session you can also click the words **reconnect**
+and **diagnose the connection** instead of pressing a key.
 
 | Tab menu | What happens |
 | --- | --- |
@@ -248,8 +249,8 @@ to reconnect several tabs together. Running saved tunnels keep their existing co
 ### Diagnosing a failed connection
 
 When an SSH or Telnet session fails or drops, press ++d++ in its terminal instead of
-reconnecting. Muxus checks the connection from this computer and prints the result below
-the failure:
+reconnecting, or click **diagnose the connection**. Muxus checks the connection from this
+computer and prints the result below the failure:
 
 | Check | What it tells you |
 | --- | --- |

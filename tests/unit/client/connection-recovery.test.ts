@@ -10,6 +10,7 @@ import {
   isDiagnoseKey,
   reattachCommand,
   reconnectPrompt,
+  recoveryWords,
   sessionEndHeading,
   rendererReattachDelayMs,
   RENDERER_REATTACH_DELAYS_MS,
@@ -145,6 +146,38 @@ describe('closing the tab when the shell exits', () => {
       closesTabOnExit(ended({ profileKind: 'serial', exit: { op: 'exit', reason: 'completed' } })),
     ).toBe(false);
     expect(closesTabOnExit(ended({ pinned: true }))).toBe(false);
+  });
+});
+
+describe('the clickable words of a reconnect line', () => {
+  const words = (line: string) =>
+    recoveryWords(line).map(({ action, hint, start, end }) => [action, line.slice(start, end), hint]);
+  const diagnose = 'Click to diagnose the connection';
+
+  it('are found in every wording of the line', () => {
+    expect(words(reconnectPrompt(true, 'ssh'))).toEqual([
+      ['diagnose', 'diagnose the connection', diagnose],
+      ['reconnect', 'reconnect', 'Click to reconnect'],
+    ]);
+    expect(words(reconnectPrompt(false))).toEqual([['reconnect', 'reconnect', 'Click to reconnect']]);
+    expect(words(reconnectPrompt(false, 'local'))).toEqual([
+      ['reconnect', 'start it again', 'Click to start it again'],
+    ]);
+    expect(words(autoReconnectNotice(2_000, 1, true))).toEqual([
+      ['diagnose', 'diagnoses', diagnose],
+      ['reconnect', 'reconnects now', 'Click to reconnect'],
+    ]);
+    expect(words(autoReconnectNotice(2_000, 1, false))).toEqual([
+      ['reconnect', 'reconnects now', 'Click to reconnect'],
+    ]);
+    expect(words(`Automatic reconnect disabled. ${reconnectPrompt(false)}`)).toEqual([
+      ['reconnect', 'reconnect', 'Click to reconnect'],
+    ]);
+  });
+
+  it('are not found in other output', () => {
+    expect(words('[connection lost: The remote connection closed unexpectedly.]')).toEqual([]);
+    expect(words('Checking the connection …')).toEqual([]);
   });
 });
 
