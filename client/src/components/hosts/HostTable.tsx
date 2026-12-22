@@ -22,6 +22,7 @@ import type { RexListing } from '../../sidebar-sessions.js';
 import type { EnvironmentHost } from '../../state/environments.js';
 import { EnvironmentBadges } from '../environments/EnvironmentBadges.js';
 import { managedHostIcon } from '../host-icon.js';
+import { HostName } from '../HostName.js';
 import { claimMiddleClick } from '../keep-focus.js';
 import { onShiftEnter } from '../sidebar/open-host.js';
 import { MarkLink, rexHostMarkSpeaks } from '../sidebar/RexHostMark.js';
@@ -291,9 +292,7 @@ export const RunTableRow = memo(function RunTableRow({
         <span />
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0, pr: 1.5 }}>
           <TableIcon live={liveTabs > 0 ? 'connected' : undefined}>{icon}</TableIcon>
-          <Box component="span" sx={{ ...cellSx, pr: 0, fontWeight: 450, color: 'sidebarInk' }}>
-            {title}
-          </Box>
+          <HostName name={title} sx={{ ...cellSx, pr: 0, fontWeight: 450, color: 'sidebarInk' }} />
           <EnvironmentBadges hostKey={environmentKey} />
         </Box>
         <Box sx={{ ...cellSx, gridColumn: '3 / 7' }}>
@@ -449,9 +448,11 @@ export const HostTableRow = memo(function HostTableRow({
           <TableIcon live={connected > 0 ? 'connected' : open ? 'connecting' : undefined}>
             <Icon sx={{ fontSize: 16, color: color ?? 'text.secondary' }} />
           </TableIcon>
-          <Box component="span" ref={nameRef} sx={{ ...cellSx, pr: 0, fontWeight: 450, color: 'sidebarInk' }}>
-            {row.name}
-          </Box>
+          <HostName
+            name={row.name}
+            ref={nameRef}
+            sx={{ ...cellSx, pr: 0, fontWeight: 450, color: 'sidebarInk' }}
+          />
           <EnvironmentBadges hostKey={hostKey} />
         </Box>
         {rex ? (

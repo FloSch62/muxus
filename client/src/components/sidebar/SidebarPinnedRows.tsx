@@ -19,6 +19,7 @@ import type { HostSessions, SessionNode } from '../../sidebar-sessions.js';
 import { LOCAL_ENVIRONMENT_KEY, type EnvironmentHost } from '../../state/environments.js';
 import type { LocalShellProfileConfig, SidebarOpenGesture } from '../../state/prefs.js';
 import { EnvironmentBadges } from '../environments/EnvironmentBadges.js';
+import { HostName } from '../HostName.js';
 import { LocalShellIcon } from '../LocalShellIcon.js';
 import type { LocalShellMenuState } from './LocalShellContextMenu.js';
 import { NewOnHost } from './NewOnHost.js';
@@ -402,9 +403,7 @@ export const UnsavedRexHosts = memo(function UnsavedRexHosts({
                         <DnsOutlinedIcon sx={{ fontSize: 16, color: host.color ?? 'text.secondary' }} />
                       </Box>
                       {/* Gives way before "Save as host" does. */}
-                      <Box component="span" sx={{ ...rowNameSx, flexShrink: 1000 }}>
-                        {host.label}
-                      </Box>
+                      <HostName name={host.label} sx={{ ...rowNameSx, flexShrink: 1000 }} />
                       {!expanded && sessions.liveTabs ? (
                         <Box component="span" sx={rowNoteTextSx}>{sessions.liveTabs} open</Box>
                       ) : null}

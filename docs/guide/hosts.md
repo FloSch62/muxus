@@ -39,7 +39,8 @@ previous folder view.
 
 A green dot on the host icon means at least one session is connected.
 Collapse the host to see the connection count. Hover over the row to see the address,
-jump hosts, key, password setting and number of automatic forwards.
+jump hosts, key, password setting and number of automatic forwards. A long name in a
+narrow row leaves out its middle, so `customer-east-prod-web-01` still ends in `web-01`.
 
 | Action | How |
 | --- | --- |

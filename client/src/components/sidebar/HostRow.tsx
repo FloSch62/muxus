@@ -21,6 +21,7 @@ import {
 import { EnvironmentBadges } from '../environments/EnvironmentBadges.js';
 import { loadTerminalViewImpl } from '../../lazy-features.js';
 import { managedHostIcon } from '../host-icon.js';
+import { HostName } from '../HostName.js';
 import { claimMiddleClick } from '../keep-focus.js';
 import { requestCloseTabs } from '../../session-actions.js';
 import type { HostSessions } from '../../sidebar-sessions.js';
@@ -315,9 +316,7 @@ export const HostRow = memo(function HostRow({
         */}
         <Box sx={{ flex: notedRex || showAddress ? '0 1 auto' : detail ? '1 1 auto' : 1, minWidth: 0 }}>
           <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center', minWidth: 0 }}>
-            <Box component="span" sx={{ ...treeLabelSx, minWidth: 0 }}>
-              {title}
-            </Box>
+            <HostName name={title} sx={treeLabelSx} />
             {!row.expanded && (connected > 0 || connecting > 0) && (
               <Typography component="span" sx={{ ...rowNoteTextSx, flexShrink: 0 }}>
                 {connected ? `${connected} open` : 'Connecting…'}

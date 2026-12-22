@@ -17,6 +17,7 @@ import type { HostSessions, RexListing } from '../../sidebar-sessions.js';
 import type { SidebarOpenGesture } from '../../state/prefs.js';
 import { EnvironmentBadges } from '../environments/EnvironmentBadges.js';
 import { managedHostIcon } from '../host-icon.js';
+import { HostName } from '../HostName.js';
 import { claimMiddleClick } from '../keep-focus.js';
 import { NewOnHost } from '../sidebar/NewOnHost.js';
 import { onShiftEnter } from '../sidebar/open-host.js';
@@ -204,21 +205,10 @@ function CardText({
   return (
     <Box sx={{ flex: 1, minWidth: 0 }}>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, minWidth: 0, height: 20 }}>
-        <Box
-          component="span"
-          sx={{
-            minWidth: 0,
-            fontSize: 13,
-            fontWeight: 500,
-            letterSpacing: -0.1,
-            color: 'text.primary',
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-            whiteSpace: 'nowrap',
-          }}
-        >
-          {title}
-        </Box>
+        <HostName
+          name={title}
+          sx={{ fontSize: 13, fontWeight: 500, letterSpacing: -0.1, color: 'text.primary' }}
+        />
         {count > 1 ? (
           <Box component="span" sx={{ fontSize: 10, flexShrink: 0, color: 'success.main' }}>
             ×{count}
