@@ -615,7 +615,8 @@ export const KEY_COMMANDS: readonly KeyCommand[] = [
     id: 'app.sidebar',
     title: 'Toggle sidebar',
     category: 'app',
-    defaultChords: ['Mod+B'],
+    // Ctrl+B is tmux's prefix and moves back a character in every shell.
+    defaultChords: [IS_MAC ? 'Mod+B' : 'Ctrl+Alt+B'],
     keywords: ['hosts', 'sessions', 'sidebar', 'hide', 'show'],
     run: () => {
       const prefs = usePrefsStore.getState();

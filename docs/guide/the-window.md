@@ -21,7 +21,7 @@ Drag the top bar to move the desktop window.
 
 | Control | What it does |
 | --- | --- |
-| :material-menu: | Show/hide the sidebar, rail included (++ctrl+b++) |
+| :material-menu: | Show/hide the sidebar, rail included (++ctrl+alt+b++, ++cmd+b++ on macOS) |
 | **Workspace name** | Switch to another [workspace](workspaces.md), or make, copy, rename and manage them |
 | :material-magnify: | The [quick launcher](quick-launcher.md) (++ctrl+k++) |
 | :material-checkbox-multiple-marked-outline: **Multi-exec** | Type once into several sessions at once. See [multi-exec](commands.md#multi-execution) |
@@ -35,7 +35,7 @@ the terminal. A button sends its command to the focused terminal.
 ## Sidebar
 
 Click an icon to open a panel. Click it again to keep just the icons.
-Use ++ctrl+b++ to hide or restore the entire sidebar.
+Use ++ctrl+alt+b++ (++cmd+b++ on macOS) to hide or restore the entire sidebar.
 
 | Rail | What it does |
 | --- | --- |

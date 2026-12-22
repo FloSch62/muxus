@@ -1,4 +1,5 @@
 import { chordSignature, eventSignature, parseChord, type ChordEvent } from './chords.js';
+import { IS_LINUX, IS_MAC } from '../platform.js';
 import { KEY_COMMANDS, keyCommand, type KeyCommand } from './commands.js';
 
 /** Command id → chords, replacing that command's defaults. */
@@ -98,6 +99,21 @@ export function conflictingCommandIds(
   return conflicts;
 }
 
+/**
+ * Windows can report AltGr as Ctrl+Alt. A symbol from a letter key, such as {
+ * from AltGr+B on a Hungarian keyboard, is typing and no shortcut.
+ */
+function typesWithAltGr(event: ChordEvent): boolean {
+  return (
+    !IS_MAC &&
+    !IS_LINUX &&
+    event.ctrlKey &&
+    event.altKey &&
+    /^Key[A-Z]$/.test(event.code) &&
+    /^[^\p{L}]$/u.test(event.key)
+  );
+}
+
 let cachedOverrides: KeybindingOverrides | undefined;
 let cachedExtra: readonly KeyCommand[] | undefined;
 let cachedIndex: Map<string, KeyCommand[]> = new Map();
@@ -108,6 +124,7 @@ export function commandsForEvent(
   overrides: KeybindingOverrides,
   extra: readonly KeyCommand[] = NO_COMMANDS,
 ): KeyCommand[] {
+  if (typesWithAltGr(event)) return [];
   if (cachedOverrides !== overrides || cachedExtra !== extra) {
     cachedOverrides = overrides;
     cachedExtra = extra;

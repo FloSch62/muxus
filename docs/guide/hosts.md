@@ -411,7 +411,7 @@ Muxus rejects embedded passwords and prompts for credentials when needed.
 | ++ctrl+a++ | Select all visible hosts |
 | ++alt+up++ / ++alt+down++ | Reorder hosts, folders or Rex sessions |
 | ++esc++ | Clear the selection, then return to search |
-| ++ctrl+b++ | Toggle the sidebar |
+| ++ctrl+alt+b++ (++cmd+b++ on macOS) | Toggle the sidebar |
 
 With the sidebar hidden, use the [quick launcher](quick-launcher.md) or
 [hosts tab](#the-hosts-tab).

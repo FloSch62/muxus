@@ -154,10 +154,12 @@ describe('default bindings', () => {
   });
 
   it('leaves the shell the keys it owns', () => {
-    // Ctrl+2…Ctrl+8 are control characters (Ctrl+3 is Escape) and Ctrl+W
-    // deletes a word, so away from macOS neither can be a shortcut.
+    // Ctrl+2…Ctrl+8 are control characters (Ctrl+3 is Escape), Ctrl+W deletes
+    // a word and Ctrl+B is tmux's prefix, so away from macOS none can be a shortcut.
     expect(commandsForChord('Ctrl+Digit3')).toEqual([]);
     expect(commandsForChord('Ctrl+KeyW')).toEqual([]);
+    expect(commandsForChord('Ctrl+KeyB')).toEqual([]);
+    expect(commandsForChord('Ctrl+Alt+KeyB').map((command) => command.id)).toEqual(['app.sidebar']);
     expect(commandsForChord('Alt+Digit3').map((command) => command.id)).toEqual(['tab.select.3']);
     expect(commandsForChord('Ctrl+Shift+KeyW').map((command) => command.id)).toEqual(['tab.close']);
   });
@@ -293,6 +295,36 @@ async function keymapOn(platform: string) {
   vi.resetModules();
   return import('../../../client/src/keymap/bindings.js');
 }
+
+describe('the sidebar shortcut', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+
+  const sidebarAnswers = async (platform: string, event: Parameters<typeof commandsForEvent>[0]) =>
+    (await keymapOn(platform)).commandsForEvent(event, {}).some((command) => command.id === 'app.sidebar');
+
+  it('is Command+B on macOS and Ctrl+Alt+B elsewhere', async () => {
+    const mac = await keymapOn('MacIntel');
+    expect(mac.commandsForChord('Meta+KeyB').map((command) => command.id)).toEqual(['app.sidebar']);
+    expect(mac.commandsForChord('Ctrl+Alt+KeyB')).toEqual([]);
+    expect([...mac.conflictingCommandIds()]).toEqual([]);
+
+    const pressed = keyEvent('b', 'KeyB', { ctrlKey: true, altKey: true });
+    expect(await sidebarAnswers('Win32', pressed)).toBe(true);
+    expect(await sidebarAnswers('Linux x86_64', pressed)).toBe(true);
+    // A Greek keyboard has another letter there, and no Latin one at all.
+    expect(await sidebarAnswers('Win32', { ...pressed, key: 'β' })).toBe(true);
+  });
+
+  it('leaves a character typed with AltGr+B alone', async () => {
+    // Windows reports AltGr as Ctrl+Alt; it types { on a Hungarian keyboard.
+    expect(await sidebarAnswers('Win32', keyEvent('{', 'KeyB', { ctrlKey: true, altKey: true }))).toBe(false);
+    // Linux reports it as a modifier of its own.
+    expect(await sidebarAnswers('Linux x86_64', keyEvent('{', 'KeyB'))).toBe(false);
+  });
+});
 
 describe('line jumps', () => {
   const lineStart = () => keyCommand('terminal.line-start')!;
@@ -608,8 +640,8 @@ describe('user overrides', () => {
 
   it('leaves Send BREAK unbound until a chord is recorded for it', () => {
     expect(keyCommand('terminal.send-break')?.defaultChords).toEqual([]);
-    const bound = { 'terminal.send-break': ['Ctrl+Alt+KeyB'] };
-    expect(commandsForChord('Ctrl+Alt+KeyB', bound).map((command) => command.id)).toEqual([
+    const bound = { 'terminal.send-break': ['Ctrl+Alt+KeyK'] };
+    expect(commandsForChord('Ctrl+Alt+KeyK', bound).map((command) => command.id)).toEqual([
       'terminal.send-break',
     ]);
     expect(conflictingCommandIds(bound).has('terminal.send-break')).toBe(false);

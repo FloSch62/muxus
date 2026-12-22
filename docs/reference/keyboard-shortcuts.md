@@ -84,7 +84,7 @@ resetting them.
 | Command | Chord |
 | --- | --- |
 | Quick launcher | ++ctrl+k++ |
-| Toggle sidebar | ++ctrl+b++ |
+| Toggle sidebar | ++ctrl+alt+b++ (++cmd+b++ on macOS) |
 | Toggle focus mode | ++ctrl+shift+b++ |
 | Toggle [status bar](../guide/the-window.md#status-bar) | *(unbound by default)* |
 | Open [host monitor](../guide/host-monitor.md) | *(unbound by default)* |
@@ -126,8 +126,9 @@ Monaco's own bindings apply inside the [file editor](../guide/editor.md):
 
 ## Default binding rules
 
-- **The shell keeps its keys.** ++ctrl+w++ deletes a word and ++ctrl+2++ … ++ctrl+8++ send
-  their control characters, so Muxus uses ++ctrl+shift+w++ and the ++alt++ number row.
+- **The shell keeps its keys.** ++ctrl+w++ deletes a word, ++ctrl+b++ is the prefix key of
+  tmux and ++ctrl+2++ … ++ctrl+8++ send their control characters, so Muxus uses
+  ++ctrl+shift+w++, ++ctrl+alt+b++ and the ++alt++ number row.
 - **A web page keeps its keys.** Inside a [web page](../guide/web-pages.md#keys-inside-a-page)
   the shortcuts for tabs and panes still work, except those on ++ctrl++ + one letter, on
   ++ctrl+shift++ + an arrow key and on ++ctrl+shift+z++, which pages use for their text.
