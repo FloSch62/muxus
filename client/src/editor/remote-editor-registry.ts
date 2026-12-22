@@ -1,10 +1,24 @@
-import { confirmAction } from '../state/dialogs.js';
+import { chooseUnsavedFile, confirmAction } from '../state/dialogs.js';
+import { useTabsStore } from '../state/tabs.js';
+
+/** An open file with edits that are not saved. */
+export interface UnsavedFile {
+  name: string;
+  /**
+   * Writes the file and says whether that worked; when it did not, the file is
+   * in front with the reason. Absent while the file cannot be written.
+   */
+  save?: () => Promise<boolean>;
+}
 
 interface RemoteEditorHandle {
-  hasDirty(): boolean;
+  unsaved(): UnsavedFile[];
   /** Close the file in front; false when the terminal is in front instead. */
   closeActive(): boolean;
 }
+
+/** File names a question lists before it only counts the rest. */
+const MAX_NAMED_FILES = 5;
 
 const handles = new Map<string, RemoteEditorHandle>();
 
@@ -15,17 +29,49 @@ export function registerRemoteEditor(tabId: string, handle: RemoteEditorHandle):
   };
 }
 
-/** One deliberate confirmation covers every dirty file in the requested tab set. */
-export async function confirmDiscardRemoteEditors(tabIds: string[]): Promise<boolean> {
-  const dirty = tabIds.some((tabId) => handles.get(tabId)?.hasDirty());
-  if (!dirty) return true;
+/** Whether an edited file may close: it was saved now, or its edits may go. */
+export async function confirmUnsavedFile({ name, save }: UnsavedFile): Promise<boolean> {
+  if (save) {
+    const choice = await chooseUnsavedFile(name);
+    return choice === 'save' ? save() : choice === 'discard';
+  }
   return confirmAction({
-    title: 'Discard unsaved files?',
-    description:
-      'One or more files have unsaved changes. Closing them now loses those edits.',
+    title: `Discard changes to ${name}?`,
+    description: 'This file has unsaved changes. Closing it now loses those edits.',
     confirmLabel: 'Discard changes',
     destructive: true,
   });
+}
+
+/** One deliberate question covers every dirty file in the requested tab set. */
+export async function confirmDiscardRemoteEditors(tabIds: string[]): Promise<boolean> {
+  const dirty = tabIds.flatMap((tabId) =>
+    (handles.get(tabId)?.unsaved() ?? []).map(({ name, save }) => ({
+      name,
+      save: save && (async () => {
+        const saved = await save();
+        // The reason is shown in the file's own tab, which may be behind another.
+        if (!saved) useTabsStore.getState().activate(tabId);
+        return saved;
+      }),
+    })),
+  );
+  const [first] = dirty;
+  if (!first) return true;
+  if (dirty.length === 1) return confirmUnsavedFile(first);
+  return confirmAction({
+    title: 'Discard unsaved files?',
+    description: `${nameFiles(dirty.map(({ name }) => name))} have unsaved changes. Closing them now loses those edits.`,
+    confirmLabel: 'Discard changes',
+    destructive: true,
+  });
+}
+
+function nameFiles(names: string[]): string {
+  const shown = names.slice(0, MAX_NAMED_FILES);
+  const rest = names.length - shown.length;
+  const last = rest > 0 ? `${rest} more` : shown.pop();
+  return `${shown.join(', ')} and ${last}`;
 }
 
 /** Route the desktop close-file chord to the active Monaco tab before the

@@ -1,15 +1,19 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  confirmDiscardRemoteEditors,
   registerRemoteEditor,
   requestCloseRemoteEditor,
+  type UnsavedFile,
 } from '../../../client/src/editor/remote-editor-registry.js';
+import { useDialogStore } from '../../../client/src/state/dialogs.js';
+import { useTabsStore } from '../../../client/src/state/tabs.js';
 
 describe('remote editor registry', () => {
   it('routes a close request to the registered editor and cleans up safely', () => {
     const closeActive = vi.fn(() => true);
     const unregister = registerRemoteEditor('tab-1', {
       closeActive,
-      hasDirty: () => false,
+      unsaved: () => [],
     });
 
     expect(requestCloseRemoteEditor('tab-1')).toBe(true);
@@ -22,12 +26,12 @@ describe('remote editor registry', () => {
   it('does not let an older cleanup remove a replacement handle', () => {
     const unregisterOld = registerRemoteEditor('tab-1', {
       closeActive: vi.fn(() => true),
-      hasDirty: () => false,
+      unsaved: () => [],
     });
     const replacementClose = vi.fn(() => true);
     const unregisterReplacement = registerRemoteEditor('tab-1', {
       closeActive: replacementClose,
-      hasDirty: () => false,
+      unsaved: () => [],
     });
 
     unregisterOld();
@@ -39,10 +43,85 @@ describe('remote editor registry', () => {
   it('lets the close request through to the tab while its terminal is in front', () => {
     const unregister = registerRemoteEditor('tab-1', {
       closeActive: () => false,
-      hasDirty: () => false,
+      unsaved: () => [],
     });
 
     expect(requestCloseRemoteEditor('tab-1')).toBe(false);
     unregister();
+  });
+});
+
+describe('closing tabs with edited files', () => {
+  const cleanups: Array<() => void> = [];
+  const edited = (tabId: string, ...files: UnsavedFile[]) =>
+    cleanups.push(registerRemoteEditor(tabId, { closeActive: () => false, unsaved: () => files }));
+  const question = () => useDialogStore.getState().queue[0];
+  const answer = (value: string | boolean | null) => useDialogStore.getState().resolveHead(value);
+
+  afterEach(() => {
+    for (const cleanup of cleanups.splice(0)) cleanup();
+    vi.restoreAllMocks();
+  });
+
+  it('asks nothing without edits', async () => {
+    edited('a');
+    expect(await confirmDiscardRemoteEditors(['a', 'unknown'])).toBe(true);
+    expect(question()).toBeUndefined();
+  });
+
+  it('offers to save a single file, and goes on only when that worked', async () => {
+    const activate = vi.spyOn(useTabsStore.getState(), 'activate').mockImplementation(() => undefined);
+    const save = vi.fn(async () => true);
+    edited('a');
+    edited('b', { name: 'nginx.conf', save });
+
+    let closing = confirmDiscardRemoteEditors(['a', 'b']);
+    expect(question()).toMatchObject({ kind: 'unsaved-file', name: 'nginx.conf' });
+    answer('save');
+    expect(await closing).toBe(true);
+    expect(save).toHaveBeenCalledOnce();
+    expect(activate).not.toHaveBeenCalled();
+
+    save.mockResolvedValueOnce(false);
+    closing = confirmDiscardRemoteEditors(['a', 'b']);
+    answer('save');
+    expect(await closing).toBe(false);
+    expect(activate).toHaveBeenCalledWith('b');
+  });
+
+  it('discards a single file only when told to, and keeps it on Escape', async () => {
+    const save = vi.fn(async () => true);
+    edited('a', { name: 'nginx.conf', save });
+    let closing = confirmDiscardRemoteEditors(['a']);
+    answer('discard');
+    expect(await closing).toBe(true);
+    closing = confirmDiscardRemoteEditors(['a']);
+    answer(false);
+    expect(await closing).toBe(false);
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it('does not offer to save what cannot be written now', async () => {
+    edited('a', { name: 'nginx.conf' });
+    const closing = confirmDiscardRemoteEditors(['a']);
+    expect(question()).toMatchObject({ kind: 'confirm', title: 'Discard changes to nginx.conf?' });
+    answer(true);
+    expect(await closing).toBe(true);
+  });
+
+  it('names several files, and counts those after the fifth', async () => {
+    const files = (count: number) => Array.from({ length: count }, (_, i) => ({ name: `f${i + 1}` }));
+    const description = async (count: number) => {
+      const unregister = registerRemoteEditor('many', { closeActive: () => false, unsaved: () => files(count) });
+      const closing = confirmDiscardRemoteEditors(['many']);
+      const asked = question();
+      answer(false);
+      expect(await closing).toBe(false);
+      unregister();
+      return asked?.kind === 'confirm' ? asked.description : undefined;
+    };
+    expect(await description(2)).toMatch(/^f1 and f2 have unsaved changes\./);
+    expect(await description(5)).toMatch(/^f1, f2, f3, f4 and f5 have/);
+    expect(await description(8)).toMatch(/^f1, f2, f3, f4, f5 and 3 more have/);
   });
 });

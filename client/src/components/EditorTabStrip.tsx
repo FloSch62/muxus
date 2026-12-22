@@ -127,7 +127,7 @@ export function EditorTabStrip({
             </Typography>
             <IconButton
               size="small"
-              aria-label={`Close ${name}${dirty ? ', discard unsaved changes' : ''}`}
+              aria-label={`Close ${name}${dirty ? ', unsaved changes' : ''}`}
               onClick={(event) => {
                 event.stopPropagation();
                 void close(path);

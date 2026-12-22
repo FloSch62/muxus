@@ -46,7 +46,10 @@ export interface PromptOptions {
 
 export type TerminalCloseChoice = 'detach' | 'end' | null;
 
+export type UnsavedFileChoice = 'save' | 'discard' | null;
+
 export type DialogRequest =
+  | { id: number; kind: 'unsaved-file'; name: string; resolve: (choice: UnsavedFileChoice) => void }
   | {
       id: number;
       kind: 'terminal-close';
@@ -72,6 +75,7 @@ export const useDialogStore = create<DialogState>()((set, get) => ({
     if (!head) return;
     set((state) => ({ queue: state.queue.slice(1) }));
     if (head.kind === 'confirm') head.resolve(value === true);
+    else if (head.kind === 'unsaved-file') head.resolve(value === 'save' || value === 'discard' ? value : null);
     else if (head.kind === 'terminal-close') head.resolve(value === 'detach' || value === 'end' ? value : null);
     else head.resolve(typeof value === 'string' ? value : null);
   },
@@ -90,6 +94,13 @@ export function confirmAction(options: ConfirmOptions): Promise<boolean> {
 export function chooseTerminalClose(title: string, session: string): Promise<TerminalCloseChoice> {
   return new Promise((resolve) => {
     useDialogStore.getState().push({ id: nextId++, kind: 'terminal-close', title, session, resolve });
+  });
+}
+
+/** What to do with an edited file that is about to close. Dismissal keeps it open. */
+export function chooseUnsavedFile(name: string): Promise<UnsavedFileChoice> {
+  return new Promise((resolve) => {
+    useDialogStore.getState().push({ id: nextId++, kind: 'unsaved-file', name, resolve });
   });
 }
 

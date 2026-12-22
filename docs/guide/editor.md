@@ -39,6 +39,8 @@ Press ++f1++ for its command palette.
   opening a terminal path keeps the tab automatically.
 - Each open file keeps its edits, undo history and scroll position.
   Use **Save all** for multiple files.
+- Closing an edited file offers to save it. Closing a tab or pane with several edited
+  files names them before their changes are discarded.
 
 See [Opening files](files.md#opening-files) for images, recordings, PDFs and fonts.
 
