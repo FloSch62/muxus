@@ -20,7 +20,7 @@ import SaveOutlinedIcon from '@mui/icons-material/SaveOutlined';
 import { alpha } from '@mui/material/styles';
 import { useChordLabel } from '../keymap/hints.js';
 import { useMultiExecStore } from '../state/multi-exec.js';
-import { isMultiExecTarget, useTabsStore } from '../state/tabs.js';
+import { isMultiExecTarget, splitTabIds, useTabsStore } from '../state/tabs.js';
 import { tabTitle } from '../tab-titles.js';
 import { visibleTabIds } from '../state/workspace-layout.js';
 import { withChord } from './ChordHint.js';
@@ -29,6 +29,7 @@ import { withChord } from './ChordHint.js';
 export function MultiExecControl() {
   const tabs = useTabsStore((state) => state.tabs);
   const root = useTabsStore((state) => state.root);
+  const tabViews = useTabsStore((state) => state.tabViews);
   const activePaneId = useTabsStore((state) => state.activePaneId);
   const zoomedPaneId = useTabsStore((state) => state.zoomedPaneId);
   const selectedIds = useMultiExecStore((state) => state.selectedIds);
@@ -61,9 +62,9 @@ export function MultiExecControl() {
   const visibleIds = new Set(
     visibleTabIds(root, zoomedPaneId).filter((tabId) => connected.has(tabId)),
   );
-  const currentPaneIds = connectedTabs
-    .filter((tab) => tab.paneId === activePaneId)
-    .map((tab) => tab.id);
+  const splitIds = new Set(
+    splitTabIds({ tabs, tabViews, activePaneId, zoomedPaneId }).filter((tabId) => connected.has(tabId)),
+  );
 
   return (
     <>
@@ -78,6 +79,8 @@ export function MultiExecControl() {
         )}
       >
         <IconButton
+          // Focus mode keeps this sign of mirrored typing, and the button of an open list.
+          data-focus-mode-control={active || anchor ? '' : undefined}
           size="small"
           aria-label="Configure multi-execution"
           color={active ? 'warning' : 'default'}
@@ -166,8 +169,8 @@ export function MultiExecControl() {
         <Stack direction="row" spacing={0.75} sx={{ px: 1.5, py: 1 }}>
           <Button
             variant="outlined"
-            disabled={currentPaneIds.length === 0}
-            onClick={() => setSelection(currentPaneIds)}
+            disabled={splitIds.size === 0}
+            onClick={() => setSelection([...splitIds])}
           >
             This split
           </Button>
@@ -210,7 +213,7 @@ export function MultiExecControl() {
               />
               <ListItemText
                 primary={tabTitle(tab)}
-                secondary={tab.paneId === activePaneId ? 'Current split' : 'Live session'}
+                secondary={splitIds.has(tab.id) ? 'Current split' : 'Live session'}
                 slotProps={{ primary: { noWrap: true }, secondary: { noWrap: true } }}
               />
             </ListItemButton>

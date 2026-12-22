@@ -26,7 +26,7 @@ Drag the top bar to move the desktop window.
 | :material-checkbox-multiple-marked-outline: **Multi-exec** | Type once into several sessions at once. See [multi-exec](commands.md#multi-execution) |
 | :material-flash: | [Saved command buttons](commands.md) |
 | :material-console: | Terminal actions include find, select all, copy all, export, logging, [send special key](terminal.md#sending-a-special-key), [send text file](terminal.md#sending-a-text-file), clear and zoom |
-| :material-image-filter-center-focus: | Focus mode: hide everything but the panes |
+| :material-image-filter-center-focus: | Focus mode: hide everything but the panes. The multi-exec control stays while it mirrors input. |
 
 Once you save a [command button](commands.md), its bar can appear above or below
 the terminal. A button sends its command to the focused terminal.

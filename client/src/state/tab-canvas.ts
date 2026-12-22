@@ -28,6 +28,7 @@ import {
   isViewSplit,
   staysBesideZoom,
   updatePane,
+  visibleTabIds,
   type LayoutRect,
   type PaneDirection,
   type PaneLeaf,
@@ -156,6 +157,16 @@ export function isOnScreen(state: Pick<TabsState, 'tabViews'>, id: string): bool
 /** Whether a tab's pane can leave the screen: it is in view, and something else of its tab view stays. */
 export function canHidePane(state: Pick<TabsState, 'tabViews'>, id: string): boolean {
   return viewOfTab(state.tabViews, id)?.stage.type === 'split' && isOnScreen(state, id);
+}
+
+/** The tabs of the split in focus: what its tab view has on screen or, with independent strips, all of the pane. */
+export function splitTabIds(
+  { tabs, tabViews, activePaneId, zoomedPaneId }: Pick<TabsState, 'tabs' | 'tabViews' | 'activePaneId' | 'zoomedPaneId'>,
+): string[] {
+  const view = viewOfPane(tabViews, activePaneId);
+  return view
+    ? visibleTabIds(viewRoot(view), zoomedPaneId)
+    : tabs.filter((tab) => tab.paneId === activePaneId).map((tab) => tab.id);
 }
 
 /** The layout a tab is tiled in. */

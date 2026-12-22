@@ -135,7 +135,8 @@ Multi-execution mirrors keystrokes into several live terminals at once.
 
 1. Open the multi-exec control in the top bar.
 2. Select at least **two** connected sessions, either individually or with the presets
-   **This split**, **Visible splits** and **All live**. The control turns **Active**.
+   **This split**, **Visible splits** and **All live**. With [tab views](tabs-and-panes.md#tab-views)
+   side by side, **This split** takes the panes of the one in focus. The control turns **Active**.
 3. Type in any selected terminal. Every selected terminal receives the same input, and so
    do a [command button](#command-buttons) and a [secret](#buttons-that-send-a-secret)
    sent into one of them.
@@ -150,7 +151,7 @@ Each terminal also sends ++backspace++ and ++enter++ as its own host's
 !!! danger "Mirrored input reaches every selected session"
 
     This includes any session where a prompt is waiting for confirmation. The control stays
-    visibly **Active** while mirroring is on.
+    visibly **Active** while mirroring is on, in focus mode too.
 
 [Send special key](terminal.md#sending-a-special-key) and [Send BREAK](telnet-serial.md#send-break)
 reach only the chosen session. Keys you type directly into the terminal are still mirrored.

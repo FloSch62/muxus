@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { useTabsStore, windowTabs, type SessionTab } from '../../../client/src/state/tabs.js';
+import { splitTabIds, useTabsStore, windowTabs, type SessionTab } from '../../../client/src/state/tabs.js';
 import { composeGroups, tabsInStrip, workspaceRoot } from '../../../client/src/state/tab-groups.js';
 import {
   MAX_TAB_VIEWS, canAddTabView, canMoveToNewView, viewLabels, workspaceStrip, workspaceTabViews,
@@ -440,6 +440,37 @@ describe('the room of the tab views', () => {
     const resized = viewOf(b).stage!;
     expect(resized.type === 'split' && resized.ratio).toBeCloseTo(0.7);
     expect(shares()).toEqual([0.5, 0.5]);
+  });
+});
+
+describe('the split in focus', () => {
+  it('is what the tab view in focus has on screen', () => {
+    const a = open('a');
+    const b = open('b');
+    const c = open('c');
+    const hidden = open('d');
+    state().showBeside(b, 'right', c);
+    state().moveTabToNewView(a, { side: 'right' });
+    expect(shown()).toEqual([[c, b], [a]]);
+    expect(splitTabIds(state())).toEqual([a]);
+    state().activate(b);
+    expect(splitTabIds(state())).toEqual([c, b]);
+    expect(rows().flat()).toContain(hidden);
+    // A pane that fills the tab view covers the others.
+    state().toggleZoom(paneOf(b));
+    expect(splitTabIds(state())).toEqual([b]);
+  });
+
+  it('is the pane where every pane has a strip of its own', () => {
+    state().setGrouped(false);
+    const a = open('a');
+    const b = open('b');
+    state().split(state().activePaneId, 'right');
+    const c = open('c');
+    expect(splitTabIds(state())).toEqual([c]);
+    state().activate(a);
+    expect(splitTabIds(state())).toEqual([a, b]);
+    state().setGrouped(true);
   });
 });
 

@@ -115,7 +115,11 @@ export const TopBar = memo(function TopBar() {
             WebkitAppRegion: 'no-drag',
           },
           ...(focusMode
-            ? { '& > :not([data-focus-mode-control])': { display: 'none' } }
+            ? {
+                '& > :not([data-focus-mode-control])': { display: 'none' },
+                // The count of mirrored terminals, small enough for the low bar.
+                '& .MuiBadge-badge': { top: 3, height: 16, minWidth: 16, px: 0.5, fontSize: 10 },
+              }
             : {}),
         }}
       >

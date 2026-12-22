@@ -81,6 +81,7 @@ export {
   tabViewOf,
   isOnScreen,
   canHidePane,
+  splitTabIds,
   tabLayout,
   canPlaceTabBeside,
   closableTabIdsToRight,
