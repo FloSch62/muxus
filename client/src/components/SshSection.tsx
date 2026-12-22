@@ -50,7 +50,7 @@ export function SshSection() {
         <SettingRow
           label="Show a summary when an SSH session connects"
           labelFor="settings-ssh-session-summary"
-          description="Prints the route, server, login method and encryption above the remote shell, and whether compression, the SFTP browser, X11 and agent forwarding are active."
+          description="Prints the route, server, login method and encryption above the remote shell, and whether compression, the file browser, X11 and agent forwarding are active."
           control={<PreferenceSwitch id="settings-ssh-session-summary" prefs={prefs} name="sshSessionSummary" />}
         />
         <SettingRow

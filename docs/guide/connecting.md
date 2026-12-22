@@ -168,7 +168,7 @@ rejected.
 stdin/stdout, which supports tools such as `cloudflared access ssh` and corporate
 `ProxyCommand` wrappers. Names from your own `ssh_config` and your own saved hosts reach
 the command through `%h`, `%n` and `%r` as written. Other names, such as those of a shared
-sessions list or one typed to connect, are checked the way OpenSSH checks names on its
+host list or one typed to connect, are checked the way OpenSSH checks names on its
 command line: they must not start with `-` or contain characters a shell acts on, such as
 quotes, `;`, `|` or parentheses. A host name must not contain spaces, `$` or `\` either; a
 user name may, as in `DOMAIN\user`. A name that does not pass is refused, and so is the
@@ -179,7 +179,7 @@ with the session, and `ForwardAgent` applies when an agent is present.
 
 ## One connection per host
 
-A second shell, SFTP browser, editor or tunnel can share a live SSH connection.
+A second shell, file browser, editor or tunnel can share a live SSH connection.
 This usually means one login, even when a workspace opens several tabs together.
 
 - Closing one tab leaves the others connected. A [saved tunnel](tunnels.md)
@@ -209,7 +209,7 @@ connection details.
   • Authentication   : public key (SSH agent)
   • Encryption       : chacha20-poly1305@openssh.com  (curve25519-sha256)
   • Compression      : ✘  (disabled)
-  • SFTP browser     : ✔
+  • File browser     : ✔
   • X11 forwarding   : ✘  (refused by the server)
   • Agent forwarding : ✔
 ```

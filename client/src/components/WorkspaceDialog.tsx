@@ -860,7 +860,7 @@ export function WorkspaceDialog() {
             <ListItemIcon sx={{ color: 'inherit' }}>
               <DeleteOutlineIcon fontSize="small" />
             </ListItemIcon>
-            <ListItemText>Delete</ListItemText>
+            <ListItemText>Delete…</ListItemText>
           </MenuItem>
         </Menu>
       ) : null}

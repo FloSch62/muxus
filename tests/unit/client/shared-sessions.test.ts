@@ -248,11 +248,11 @@ describe('shared sessions from a Muxus backup', () => {
 describe('shared sessions that cannot be used', () => {
   it.each([
     ['', 'The link returned nothing.'],
-    ['<!DOCTYPE html><html><body>Sign in</body></html>', 'The link returned a web page instead of a session list. It may need a sign-in.'],
-    ['not found', 'The link returned neither a MobaXterm session file nor a Muxus session list.'],
-    ['{"format":"something-else","data":{}}', 'The link returned JSON that is neither a Muxus session list nor a Muxus backup.'],
+    ['<!DOCTYPE html><html><body>Sign in</body></html>', 'The link returned a web page instead of a host list. It may need a sign-in.'],
+    ['not found', 'The link returned neither a MobaXterm session file nor a Muxus host list.'],
+    ['{"format":"something-else","data":{}}', 'The link returned JSON that is neither a Muxus host list nor a Muxus backup.'],
     ['{"format":', 'The link returned JSON that cannot be read.'],
-    ['{"format":"muxus-backup","data":{"savedHosts":[]}}', 'The shared sessions list has no hosts.'],
+    ['{"format":"muxus-backup","data":{"savedHosts":[]}}', 'The shared list has no hosts.'],
     ['[Bookmarks]\nSubRep=\n', 'No SSH, RDP or VNC sessions were found in this MobaXterm file.'],
   ])('refuses %j', (content, message) => {
     expect(() => parseSharedSessions(content, SOURCE)).toThrow(message);

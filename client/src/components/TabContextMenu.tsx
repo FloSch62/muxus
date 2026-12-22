@@ -289,12 +289,12 @@ export function TabContextMenu({ tab, position, row, allTabs, sharedStrip, onRen
           showFileBrowser();
         })}>
           <ListItemIcon><FolderOutlinedIcon /></ListItemIcon>
-          <ListItemText>{profile?.kind === 'local' ? 'Open file browser' : 'Open SFTP file browser'}</ListItemText>
+          <ListItemText>Open file browser</ListItemText>
         </MenuItem>
       ) : tab.systemOpenSsh ? (
         <MenuItem disabled>
           <ListItemIcon><FolderOutlinedIcon /></ListItemIcon>
-          <ListItemText secondary="Unavailable with system OpenSSH">Open SFTP file browser</ListItemText>
+          <ListItemText secondary="Unavailable with system OpenSSH">Open file browser</ListItemText>
         </MenuItem>
       ) : null}
       {tab.loginSequence && (

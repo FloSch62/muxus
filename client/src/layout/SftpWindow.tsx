@@ -34,13 +34,12 @@ export function SftpWindow({ launch }: { launch: SftpLaunch }) {
 
   // A local session's files are this computer's: no connection to hold on to.
   const local = launch.connId === LOCAL_FILES_CONNECTION;
-  const kind = local ? 'Files' : 'SFTP';
 
   useEffect(() => {
-    document.title = `${launch.title} — ${kind} — Muxus`;
+    document.title = `${launch.title} — File browser — Muxus`;
     if (local) return undefined;
     return holdConnection(launch.connId);
-  }, [launch.connId, launch.title, local, kind]);
+  }, [launch.connId, launch.title, local]);
 
   useEffect(
     () =>
@@ -75,7 +74,7 @@ export function SftpWindow({ launch }: { launch: SftpLaunch }) {
               {launch.title}
             </Typography>
             <Typography variant="caption" color="textSecondary">
-              {kind}
+              File browser
             </Typography>
           </Stack>
         </Toolbar>

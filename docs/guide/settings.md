@@ -248,7 +248,7 @@ Scrollback restoration changes immediately.
 | Merge all or part of a backup | **Restore a backup**. Choose what to keep or replace. Items absent from the file stay in place. |
 | Share SSH settings with another client | **Export OpenSSH**. Includes non-secret folder defaults and omits passwords. |
 | Import existing sessions | [MobaXterm](hosts.md#import-from-mobaxterm) or [SecureCRT](hosts.md#import-from-securecrt) |
-| Follow or refresh a team list | [Shared sessions](hosts.md#shared-sessions) |
+| Follow or refresh a team list | [Shared hosts](hosts.md#shared-sessions) |
 
 Switch away from an open workspace before restoring over it. Muxus leaves
 workspaces currently open in any window unchanged.

@@ -265,7 +265,7 @@ export function ForwardingPanel({ connId }: { connId?: string }) {
 
       <Box sx={{ flex: 1, overflowY: 'auto', py: 1 }}>
         {!connId && <>
-        <SectionLabel>Persistent tunnels</SectionLabel>
+        <SectionLabel>Tunnels</SectionLabel>
         {tunnels.length === 0 && (
           <Typography variant="body2" color="textSecondary" sx={{ px: 1.5, pb: 1 }}>
             Saved tunnels start and stop port forwarding without opening a terminal — closing terminals never
@@ -479,7 +479,7 @@ export function ForwardingPanel({ connId }: { connId?: string }) {
           <ListItemIcon>
             <EditOutlinedIcon fontSize="small" />
           </ListItemIcon>
-          Edit tunnel
+          Edit tunnel…
         </MenuItem>
         <MenuItem
           onClick={() => {
@@ -502,7 +502,7 @@ export function ForwardingPanel({ connId }: { connId?: string }) {
           <ListItemIcon sx={{ color: 'error.main' }}>
             <DeleteOutlineIcon fontSize="small" />
           </ListItemIcon>
-          Delete tunnel
+          Delete tunnel…
         </MenuItem>
       </Menu>
 
@@ -807,7 +807,7 @@ function ConnectionGroup({
       ))}
       {forwards.length === 0 && (
         <Typography variant="caption" color="textSecondary" sx={{ pl: 3, display: 'block' }}>
-          No session forwards.
+          No forwards.
         </Typography>
       )}
       <Menu open={menuOpen} anchorReference="anchorPosition" anchorPosition={menu ?? undefined} onClose={() => setMenuOpen(false)}>

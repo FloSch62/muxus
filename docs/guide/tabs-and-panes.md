@@ -16,14 +16,14 @@ Split the window to watch a log while you work in another shell.
 | Go back to one host | Right-click its tab → **Pane layout → Show alone** |
 | Keep one tab in view while I switch between the others | Drag the tab to the left or right side of the window, or right-click it → **Tab views & windows → Move to a new tab view on the left** |
 | Connect to a different host beside this one | Right-click the tab → **Pane layout → Add pane to the right → Hosts**, then choose the host |
-| Focus one pane temporarily | ++ctrl+shift+z++ to zoom, again to restore |
-| Keep just this split | **Layout → Save split as workspace…** |
+| Let one pane fill the window for a while | ++ctrl+shift+z++ to maximize it, again to restore the panes |
+| Keep just this split | **Pane layout → Save split as workspace…** |
 
 Use ++cmd++ in place of ++ctrl++ on macOS unless a shortcut says otherwise.
 
 <figure markdown="span">
-  ![The web-01 group with a terminal beside its SFTP browser](../assets/screenshots/grouped-panes.png#only-light){ .shadow }
-  ![The web-01 group with a terminal beside its SFTP browser](../assets/screenshots/grouped-panes-dark.png#only-dark){ .shadow }
+  ![The web-01 group with a terminal beside its file browser](../assets/screenshots/grouped-panes.png#only-light){ .shadow }
+  ![The web-01 group with a terminal beside its file browser](../assets/screenshots/grouped-panes-dark.png#only-dark){ .shadow }
   <figcaption>Click web-02 to switch hosts. Use the split button beside it to keep web-01 in view.</figcaption>
 </figure>
 
@@ -89,10 +89,10 @@ remaining panes fill the space. The removed terminal stays connected in a
 standalone tab. **Hide pane** does the same thing.
 
 - Choose **Pane layout → Show alone** in a tab's menu to take that tab out and focus it.
-- Choose **Layout → Separate tabs** to break up the current split.
-- To focus one pane temporarily, double-click its heading to [zoom](#moving-around).
+- Choose **Pane layout → Separate tabs** to break up the current split.
+- To see one pane alone for a while, double-click its heading to [maximize it](#moving-around).
 
-Choose **Layout → Save split as workspace…** to keep just this split.
+Choose **Pane layout → Save split as workspace…** to keep just this split.
 To save all the tabs and splits in the window, click the workspace name in the top bar and choose [**Save a copy as…**](workspaces.md).
 
 ### Tab views
@@ -134,7 +134,7 @@ into panes.
   Tab numbers count through all tab views, from left to right.
 - Drag the line between two tab views to resize them.
 - A window holds up to four tab views.
-- [Zoom](#moving-around) fills a tab view with one of its panes. The other tab
+- [Maximize pane](#moving-around) fills a tab view with one of its panes. The other tab
   views stay.
 - A tab view closes with its last tab.
 
@@ -154,7 +154,7 @@ a pane to move just that tab. Drag a group name onto a pane or the middle of
 a tab to place its front tab there.
 
 The split button beside a background group shows its front tab to the right.
-Choose **… → Show below** to place it underneath. Use **Hide** to hide the
+Choose **… → Place below** to put it underneath. Use **Hide** to hide the
 group's visible panes or **Show alone** to hide the others.
 
 Choose **Show all tabs ungrouped** to return to a single row. Switching between
@@ -192,14 +192,14 @@ on a pane's heading adds one beside that pane.
 Press ++esc++ to cancel.
 Tools opened from Rex or tmux belong to the host's group.
 
-With two or more panes, open **Layout** to preview arrangements.
+With two or more panes, open **Pane layout** to preview arrangements.
 
 - **Columns** and **Rows** arrange the visible panes side by side or in a stack.
   **Main left** and **Main right** give the focused pane one side of the window.
   **Grid** is available with four or more panes.
 - **Separate tabs** keeps the focused pane on screen. All tabs stay open.
-- Drag a divider to resize. Double-click to even out a split, or use **Layout →
-  Even out panes** for the whole layout. A focused divider also accepts arrow keys.
+- Drag a divider to resize. Double-click to even out a split, or use
+  **Pane layout → Even out panes** for all of them. A focused divider also accepts arrow keys.
 
 ## Moving around
 
@@ -208,7 +208,7 @@ With two or more panes, open **Layout** to preview arrangements.
 | ++alt++ + arrow (++cmd+option++ + arrow on macOS) | Focus a neighbouring pane |
 | ++ctrl+shift+o++ | Focus the next pane |
 | ++alt+shift++ + arrow | Swap neighbouring panes, or move a tab to the next [tab view](#tab-views) or independent strip |
-| ++ctrl+shift+z++ | Zoom or restore the focused pane |
+| ++ctrl+shift+z++ | Maximize the focused pane, or restore the panes |
 | ++ctrl+shift+period++ / ++ctrl+shift+comma++ | Grow or shrink the focused pane |
 | ++ctrl+shift+x++ | Close the pane |
 
@@ -336,7 +336,7 @@ to its strip. A workspace saved with tab views opens the same way.
     | 12 | 4 columns of 3 | 3 columns of 4 |
 
     Tabs fill each column from the top in number order. Extra tabs go in the
-    last columns. Adding or closing sessions recalculates the grid. A zoomed pane
+    last columns. Adding or closing sessions recalculates the grid. A maximized pane
     returns to the grid when this happens.
 
     Tiling persists in saved workspaces. Placing a tab manually, splitting,

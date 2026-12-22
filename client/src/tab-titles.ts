@@ -11,20 +11,16 @@ import { wslPath } from './terminal/drop-paths.js';
  */
 
 export const toolNames: Record<PaneTool, string> = {
-  files: 'SFTP', ports: 'Port forwarding', git: 'Source control', workloads: 'Workloads', stats: 'Host monitor',
+  files: 'File browser', ports: 'Port forwarding', git: 'Source control', workloads: 'Workloads', stats: 'Host monitor',
   new: 'New pane',
 };
-
-export function toolName(tool: PaneTool, local: boolean) {
-  return local && tool === 'files' ? 'Files' : toolNames[tool];
-}
 
 type TabNames = Pick<TerminalTab, 'title' | 'autoTitle' | 'programTitle' | 'tool'> & Partial<Pick<TerminalTab, 'profile'>>;
 
 /** What a tab is called on screen. */
 export function tabTitle(tab: TabNames): string {
   if (tab.autoTitle !== undefined) return tab.title;
-  if (tab.tool) return toolName(tab.tool, tab.profile?.kind === 'local');
+  if (tab.tool) return toolNames[tab.tool];
   return tab.programTitle ?? tab.title;
 }
 

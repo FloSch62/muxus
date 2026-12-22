@@ -1,5 +1,5 @@
 ---
-description: "SSH tunnels and port forwarding in Muxus: saved persistent tunnels plus local, remote and dynamic forwards on each live connection."
+description: "SSH tunnels and port forwarding in Muxus: saved tunnels plus local, remote and dynamic forwards on each live connection."
 icon: lucide/arrow-left-right
 ---
 
@@ -20,7 +20,7 @@ The badge counts active forwards.
   <figcaption>Saved tunnels in the upper section, per-connection forwards in the lower one.</figcaption>
 </figure>
 
-## Persistent tunnels
+## Tunnels { #persistent-tunnels }
 
 Choose an SSH host and enter the forwarding rule. The tunnel name is optional.
 Click **Save** to keep it for later or **Save & start** to use it immediately.
@@ -111,7 +111,7 @@ show the same diagram. Follow the arrows from the app to its destination.
     - A forward needed while working on that host belongs on the host, so it starts with
       the session.
     - A forward needed independently of a terminal session, such as one used by a database
-      GUI or a browser, belongs in the persistent tunnel list.
+      GUI or a browser, belongs in the list of tunnels.
 
 ## Reaching a tunnel
 

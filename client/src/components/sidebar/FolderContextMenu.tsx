@@ -129,13 +129,13 @@ export function FolderContextMenu({
               <ListItemIcon>
                 <RefreshIcon fontSize="small" />
               </ListItemIcon>
-              {linkBusy ? 'Reading shared sessions…' : 'Refresh shared sessions'}
+              {linkBusy ? 'Reading shared hosts…' : 'Refresh shared hosts'}
             </MenuItem>,
             <MenuItem key="edit-link" onClick={runLink(onEditLink)}>
               <ListItemIcon>
                 <LinkOutlinedIcon fontSize="small" />
               </ListItemIcon>
-              Edit shared sessions link…
+              Edit shared hosts link…
             </MenuItem>,
             <Divider key="link-divider" />,
           ]
@@ -167,7 +167,7 @@ export function FolderContextMenu({
         <ListItemIcon>
           <DnsOutlinedIcon fontSize="small" />
         </ListItemIcon>
-        New host…
+        Add host…
       </MenuItem>
       <MenuItem
         onMouseEnter={() => void loadFolderDialog()}
@@ -177,7 +177,7 @@ export function FolderContextMenu({
         <ListItemIcon>
           <CreateNewFolderOutlinedIcon fontSize="small" />
         </ListItemIcon>
-        New folder inside
+        Add folder inside…
       </MenuItem>
       <MenuItem
         onMouseEnter={() => void loadFolderDialog()}
@@ -215,7 +215,7 @@ export function FolderContextMenu({
           <ListItemIcon sx={{ color: 'error.main' }}>
             <DeleteOutlineIcon fontSize="small" />
           </ListItemIcon>
-          Delete folder
+          Delete folder…
         </MenuItem>
       )}
     </Menu>

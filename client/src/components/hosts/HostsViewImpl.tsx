@@ -61,7 +61,7 @@ import { HostContextMenu, type HostMenuState } from '../sidebar/HostContextMenu.
 import { HostSessionsMenu, type HostSessionsMenuState } from '../sidebar/HostSessionsMenu.js';
 import { LaunchGroupDialog } from '../sidebar/LaunchGroupDialog.js';
 import { LocalShellContextMenu, type LocalShellMenuState } from '../sidebar/LocalShellContextMenu.js';
-import { ImportSessionsButton } from '../sidebar/ImportSessionsButton.js';
+import { ImportHostsButton } from '../sidebar/ImportHostsButton.js';
 import { openHost, sessionsUnderSearch } from '../sidebar/open-host.js';
 import { hostClickOutcome, type HostActivation } from '../sidebar/row-clicks.js';
 import { SelectionBar } from '../sidebar/SelectionBar.js';
@@ -840,7 +840,7 @@ export function HostsViewImpl({ visible }: { visible: boolean }) {
               action="Add your first host"
               onAction={() => setHostEditor({ mode: 'new' })}
             >
-              <ImportSessionsButton />
+              <ImportHostsButton />
             </EmptyState>
           ) : shown === 0 && !localShown && unsavedKeys.length === 0 ? (
             <EmptyState

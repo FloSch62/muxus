@@ -20,7 +20,7 @@ import { useAllManagedHosts } from './sidebar/useAllManagedHosts.js';
 
 const STEPS = [
   'Put the file on a web server, in a Git repository or on a shared drive.',
-  'Others choose + → Shared sessions link… and enter its address or path.',
+  'Others choose + → Shared hosts link… and enter its address or path.',
   'To update the list, share again and replace the file.',
 ];
 

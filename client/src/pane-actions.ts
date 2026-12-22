@@ -12,7 +12,7 @@ import type { KeptTabCloseAction, NewTerminalKind } from './state/prefs.js';
 import type { RexHostRecord } from './state/rex-hosts.js';
 import { automaticTitle, tabTitle } from './tab-titles.js';
 
-export { toolName } from './tab-titles.js';
+export { toolNames } from './tab-titles.js';
 
 /** What a tab that is not a shell speaks: RDP, Telnet, Web. */
 export function connectionProtocol(profile: SessionProfile | null): string | undefined {

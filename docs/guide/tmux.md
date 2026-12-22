@@ -8,7 +8,7 @@ icon: lucide/square-split-horizontal
 when you disconnect. Muxus uses your existing tmux configuration and can
 open sessions you started with `tmux new`.
 
-1. Connect to the host and expand it in **Sessions**.
+1. Connect to the host and expand it in **Hosts**.
 2. Click the tmux session to open its panes as tabs.
 3. Click **× → Detach** to leave the terminal running. Reopen it from the
    sidebar or use `tmux attach` from another terminal.
@@ -46,7 +46,7 @@ started with `tmux -L` or `tmux -S` are not looked for.
 
 ## In the sidebar
 
-The **Sessions** panel lists a host's tmux sessions beneath the host, in the rows
+The **Hosts** panel lists a host's tmux sessions beneath the host, in the rows
 [described for Rex](rex.md#in-the-sidebar). Each terminal shows its directory
 while idle and a status icon when a program reports activity.
 
@@ -65,7 +65,7 @@ while idle and a status icon when a program reports activity.
   from attached tabs while program status is enabled.
 
 **Tools → Look for Rex and tmux sessions** in a host's context menu reads a host without
-connecting first, and :material-plus: **→ New host… → Rex / tmux** adds one by name. See
+connecting first, and :material-plus: **→ Add host… → Rex / tmux** adds one by name. See
 [Adding a host](rex.md#adding-a-host).
 
 ## Opening a session

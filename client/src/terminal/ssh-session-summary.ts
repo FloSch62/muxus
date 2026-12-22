@@ -90,7 +90,7 @@ export function formatSshSessionSummary(summary: SshSessionSummary): string {
       ? ON
       : off(summary.compression === 'unsupported' ? 'not supported by the server' : 'disabled'),
   ]);
-  rows.push(['SFTP browser', summary.sftp ? ON : off('disabled for this host')]);
+  rows.push(['File browser', summary.sftp ? ON : off('disabled for this host')]);
   rows.push([
     'X11 forwarding',
     summary.x11 === 'on'

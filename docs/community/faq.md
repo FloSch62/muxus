@@ -84,7 +84,7 @@ Inside a [web page](../guide/web-pages.md#keys-inside-a-page), ++ctrl+w++
 ### Can I keep a command running after I close the window?
 
 Start it in a [Rex](../guide/rex.md) or [tmux](../guide/tmux.md) session.
-Choose **Detach** when closing the tab, then reopen the session from **Sessions**.
+Choose **Detach** when closing the tab, then reopen the session from **Hosts**.
 An ordinary [workspace](../guide/workspaces.md#what-restore-does) restores the
 layout and opens fresh shells for regular terminal tabs.
 

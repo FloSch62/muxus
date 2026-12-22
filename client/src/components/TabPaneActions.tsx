@@ -272,11 +272,11 @@ export const TabPaneActions = memo(function TabPaneActions({
         </IconButton>
       </Tooltip>
       {canClosePane && (
-        <Tooltip title={withChord(zoomed ? 'Restore layout' : 'Zoom pane', zoomChord)}>
+        <Tooltip title={withChord(zoomed ? 'Restore panes' : 'Maximize pane', zoomChord)}>
           <IconButton
             className="muxus-pane-action-full"
             size="small"
-            aria-label={zoomed ? 'Restore pane layout' : 'Zoom pane'}
+            aria-label={zoomed ? 'Restore panes' : 'Maximize pane'}
             onClick={() => toggleZoom(paneId)}
             sx={{ alignSelf: 'center', color: zoomed ? 'primary.main' : undefined }}
           >
@@ -366,7 +366,7 @@ export const TabPaneActions = memo(function TabPaneActions({
               <OpenInFullOutlinedIcon fontSize="small" />
             )}
           </ListItemIcon>
-          <ListItemText>{zoomed ? 'Restore layout' : 'Zoom pane'}</ListItemText>
+          <ListItemText>{zoomed ? 'Restore panes' : 'Maximize pane'}</ListItemText>
           <ChordHint chord={zoomChord} />
         </MenuItem>
         <MenuItem

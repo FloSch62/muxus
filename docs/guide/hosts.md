@@ -1,17 +1,17 @@
 ---
-description: "Connect by name or address, organise hosts in folders, import sessions and share a host list."
+description: "Connect by name or address, organise hosts in folders, import them from other clients and share a host list."
 icon: lucide/server
 ---
 
 # Your hosts
 
-Click a host in **Sessions** to connect. Muxus reads named hosts directly from
+Click a host in **Hosts** to connect. Muxus reads named hosts directly from
 `~/.ssh/config` and files it includes. You can also [save a host in Muxus](adding-hosts.md)
 without changing OpenSSH.
 
 Moving from another client? Import [MobaXterm](#import-from-mobaxterm) or
 [SecureCRT](#import-from-securecrt) sessions. For a team list, use
-[Shared sessions](#shared-sessions).
+[Shared hosts](#shared-sessions).
 
 ## Search and quick connect
 
@@ -102,7 +102,7 @@ to skip the prompt.
 
 ## Folders
 
-1. Choose **+ → New folder…** in the sidebar. Use a folder's menu to create a subfolder.
+1. Choose **+ → Add folder…** in the sidebar. Use a folder's menu to add one inside it.
 2. Drag hosts into it or right-click a host → **Move → To folder…**.
 3. Right-click the folder and choose **Rename, move & style…** to change its name,
    colour or icon.
@@ -215,8 +215,8 @@ the last button below the sidebar search box. The tab stays in your [workspace](
 
 ## Import from MobaXterm
 
-1. Go to **Settings → Backup & import → Import sessions**. While you have no hosts,
-   **Import sessions…** in the sidebar and the hosts tab leads there too.
+1. Go to **Settings → Backup & import** and choose **Import hosts** beside MobaXterm.
+   While you have no hosts, **Import hosts…** in the sidebar and the hosts tab leads there too.
 2. Choose `MobaXterm.ini`, `.mxtsessions`, `.mobaconf` or a text export.
    On Windows, **Find sessions** can read the local installation.
 3. Review the SSH, RDP and VNC bookmarks. Choose which to import, whether to
@@ -242,7 +242,8 @@ are referenced by path.
 
 1. In SecureCRT, choose **Tools → Export Settings**. Include **Sessions** and
    **Button Bars**. Leave out saved credentials, keys and passwords.
-2. In Muxus, open **Settings → Backup & import → SecureCRT import** and select the XML.
+2. In Muxus, open **Settings → Backup & import**, choose **Import hosts** beside SecureCRT
+   and select the XML.
 3. Choose sessions and button bars, how to handle matches and where to store SSH hosts.
 
 | Session | What carries over |
@@ -274,22 +275,22 @@ default buttons directly.
     Menu actions, scripts and applications appear as skipped. Replacing a previously
     imported bar replaces only its imported commands. Your own buttons stay in place.
 
-## Shared sessions
+## Shared hosts { #shared-sessions }
 
 Follow a shared file to keep a team folder up to date. Muxus stores these hosts
 in its own database. You can use a colleague's [export](#share-a-folder) or a
-MobaXterm session list from a lab portal.
+MobaXterm session file from a lab portal.
 
 ### Follow a list
 
-1. Choose **+ → Shared sessions link…** or **Follow shared sessions** in the quick launcher.
+1. Choose **+ → Shared hosts link…** or **Follow shared hosts** in the quick launcher.
 2. Enter an HTTP or HTTPS URL, a local path, a network share or a `file://` URL.
 3. Choose a name, folder and refresh interval. Muxus checks at startup and can
    refresh every 15 minutes, hourly, daily or on demand.
 
-Right-click the folder to **Refresh shared sessions**, edit the link or **Stop following…**.
+Right-click the folder to **Refresh shared hosts**, edit the link or **Stop following…**.
 When you stop, choose whether to keep the hosts. A red mark means the last check failed.
-Manage all links under **Settings → Backup & import → Shared sessions**.
+Manage all links under **Settings → Backup & import → Shared hosts**.
 
 | When the list changes | Result |
 | --- | --- |

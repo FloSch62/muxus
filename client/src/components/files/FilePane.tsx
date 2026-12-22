@@ -883,7 +883,7 @@ export function FilePane({
             <ListItemIcon>
               <DriveFileRenameOutlineIcon fontSize="small" />
             </ListItemIcon>
-            <ListItemText>Rename</ListItemText>
+            <ListItemText>Rename…</ListItemText>
           </MenuItem>
         )}
         <MenuItem
@@ -897,7 +897,7 @@ export function FilePane({
             <DeleteOutlineIcon fontSize="small" />
           </ListItemIcon>
           <ListItemText>
-            {menuTargets.length > 1 ? `Delete ${menuTargets.length} items` : 'Delete'}
+            {menuTargets.length > 1 ? `Delete ${menuTargets.length} items…` : 'Delete…'}
           </ListItemText>
         </MenuItem>
         <Divider />

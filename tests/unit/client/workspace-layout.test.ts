@@ -375,6 +375,22 @@ describe('workspace serialization', () => {
     ]);
   });
 
+  it('gives a hosts tab from an older workspace the name it has now, unless it was renamed', () => {
+    const saved = (tab: { title: string; autoTitle?: string }) =>
+      serializeWorkspace(
+        { id: 'pane', type: 'pane', activeTabId: 'hosts-tab' },
+        [{ id: 'hosts-tab', paneId: 'pane', view: 'hosts', ...tab }],
+        'pane',
+      );
+
+    const [untouched] = restoreWorkspace(saved({ title: 'Sessions' }))!.tabs;
+    expect(untouched).toMatchObject({ title: 'Hosts', autoTitle: undefined });
+
+    // Emptying the name of a renamed one gives it the present name, too.
+    const [renamed] = restoreWorkspace(saved({ title: 'My lab', autoTitle: 'Sessions' }))!.tabs;
+    expect(renamed).toMatchObject({ title: 'My lab', autoTitle: 'Hosts' });
+  });
+
   it('keeps a window tiling, and writes nothing more for one that is not', () => {
     const pane: PaneNode = { id: 'pane', type: 'pane', activeTabId: null };
 

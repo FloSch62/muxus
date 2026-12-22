@@ -49,7 +49,7 @@ import {
   paneSessionOptions,
   splitSession,
   targetName,
-  toolName,
+  toolNames,
   toolsOf,
 } from '../pane-actions.js';
 import { groupMates, keptSession, targetKey } from '../state/tab-groups.js';
@@ -409,7 +409,7 @@ function NewPane({
   const sections: { title: string; icon: ReactNode; cards: CardEntry[] }[] = [];
   const toolCard = (tool: Tool, run: () => void): CardEntry => {
     const Icon = toolIcons[tool];
-    return { key: 'tool:' + tool, label: toolName(tool, own.kind === 'local'), icon: <Icon />, run };
+    return { key: 'tool:' + tool, label: toolNames[tool], icon: <Icon />, run };
   };
   const SessionIcon = sessionKindIcon(own.kind);
   if (pending && session) {
@@ -634,7 +634,7 @@ function NewPane({
         if (target.launcher || (tool === 'files' ? noFiles : profile.kind !== 'ssh')) continue;
         const ToolIcon = toolIcons[tool];
         actions.push({
-          label: toolName(tool, profile.kind === 'local'),
+          label: toolNames[tool],
           icon: <ToolIcon />,
           run: () => open(target, tool),
         });

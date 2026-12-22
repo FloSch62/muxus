@@ -136,7 +136,7 @@ export class SharedSessions {
   failCheck(id: string, error: string): SharedSessionSource | undefined {
     this.db
       .prepare('UPDATE shared_session_sources SET last_error = ? WHERE id = ?')
-      .run(error.trim().slice(0, 1000) || 'The shared sessions could not be read.', id);
+      .run(error.trim().slice(0, 1000) || 'The shared hosts could not be read.', id);
     return this.source(id);
   }
 
@@ -163,13 +163,13 @@ export class SharedSessions {
         'UPDATE connection_profiles SET shared_source_id = ?, shared_entry_json = ? WHERE id = ?',
       );
       for (const host of hosts) {
-        if (seen.has(host.id)) throw new Error(`The shared sessions list “${host.name}” twice.`);
+        if (seen.has(host.id)) throw new Error(`The shared list names “${host.name}” twice.`);
         seen.add(host.id);
         const entry = sharedSessionEntry(host, source.folder);
         const entryJson = canonicalJson(entry);
         const owner = ownerById.get(host.id);
         if (owner && owner.shared_source_id !== null && owner.shared_source_id !== sourceId) {
-          throw new Error(`“${host.name}” already belongs to another shared sessions link.`);
+          throw new Error(`“${host.name}” already belongs to another shared hosts link.`);
         }
         const previousJson = stale.get(host.id);
         stale.delete(host.id);

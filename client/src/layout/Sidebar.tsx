@@ -87,7 +87,7 @@ import {
   maxSidebarWidth,
   MIN_SIDEBAR_WIDTH,
 } from '../sidebar-width.js';
-import { ENVIRONMENTS_PANEL_LABEL, SESSIONS_PANEL_LABEL, SOURCE_CONTROL_PANEL_LABEL } from '../panel-names.js';
+import { ENVIRONMENTS_PANEL_LABEL, HOSTS_PANEL_LABEL, SOURCE_CONTROL_PANEL_LABEL } from '../panel-names.js';
 import { ALL_APP_THEMES, themeForMode, themeLabel, themePreference } from '../appearance.js';
 import { usePrefsStore } from '../state/prefs.js';
 import type { SftpPlace } from '../sftp-panel-state.js';
@@ -122,7 +122,7 @@ function useViewOrder(): readonly SidebarView[] {
 
 // `drag` determines what opens when the icon is dropped on a pane or the tab strip.
 const VIEW_META: Record<SidebarView, { label: string; icon: ReactNode; preload?: () => void; drag: RailDrag }> = {
-  hosts: { label: SESSIONS_PANEL_LABEL, icon: <DnsOutlinedIcon />, drag: 'pane' },
+  hosts: { label: HOSTS_PANEL_LABEL, icon: <DnsOutlinedIcon />, drag: 'pane' },
   files: { label: 'File browser', icon: <FolderOutlinedIcon />, preload: () => void loadSftpPanel(), drag: 'files' },
   'source-control': {
     label: SOURCE_CONTROL_PANEL_LABEL,

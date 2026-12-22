@@ -63,10 +63,10 @@ export function registerDesktopDialogs(): void {
   });
 
   ipcMain.handle('muxus:select-shared-sessions-file', (event) => pickFile(event, {
-    title: 'Choose session list',
+    title: 'Choose host list',
     buttonLabel: 'Use list',
     filters: [
-      { name: 'Session lists', extensions: ['json', 'mxtsessions', 'muxus'] },
+      { name: 'Host lists', extensions: ['json', 'mxtsessions', 'muxus'] },
       { name: 'All files', extensions: ['*'] },
     ],
   }));

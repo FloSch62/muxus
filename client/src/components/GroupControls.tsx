@@ -81,7 +81,7 @@ const stripTextSx = { fontSize: 13, lineHeight: '16px', letterSpacing: -0.1 } as
 const groupButtonSx = { width: 27, height: 27, color: 'text.secondary' };
 
 const DROP_HINTS = {
-  join: { Icon: VerticalSplitOutlinedIcon, label: 'Tile right' },
+  join: { Icon: VerticalSplitOutlinedIcon, label: 'Place right' },
   swap: { Icon: SwapHorizRoundedIcon, label: 'Swap' },
   separate: { Icon: CropSquareOutlinedIcon, label: 'Separate' },
   open: { Icon: TabOutlinedIcon, label: 'Open tab' },
@@ -551,10 +551,10 @@ export function GroupActions({ viewId }: { viewId?: string }) {
       {/* Ahead of the split buttons: the row grows to the left, so those stay under the pointer. */}
       {laidOut && (
         <>
-          <Tooltip title="Layout">
+          <Tooltip title="Pane layout">
             <IconButton
               size="small"
-              aria-label="Layout"
+              aria-label="Pane layout"
               aria-haspopup="menu"
               aria-expanded={anchor ? 'true' : undefined}
               // The layout is the window's: a terminal must not take the focus from the menu.
@@ -566,10 +566,10 @@ export function GroupActions({ viewId }: { viewId?: string }) {
             </IconButton>
           </Tooltip>
           {zoomedPaneId && (
-            <Tooltip title={withChord('Restore layout', zoomChord)}>
+            <Tooltip title={withChord('Restore panes', zoomChord)}>
               <IconButton
                 size="small"
-                aria-label="Restore layout"
+                aria-label="Restore panes"
                 onClick={() => {
                   store().toggleZoom(zoomedPaneId);
                   focusActiveTab();

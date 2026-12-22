@@ -71,7 +71,7 @@ export function SharedSessionsDialog({
           submit();
         }}
       >
-        <DialogTitle sx={{ pb: 0.75 }}>{source ? 'Edit shared sessions' : 'Add shared sessions'}</DialogTitle>
+        <DialogTitle sx={{ pb: 0.75 }}>{source ? 'Edit shared hosts' : 'Add shared hosts'}</DialogTitle>
         <DialogContent>
           <Stack spacing={2.25} sx={{ pt: 1 }}>
             <TextField

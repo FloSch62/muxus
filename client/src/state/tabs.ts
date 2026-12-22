@@ -89,8 +89,6 @@ export {
 } from './tab-canvas.js';
 export {
   isEmptyTab,
-  HOST_MONITOR_TAB_TITLE,
-  HOSTS_TAB_TITLE,
   VIEW_TAB_DETAILS,
   isRemoteSessionTab,
   isMultiExecTarget,

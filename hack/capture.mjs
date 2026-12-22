@@ -291,7 +291,7 @@ add('rdp-editor', async () => {
 add('web-editor-route', async () => {
   const page = await open();
   await page.getByRole('button', { name: 'Add', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'New host…' }).click();
+  await page.getByRole('menuitem', { name: 'Add host…' }).click();
   await page.getByRole('tab', { name: 'Web', exact: true }).click();
   await page.getByRole('textbox', { name: /^Name/ }).fill('Service dashboard');
   await page.getByRole('textbox', { name: /^Address/ }).fill('https://metrics.internal');
@@ -494,7 +494,7 @@ add('host-monitor', async () => {
   }
   await page.locator('nav[aria-label="Sidebar"] [aria-label="Host monitor"]').click();
   // The table is wide; give it the window by folding the hosts panel away.
-  await page.locator('nav[aria-label="Sidebar"] [role="tab"][aria-label="Sessions"]').click();
+  await page.locator('nav[aria-label="Sidebar"] [role="tab"][aria-label="Hosts"]').click();
   // Rates need two readings, five seconds apart by default.
   await wait(7000);
   await shot(page, 'host-monitor');

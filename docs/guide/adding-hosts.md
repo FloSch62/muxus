@@ -4,7 +4,7 @@ icon: lucide/square-pen
 
 # Adding & editing hosts
 
-1. In the sidebar, choose **+ → New host… → SSH**.
+1. In the sidebar, choose **+ → Add host… → SSH**.
 2. Enter an **Alias**, the **HostName** or IP address, and your **User**.
 3. Choose how to sign in under **Sign in with**, and a **Folder** if you use them.
 4. Click **Save & connect**. To change it later, right-click the host → **Edit host…**.

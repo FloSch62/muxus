@@ -17,8 +17,8 @@ the host's files over the same connection. A local terminal shows this computer'
 | Compare files | Right-click → [**Compare with…**](session-history.md#comparing) |
 
 <figure markdown="span">
-  ![The SFTP browser beside an SSH terminal](../assets/screenshots/sftp.png#only-light){ .shadow }
-  ![The SFTP browser beside an SSH terminal](../assets/screenshots/sftp-dark.png#only-dark){ .shadow }
+  ![The file browser beside an SSH terminal](../assets/screenshots/sftp.png#only-light){ .shadow }
+  ![The file browser beside an SSH terminal](../assets/screenshots/sftp-dark.png#only-dark){ .shadow }
   <figcaption>By default the file browser follows <code>cd</code> in the terminal.</figcaption>
 </figure>
 

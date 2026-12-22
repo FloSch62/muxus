@@ -212,7 +212,7 @@ describe('following a shared folder', () => {
         JSON.stringify({ format: 'muxus-shared-sessions', version: 2, hosts: [] }),
         { id: 'link', folder: 'Lab' },
       ),
-    ).toThrow('This session list was written by a newer Muxus. Update Muxus to follow it.');
+    ).toThrow('This host list was written by a newer Muxus. Update Muxus to follow it.');
   });
 
   it('reads a hand-written list that has only names and profiles', () => {

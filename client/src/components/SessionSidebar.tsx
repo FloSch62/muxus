@@ -44,7 +44,7 @@ import type { HostSessionsMenuState } from './sidebar/HostSessionsMenu.js';
 import type { LocalShellMenuState } from './sidebar/LocalShellContextMenu.js';
 import { HostTree, type HostTreeHandle, type TreeSessionsBinding } from './sidebar/HostTree.js';
 import { HostViewBar } from './sidebar/HostViewBar.js';
-import { ImportSessionsButton } from './sidebar/ImportSessionsButton.js';
+import { ImportHostsButton } from './sidebar/ImportHostsButton.js';
 import { SelectionBar } from './sidebar/SelectionBar.js';
 import type { RexHostMenuState, SessionRowMenuState } from './sidebar/SessionRowMenu.js';
 import {
@@ -118,8 +118,8 @@ export const SessionSidebar = memo(function SessionSidebar() {
       const failing = state.tone === 'error';
       return {
         tooltip: failing
-          ? `Shared sessions not updated: ${state.text}`
-          : `Shared sessions from ${sharedSessionsOrigin(source.url)} · ${state.text}`,
+          ? `Shared hosts not updated: ${state.text}`
+          : `Shared hosts from ${sharedSessionsOrigin(source.url)} · ${state.text}`,
         failing,
       };
     },
@@ -374,7 +374,7 @@ export const SessionSidebar = memo(function SessionSidebar() {
         {/* Adding a folder lives in the panel's right-click menu: one action in
             the header leaves the search box the width it needs to say that it
             also connects. */}
-        <Tooltip title={addMenu ? '' : 'Add a host, folder or shared sessions link'}>
+        <Tooltip title={addMenu ? '' : 'Add a host, folder or shared hosts link'}>
           <IconButton
             size="small"
             aria-label="Add"
@@ -525,7 +525,7 @@ export const SessionSidebar = memo(function SessionSidebar() {
             >
               Add your first host
             </Button>
-            <ImportSessionsButton />
+            <ImportHostsButton />
           </Stack>
         )}
         {!empty && tree.hosts.length === 0 && !filtering && activeOnly && !pinnedFound ? (

@@ -175,10 +175,10 @@ export const KEY_COMMANDS: readonly KeyCommand[] = [
   },
   {
     id: 'pane.zoom',
-    title: 'Zoom pane / restore layout',
+    title: 'Maximize pane / restore panes',
     category: 'panes',
     defaultChords: ['Mod+Shift+Z'],
-    keywords: ['maximize', 'fullscreen', 'expand', 'tmux'],
+    keywords: ['zoom', 'layout', 'fullscreen', 'expand', 'tmux'],
     run: () => tabs().toggleZoom(),
   },
   {

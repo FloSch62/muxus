@@ -71,18 +71,18 @@ try {
 
   // The rail keeps the keyboard focus while its panels open.
   const rail = app.getByRole('navigation', { name: 'Sidebar' });
-  await rail.getByRole('tab', { name: 'Sessions' }).press('ArrowDown');
+  await rail.getByRole('tab', { name: 'Hosts' }).press('ArrowDown');
   await page.keyboard.press('ArrowDown');
   await rail.locator('[aria-label="Source control"][aria-selected="true"]:focus').waitFor();
   await page.keyboard.press('Home');
-  await rail.locator('[aria-label="Sessions"][aria-selected="true"]:focus').waitFor();
+  await rail.locator('[aria-label="Hosts"][aria-selected="true"]:focus').waitFor();
 
-  // Layout joins the row on the first split and must not push the split buttons away.
+  // Pane layout joins the row on the first split and must not push the split buttons away.
   const left = async name => (await app.getByRole('button', { name }).first().boundingBox()).x;
-  assert.ok(await left('Layout') < await left(/^Split right/));
+  assert.ok(await left('Pane layout') < await left(/^Split right/));
 
   // The pointer passes through a tooltip to whatever it covers.
-  await app.getByRole('button', { name: 'Layout' }).hover();
+  await app.getByRole('button', { name: 'Pane layout' }).hover();
   const tooltip = frame.getByRole('tooltip');
   await tooltip.waitFor();
   assert.equal(await tooltip.evaluate(tip => {

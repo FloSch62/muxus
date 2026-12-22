@@ -461,15 +461,15 @@ export function buildActionResults({
       'local',
     ]),
     actionResult('new-host', 'Add host', 'Create an SSH, Telnet, serial, RDP, VNC, gNMI, or NETCONF host', [
-      'new',
+      'new host',
       'connection',
       'profile',
     ]),
     actionResult(
       'shared-sessions',
-      'Follow shared sessions',
+      'Follow shared hosts',
       'Keep a folder of hosts up to date from a link or a shared file',
-      ['link', 'url', 'subscribe', 'team', 'lab', 'mobaxterm', 'mxtsessions', 'sync'],
+      ['shared sessions', 'link', 'url', 'subscribe', 'team', 'lab', 'mobaxterm', 'mxtsessions', 'sync'],
     ),
     actionResult('settings', 'Open settings', 'Appearance, terminal, behavior, and shortcuts', [
       'preferences',
@@ -479,7 +479,8 @@ export function buildActionResults({
       'light mode',
       'paste',
       'right-click',
-      'import',
+      'import hosts',
+      'import sessions',
     ]),
     actionResult('workspaces', 'Manage workspaces', 'Save or open terminal layouts', [
       'layout',

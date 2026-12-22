@@ -12,7 +12,7 @@ The top bar controls the layout and the bottom bar shows the active host's stati
 <figure markdown="span">
   ![The Muxus window](../assets/screenshots/overview.png#only-light){ .shadow }
   ![The Muxus window](../assets/screenshots/overview-dark.png#only-dark){ .shadow }
-  <figcaption>Choose a host in Sessions. Its tab opens in the strip above the terminal.</figcaption>
+  <figcaption>Choose a host in Hosts. Its tab opens in the strip above the terminal.</figcaption>
 </figure>
 
 ## Top bar
@@ -39,7 +39,7 @@ Use ++ctrl+alt+b++ (++cmd+b++ on macOS) to hide or restore the entire sidebar.
 
 | Rail | What it does |
 | --- | --- |
-| :material-server-outline: **Sessions** | Saved hosts, open tabs and running [Rex](rex.md) and [tmux](tmux.md) sessions |
+| :material-server-outline: **Hosts** | Saved hosts, open tabs and running [Rex](rex.md) and [tmux](tmux.md) sessions |
 | :material-folder-outline: **File browser** | The [file browser](files.md) of the active SSH or local session, which can also [fill the window](files.md#full-size) |
 | :material-source-branch: **Source control** | The [git repositories](source-control.md) your sessions are in, with their changes, stashes and commits |
 | :material-cube-outline: **Workloads** | The [containers, clusters and VMs](environments.md) of this computer and every connected host, with each host's listening ports |
@@ -54,7 +54,7 @@ Use ++ctrl+alt+b++ (++cmd+b++ on macOS) to hide or restore the entire sidebar.
 Hover over an icon to see its label. Use the arrow keys to switch panels
 while an icon has focus.
 
-### Sessions
+### Hosts { #sessions }
 
 - Click a host to connect, or to go to its tab if it is open.
   Expand a host to see [its tabs and sessions](hosts.md#what-runs-on-a-host).
@@ -65,10 +65,10 @@ while an icon has focus.
 
 ### Move or resize
 
-Drag the panel edge to change its width. Sessions, files, source control and port
+Drag the panel edge to change its width. Hosts, files, source control and port
 forwarding share one width. Workloads remembers its own.
 
-To dock on the right, right-click empty space in Sessions → **Move sidebar to the right**.
+To dock on the right, right-click empty space in Hosts → **Move sidebar to the right**.
 You can also use **Settings → Appearance → Layout**.
 
 ## Pane canvas
@@ -81,7 +81,7 @@ You can also use **Settings → Appearance → Layout**.
 | Open another tool | Right-click the tab → **Pane layout** → **Add pane to the right** or **Add pane below** |
 | Resize a split | Drag the divider. Double-click to even out the panes. |
 | Remove a pane and keep its tab | Drag its heading to the sidebar |
-| Rearrange panes or save the split as a workspace | Open **Layout** |
+| Rearrange panes or save the split as a workspace | Open **Pane layout** |
 | Rename a tab | Double-click its title |
 | Duplicate, flag, move or reconnect a tab | Right-click the tab |
 

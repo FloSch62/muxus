@@ -200,7 +200,7 @@ export function DataTransferSection({
   return (
     <SettingsPage
       title="Backup & import"
-      description="Keep one portable copy of your Muxus setup and restore everything or only the parts you need, or bring sessions over from another client."
+      description="Keep one portable copy of your Muxus setup and restore everything or only the parts you need, or bring hosts over from another client."
     >
       <SettingsGroup title="Backup & restore">
         <SettingRow
@@ -302,27 +302,27 @@ export function DataTransferSection({
       <SettingsGroup title="Import from other clients">
         <SettingRow
           label="MobaXterm"
-          description="Review and import sessions from a local Windows installation or a MobaXterm session file."
+          description="Bring sessions over as hosts, from a local Windows installation or a MobaXterm session file."
           control={
             <Button
               variant="outlined"
               startIcon={<LaptopWindowsOutlinedIcon />}
               onClick={onImportMobaXterm}
             >
-              Import sessions
+              Import hosts
             </Button>
           }
         />
         <SettingRow
           label="SecureCRT"
-          description="Review and import SSH, Telnet and serial sessions and button bars from a SecureCRT XML settings export."
+          description="Bring SSH, Telnet and serial sessions over as hosts, and button bars as commands, from a SecureCRT XML settings export."
           control={
             <Button
               variant="outlined"
               startIcon={<TerminalOutlinedIcon />}
               onClick={onImportSecureCrt}
             >
-              Import sessions
+              Import hosts
             </Button>
           }
         />
@@ -335,7 +335,7 @@ export function DataTransferSection({
         <Typography variant="caption" color="textSecondary">
           Backups never include private key files, passwords or recorded session history. Key
           file paths are kept so profiles still know where to look, and the links of your shared
-          sessions are included.
+          hosts are included.
         </Typography>
       </Stack>
 

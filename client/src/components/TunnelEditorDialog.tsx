@@ -113,7 +113,7 @@ function TunnelEditorForm({
 
   return (
     <ForwardDialog
-      title={editing ? 'Edit persistent tunnel' : 'New persistent tunnel'}
+      title={editing ? 'Edit tunnel' : 'Add tunnel'}
       description="Saved locally. Runs without an open terminal."
       contentRef={content}
       onClose={onClose}

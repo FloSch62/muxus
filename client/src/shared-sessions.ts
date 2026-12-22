@@ -63,12 +63,12 @@ export function parseSharedSessions(
   const text = content.replace(/^﻿/, '').trim();
   if (!text) throw new Error('The link returned nothing.');
   if (/^<(?:!doctype|html|\?xml)/i.test(text)) {
-    throw new Error('The link returned a web page instead of a session list. It may need a sign-in.');
+    throw new Error('The link returned a web page instead of a host list. It may need a sign-in.');
   }
   const listed = text.startsWith('{') ? jsonHosts(text) : mobaXtermHosts(text);
-  if (listed.hosts.length === 0) throw new Error('The shared sessions list has no hosts.');
+  if (listed.hosts.length === 0) throw new Error('The shared list has no hosts.');
   if (listed.hosts.length > MAX_SHARED_SESSION_HOSTS) {
-    throw new Error(`The shared sessions list has more than ${MAX_SHARED_SESSION_HOSTS} hosts.`);
+    throw new Error(`The shared list has more than ${MAX_SHARED_SESSION_HOSTS} hosts.`);
   }
 
   const ids = new Map<string, string>();
@@ -117,7 +117,7 @@ export async function syncSharedSessions(
   try {
     hosts = parseSharedSessions(fetched.content, source).hosts;
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'The shared sessions could not be read.';
+    const message = error instanceof Error ? error.message : 'The shared hosts could not be read.';
     await apply({ error: message });
     throw new Error(message, { cause: error });
   }
@@ -134,7 +134,7 @@ interface Listed {
 
 function mobaXtermHosts(text: string): Listed {
   if (!/^\s*\[Bookmarks(?:_\d+)?\]\s*$/im.test(text)) {
-    throw new Error('The link returned neither a MobaXterm session file nor a Muxus session list.');
+    throw new Error('The link returned neither a MobaXterm session file nor a Muxus host list.');
   }
   const parsed = parseMobaXtermSessions(text);
   // Muxus-owned hosts: a list never writes into the user's ssh_config.
@@ -164,7 +164,7 @@ function jsonHosts(text: string): Listed {
   if (isRecord(document) && document.format === BACKUP_FORMAT && isRecord(document.data)) {
     return backupHosts(document.data);
   }
-  throw new Error('The link returned JSON that is neither a Muxus session list nor a Muxus backup.');
+  throw new Error('The link returned JSON that is neither a Muxus host list nor a Muxus backup.');
 }
 
 /** Entries of a list keep apart even when two share an id, or have none. */
@@ -184,7 +184,7 @@ function listedHostCollector() {
 /** The list a shared folder is written as: its hosts, each with the folder it sits in. */
 function sessionListHosts(document: Record<string, unknown>): Listed {
   if (typeof document.version === 'number' && document.version > SHARED_SESSIONS_VERSION) {
-    throw new Error('This session list was written by a newer Muxus. Update Muxus to follow it.');
+    throw new Error('This host list was written by a newer Muxus. Update Muxus to follow it.');
   }
   const { hosts, add } = listedHostCollector();
   let skipped = 0;

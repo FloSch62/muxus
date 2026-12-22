@@ -4,6 +4,7 @@ import type {
   WorkspaceLayoutV1,
   WorkspaceNode,
 } from '@muxus/shared';
+import { VIEW_TAB_TITLES } from '../panel-names.js';
 
 export interface PaneLeaf {
   id: string;
@@ -517,11 +518,14 @@ export function restoreWorkspace(
     );
     for (const tab of terminalTabs) {
       if (tab.kind === 'monitor' || tab.kind === 'hosts') {
+        // The workspace may be older than the name Muxus has for it now.
+        const name = VIEW_TAB_TITLES[tab.kind];
+        const renamed = tab.autoTitle !== undefined;
         tabs.push({
           id: tab.id,
           paneId: node.id,
-          title: tab.title,
-          autoTitle: tab.autoTitle,
+          title: renamed ? tab.title : name,
+          autoTitle: renamed ? name : undefined,
           view: tab.kind,
           color: tab.color,
           pinned: tab.pinned,

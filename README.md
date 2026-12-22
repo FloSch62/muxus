@@ -8,7 +8,7 @@ with one login.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/grouped-panes-dark.png">
-  <img src="docs/assets/screenshots/grouped-panes.png" alt="An SSH terminal and SFTP browser side by side on web-01">
+  <img src="docs/assets/screenshots/grouped-panes.png" alt="An SSH terminal and file browser side by side on web-01">
 </picture>
 
 ## Documentation

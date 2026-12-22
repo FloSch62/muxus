@@ -187,7 +187,7 @@ export function SftpPanel({
         icon={<FolderOpenOutlinedIcon />}
         // Away from its terminal, the browser says whose files these are.
         title={inSidebar && hostLabel ? hostLabel : 'File browser'}
-        caption={local ? THIS_COMPUTER : 'SFTP'}
+        caption={local ? THIS_COMPUTER : inSidebar && hostLabel ? 'File browser' : undefined}
       >
         <Tooltip title={beside ? 'Hide the second side' : 'Show other files beside'}>
           <IconButton

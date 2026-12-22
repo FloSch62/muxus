@@ -138,9 +138,9 @@ export const SETTINGS_SEARCH_INDEX: readonly SettingsSearchEntry[] = [
   { section: 'data', group: 'Backup & restore', label: 'Back up your setup', keywords: ['export', 'backup', 'settings file'] },
   { section: 'data', group: 'Backup & restore', label: 'Restore a backup', keywords: ['import', 'backup'] },
   { section: 'data', group: 'Export', label: 'OpenSSH config', keywords: ['ssh_config', 'export hosts'] },
-  { section: 'data', group: 'Import from other clients', label: 'MobaXterm', keywords: ['import sessions', 'migrate'] },
-  { section: 'data', group: 'Import from other clients', label: 'SecureCRT', keywords: ['import sessions', 'migrate', 'button bar'] },
-  { section: 'data', kind: 'group', label: 'Shared sessions', keywords: ['link', 'url', 'subscribe', 'shared hosts', 'lab', 'team', 'mobaxterm', 'mxtsessions', 'auto update', 'sync'] },
+  { section: 'data', group: 'Import from other clients', label: 'MobaXterm', keywords: ['import hosts', 'import sessions', 'migrate'] },
+  { section: 'data', group: 'Import from other clients', label: 'SecureCRT', keywords: ['import hosts', 'import sessions', 'migrate', 'button bar'] },
+  { section: 'data', kind: 'group', label: 'Shared hosts', keywords: ['link', 'url', 'subscribe', 'shared sessions', 'lab', 'team', 'mobaxterm', 'mxtsessions', 'auto update', 'sync'] },
 
   // About
   { section: 'about', group: 'Updates', label: 'Notify me when a new version is available', keywords: ['update', 'upgrade', 'release'] },

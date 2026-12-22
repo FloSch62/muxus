@@ -35,7 +35,7 @@ resetting them.
 | Split pane left / up | ++ctrl+shift+left++, ++ctrl+shift+up++ |
 | Focus pane left / right / up / down | ++alt+left++, ++alt+right++, ++alt+up++, ++alt+down++ (++cmd+option+left++ … on macOS) |
 | Focus next pane | ++ctrl+shift+o++ |
-| Zoom pane / restore layout | ++ctrl+shift+z++ |
+| Maximize pane / restore panes | ++ctrl+shift+z++ |
 | Grow / shrink pane | ++ctrl+shift+period++, ++ctrl+shift+comma++ |
 | Even out panes | *(unbound by default)* |
 | Tile tabs vertically / horizontally | *(unbound by default)* |
@@ -102,7 +102,7 @@ resetting them.
 | Resize a split, reset it to half | Drag the divider, double-click it |
 | Split a pane | **Split right** or **Split down** at the end of the tab strip, or right-click the tab |
 | Pane actions (split, show alone, hide) | Right-click a tab |
-| Pane actions (split, zoom, tile, close) with **Use one tab strip for all panes** turned off | Right-click the tab strip |
+| Pane actions (split, maximize, tile, close) with **Use one tab strip for all panes** turned off | Right-click the tab strip |
 | Rename a tab, close a tab | Double-click it, middle-click it |
 | New session to a host that already has one open | Middle-click it in the sidebar |
 | Select hosts in the sidebar to [edit, move or delete them together](../guide/hosts.md#editing-several-hosts-at-once) | ++ctrl++ + click (++cmd++ + click on macOS) for one, ++shift++ + click for a range from the last host clicked |

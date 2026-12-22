@@ -10,7 +10,7 @@ after you close Muxus or lose your connection. Install Rex on the computer where
 the shell should run. If you already use [tmux](tmux.md), Muxus can open those
 sessions too.
 
-1. Connect to the host and expand it in **Sessions**.
+1. Connect to the host and expand it in **Hosts**.
 2. Click a Rex session to resume it, or right-click the host →
    **Tools → New Rex session…**.
 3. When you finish, click **× → Detach** to leave the program running.
@@ -44,7 +44,7 @@ Muxus [checks for Rex](environments.md#when-muxus-looks) locally at startup
 and remotely when you connect. To check a host yourself, right-click it and
 choose **Tools → Look for Rex and tmux sessions**.
 
-For a new address, choose **+ → New host… → Rex / tmux**. Pick **This computer**,
+For a new address, choose **+ → Add host… → Rex / tmux**. Pick **This computer**,
 select a saved host or enter a destination such as `alice@build-01`.
 Muxus checks for Rex and tmux and lists available sessions.
 
@@ -223,7 +223,7 @@ to check it still exists and attach to it.
 
 While a terminal is connected, the sidebar refreshes through that connection.
 Closing the last tab or pane releases SSH unless another feature, such as a
-persistent tunnel, still needs it. Detached Rex and tmux sessions keep running
+saved tunnel, still needs it. Detached Rex and tmux sessions keep running
 on the server.
 
 To keep the list current even with no tabs open, right-click a host in the
