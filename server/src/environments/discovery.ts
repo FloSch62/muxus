@@ -72,8 +72,8 @@ const DISCOVERY_PROBES: Probe[] = [
     argv: ['pvesh', 'get', '/cluster/resources', '--type', 'vm', '--output-format', 'json'],
   },
   { id: 'virsh-version', argv: ['virsh', '--version'] },
-  { id: 'virsh-system', argv: ['virsh', '-c', 'qemu:///system', 'list', '--all'] },
-  { id: 'virsh-session', argv: ['virsh', '-c', 'qemu:///session', 'list', '--all'] },
+  { id: 'virsh-system', argv: [...virshReadArgs('qemu:///system'), 'list', '--all'] },
+  { id: 'virsh-session', argv: [...virshReadArgs('qemu:///session'), 'list', '--all'] },
   REX_STATUS_PROBE,
   TMUX_VERSION_PROBE,
   TMUX_LIST_PROBE,
@@ -335,23 +335,37 @@ function virshArgs(uri: LibvirtUri | undefined): string[] {
   return ['virsh', ...(uri ? ['-c', uri] : [])];
 }
 
-/** A domain's addresses: from the guest's DHCP lease, else the ARP table. */
+/**
+ * For questions that change nothing. A full connection to the system daemon
+ * manages VMs, so polkit asks anyone outside the `libvirt` group for a
+ * password, which popped up as soon as Muxus started. Reading asks nobody.
+ */
+function virshReadArgs(uri: LibvirtUri | undefined): string[] {
+  return [...virshArgs(uri), '--readonly'];
+}
+
+/**
+ * A domain's addresses: from the guest's DHCP lease, else its agent, else the
+ * ARP table. libvirt lets only a full connection ask the agent, which may take
+ * a password, so that waits until the lease has no answer.
+ */
 export async function libvirtAddresses(
   run: ProbeRunner,
   uri: LibvirtUri | undefined,
   domain: string,
 ): Promise<string[]> {
+  const lease = await runOne(run, { id: 'lease', argv: [...virshReadArgs(uri), 'domifaddr', domain] });
+  if (!lease || lease.status === 'missing') throw new HttpProblem(502, 'virsh is not installed on this host');
+  const leased = parseVirshAddresses(probeOutput(lease) ?? '');
+  if (leased.length > 0) return leased;
   const results = await run([
-    { id: 'lease', argv: [...virshArgs(uri), 'domifaddr', domain] },
     { id: 'agent', argv: [...virshArgs(uri), 'domifaddr', domain, '--source', 'agent'] },
-    { id: 'arp', argv: [...virshArgs(uri), 'domifaddr', domain, '--source', 'arp'] },
+    { id: 'arp', argv: [...virshReadArgs(uri), 'domifaddr', domain, '--source', 'arp'] },
   ]);
-  for (const id of ['lease', 'agent', 'arp']) {
+  for (const id of ['agent', 'arp']) {
     const addresses = parseVirshAddresses(probeOutput(results.get(id)) ?? '');
     if (addresses.length > 0) return addresses;
   }
-  const first = results.get('lease');
-  if (!first || first.status === 'missing') throw new HttpProblem(502, 'virsh is not installed on this host');
   return [];
 }
 
@@ -360,7 +374,7 @@ export async function libvirtDisplay(
   uri: LibvirtUri | undefined,
   domain: string,
 ): Promise<{ host: string; port: number } | undefined> {
-  const result = await runOne(run, { id: 'display', argv: [...virshArgs(uri), 'domdisplay', domain] });
+  const result = await runOne(run, { id: 'display', argv: [...virshReadArgs(uri), 'domdisplay', domain] });
   return parseVirshDisplay(required(result, 'virsh'));
 }
 
