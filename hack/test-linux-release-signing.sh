@@ -61,6 +61,7 @@ gpg --batch --import "$test_root/signing-subkeys.asc"
 mkdir -p "$test_root/artifacts" "$test_root/signatures" "$test_root/stale-signatures"
 printf 'appimage fixture\n' > "$test_root/artifacts/muxus-test-linux-x86_64.AppImage"
 printf 'deb fixture\n' > "$test_root/artifacts/muxus-test-linux-amd64.deb"
+printf 'rpm fixture\n' > "$test_root/artifacts/muxus-test-linux-x86_64.rpm"
 
 export LINUX_SIGNING_KEY_PASSPHRASE="$test_passphrase"
 if "$repo_root/hack/sign-linux-release.sh" \
@@ -87,6 +88,12 @@ gpg --batch --verify \
   cd "$test_root/artifacts"
   sha256sum --check "$test_root/signatures/SHA256SUMS-linux.txt"
 )
+for extension in AppImage deb rpm; do
+  if ! grep -q "\.$extension\$" "$test_root/signatures/SHA256SUMS-linux.txt"; then
+    echo "The signed checksums do not cover the .$extension" >&2
+    exit 1
+  fi
+done
 
 printf 'tampered\n' >> "$test_root/artifacts/muxus-test-linux-amd64.deb"
 if (

@@ -121,6 +121,22 @@ linux:
       arch: [x64]
 deb:
   afterInstall: linux/after-install.tpl
+# Built on request (make rpm, the release): it needs rpmbuild.
+rpm:
+  packageName: muxus
+  afterInstall: linux/after-install.tpl
+  # Libraries, not package names, which differ between Fedora, RHEL and
+  # openSUSE. hack/verify-rpm.sh installs the package on each of them.
+  depends:
+    - libgtk-3.so.0()(64bit)
+    - libnotify.so.4()(64bit)
+    - libnss3.so()(64bit)
+    - libgbm.so.1()(64bit)
+    - libasound.so.2()(64bit)
+    - libatspi.so.0()(64bit)
+    - libcups.so.2()(64bit)
+    - libstdc++.so.6()(64bit)
+    - xdg-utils
 publish:
   provider: github
   owner: FloSch62

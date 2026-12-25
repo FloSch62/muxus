@@ -391,7 +391,7 @@ Muxus rejects embedded passwords and prompts for credentials when needed.
 
 ??? info "Registering links on Linux and Windows"
 
-    Linux `.deb` packages install a desktop file. For an AppImage or source build,
+    Linux `.deb` and `.rpm` packages install a desktop file. For an AppImage or source build,
     Muxus creates `~/.local/share/applications/muxus-url-handler.desktop` and uses
     `xdg-mime`. Paths containing spaces use a `muxus-link-handler` symlink under
     `~/.config/Muxus`. Register again if you move the AppImage.

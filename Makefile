@@ -1,10 +1,14 @@
-.PHONY: all deb win dmg clean
+.PHONY: all deb rpm win dmg clean
 
 all:
 	pnpm build && pnpm --filter @muxus/electron dist
 
 deb:
 	pnpm build && pnpm --filter @muxus/electron exec electron-builder --linux deb --x64
+
+# Needs rpmbuild: `dnf install rpm-build`, or `apt install rpm`.
+rpm:
+	pnpm build && pnpm --filter @muxus/electron exec electron-builder --linux rpm --x64
 
 # An installer for two CPUs carries one SSH engine binary for each; the Rust
 # targets need `rustup target add` once.

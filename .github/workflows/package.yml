@@ -26,9 +26,11 @@ jobs:
             # this image's glibc or newer wherever Muxus runs.
             # hack/verify-linux-glibc.mjs holds the matching floor.
             os: ubuntu-24.04
-            build_args: --linux deb --x64
-            artifact_name: linux-deb-x64
-            artifact_path: electron/release/*.deb
+            build_args: --linux deb rpm --x64
+            artifact_name: linux-packages-x64
+            artifact_path: |
+              electron/release/*.deb
+              electron/release/*.rpm
 
           - name: Windows x64
             os: windows-latest
@@ -75,6 +77,10 @@ jobs:
       - name: Build workspace
         run: pnpm build
 
+      - name: Install rpmbuild
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install --yes rpm
+
       - name: Build installer
         run: pnpm --filter @muxus/electron dist ${{ matrix.build_args }}
         env:
@@ -90,6 +96,10 @@ jobs:
       - name: Verify Linux glibc baseline
         if: runner.os == 'Linux'
         run: node hack/verify-linux-glibc.mjs
+
+      - name: Install the RPM on Fedora, Rocky Linux and openSUSE
+        if: runner.os == 'Linux'
+        run: hack/verify-rpm.sh electron/release/*.rpm
 
       - name: Verify macOS signatures and notarization
         if: runner.os == 'macOS' && inputs.sign_macos

@@ -33,7 +33,7 @@ The first build downloads about 750 MB of JavaScript dependencies, which takes m
 
 ```sh
 nix develop              # Node 24, pnpm, native addon toolchain, uv
-nix develop .#electron   # plus the Electron runtime libraries and .deb tools
+nix develop .#electron   # plus the Electron runtime libraries and .deb/.rpm tools
 ```
 
 With direnv, `direnv allow` loads the default shell on `cd` (`.envrc` uses the flake).

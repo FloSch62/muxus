@@ -48,6 +48,24 @@ The desktop app includes everything it needs.
         muxus
         ```
 
+    === "Fedora / RHEL (.rpm)"
+
+        ```bash
+        sudo dnf install ./muxus-*-linux-x86_64.rpm
+        muxus
+        ```
+
+        RHEL and its rebuilds need version 10 or newer.
+
+    === "openSUSE (.rpm)"
+
+        ```bash
+        sudo zypper install --allow-unsigned-rpm ./muxus-*-linux-x86_64.rpm
+        muxus
+        ```
+
+        The package itself is not signed. Verify the download as described below.
+
     ??? info "Verify the Linux download"
 
         Download `SHA256SUMS-linux.txt`, `SHA256SUMS-linux.txt.asc` and
@@ -83,9 +101,10 @@ Open **Settings → About → Check for updates**.
 | Windows installer, macOS or Linux AppImage | Choose **Download update**, then **Restart to update** |
 | Microsoft Store | Choose **Update now** to ask Windows to install the update |
 | Linux `.deb` | Download the new package and run the same `apt install` command |
+| Linux `.rpm` | Download the new package and run the same `dnf` or `zypper` command |
 
 Windows installer, macOS and AppImage builds check at startup and every four
-hours. Linux `.deb` installs check once at startup. To check manually only, turn off
+hours. Linux `.deb` and `.rpm` installs check once at startup. To check manually only, turn off
 **Notify me when a new version is available** in [Settings → About](../guide/settings.md#about).
 
 ??? info "What happens during an update?"

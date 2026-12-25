@@ -1,6 +1,6 @@
 # Development shells, shared by the flake for every supported system.
 #   nix develop              day-to-day web + server work
-#   nix develop .#electron   adds the Electron runtime and .deb packaging tools
+#   nix develop .#electron   adds the Electron runtime, .deb and .rpm packaging tools
 pkgs:
 let
   electronLibs = with pkgs; [
@@ -81,9 +81,10 @@ rec {
     packages =
       electronLibs
       ++ (with pkgs; [
-        # electron-builder deb packaging
+        # electron-builder deb and rpm packaging
         dpkg
         fakeroot
+        rpm
       ]);
 
     shellHook = ''
@@ -91,6 +92,7 @@ rec {
       export LD_LIBRARY_PATH="${pkgs.lib.makeLibraryPath electronLibs}''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
       echo "  pnpm electron           build + launch the Electron app"
       echo "  make deb                build the .deb package"
+      echo "  make rpm                build the .rpm package"
     '';
   };
 }

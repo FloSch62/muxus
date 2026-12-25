@@ -46,7 +46,7 @@ describe('distribution target selection', () => {
     [['--mac', 'dmg', 'zip', '--universal'], { mac: ['dmg', 'zip'], universal: true }],
     [['--win', 'nsis', '--arm64'], { win: ['nsis'], arm64: true }],
     [['--win', 'appx', '--x64'], { win: ['appx'], x64: true }],
-    [['--linux', 'AppImage', 'deb', '--x64'], { linux: ['AppImage', 'deb'], x64: true }],
+    [['--linux', 'AppImage', 'deb', 'rpm', '--x64'], { linux: ['AppImage', 'deb', 'rpm'], x64: true }],
   ])('preserves %j', (args, expected) => {
     expect(parseDistributionArgs(args)).toEqual(expected);
   });

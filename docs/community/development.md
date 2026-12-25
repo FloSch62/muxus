@@ -72,9 +72,10 @@ bundle carries it beside `main.js`.
 
 ```bash
 make deb    # Linux .deb
+make rpm    # Linux .rpm, needs rpmbuild
 make win    # Windows NSIS installers (x64 and ARM64)
 make dmg    # macOS .dmg
-make all    # everything electron-builder is configured for
+make all    # the default installers for this system
 ```
 
 The Windows and macOS installers cover two CPUs each, so `make win` and `make dmg` build the
@@ -94,6 +95,10 @@ pnpm build
 pnpm --filter @muxus/electron dist --win nsis --x64
 ```
 
+`make rpm` takes `rpmbuild` from `rpm-build` on Fedora or `rpm` on Debian and Ubuntu.
+`hack/verify-rpm.sh electron/release/*.rpm` installs the result in clean Fedora, Rocky Linux
+and openSUSE containers.
+
 Artifacts are written to `electron/release/`.
 
 Windows builds bundle VcXsrv as the X server for [X11 forwarding](../guide/x11.md).
@@ -105,7 +110,7 @@ runners already have it. `dist` prepares the X server itself; run
 
 Publishing a GitHub release runs the installer workflow. After the installers are
 attached, that workflow redeploys the documentation site with a `latest.json` generated
-from the newest release. The browser-hosted UI, development builds and `.deb` installs
+from the newest release. The browser-hosted UI, development builds and `.deb` and `.rpm` installs
 use that manifest for their update checks; installed desktop releases update in the app
 from the release's `latest*.yml` feeds (see [Updating Muxus](../install/index.md#updating-muxus)).
 
