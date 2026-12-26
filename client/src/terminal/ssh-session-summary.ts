@@ -1,4 +1,5 @@
 import type { ConfigForward, SshSessionSummary } from '@muxus/shared';
+import { terminalNotice } from '../connection-recovery.js';
 
 const RESET = '\x1b[0m';
 const BOLD = '\x1b[1m';
@@ -76,7 +77,7 @@ function forwards(list: readonly ConfigForward[]): string {
  */
 export function formatSshSessionSummary(summary: SshSessionSummary): string {
   const rows: Array<[label: string, value: string]> = [['Route', route(summary)]];
-  if (summary.serverSoftware) rows.push(['Server', summary.serverSoftware]);
+  if (summary.serverSoftware) rows.push(['Server', terminalNotice(summary.serverSoftware)]);
   if (summary.authMethods.length) rows.push(['Authentication', authentication(summary)]);
   if (summary.cipher) {
     rows.push([

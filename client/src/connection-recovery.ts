@@ -150,10 +150,18 @@ export function recoveryWords(line: string): RecoveryWords[] {
   return words;
 }
 
-const ANSI_CSI_PATTERN = new RegExp(
-  `${String.fromCharCode(27)}\\[[0-?]*[ -/]*[@-~]`,
-  'g',
-);
+/** Whole escape sequences, with the payload of those that carry one (OSC, DCS and the like). */
+const ESCAPE_SEQUENCE =
+  // oxlint-disable-next-line no-control-regex
+  /(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]|(?:\x1b[\]PX^_]|[\x90\x98\x9d-\x9f])[^\x07\x1b\x80-\x9f]*(?:\x07|\x1b\\|\x9c)|\x1b[ -/]*[0-~]/g;
+
+/** Controls but tab and line breaks. C1 is among them: xterm takes U+009B for CSI and U+009D for OSC. */
+// oxlint-disable-next-line no-control-regex
+const CONTROL = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g;
+
+function withoutControls(message: string): string {
+  return message.replace(ESCAPE_SEQUENCE, '').replace(CONTROL, '');
+}
 
 /** Turn protocol and WebSocket close information into one user-facing explanation. */
 export function connectionFailureReason(
@@ -203,14 +211,10 @@ export function reattachCommand(mode: ReattachMode): string {
 
 /** Keep server-provided failure text from becoming terminal control input. */
 export function terminalNotice(message: string): string {
-  let clean = '';
-  for (const character of message.replace(ANSI_CSI_PATTERN, '')) {
-    const code = character.charCodeAt(0);
-    if (code === 10 || code === 13) {
-      if (clean && !clean.endsWith(' ')) clean += ' ';
-    } else if (code === 9 || (code >= 32 && code !== 127)) {
-      clean += character;
-    }
-  }
-  return clean;
+  return withoutControls(message).replace(/^[\r\n]+/, '').replace(/ ?[\r\n]+/g, ' ');
+}
+
+/** The same for text of several lines, such as an SSH banner. */
+export function terminalText(message: string): string {
+  return withoutControls(message).replace(/\r/g, '').replace(/\n/g, '\r\n');
 }
