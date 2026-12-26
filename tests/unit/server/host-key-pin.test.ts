@@ -217,6 +217,37 @@ describe('host key fingerprints from ssh:// links', () => {
       manager.connect(pinned(`ssh-ed25519 MD5:${RSA_MD5}`), makeIo().io),
     ).rejects.toThrow();
   }, 15_000);
+
+  it('takes a pinned key of another type than known_hosts holds for the host', async () => {
+    const started = await startServer([ED25519, RSA]);
+    server = started.server;
+    const { manager: created, knownHostsFile } = setup(started.port);
+    manager = created;
+    writeFileSync(knownHostsFile, `[127.0.0.1]:${started.port} ssh-rsa ${publicBlob(RSA).toString('base64')}\n`);
+    (await manager.connect(pinned(ED25519_SHA256), makeIo().io)).release();
+  }, 15_000);
+
+  it('asks a server with several keys for the key type known_hosts holds for it', async () => {
+    const started = await startServer([ED25519, RSA]);
+    server = started.server;
+    const { manager: created, knownHostsFile } = setup(started.port);
+    manager = created;
+    writeFileSync(knownHostsFile, `[127.0.0.1]:${started.port} ssh-rsa ${publicBlob(RSA).toString('base64')}\n`);
+    const { io, hostKeyPrompts } = makeIo();
+
+    const lease = await manager.connect({ kind: 'ssh', target: 'lab' }, io);
+    expect(hostKeyPrompts).toEqual([]);
+    lease.release();
+    manager.closeAll();
+
+    // A configured list decides by itself, and the key it leads to is a new one.
+    const { manager: configured, knownHostsFile: sameKey } = setup(started.port, ['  HostKeyAlgorithms ssh-ed25519']);
+    manager = configured;
+    writeFileSync(sameKey, readFileSync(knownHostsFile));
+    const asked = makeIo();
+    (await manager.connect({ kind: 'ssh', target: 'lab' }, asked.io)).release();
+    expect(asked.hostKeyPrompts).toMatchObject([{ keyType: 'ssh-ed25519', state: 'new' }]);
+  }, 15_000);
 });
 
 describe('host key fingerprint plumbing', () => {
