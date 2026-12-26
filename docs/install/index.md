@@ -1,17 +1,74 @@
 ---
-description: "Install Muxus on Windows, macOS or Linux. Choose a desktop installer, check for updates and find your local data."
+description: "Install Muxus on Windows, macOS or Linux with one command or a desktop installer, check for updates and find your local data."
 icon: lucide/download
 ---
 
 # Install Muxus
 
-[Download the latest release :octicons-arrow-up-right-24:](https://github.com/FloSch62/muxus/releases/latest){ .md-button .md-button--primary }
-[Try the browser demo](../index.md#demo){ .md-button }
+Run one command, or [download an installer](#download). The desktop app includes
+everything it needs. To look around first, [try the browser demo](../index.md#demo).
+
+## Install from the command line
+
+=== ":material-microsoft-windows: Windows"
+
+    In PowerShell:
+
+    ```powershell
+    irm https://muxus.app/install.ps1 | iex
+    ```
+
+    In the Command Prompt:
+
+    ```bat
+    powershell -c "irm https://muxus.app/install.ps1 | iex"
+    ```
+
+    Or install the [Microsoft Store](https://apps.microsoft.com/detail/9PCGP101LFPL)
+    version with WinGet:
+
+    ```powershell
+    winget install 9PCGP101LFPL --source msstore
+    ```
+
+=== ":material-apple: macOS"
+
+    ```bash
+    curl -fsSL https://muxus.app/install.sh | sh
+    ```
+
+    This puts **Muxus** in your **Applications** folder.
+
+=== ":material-linux: Linux"
+
+    ```bash
+    curl -fsSL https://muxus.app/install.sh | sh
+    ```
+
+    | Distribution | What you get |
+    | --- | --- |
+    | Debian, Ubuntu and derivatives | The `.deb`, installed with `apt-get` |
+    | Fedora, RHEL and rebuilds, openSUSE | The `.rpm`, installed with `dnf` or `zypper` |
+    | Others, and Fedora Atomic desktops | The AppImage as `~/.local/bin/muxus`, with a menu entry. It needs FUSE 2 |
+
+    The packages ask for your `sudo` password. Muxus needs an x86-64 system with glibc 2.39
+    or newer, as in Ubuntu 24.04, Debian 13 or RHEL 10.
+
+The same command [updates Muxus](#updating-muxus) later.
+
+??? info "What do the scripts do?"
+
+    They download the latest release from GitHub, compare its checksum and run the
+    installer for your system. On macOS they also check Apple's code signature. On Linux
+    they check the signature of the checksums if `gpg` is installed.
+
+    You can read them first: [install.sh](https://muxus.app/install.sh) ·
+    [install.ps1](https://muxus.app/install.ps1)
 
 ## Download
 
-Choose your platform and look for the matching file under **Assets** on the release page.
-The desktop app includes everything it needs.
+Choose your platform and look for the matching file under **Assets** on the
+[latest release](https://github.com/FloSch62/muxus/releases/latest).
 
 === ":material-microsoft-windows: Windows"
 
@@ -100,8 +157,7 @@ Open **Settings → About → Check for updates**.
 | --- | --- |
 | Windows installer, macOS or Linux AppImage | Choose **Download update**, then **Restart to update** |
 | Microsoft Store | Choose **Update now** to ask Windows to install the update |
-| Linux `.deb` | Download the new package and run the same `apt install` command |
-| Linux `.rpm` | Download the new package and run the same `dnf` or `zypper` command |
+| Linux `.deb` or `.rpm` | Run the [install command](#install-from-the-command-line) again, or install the new package by hand |
 
 Windows installer, macOS and AppImage builds check at startup and every four
 hours. Linux `.deb` and `.rpm` installs check once at startup. To check manually only, turn off
@@ -117,6 +173,33 @@ hours. Linux `.deb` and `.rpm` installs check once at startup. To check manually
 
     For versions before 0.8, install a newer version from the
     [releases page](https://github.com/FloSch62/muxus/releases) first.
+
+## Uninstalling Muxus
+
+=== ":material-microsoft-windows: Windows"
+
+    Open **Settings → Apps → Installed apps** and uninstall **Muxus**.
+
+=== ":material-apple: macOS"
+
+    Quit Muxus and move it from **Applications** to the Trash.
+
+=== ":material-linux: Linux"
+
+    ```bash
+    sudo apt remove muxus      # Debian and Ubuntu
+    sudo dnf remove muxus      # Fedora and RHEL
+    sudo zypper remove muxus   # openSUSE
+    ```
+
+    For the AppImage from the install command:
+
+    ```bash
+    rm ~/.local/bin/muxus ~/.local/share/applications/muxus.desktop
+    rm ~/.local/share/icons/hicolor/256x256/apps/muxus.png
+    ```
+
+Your `~/.ssh` folder and [your data](#where-your-data-lives) stay in place.
 
 ## Platform notes
 
@@ -174,4 +257,4 @@ The desktop app keeps folders, workspaces, tunnels and Muxus-only hosts in a loc
 - [Session history](../guide/session-history.md) uses the same folder unless you choose another.
 - [Saved passwords](../reference/security.md#password-vault) are encrypted. The default vault
   policy keeps the key in the OS credential store.
-- Uninstalling Muxus leaves `~/.ssh` untouched.
+- [Uninstalling Muxus](#uninstalling-muxus) leaves this folder and `~/.ssh` untouched.

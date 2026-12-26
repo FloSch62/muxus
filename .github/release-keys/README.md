@@ -7,6 +7,8 @@ The Linux release job requires `linux-signing-key.asc` to match the restricted p
 signing subkey stored in the `linux-release-signing` GitHub environment. Provisioning and
 rotation are restricted to the designated Muxus release-key custodian.
 
+`docs/install.sh` contains a copy of the same key. `pnpm test:release` fails when the two differ.
+
 The Muxus Linux release key has primary fingerprint:
 
 ```text

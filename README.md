@@ -11,6 +11,22 @@ with one login.
   <img src="docs/assets/screenshots/grouped-panes.png" alt="An SSH terminal and file browser side by side on web-01">
 </picture>
 
+## Install
+
+macOS and Linux:
+
+```bash
+curl -fsSL https://muxus.app/install.sh | sh
+```
+
+Windows PowerShell:
+
+```powershell
+irm https://muxus.app/install.ps1 | iex
+```
+
+See [Install Muxus](https://muxus.app/install/) for WinGet, the Microsoft Store and installers to download.
+
 ## Documentation
 
 - [Resume a Rex session](https://muxus.app/guide/rex/) or [attach to tmux](https://muxus.app/guide/tmux/) after disconnecting

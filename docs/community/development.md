@@ -114,6 +114,12 @@ from the newest release. The browser-hosted UI, development builds and `.deb` an
 use that manifest for their update checks; installed desktop releases update in the app
 from the release's `latest*.yml` feeds (see [Updating Muxus](../install/index.md#updating-muxus)).
 
+The [install commands](../install/index.md#install-from-the-command-line) run `docs/install.sh`
+and `docs/install.ps1`, which the site serves as they are. They download the release files by
+name, so a renamed installer needs a change there too. `pnpm test:release` checks that they
+refuse files that were tampered with, and the **Install commands** workflow installs the
+newest release with them on Linux, macOS and Windows.
+
 ## The RDP client (IronRDP)
 
 The RDP client is [IronRDP](https://github.com/Devolutions/IronRDP) compiled to
