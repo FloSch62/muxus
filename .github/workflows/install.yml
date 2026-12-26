@@ -1,0 +1,80 @@
+name: Install commands
+
+# Runs the scripts behind the install commands on muxus.app as they are in this
+# branch. They install the newest published release, not a build of the branch.
+on:
+  pull_request:
+    paths:
+      - "docs/install.sh"
+      - "docs/install.ps1"
+      - ".github/workflows/install.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: install-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: ${{ matrix.image }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["debian:13", "ubuntu:24.04", "fedora:45", "opensuse/tumbleweed", "archlinux"]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install, then run the command again
+        run: |
+          docker run --rm --volume "$PWD/docs/install.sh:/install.sh:ro" "${{ matrix.image }}" sh -euc '
+            if command -v apt-get > /dev/null; then
+              apt-get update -qq
+              apt-get install -qq --yes curl ca-certificates gpg > /dev/null
+            fi
+            sh < /install.sh
+            PATH=$PATH:$HOME/.local/bin
+            test -x "$(command -v muxus)"
+            sh < /install.sh | grep "already installed"
+          '
+
+  macos:
+    name: macOS
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install, then run the command again
+        run: |
+          sh < docs/install.sh
+          spctl --assess --type execute --verbose=4 /Applications/Muxus.app
+          sh < docs/install.sh | grep "already installed"
+      - name: Replace an older version
+        run: |
+          plutil -replace CFBundleShortVersionString -string 0.0.1 /Applications/Muxus.app/Contents/Info.plist
+          sh < docs/install.sh
+          codesign --verify --deep --strict /Applications/Muxus.app
+
+  windows:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install in Windows PowerShell
+        shell: powershell
+        run: |
+          Get-Content docs/install.ps1 -Raw | Invoke-Expression
+          if (-not (Test-Path "$env:LOCALAPPDATA\Programs\Muxus\muxus.exe")) { throw 'muxus.exe is missing' }
+      - name: Run the command again in PowerShell
+        shell: pwsh
+        run: |
+          $output = Get-Content docs/install.ps1 -Raw | Invoke-Expression 6>&1 | Out-String
+          if ($output -notmatch 'already installed') { throw "Unexpected output: $output" }
