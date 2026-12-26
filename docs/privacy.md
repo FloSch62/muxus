@@ -4,7 +4,7 @@ icon: lucide/lock
 
 # Privacy policy
 
-*Last updated: December 15, 2026*
+*Last updated: December 26, 2026*
 
 Muxus is a free, open-source SSH, Telnet, serial and remote-desktop client that runs
 entirely on your computer. It has no accounts, no analytics and no telemetry, and the
