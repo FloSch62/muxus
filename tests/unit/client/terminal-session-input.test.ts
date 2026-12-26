@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { attachTerminalInput } from '../../../client/src/components/terminal/terminal-input.js';
 import { hostTerminalInputModes } from '../../../client/src/terminal/input-modes.js';
-import { terminalHandle } from '../../../client/src/terminal/terminal-registry.js';
+import { registerTerminal, terminalHandle } from '../../../client/src/terminal/terminal-registry.js';
+import { useMultiExecStore } from '../../../client/src/state/multi-exec.js';
 
 // The browser addon needs a real window. Its OSC handlers have a dedicated suite.
 vi.mock('../../../client/src/terminal/osc52-clipboard.js', () => ({ attachOsc52Clipboard: vi.fn() }));
@@ -76,6 +77,84 @@ describe('Ctrl+C while a terminal connects', () => {
     } finally {
       stop();
       input.dispose();
+    }
+  });
+});
+
+describe('input that no key made', () => {
+  function listening() {
+    let key: (event: object) => void = () => undefined;
+    let data: (text: string) => void = () => undefined;
+    let binary: (text: string) => void = () => undefined;
+    const none = { dispose() {} };
+    const session = setup({
+      onKey: (listener: typeof key) => { key = listener; return none; },
+      onData: (listener: typeof data) => { data = listener; return none; },
+      onBinary: (listener: typeof binary) => { binary = listener; return none; },
+      paste: (text: string) => data(text),
+    });
+    const ended = vi.fn();
+    const stop = session.input.listen(false, ended, () => false);
+    return {
+      ...session,
+      ended,
+      emit: (text: string) => data(text),
+      emitBinary: (text: string) => binary(text),
+      press: (text: string) => {
+        key({ domEvent: {} });
+        data(text);
+      },
+      stop: () => {
+        stop();
+        session.input.dispose();
+      },
+    };
+  }
+
+  it('keeps answers with the session that asked and mirrors everything else', () => {
+    const mirrored: unknown[] = [];
+    const unregister = registerTerminal('other', {
+      sendKeyboardInput: (text: string) => mirrored.push(text) > 0,
+    } as unknown as Parameters<typeof registerTerminal>[1]);
+    useMultiExecStore.getState().setSelection(['live', 'other']);
+    const { ready, sent, emit, emitBinary, press, stop } = listening();
+    try {
+      ready();
+      const answers = ['\x1b[1;2R', '\x1b[?62;4;9;22c', '\x1b[I'];
+      answers.forEach(emit);
+      expect(sent).toEqual(answers.map((answer) => new TextEncoder().encode(answer)));
+      expect(mirrored).toEqual([]);
+
+      // Shift+F3 and Ctrl+F3 look like a cursor position.
+      const keys = ['a', '\x1b[A', '\x1bOR', '\x1b[1;2R', '\x1b[1;5R', '\x1b[H', '\x1b[3~'];
+      keys.forEach(press);
+      const others = ['日本', '\x1b[<0;10;5M', '\x1b[A'];
+      others.forEach(emit);
+      emitBinary('\x1b[M !!');
+      expect(mirrored).toEqual([...keys, ...others, new TextEncoder().encode('\x1b[M !!')]);
+    } finally {
+      stop();
+      unregister();
+      useMultiExecStore.getState().setSelection([]);
+    }
+  });
+
+  it('does not count the wheel as a key in an ended session', () => {
+    const { wsRef, ended, emit, press, sessionPasteRef, stop } = listening();
+    try {
+      wsRef.current = null;
+      // On the alternate screen, in both cursor key modes.
+      emit('\x1b[A');
+      emit('\x1bOB');
+      expect(ended).not.toHaveBeenCalled();
+
+      press('\x1b[A');
+      press('\x1b[1;2R');
+      emit('日本');
+      sessionPasteRef.current!('\x1b[31m', { source: true });
+      expect(ended.mock.calls).toEqual([['\x1b[A'], ['\x1b[1;2R'], ['日本'], ['\x1b[31m']]);
+    } finally {
+      stop();
     }
   });
 });
