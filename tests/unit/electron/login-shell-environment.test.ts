@@ -153,6 +153,11 @@ describe.skipIf(process.platform === 'win32')('the environment of a shell', () =
     expect(environment.OPTIONS).toBe('a=b');
   });
 
+  it('is given up when the startup file hangs', async () => {
+    await writeFile(path.join(home, '.bash_profile'), 'while :; do sleep 1; done\n');
+    await expect(readShellEnvironment('/bin/bash', 300)).rejects.toThrow();
+  });
+
   it('fails for a shell that takes no such command', async () => {
     const shell = path.join(home, 'shell');
     await writeFile(shell, '#!/bin/sh\nexit 3\n');

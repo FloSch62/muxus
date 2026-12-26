@@ -36,6 +36,8 @@ export function importLoginShellEnvironment(
 }
 
 const MARK = '_SHELL_ENV_DELIMITER_';
+/** Terminals and links wait for the shell, so one whose startup hangs is given up. */
+const SHELL_TIMEOUT_MS = 30_000;
 
 function defaultShell(): string {
   try {
@@ -48,7 +50,7 @@ function defaultShell(): string {
 }
 
 /** The environment a login shell sets up, which `env` prints between two marks. */
-export function readShellEnvironment(shell: string): Promise<Record<string, string>> {
+export function readShellEnvironment(shell: string, timeoutMs = SHELL_TIMEOUT_MS): Promise<Record<string, string>> {
   return new Promise((resolve, reject) => {
     const child = execFile(
       shell,
@@ -56,6 +58,9 @@ export function readShellEnvironment(shell: string): Promise<Record<string, stri
       ['-ilc', `echo -n "${MARK}"; command env; echo -n "${MARK}"; exit`],
       {
         maxBuffer: 100 * 1024 * 1024,
+        timeout: timeoutMs,
+        // An interactive shell ignores SIGTERM.
+        killSignal: 'SIGKILL',
         // Oh My Zsh would ask about its update, or start tmux.
         env: {
           ...process.env,
