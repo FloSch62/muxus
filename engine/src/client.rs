@@ -20,7 +20,7 @@ use russh::keys::{Certificate, HashAlg, PrivateKeyWithHashAlg, PublicKey};
 use russh::{Channel, ChannelMsg, Disconnect, MethodSet};
 use tokio::sync::{RwLock, watch};
 
-use handler::ClientHandler;
+use handler::{AgentForward, ClientHandler};
 
 use crate::algorithms::{Requested, preferred};
 use crate::channel::{ChannelCore, SshChannel, lock};
@@ -166,7 +166,7 @@ pub(crate) struct Shared {
     closed: watch::Sender<bool>,
     /// Remote forwards by the port the server listens on: where their connections go.
     pub(crate) remote_forwards: Mutex<HashMap<u32, (String, u16)>>,
-    agent_forward: Option<String>,
+    agent_forward: Option<AgentForward>,
 }
 
 impl Shared {
@@ -515,7 +515,10 @@ impl SshClient {
             close_reason: Mutex::new(None),
             closed: watch::channel(false).0,
             remote_forwards: Mutex::new(HashMap::new()),
-            agent_forward: options.agent_forward.clone(),
+            agent_forward: options.agent_forward.clone().map(|endpoint| AgentForward {
+                endpoint,
+                binding: OnceLock::new(),
+            }),
         });
         Self {
             inner: Arc::new(ClientInner {
@@ -609,6 +612,11 @@ impl SshClient {
                 return Err(err);
             }
         };
+        if let (Some(forward), Some(binding)) =
+            (&inner.shared.agent_forward, handle.agent_session_binding())
+        {
+            let _ = forward.binding.set(binding.clone());
+        }
         *inner.handle.write().await = Some(handle);
         if !keepalive.is_zero() {
             let shared = inner.shared.clone();

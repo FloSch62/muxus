@@ -1,17 +1,23 @@
 //! Events and server-initiated channels for a single SSH transport.
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
 
 use napi::bindgen_prelude::Buffer;
 use napi::threadsafe_function::ThreadsafeFunctionCallMode;
 use russh::client::{DisconnectReason, Msg, Session};
 use russh::keys::PublicKeyOrCertificate;
+use russh::keys::agent::AgentSessionBinding;
+use russh::keys::agent::client::AgentClient;
 use russh::{Channel, ChannelOpenFailure};
 
 use super::{ClientEvent, Handshake, IncomingChannel, Shared};
 use crate::channel::{lock, tunnel};
 use crate::error::io_code;
-use crate::stream::{connect_local, connect_tcp};
+use crate::stream::{BoxedStream, connect_local, connect_tcp};
+
+/// How long a forwarded agent gets to answer `session-bind@openssh.com`.
+const AGENT_BIND_TIMEOUT: Duration = Duration::from_secs(5);
 
 pub(crate) struct ClientHandler {
     pub(super) shared: Arc<Shared>,
@@ -166,14 +172,15 @@ impl russh::client::Handler for ClientHandler {
         reply: russh::client::ChannelOpenHandle,
         _session: &mut Session,
     ) -> std::result::Result<(), Self::Error> {
-        let Some(endpoint) = self.shared.agent_forward.clone() else {
+        let Some(forward) = &self.shared.agent_forward else {
             reply
                 .reject(ChannelOpenFailure::AdministrativelyProhibited)
                 .await;
             return Ok(());
         };
+        let (endpoint, binding) = (forward.endpoint.clone(), forward.binding.get().cloned());
         tokio::spawn(async move {
-            match connect_local(&endpoint).await {
+            match connect_agent(|| connect_local(&endpoint), binding.as_ref()).await {
                 Ok(agent) => {
                     reply.accept().await;
                     tunnel(channel, agent, None).await;
@@ -201,6 +208,45 @@ impl russh::client::Handler for ClientHandler {
     }
 }
 
+/// The local agent the server may use.
+pub(super) struct AgentForward {
+    pub(super) endpoint: String,
+    /// The session's identity, known once the keys are exchanged.
+    pub(super) binding: OnceLock<AgentSessionBinding>,
+}
+
+/// Connect to the local agent for the server's use. As ssh(1) does, the agent is told which
+/// session its requests come through: without that it refuses to use a key with destination
+/// constraints (`ssh-add -h`), even where they allow it.
+async fn connect_agent<F, Fut>(
+    connect: F,
+    binding: Option<&AgentSessionBinding>,
+) -> std::io::Result<BoxedStream>
+where
+    F: Fn() -> Fut,
+    Fut: Future<Output = std::io::Result<BoxedStream>>,
+{
+    let mut agent = connect().await?;
+    let Some(binding) = binding else {
+        return Ok(agent);
+    };
+    let bound = tokio::time::timeout(
+        AGENT_BIND_TIMEOUT,
+        AgentClient::connect(&mut agent).bind_session(binding, true),
+    )
+    .await;
+    match bound {
+        // An agent without the extension refuses it, and serves the connection all the same.
+        Ok(Ok(()) | Err(russh::keys::Error::AgentFailure)) => Ok(agent),
+        // One that hangs up on it or never answers may still serve an unbound connection, on
+        // which ssh-agent refuses to use a constrained key.
+        _ => {
+            drop(agent);
+            connect().await
+        }
+    }
+}
+
 /// Why a live connection ended, in words for the user.
 fn close_reason(err: &russh::Error) -> String {
     match err {
@@ -212,5 +258,95 @@ fn close_reason(err: &russh::Error) -> String {
         // The peer simply went away; there is nothing to add to "disconnected".
         russh::Error::HUP | russh::Error::Disconnect | russh::Error::SendError => String::new(),
         other => other.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use russh::keys::PrivateKey;
+    use russh::keys::ssh_key::private::Ed25519Keypair;
+    use russh::{client, server};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
+    use tokio::sync::mpsc;
+
+    use super::*;
+
+    struct AnyServer;
+
+    impl client::Handler for AnyServer {
+        type Error = russh::Error;
+
+        async fn check_server_key(
+            &mut self,
+            _key: &PublicKeyOrCertificate,
+        ) -> Result<bool, Self::Error> {
+            Ok(true)
+        }
+    }
+
+    struct Host;
+
+    impl server::Handler for Host {
+        type Error = russh::Error;
+    }
+
+    /// The binding of a session with a server of its own.
+    async fn binding() -> AgentSessionBinding {
+        let (local, remote) = tokio::io::duplex(64 * 1024);
+        let config = Arc::new(server::Config {
+            keys: vec![PrivateKey::from(Ed25519Keypair::from_seed(&[7; 32]))],
+            ..Default::default()
+        });
+        tokio::spawn(server::run_stream(config, remote, Host));
+        let session = client::connect_stream(Default::default(), local, AnyServer).await;
+        session.unwrap().agent_session_binding().unwrap().clone()
+    }
+
+    /// Read one agent request and return it without its length.
+    async fn request(stream: &mut DuplexStream) -> Vec<u8> {
+        let length = stream.read_u32().await.unwrap() as usize;
+        let mut request = vec![0; length];
+        stream.read_exact(&mut request).await.unwrap();
+        request
+    }
+
+    /// Connect to an agent that answers the first request as `answer` does. Says how many
+    /// connections that took.
+    async fn connections(answer: impl AsyncFnOnce(DuplexStream)) -> usize {
+        let binding = binding().await;
+        let (connections, mut accepted) = mpsc::unbounded_channel();
+        let connect = || {
+            let (near, far) = tokio::io::duplex(64 * 1024);
+            connections.send(far).unwrap();
+            std::future::ready(Ok(Box::new(near) as BoxedStream))
+        };
+        let agent = async {
+            let mut first = accepted.recv().await.unwrap();
+            let request = request(&mut first).await;
+            assert_eq!(request[0], 27); // SSH_AGENTC_EXTENSION
+            assert!(request[5..].starts_with(b"session-bind@openssh.com"));
+            assert_eq!(request.last(), Some(&1)); // a forwarded connection
+            answer(first).await;
+        };
+        let (connected, ()) = tokio::join!(connect_agent(connect, Some(&binding)), agent);
+        assert!(connected.is_ok());
+        1 + usize::from(accepted.try_recv().is_ok())
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_forwarded_agent_is_bound_to_the_session() {
+        for reply in [6, 5] {
+            // Success, and the failure of an agent without the extension.
+            let answered = connections(async |mut agent| {
+                agent.write_all(&[0, 0, 0, 1, reply]).await.unwrap();
+            });
+            assert_eq!(answered.await, 1);
+        }
+        assert_eq!(connections(async |agent| drop(agent)).await, 2);
+        // Never answers, and is let go of before the second connection is made.
+        let silent = connections(async |mut agent| {
+            assert!(agent.read_u8().await.is_err());
+        });
+        assert_eq!(silent.await, 2);
     }
 }
