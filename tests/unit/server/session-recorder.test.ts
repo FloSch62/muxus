@@ -361,4 +361,23 @@ describe('TerminalTextNormalizer', () => {
       expect(transcript.length).toBeLessThan(10_000);
     },
   );
+
+  it('holds no more than a piece of a line that never ends, and loses none of it', () => {
+    const normalizer = new TerminalTextNormalizer();
+    // Ends in a blank, as every piece handed on then does.
+    const chunk = Buffer.from(`${'x'.repeat(64 * 1024 - 1)} `);
+    let transcript = '';
+    for (let index = 0; index < 40; index += 1) transcript += normalizer.write(chunk);
+    expect(transcript.length).toBeGreaterThan(2 * 1024 * 1024);
+    transcript += normalizer.write(Buffer.from('end\r\n')) + normalizer.finish();
+    expect(transcript === `${chunk.toString().repeat(40)}end\n`).toBe(true);
+  });
+
+  it('holds only the start of a control sequence that never ends', () => {
+    const normalizer = new TerminalTextNormalizer();
+    normalizer.write(Buffer.from(`\x1b[${'1'.repeat(10_000)}`));
+    expect((normalizer as unknown as { csi: string }).csi).toHaveLength(256);
+    normalizer.write(Buffer.from('mshown'));
+    expect(normalizer.finish()).toBe('shown');
+  });
 });

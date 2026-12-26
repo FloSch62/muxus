@@ -125,7 +125,7 @@ export class TerminalTextNormalizer {
           this.handleCsi(char);
           this.csi = '';
           this.state = 'text';
-        } else {
+        } else if (this.csi.length < MAX_CSI_LENGTH) {
           this.csi += char;
         }
         continue;
@@ -338,6 +338,15 @@ export class TerminalTextNormalizer {
   }
 
   private commitReadyRows(): void {
+    // The text goes on where it was cut: no line end is written for the last row.
+    if (this.cursorCol > MAX_LINE_LENGTH) {
+      const row = this.rows[this.cursorRow]!;
+      const blanks = Math.min(row.length - lineText(row).length, MAX_CURSOR);
+      this.commitAllRows();
+      this.resetRows();
+      this.putRun(' '.repeat(blanks));
+      return;
+    }
     const count = Math.max(0, this.cursorRow - this.editableRows);
     for (let index = 0; index < count; index += 1) {
       this.recordLineTime(index);
@@ -395,6 +404,10 @@ const CURSOR_CSI_FINALS = new Set('ABCDEFG`HfdJKP@Xsu');
  * corrupt or hostile sequence cannot make the reconciler allocate gigabytes.
  */
 const MAX_CURSOR = 4096;
+/** Longer than the parameters of any sequence that is acted on. */
+const MAX_CSI_LENGTH = 256;
+/** A line that does not end is handed on in pieces of about this length. */
+const MAX_LINE_LENGTH = 1024 * 1024;
 
 /**
  * A row of cells. Most output is only ever appended, so a row stays one string,
