@@ -9,6 +9,8 @@ import { resolveConfig } from '../../../server/src/config.js';
 import {
   actionArgv,
   discoverEnvironments,
+  libvirtAddresses,
+  libvirtDisplay,
 } from '../../../server/src/environments/discovery.js';
 import {
   containerlabLabs,
@@ -410,6 +412,41 @@ function fakeRunner(outputs: Record<string, ProbeResult>, calls: string[][] = []
 
 const ran = (stdout: string, exitCode = 0, stderr = ''): ProbeResult => ({ status: 'ran', exitCode, stdout, stderr });
 
+describe('libvirt lookups', () => {
+  const addresses = (address: string) =>
+    ran(` Name   MAC address         Protocol   Address\n------\n vnet0  52:54:00:aa:bb:cc   ipv4       ${address}/24\n`);
+
+  it('leaves the guest agent alone when a DHCP lease answers', async () => {
+    const calls: string[][] = [];
+    const run = fakeRunner({ lease: addresses('192.168.122.10') }, calls);
+    expect(await libvirtAddresses(run, 'qemu:///system', 'runner')).toEqual(['192.168.122.10']);
+    expect(calls).toEqual([['virsh', '-c', 'qemu:///system', '--readonly', 'domifaddr', 'runner']]);
+  });
+
+  it('asks the agent over a full connection, then reads the ARP table', async () => {
+    const calls: string[][] = [];
+    const answers = { lease: ran(''), agent: ran('', 1, 'error: agent not connected'), arp: addresses('10.0.0.7') };
+    expect(await libvirtAddresses(fakeRunner(answers, calls), 'qemu:///system', 'runner')).toEqual(['10.0.0.7']);
+    expect(calls.slice(1)).toEqual([
+      ['virsh', '-c', 'qemu:///system', 'domifaddr', 'runner', '--source', 'agent'],
+      ['virsh', '-c', 'qemu:///system', '--readonly', 'domifaddr', 'runner', '--source', 'arp'],
+    ]);
+    const both = { ...answers, agent: addresses('10.0.0.8') };
+    expect(await libvirtAddresses(fakeRunner(both), 'qemu:///system', 'runner')).toEqual(['10.0.0.8']);
+  });
+
+  it('says when virsh is missing', async () => {
+    await expect(libvirtAddresses(fakeRunner({}), undefined, 'runner')).rejects.toThrow('virsh is not installed');
+  });
+
+  it('reads the display over a read-only connection', async () => {
+    const calls: string[][] = [];
+    const display = await libvirtDisplay(fakeRunner({ display: ran('vnc://127.0.0.1:0\n') }, calls), 'qemu:///system', 'runner');
+    expect(display).toEqual({ host: '127.0.0.1', port: 5900 });
+    expect(calls).toEqual([['virsh', '-c', 'qemu:///system', '--readonly', 'domdisplay', 'runner']]);
+  });
+});
+
 describe('discoverEnvironments', () => {
   it('reports only the tools a host has, and why one would not answer', async () => {
     const result = await discoverEnvironments(
@@ -434,6 +471,16 @@ describe('discoverEnvironments', () => {
         version: '10.0.0',
         domains: [{ name: 'runner', state: 'running', id: 1, uri: 'qemu:///system' }],
       },
+    ]);
+  });
+
+  // A full connection to the system daemon makes polkit ask for a password.
+  it('lists libvirt VMs over read-only connections', async () => {
+    const calls: string[][] = [];
+    await discoverEnvironments(fakeRunner({}, calls));
+    expect(calls.filter((argv) => argv[0] === 'virsh' && argv.includes('-c'))).toEqual([
+      ['virsh', '-c', 'qemu:///system', '--readonly', 'list', '--all'],
+      ['virsh', '-c', 'qemu:///session', '--readonly', 'list', '--all'],
     ]);
   });
 

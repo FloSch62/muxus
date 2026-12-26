@@ -151,4 +151,6 @@ contexts of this computer's kubeconfig offer **Open in Kubus**, which shows the 
 Muxus runs the tools as the user the session logs in as and never uses sudo. That user
 needs the access it would need in a terminal: the `docker` group, `clab_admins` for
 Containerlab, a kubeconfig, root or the right Proxmox role for `pvesh` and `qm`, and
-the `libvirt` group for `qemu:///system`.
+the `libvirt` group to manage VMs on `qemu:///system`. Listing those VMs is read-only and
+needs no group. Without it, the system may ask for a password when you start or stop a VM,
+open its console or look up its address through the guest agent.
