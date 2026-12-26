@@ -13,6 +13,7 @@ macro_rules! absent {
 }
 
 absent!(
+    napi_call_threadsafe_function,
     napi_create_error,
     napi_create_string_utf8,
     napi_delete_reference,
@@ -22,6 +23,7 @@ absent!(
     napi_is_error,
     napi_is_exception_pending,
     napi_reference_unref,
+    napi_release_threadsafe_function,
     napi_set_named_property,
     napi_throw,
 );
