@@ -167,6 +167,20 @@ jobs:
         if: runner.os == 'Linux'
         run: node hack/verify-linux-glibc.mjs
 
+      - name: Install rpmbuild
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install --yes rpm
+
+      - name: Build RPM from the unpacked application
+        if: runner.os == 'Linux'
+        run: >-
+          pnpm --filter @muxus/electron exec electron-builder
+          --prepackaged release/linux-unpacked --linux rpm --x64 --publish never
+
+      - name: Install the RPM on Fedora, Rocky Linux and openSUSE
+        if: runner.os == 'Linux'
+        run: hack/verify-rpm.sh electron/release/*.rpm
+
       # The release job runs this too; running it here catches UI changes that
       # break it before a release is tagged. Nothing is published.
       - name: Test packaged updater against localhost

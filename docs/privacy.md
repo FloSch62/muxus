@@ -49,7 +49,7 @@ load content from other sites and send them requests, as in a browser. If you en
 Muxus checks the address from your computer before trying the SSH gateways.
 
 Windows installers from GitHub, macOS builds and Linux AppImages check GitHub for
-updates at startup and every four hours. Linux `.deb` installs, development builds
+updates at startup and every four hours. Linux `.deb` and `.rpm` installs, development builds
 and the browser version read `https://muxus.app/latest.json` once at startup.
 The documentation site runs on Cloudflare. The service handling a request sees
 your IP address. GitHub handles requests under its

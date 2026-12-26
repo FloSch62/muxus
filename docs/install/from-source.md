@@ -84,9 +84,10 @@ storage, so cleanup or settings changes cannot affect the installed application.
 
 ```bash
 make deb    # Linux .deb
+make rpm    # Linux .rpm, needs rpmbuild
 make win    # Windows NSIS installer
 make dmg    # macOS .dmg
-make all    # everything electron-builder is configured for
+make all    # the default installers for this system
 ```
 
 Artifacts are written to `electron/release/`.

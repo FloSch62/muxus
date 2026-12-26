@@ -22,15 +22,16 @@ fi
 shopt -s nullglob
 appimages=("$artifact_dir"/*.AppImage)
 debs=("$artifact_dir"/*.deb)
+rpms=("$artifact_dir"/*.rpm)
 shopt -u nullglob
 
-if [ "${#appimages[@]}" -eq 0 ] || [ "${#debs[@]}" -eq 0 ]; then
-  echo "Expected at least one AppImage and one .deb in $artifact_dir" >&2
+if [ "${#appimages[@]}" -eq 0 ] || [ "${#debs[@]}" -eq 0 ] || [ "${#rpms[@]}" -eq 0 ]; then
+  echo "Expected at least one AppImage, one .deb and one .rpm in $artifact_dir" >&2
   exit 1
 fi
 
 artifact_names=()
-for artifact in "${appimages[@]}" "${debs[@]}"; do
+for artifact in "${appimages[@]}" "${debs[@]}" "${rpms[@]}"; do
   name=$(basename "$artifact")
   if [[ "$name" == *$'\n'* ]]; then
     echo "Release artifact names must not contain newlines" >&2
