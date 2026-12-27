@@ -21,6 +21,8 @@ export class TerminalTextNormalizer {
   private cursorRow = 0;
   private cursorCol = 0;
   private savedCursor: [number, number] = [0, 0];
+  /** The first row goes on with a line whose start is handed on already. */
+  private continuesLine = false;
   private committed = '';
   private rowTimes: (string | undefined)[] = [];
   private currentTime = '';
@@ -338,15 +340,7 @@ export class TerminalTextNormalizer {
   }
 
   private commitReadyRows(): void {
-    // The text goes on where it was cut: no line end is written for the last row.
-    if (this.cursorCol > MAX_LINE_LENGTH) {
-      const row = this.rows[this.cursorRow]!;
-      const blanks = Math.min(row.length - lineText(row).length, MAX_CURSOR);
-      this.commitAllRows();
-      this.resetRows();
-      this.putRun(' '.repeat(blanks));
-      return;
-    }
+    if (this.cursorCol > MAX_LINE_LENGTH) this.commitLongRow();
     const count = Math.max(0, this.cursorRow - this.editableRows);
     for (let index = 0; index < count; index += 1) {
       this.recordLineTime(index);
@@ -362,9 +356,29 @@ export class TerminalTextNormalizer {
     ];
   }
 
+  /** Hands on the row at the cursor up to there, blanks included, while the line goes on. */
+  private commitLongRow(): void {
+    for (let index = 0; index < this.cursorRow; index += 1) {
+      this.recordLineTime(index);
+      this.committed += `${lineText(this.rows[index]!)}\n`;
+    }
+    this.recordLineTime(this.cursorRow);
+    // Whole tab stops, so that a tab after the cut is as wide as before it.
+    const end = this.cursorCol - (this.cursorCol % 8);
+    const row = this.rows[this.cursorRow]!;
+    this.committed += typeof row === 'string' ? row.slice(0, end) : row.slice(0, end).join('');
+    this.rows.splice(0, this.cursorRow + 1, row.slice(end));
+    this.rowTimes.splice(0, this.cursorRow);
+    this.cursorRow = 0;
+    this.cursorCol -= end;
+    this.savedCursor = [0, 0];
+    this.continuesLine = true;
+  }
+
   private commitAllRows(): void {
     let last = this.rows.length - 1;
     while (last >= 0 && lineText(this.rows[last]!) === '') last -= 1;
+    if (last < 0 && this.continuesLine && this.rows.length > 1) last = 0;
     if (last < 0) return;
     for (let index = 0; index <= last; index += 1) {
       this.recordLineTime(index);
@@ -374,6 +388,10 @@ export class TerminalTextNormalizer {
   }
 
   private recordLineTime(index: number): void {
+    if (index === 0 && this.continuesLine) {
+      this.continuesLine = false;
+      return;
+    }
     this.committedTimes.push({
       offset: this.committed.length,
       recordedAt: this.rowTimes[index] ?? this.currentTime,
@@ -386,6 +404,7 @@ export class TerminalTextNormalizer {
     this.cursorRow = 0;
     this.cursorCol = 0;
     this.savedCursor = [0, 0];
+    this.continuesLine = false;
   }
 
   private takeCommitted(): string {

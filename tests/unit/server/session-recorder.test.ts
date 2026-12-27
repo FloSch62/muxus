@@ -244,6 +244,8 @@ function expectSameHoweverSplit(output: string): void {
   expect(normalized([...bytes].map((byte) => Buffer.from([byte])))).toEqual(whole);
 }
 
+const LONG_LINE = 'x'.repeat(1024 * 1024);
+
 describe('TerminalTextNormalizer', () => {
   it('strips split ANSI/OSC payloads while preserving readable line breaks', () => {
     const normalizer = new TerminalTextNormalizer();
@@ -371,6 +373,23 @@ describe('TerminalTextNormalizer', () => {
     expect(transcript.length).toBeGreaterThan(2 * 1024 * 1024);
     transcript += normalizer.write(Buffer.from('end\r\n')) + normalizer.finish();
     expect(transcript === `${chunk.toString().repeat(40)}end\n`).toBe(true);
+  });
+
+  it.each([
+    ['a character of two code units', ['🎉' + LONG_LINE, 'end\r\n']],
+    ['the line end in the next chunk', [`${LONG_LINE}x`, '\r\n']],
+    ['more blanks than a screen is wide', [LONG_LINE, ' '.repeat(10_000), 'end\r\n']],
+    ['a tab after the cut', [`${LONG_LINE}x`, '\tend\r\n']],
+  ])('cuts a long line without a trace: %s', (_, chunks) => {
+    const read = (parts: string[]) => {
+      const normalizer = new TerminalTextNormalizer();
+      const text = parts.map((part) => normalizer.write(Buffer.from(part)));
+      return { pieces: text.filter(Boolean).length, text: text.join('') + normalizer.finish() };
+    };
+    const cut = read(chunks);
+    expect(cut.pieces).toBeGreaterThan(0);
+    const short = read(chunks.map((part) => part.replace(LONG_LINE, '')));
+    expect(cut.text.replace(LONG_LINE, '') === short.text).toBe(true);
   });
 
   it('holds only the start of a control sequence that never ends', () => {
