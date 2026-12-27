@@ -16,7 +16,7 @@ import { usePasteProgressStore } from '../../state/paste-progress.js';
 import { usePrefsStore } from '../../state/prefs.js';
 import type { Find } from '../../terminal/find.js';
 import { attachOsc52Clipboard } from '../../terminal/osc52-clipboard.js';
-import { isGraphicsReply } from '../../terminal/rex-replies.js';
+import { isGraphicsReply, isTerminalReply } from '../../terminal/rex-replies.js';
 import { registerTerminal } from '../../terminal/terminal-registry.js';
 import { typedInput } from '../../terminal/typed-input.js';
 import { keyboardInputData, localEchoText, type TerminalInputModes } from '../../terminal/input-modes.js';
@@ -352,6 +352,7 @@ export function attachTerminalInput({
       // The server has answered the picture already.
       if (mutedReplies && isGraphicsReply(data)) return;
       const normalized = normalizeTerminalKeyboardInput(data, inputKeyEvent, IS_MAC);
+      const keyed = inputKeyEvent !== undefined;
       inputKeyEvent = undefined;
       // xterm's own paste of an unpaced paste, which mirrored terminals paste themselves.
       const pasted = suppressNextInputBroadcast;
@@ -365,8 +366,10 @@ export function attachTerminalInput({
           )
         : sendKeyboardInput(normalized);
       if (sent) {
-        if (!pasted) broadcastTerminalInput(tabId, normalized);
-      } else {
+        // An answer is for the session that asked.
+        if (!pasted && (keyed || !isTerminalReply(normalized))) broadcastTerminalInput(tabId, normalized);
+      } else if (keyed || pasted || !normalized.startsWith('\x1b')) {
+        // On the alternate screen a program left, the wheel sends arrows, which are no key press.
         handleEndedSessionInput(normalized);
       }
     });

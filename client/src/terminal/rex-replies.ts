@@ -21,6 +21,19 @@ export function isGraphicsReply(data: string): boolean {
   return /^(?:\x1b_G[^\x1b]*\x1b\\)+$/.test(data);
 }
 
+/**
+ * Whether input has the form of an answer xterm gives a program, or of a focus
+ * report. Shift+F3 has the form of a cursor position too, so what a key
+ * produced is not to be asked about.
+ */
+export function isTerminalReply(data: string): boolean {
+  return (
+    isGraphicsReply(data) ||
+    // oxlint-disable-next-line no-control-regex
+    /^\x1b(?:\[(?:[IO]|\??\d+;\d+R|[?>][\d;]+c|\??\d+;\d+\$y|\?\d+u|[\d;]+t|\??[\d;]+n|\?[\d;]+S)|P[^\x1b]*\x1b\\|\](?:4|10|11|12);[^\x1b]*\x1b\\)$/.test(data)
+  );
+}
+
 /** Window reports (`CSI Ps t`) that answer with the window's or the screen's size, state or title. */
 const WINDOW_REPORTS = new Set([11, 13, 14, 15, 16, 18, 19, 20, 21]);
 

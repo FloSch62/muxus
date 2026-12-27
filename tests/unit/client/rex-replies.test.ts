@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isGraphicsReply, muteTerminalReplies, type ReplyParser } from '../../../client/src/terminal/rex-replies.js';
+import { isGraphicsReply, isTerminalReply, muteTerminalReplies, type ReplyParser } from '../../../client/src/terminal/rex-replies.js';
 import { hexColor, themeColors } from '../../../client/src/terminal/terminal-colors.js';
 
 type Id = { prefix?: string; intermediates?: string; final: string };
@@ -37,6 +37,28 @@ function fakeParser() {
     osc: (ident: number, data: string) => ask(osc.get(ident), (handler) => handler(data)),
   };
 }
+
+describe('isTerminalReply', () => {
+  it('knows the answers of xterm and its image addon, and focus reports', () => {
+    for (const reply of [
+      '\x1b[?1;2c', '\x1b[>0;276;0c', '\x1b[?62;4;9;22c', '\x1b[3;11R', '\x1b[?3;11R', '\x1b[0n', '\x1b[?997;1n',
+      '\x1b[8;24;80t', '\x1b[?2026;2$y', '\x1b[4;2$y', '\x1b[?0u', '\x1b[?1;0;256S', '\x1b[I', '\x1b[O',
+      '\x1bP>|xterm.js(6.1.0)\x1b\\', '\x1bP1$r0m\x1b\\', '\x1b]11;rgb:0000/0000/0000\x1b\\',
+      '\x1b]4;1;rgb:cccc/0000/0000\x1b\\', '\x1b_Gi=1;OK\x1b\\',
+    ]) {
+      expect(isTerminalReply(reply), JSON.stringify(reply)).toBe(true);
+    }
+  });
+
+  it('leaves text, keys, pastes and the mouse alone', () => {
+    for (const input of [
+      'ls -la\r', 'R', '\x1b', '\x03', '日本', '\x1b[A', '\x1bOA', '\x1b[1;5C', '\x1b[3~', '\x1b[H', '\x1bOR', '\x1b[97;5u',
+      '\x1b[1;2:3R', '\x1b[200~\x1b[3;11R\x1b[201~', '\x1b[<0;10;5M', '\x1b[<0;10;5m',
+    ]) {
+      expect(isTerminalReply(input), JSON.stringify(input)).toBe(false);
+    }
+  });
+});
 
 describe('muteTerminalReplies', () => {
   it('takes every question the terminal would answer', () => {
