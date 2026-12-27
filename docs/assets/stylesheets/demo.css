@@ -100,7 +100,7 @@
   --dot-size: 3px;
   margin-top: .6rem;
   font-size: .69rem;
-  font-weight: 510;
+  font-weight: 500;
   line-height: 1.55;
   color: light-dark(#425675, #bac9e7);
 }
@@ -125,7 +125,7 @@
   background: currentColor;
   opacity: .53;
 }
-.muxus-tech .muxus-sessions { font-weight: 590; color: light-dark(#283e62, #e0e9ff); }
+.muxus-tech .muxus-sessions { font-weight: 600; color: light-dark(#283e62, #e0e9ff); }
 .muxus-tech .muxus-sessions + ul::before,
 .muxus-tech .muxus-sessions::before {
   width: 1px;
