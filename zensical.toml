@@ -5,7 +5,7 @@
 
 [project]
 site_name = "Muxus"
-site_description = "Free, open-source SSH, Telnet and serial client for Windows, macOS and Linux, with RDP and VNC, SFTP, split panes, tunnels and a NETCONF/gNMI workbench."
+site_description = "Muxus is a free, open-source SSH client for Windows, macOS and Linux. Import MobaXterm and SecureCRT sessions and open terminals, files and remote desktops side by side."
 site_author = "Muxus authors"
 site_url = "https://muxus.app/"
 
@@ -27,6 +27,8 @@ nav = [
   { "Install" = [
     "install/index.md",
     { "Quickstart" = "quickstart.md" },
+    { "From MobaXterm" = "migrate/mobaxterm.md" },
+    { "From SecureCRT" = "migrate/securecrt.md" },
     { "From source" = "install/from-source.md" },
     { "Nix and NixOS" = "install/nix.md" },
   ] },

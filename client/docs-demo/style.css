@@ -255,3 +255,12 @@ body #root { height: auto; min-height: 0; flex: 1; }
   }
   #root [data-sidebar-surface][data-full=true] { inset: 0; }
 }
+@media (max-width: 360px) {
+  /* Keep reset and expand reachable inside a narrow embedded demo. */
+  #demo-bar[data-state=idle] .row { padding-inline: 5px; gap: 0; }
+  #demo-bar[data-state=idle] .controls { margin-inline: auto; }
+  #demo-bar .controls :is(#tour, #hand) { padding-inline: 6px; margin-right: 1px; }
+}
+@media (max-width: 325px) {
+  #demo-bar .time { display: none; }
+}

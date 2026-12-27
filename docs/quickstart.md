@@ -10,6 +10,8 @@ icon: lucide/rocket
 
 ## 1. Connect
 
+- **Moving from another client?** Import [MobaXterm sessions](migrate/mobaxterm.md) or
+  [SecureCRT sessions and button bars](migrate/securecrt.md). Click an imported host to connect.
 - **Already use SSH?** Click a host in the sidebar. Muxus reads named hosts from
   `~/.ssh/config`, including files listed with `Include`.
 - **Have a new address?** Type `user@host` in the sidebar search box and press ++enter++.

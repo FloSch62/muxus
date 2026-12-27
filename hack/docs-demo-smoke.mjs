@@ -151,6 +151,10 @@ try {
   const asks = text => frame.locator('#demo-bar[data-state=trying] .caption p', { hasText: text }).waitFor();
   await hand.click();
   await asks('Press +');
+  // Clicking while Hosts slides in can scroll the outer page past the demo dialog.
+  await app.getByRole('tabpanel', { name: 'Hosts' }).evaluate(async panel => {
+    await Promise.all(panel.getAnimations().map(animation => animation.finished));
+  });
   await app.getByRole('button', { name: 'Add', exact: true }).click();
   await frame.getByRole('menuitem', { name: /^Add host/ }).click();
   await asks('Type a name');
@@ -215,6 +219,11 @@ try {
   assert.equal(await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   const last = await small.getByRole('button', { name: 'Enter focus mode' }).boundingBox();
   assert.ok(last.x + last.width <= 375);
+  const demo = await mobile.locator('.muxus-frame').boundingBox();
+  for (const id of ['tour', 'hand', 'reset', 'expand']) {
+    const button = await small.locator(`#${id}`).boundingBox();
+    assert.ok(button.x >= demo.x && button.x + button.width <= demo.x + demo.width, id);
+  }
   await small.locator('#tour').tap();
   await small.locator('.xterm-rows:visible').filter({ hasText: 'deploy@web-04' }).waitFor();
   await small.locator('#chapters').getByRole('button', { name: 'Files' }).tap();

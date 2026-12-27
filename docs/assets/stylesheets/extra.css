@@ -55,6 +55,12 @@
   height: 1.1em;
 }
 
+.muxus-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
 /* Feature grid (uses Material's grid cards) */
 .md-typeset .grid.cards > ul > li,
 .md-typeset .grid.cards > ol > li {
