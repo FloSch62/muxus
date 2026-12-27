@@ -370,7 +370,7 @@ describe('TerminalTextNormalizer', () => {
     const chunk = Buffer.from(`${'x'.repeat(64 * 1024 - 1)} `);
     let transcript = '';
     for (let index = 0; index < 40; index += 1) transcript += normalizer.write(chunk);
-    expect(transcript.length).toBeGreaterThan(2 * 1024 * 1024);
+    expect(transcript.length).toBe(2 * 1024 * 1024);
     transcript += normalizer.write(Buffer.from('end\r\n')) + normalizer.finish();
     expect(transcript === `${chunk.toString().repeat(40)}end\n`).toBe(true);
   });
@@ -390,6 +390,19 @@ describe('TerminalTextNormalizer', () => {
     expect(cut.pieces).toBeGreaterThan(0);
     const short = read(chunks.map((part) => part.replace(LONG_LINE, '')));
     expect(cut.text.replace(LONG_LINE, '') === short.text).toBe(true);
+  });
+
+  it('cuts a long line at the same place however the output is split', () => {
+    const start = Array.from({ length: 16 }, () => Buffer.from('x'.repeat(64 * 1024)));
+    const rest = '12345678\r\x1b[2Kdone\r\n';
+    const whole = normalized([Buffer.from(LONG_LINE + rest)]);
+    // The erase reaches back to the cut, and not behind it.
+    expect(whole.transcript === `${LONG_LINE}done\n`).toBe(true);
+    for (let cut = 0; cut <= rest.length; cut += 1) {
+      const split = normalized([...start, Buffer.from(rest.slice(0, cut)), Buffer.from(rest.slice(cut))]);
+      expect(split.transcript === whole.transcript).toBe(true);
+      expect(split.lineOffsets).toEqual(whole.lineOffsets);
+    }
   });
 
   it('holds only the start of a control sequence that never ends', () => {

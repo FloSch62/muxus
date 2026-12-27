@@ -150,6 +150,7 @@ export class TerminalTextNormalizer {
     row[this.cursorCol] = char;
     this.rowTimes[this.cursorRow] = this.currentTime;
     this.cursorCol += 1;
+    if (this.cursorCol > MAX_LINE_LENGTH) this.commitLongRow();
   }
 
   /** Characters of one code unit each, from the cursor on. */
@@ -158,19 +159,16 @@ export class TerminalTextNormalizer {
     const start = this.cursorCol;
     this.cursorCol += run.length;
     this.rowTimes[this.cursorRow] = this.currentTime;
-    if (typeof row === 'string') {
-      if (start >= row.length) {
-        this.rows[this.cursorRow] = row + ' '.repeat(start - row.length) + run;
-        return;
-      }
-      if (this.cursorCol >= row.length && row.length <= MAX_CURSOR) {
-        this.rows[this.cursorRow] = row.slice(0, start) + run;
-        return;
-      }
+    if (typeof row === 'string' && start >= row.length) {
+      this.rows[this.cursorRow] = row + ' '.repeat(start - row.length) + run;
+    } else if (typeof row === 'string' && this.cursorCol >= row.length && row.length <= MAX_CURSOR) {
+      this.rows[this.cursorRow] = row.slice(0, start) + run;
+    } else {
+      const cells = this.cells(this.cursorRow);
+      while (cells.length < start) cells.push(' ');
+      for (let index = 0; index < run.length; index += 1) cells[start + index] = run[index]!;
     }
-    const cells = this.cells(this.cursorRow);
-    while (cells.length < start) cells.push(' ');
-    for (let index = 0; index < run.length; index += 1) cells[start + index] = run[index]!;
+    if (this.cursorCol > MAX_LINE_LENGTH) this.commitLongRow();
   }
 
   private handleEscape(final: string): void {
@@ -340,7 +338,6 @@ export class TerminalTextNormalizer {
   }
 
   private commitReadyRows(): void {
-    if (this.cursorCol > MAX_LINE_LENGTH) this.commitLongRow();
     const count = Math.max(0, this.cursorRow - this.editableRows);
     for (let index = 0; index < count; index += 1) {
       this.recordLineTime(index);
@@ -356,15 +353,19 @@ export class TerminalTextNormalizer {
     ];
   }
 
-  /** Hands on the row at the cursor up to there, blanks included, while the line goes on. */
+  /**
+   * Hands on the start of the row at the cursor, blanks included, while the line goes on.
+   * The cut is made as the text passes the limit, and at the limit: the same output is cut
+   * at the same place however it is split into writes. No later edit reaches behind it.
+   */
   private commitLongRow(): void {
     for (let index = 0; index < this.cursorRow; index += 1) {
       this.recordLineTime(index);
       this.committed += `${lineText(this.rows[index]!)}\n`;
     }
     this.recordLineTime(this.cursorRow);
-    // Whole tab stops, so that a tab after the cut is as wide as before it.
-    const end = this.cursorCol - (this.cursorCol % 8);
+    // Whole pieces, of which a run of text may have passed several.
+    const end = Math.floor((this.cursorCol - 1) / MAX_LINE_LENGTH) * MAX_LINE_LENGTH;
     const row = this.rows[this.cursorRow]!;
     this.committed += typeof row === 'string' ? row.slice(0, end) : row.slice(0, end).join('');
     this.rows.splice(0, this.cursorRow + 1, row.slice(end));
@@ -425,7 +426,10 @@ const CURSOR_CSI_FINALS = new Set('ABCDEFG`HfdJKP@Xsu');
 const MAX_CURSOR = 4096;
 /** Longer than the parameters of any sequence that is acted on. */
 const MAX_CSI_LENGTH = 256;
-/** A line that does not end is handed on in pieces of about this length. */
+/**
+ * A line that does not end is handed on in pieces of this length. Whole tab stops, so that
+ * a tab after a cut is as wide as before it.
+ */
 const MAX_LINE_LENGTH = 1024 * 1024;
 
 /**
