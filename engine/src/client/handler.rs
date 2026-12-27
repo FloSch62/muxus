@@ -223,7 +223,7 @@ async fn connect_agent<F, Fut>(
     binding: Option<&AgentSessionBinding>,
 ) -> std::io::Result<BoxedStream>
 where
-    F: Fn() -> Fut,
+    F: FnOnce() -> Fut,
     Fut: Future<Output = std::io::Result<BoxedStream>>,
 {
     let mut agent = connect().await?;
@@ -238,12 +238,11 @@ where
     match bound {
         // An agent without the extension refuses it, and serves the connection all the same.
         Ok(Ok(()) | Err(russh::keys::Error::AgentFailure)) => Ok(agent),
-        // One that hangs up on it or never answers may still serve an unbound connection, on
-        // which ssh-agent refuses to use a constrained key.
-        _ => {
-            drop(agent);
-            connect().await
-        }
+        // One that hangs up on it, answers with something else or not at all may well know
+        // the extension. The server gets no agent then, rather than one that was not told
+        // which session asks.
+        Ok(Err(err)) => Err(std::io::Error::other(err)),
+        Err(late) => Err(late.into()),
     }
 }
 
@@ -310,9 +309,9 @@ mod tests {
         request
     }
 
-    /// Connect to an agent that answers the first request as `answer` does. Says how many
-    /// connections that took.
-    async fn connections(answer: impl AsyncFnOnce(DuplexStream)) -> usize {
+    /// Connect to an agent that answers the first request as `answer` does. Says whether the
+    /// server gets the agent, and how many connections that took.
+    async fn connected(answer: impl AsyncFnOnce(DuplexStream)) -> (bool, usize) {
         let binding = binding().await;
         let (connections, mut accepted) = mpsc::unbounded_channel();
         let connect = || {
@@ -329,24 +328,35 @@ mod tests {
             answer(first).await;
         };
         let (connected, ()) = tokio::join!(connect_agent(connect, Some(&binding)), agent);
-        assert!(connected.is_ok());
-        1 + usize::from(accepted.try_recv().is_ok())
+        (
+            connected.is_ok(),
+            1 + usize::from(accepted.try_recv().is_ok()),
+        )
     }
 
     #[tokio::test(start_paused = true)]
     async fn a_forwarded_agent_is_bound_to_the_session() {
         for reply in [6, 5] {
             // Success, and the failure of an agent without the extension.
-            let answered = connections(async |mut agent| {
+            let answered = connected(async |mut agent| {
                 agent.write_all(&[0, 0, 0, 1, reply]).await.unwrap();
             });
-            assert_eq!(answered.await, 1);
+            assert_eq!(answered.await, (true, 1));
         }
-        assert_eq!(connections(async |agent| drop(agent)).await, 2);
-        // Never answers, and is let go of before the second connection is made.
-        let silent = connections(async |mut agent| {
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_agent_that_does_not_answer_the_binding_is_not_used_unbound() {
+        assert_eq!(connected(async |agent| drop(agent)).await, (false, 1));
+        // Never answers, and is let go of.
+        let silent = connected(async |mut agent| {
             assert!(agent.read_u8().await.is_err());
         });
-        assert_eq!(silent.await, 2);
+        assert_eq!(silent.await, (false, 1));
+        // An answer longer than any the agent protocol has.
+        let garbled = connected(async |mut agent| {
+            agent.write_all(&[0xff; 4]).await.unwrap();
+        });
+        assert_eq!(garbled.await, (false, 1));
     }
 }
