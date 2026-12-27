@@ -4,6 +4,7 @@ import os from 'node:os';
 import nodePath from 'node:path';
 import type { Readable, Writable } from 'node:stream';
 import {
+  hasWindowsPathSyntax,
   LOCAL_FILES_CONNECTION,
   localBrowserPath,
   localNativePath,
@@ -48,7 +49,7 @@ export class LocalFileClient implements FileClient {
   async realpath(path: string): Promise<string> {
     if (this.isDriveList(path)) return '/';
     if (this.isDistributionList(path)) return WSL_BROWSER_ROOT;
-    const resolved = await coded(fs.realpath(this.native(path)));
+    const resolved = await coded(fs.realpath(this.native(path, 'browse')));
     return localBrowserPath(resolved, this.windows) ?? fail('No such file', SFTP_NO_SUCH_FILE);
   }
 
@@ -96,7 +97,7 @@ export class LocalFileClient implements FileClient {
   async readdir(path: string): Promise<SftpDirEntry[]> {
     if (this.isDriveList(path)) return this.drives();
     if (this.isDistributionList(path)) return (await this.distributions()).map(folderEntry);
-    const directory = this.native(path);
+    const directory = this.native(path, 'browse');
     const names = await coded(fs.readdir(directory));
     const entries: SftpDirEntry[] = Array.from({ length: names.length });
     let next = 0;
@@ -168,10 +169,16 @@ export class LocalFileClient implements FileClient {
     return this.windows && path.replace(/\/+$/, '').toLowerCase() === WSL_BROWSER_ROOT;
   }
 
-  private native(path: string): string {
+  private native(path: string, purpose: 'entry' | 'browse' = 'entry'): string {
     if (path.includes('\0')) fail('No such file', SFTP_NO_SUCH_FILE);
-    // "." is where a browser starts, as the home folder is over SFTP.
-    if (!path.startsWith('/')) return nodePath.resolve(this.home, path);
+    if (!path.startsWith('/')) {
+      // The address bar accepts native Windows paths. Entries copied into "."
+      // before the home folder resolves still use browser separators.
+      if (this.windows && purpose === 'entry' && hasWindowsPathSyntax(path)) {
+        fail('No such file', SFTP_NO_SUCH_FILE);
+      }
+      return nodePath.resolve(this.home, path);
+    }
     return localNativePath(path, this.windows) ?? fail('No such file', SFTP_NO_SUCH_FILE);
   }
 

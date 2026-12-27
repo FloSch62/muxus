@@ -263,7 +263,7 @@ export function useFileOperations({
       waitYourTurn();
       return;
     }
-    const to: CopySide = { connId, label: where };
+    const to: CopySide = { connId, label: where, windows: local && windowsFiles };
     const refusal = copyRefusal(from, targets, to, directory);
     if (refusal) {
       showToast('warning', refusal);

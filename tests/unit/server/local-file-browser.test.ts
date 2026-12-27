@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, symlink, truncate, writeFile } from 'node:fs/promises';
+import fs, { mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, symlink, truncate, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -124,6 +124,30 @@ describe("this computer's files as an SFTP session sees them", () => {
     expect((await client.stat('/')).isDirectory()).toBe(true);
     // Not a drive, so not a place on a Windows computer.
     expect(await statusOf(client.stat('/Users/me'))).toBe('SFTP_STATUS:2:No such file');
+  });
+
+  it('still accepts a native Windows path typed into the address bar', async () => {
+    const client = new LocalFileClient(true, root);
+    const folder = 'C:\\Users\\me';
+    vi.spyOn(fs, 'realpath').mockResolvedValue(folder);
+    vi.spyOn(fs, 'readdir').mockResolvedValue([]);
+
+    expect(await client.realpath(folder)).toBe('/C:/Users/me');
+    expect(await client.readdir(folder)).toEqual([]);
+  });
+
+  it('rejects unsafe Windows names before a copy can write, even while the home folder is resolving', async () => {
+    const client = new LocalFileClient(true, root);
+    const open = vi.spyOn(fs, 'open').mockRejectedValue(new Error('unexpected open'));
+    const make = vi.spyOn(fs, 'mkdir').mockRejectedValue(new Error('unexpected mkdir'));
+
+    for (const folder of ['.', '/C:/Downloads', '/wsl.localhost/Ubuntu/home/me']) {
+      expect(await statusOf(client.open(`${folder}/..\\notes.txt`, 'wx'))).toBe('SFTP_STATUS:2:No such file');
+      expect(await statusOf(client.mkdir(`${folder}/sub/name:stream`))).toBe('SFTP_STATUS:2:No such file');
+    }
+
+    expect(open).not.toHaveBeenCalled();
+    expect(make).not.toHaveBeenCalled();
   });
 });
 
