@@ -1,6 +1,6 @@
 {
   "name": "muxus",
-  "version": "0.18.0",
+  "version": "0.18.1",
   "private": true,
   "packageManager": "pnpm@12.30.1",
   "description": "Free, open-source SSH, Telnet, and serial client \u2014 kitty graphics, split-pane sessions, SFTP, port forwarding",
