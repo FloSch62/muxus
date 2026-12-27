@@ -1,4 +1,4 @@
-import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -153,9 +153,17 @@ describe.skipIf(process.platform === 'win32')('the environment of a shell', () =
     expect(environment.OPTIONS).toBe('a=b');
   });
 
-  it('is given up when the startup file hangs', async () => {
-    await writeFile(path.join(home, '.bash_profile'), 'while :; do sleep 1; done\n');
-    await expect(readShellEnvironment('/bin/bash', 300)).rejects.toThrow();
+  it('is given up when the startup file hangs, with what that started', async () => {
+    const pidFile = path.join(home, 'pid');
+    await writeFile(path.join(home, '.bash_profile'), `sleep 60 &\necho $! > "${pidFile}"\nwait\n`);
+    await expect(readShellEnvironment('/bin/bash', 1000)).rejects.toThrow('SIGKILL');
+    const pid = Number(await readFile(pidFile, 'utf8'));
+    await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow('ESRCH'));
+  });
+
+  it('is read when the startup file leaves something running', async () => {
+    await writeFile(path.join(home, '.bash_profile'), 'sleep 60 &\nexport FROM_PROFILE=1\n');
+    expect((await readShellEnvironment('/bin/bash', 1000)).FROM_PROFILE).toBe('1');
   });
 
   it('fails for a shell that takes no such command', async () => {

@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import os from 'node:os';
 import process from 'node:process';
 import { stripVTControlCharacters } from 'node:util';
@@ -38,6 +38,7 @@ export function importLoginShellEnvironment(
 const MARK = '_SHELL_ENV_DELIMITER_';
 /** Terminals and links wait for the shell, so one whose startup hangs is given up. */
 const SHELL_TIMEOUT_MS = 30_000;
+const MAX_OUTPUT_LENGTH = 100 * 1024 * 1024;
 
 function defaultShell(): string {
   try {
@@ -52,15 +53,14 @@ function defaultShell(): string {
 /** The environment a login shell sets up, which `env` prints between two marks. */
 export function readShellEnvironment(shell: string, timeoutMs = SHELL_TIMEOUT_MS): Promise<Record<string, string>> {
   return new Promise((resolve, reject) => {
-    const child = execFile(
+    const child = spawn(
       shell,
       // `command` passes by aliases and functions named env.
       ['-ilc', `echo -n "${MARK}"; command env; echo -n "${MARK}"; exit`],
       {
-        maxBuffer: 100 * 1024 * 1024,
-        timeout: timeoutMs,
-        // An interactive shell ignores SIGTERM.
-        killSignal: 'SIGKILL',
+        // An interactive shell takes over the terminal the app was started from, and one
+        // that is killed does not give it back. In its own session it has no terminal.
+        detached: true,
         // Oh My Zsh would ask about its update, or start tmux.
         env: {
           ...process.env,
@@ -69,23 +69,49 @@ export function readShellEnvironment(shell: string, timeoutMs = SHELL_TIMEOUT_MS
           ZSH_TMUX_AUTOSTART: 'false',
         },
       },
-      (err, stdout) => {
-        const printed = stdout.split(MARK)[1];
-        if (err || printed === undefined) {
-          reject(err ?? new Error(`${shell} printed no environment`));
-          return;
-        }
-        resolve(Object.fromEntries(
-          stripVTControlCharacters(printed).split('\n').filter(Boolean).map((line) => {
-            const [name, ...value] = line.split('=');
-            return [name!, value.join('=')];
-          }),
-        ));
-      },
     );
+    let stdout = '';
+    let stderr = '';
+    const giveUp = () => {
+      try {
+        // An interactive shell ignores SIGTERM.
+        if (child.pid) process.kill(-child.pid, 'SIGKILL');
+      } catch {
+        // The shell is gone, and something it left behind holds its output open.
+      }
+      child.stdout.destroy();
+      child.stderr.destroy();
+    };
+    const timer = setTimeout(giveUp, timeoutMs);
+    child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
+      stdout += chunk;
+      if (stdout.length > MAX_OUTPUT_LENGTH) giveUp();
+    });
+    child.stderr.setEncoding('utf8').on('data', (chunk: string) => {
+      stderr += chunk;
+      if (stderr.length > MAX_OUTPUT_LENGTH) giveUp();
+    });
+    child.on('error', (err) => {
+      clearTimeout(timer);
+      reject(err);
+    });
+    child.on('close', (code, signal) => {
+      clearTimeout(timer);
+      const printed = stdout.split(MARK)[1];
+      if (code !== 0 || printed === undefined) {
+        reject(new Error(`${shell} printed no environment (${signal ?? `exit code ${code}`})\n${stderr}`));
+        return;
+      }
+      resolve(Object.fromEntries(
+        stripVTControlCharacters(printed).split('\n').filter(Boolean).map((line) => {
+          const [name, ...value] = line.split('=');
+          return [name!, value.join('=')];
+        }),
+      ));
+    });
     // A startup file that asks something gets no answer, and goes on.
-    child.stdin?.on('error', () => undefined);
-    child.stdin?.end();
+    child.stdin.on('error', () => undefined);
+    child.stdin.end();
   });
 }
 
