@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   connectionAlgorithms,
+  hostKeyAlgorithmsForKnown,
   hostKeyAlgorithmsPreferring,
   supportedAlgorithms,
 } from '../../../server/src/ssh/algorithms.js';
@@ -131,5 +132,21 @@ describe('the engine\'s algorithm tables', () => {
       'rsa-sha2-256',
       'ssh-rsa',
     ]);
+  });
+
+  it('asks a known host for all the key types it is known by first, in the usual order', () => {
+    expect(hostKeyAlgorithmsForKnown(new Set(['ssh-rsa', 'ecdsa-sha2-nistp256'])).split(',')).toEqual([
+      'ecdsa-sha2-nistp256',
+      'rsa-sha2-512',
+      'rsa-sha2-256',
+      'ssh-rsa',
+      'ssh-ed25519',
+      'ecdsa-sha2-nistp384',
+      'ecdsa-sha2-nistp521',
+    ]);
+    // A key type that takes a setting to be offered is not offered for being known.
+    for (const types of [[], ['ssh-dss'], ['ssh-ed25519-cert-v01@openssh.com']]) {
+      expect(hostKeyAlgorithmsForKnown(new Set(types)).split(',')).toEqual(DEFAULTS.hostKey.defaults);
+    }
   });
 });

@@ -96,6 +96,25 @@ describe('KnownHostsStore', () => {
     expect(store.verify('a.wild.example.com', 22, key2)).toEqual({ state: 'ok' });
   });
 
+  it('names the key types trusted for a host, however its lines are written', () => {
+    const file = freshFile();
+    const line = (hosts: string, type: string) => `${hosts} ${type} ${makeKey(type).toString('base64')}`;
+    writeFileSync(
+      file,
+      [
+        hashedEntry('example.com', makeKey('ecdsa-sha2-nistp256')),
+        line('*.com,!other.com', 'ssh-rsa'),
+        `@revoked ${line('example.com', 'ssh-ed25519')}`,
+        `@cert-authority ${line('*.com', 'ecdsa-sha2-nistp384')}`,
+        line('[example.com]:2222', 'ecdsa-sha2-nistp521'),
+      ].join('\n'),
+    );
+    const store = new KnownHostsStore(file, missing);
+    expect(store.keyTypes('example.com', 22)).toEqual(new Set(['ecdsa-sha2-nistp256', 'ssh-rsa']));
+    expect(store.keyTypes('example.com', 2222)).toEqual(new Set(['ecdsa-sha2-nistp521']));
+    expect(store.keyTypes('other.com', 22).size).toBe(0);
+  });
+
   it('flags a same-type key change with the previous fingerprint', () => {
     const file = freshFile();
     const store = new KnownHostsStore(file, missing);

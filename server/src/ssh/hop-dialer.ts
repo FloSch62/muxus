@@ -15,7 +15,7 @@ import {
   type ResponsiveAgentOptions,
 } from './responsive-agent.js';
 import { securityKeyLabel } from './security-keys.js';
-import { connectionAlgorithms, hostKeyAlgorithmsPreferring } from './algorithms.js';
+import { connectionAlgorithms, hostKeyAlgorithmsForKnown, hostKeyAlgorithmsPreferring } from './algorithms.js';
 import type { ResolvedTarget } from './ssh-config.js';
 import { type ChainHop, expandedProxyCommand } from './dial-plan.js';
 import type {
@@ -123,7 +123,7 @@ export class HopDialer {
       agentHooks,
       this.options.passwordManagers,
     );
-    const { algorithms, notes } = connectionAlgorithms(pinnedHostKeyPreference(hop));
+    const { algorithms, notes } = connectionAlgorithms(hostKeyPreference(hop, this.knownHostsFor(hop)));
     for (const note of notes) {
       this.log.debug({ host: hop.resolved.hostname }, note);
       io.status(note);
@@ -316,14 +316,21 @@ export class HopDialer {
 
 /**
  * A fingerprint in the draft's `<key type>-<md5>` form names one key type, so
- * a server holding several host keys is asked for that one first. A
- * configured HostKeyAlgorithms list is left alone.
+ * a server holding several host keys is asked for that one first. Otherwise
+ * the types known_hosts holds for the host come first, or a known server could
+ * offer a key of another type and be met as a new host. A configured
+ * HostKeyAlgorithms list is left alone.
  */
-function pinnedHostKeyPreference(hop: ChainHop): ResolvedTarget {
+function hostKeyPreference(hop: ChainHop, knownHosts: KnownHostsStore): ResolvedTarget {
+  if (hop.resolved.hostKeyAlgorithms) return hop.resolved;
   const pinned = hop.hostKeyFingerprint;
   const space = pinned?.indexOf(' ') ?? -1;
-  if (!pinned || space < 0 || hop.resolved.hostKeyAlgorithms) return hop.resolved;
-  return { ...hop.resolved, hostKeyAlgorithms: hostKeyAlgorithmsPreferring(pinned.slice(0, space)) };
+  // It may be the fingerprint of a key known_hosts does not hold.
+  if (pinned && space < 0) return hop.resolved;
+  const hostKeyAlgorithms = pinned
+    ? hostKeyAlgorithmsPreferring(pinned.slice(0, space))
+    : hostKeyAlgorithmsForKnown(knownHosts.keyTypes(hop.resolved.hostname, hop.port));
+  return { ...hop.resolved, hostKeyAlgorithms };
 }
 
 class PausableDeadline {

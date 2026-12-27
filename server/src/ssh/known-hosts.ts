@@ -117,6 +117,18 @@ export class KnownHostsStore {
     return previous ? { state: 'changed', previous } : { state: 'unknown' };
   }
 
+  /** The types of the keys trusted for a host; @revoked and @cert-authority lines name none. */
+  keyTypes(host: string, port: number): Set<string> {
+    const names = hostNames(host, port);
+    const types = new Set<string>();
+    for (const file of [...this.userFiles, ...this.globalFiles]) {
+      for (const entry of readEntries(file)) {
+        if (!entry.marker && entryMatches(entry.hosts, names)) types.add(entry.keyType);
+      }
+    }
+    return types;
+  }
+
   /**
    * Record an accepted key: drop stale same-type entries for the host (the
    * `ssh-keygen -R` part, backing up to known_hosts.old), then append.

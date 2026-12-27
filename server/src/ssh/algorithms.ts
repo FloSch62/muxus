@@ -55,6 +55,17 @@ export function hostKeyAlgorithmsPreferring(keyType: string): string {
   return [...preferred, ...SUPPORT.hostKey.defaults.filter((name) => !preferred.includes(name))].join(',');
 }
 
+/**
+ * A HostKeyAlgorithms value that asks a server first for the types of key it
+ * is known by, as OpenSSH does. A type not offered by default stays out.
+ */
+export function hostKeyAlgorithmsForKnown(keyTypes: ReadonlySet<string>): string {
+  const known = SUPPORT.hostKey.defaults.filter((name) =>
+    keyTypes.has(name.startsWith('rsa-sha2-') ? 'ssh-rsa' : name),
+  );
+  return [...new Set([...known, ...SUPPORT.hostKey.defaults])].join(',');
+}
+
 /** Throws when an exact list leaves no algorithm the engine could offer at all. */
 export function connectionAlgorithms(
   resolved: Pick<ResolvedTarget, 'ciphers' | 'kexAlgorithms' | 'hostKeyAlgorithms' | 'macs' | 'compression'>,
