@@ -12,7 +12,8 @@ icon: lucide/book-open
 - [Find a saved host or connect by address](hosts.md)
 - [Add a host, pick a key or set up a jump host](adding-hosts.md)
 - [Check a host key or troubleshoot a login](connecting.md)
-- [Import MobaXterm](hosts.md#import-from-mobaxterm) or [SecureCRT sessions](hosts.md#import-from-securecrt)
+- [Import MobaXterm sessions and SSH gateways](../migrate/mobaxterm.md)
+- [Import SecureCRT sessions and button bars](../migrate/securecrt.md)
 - [Share a host list with your team](hosts.md#shared-sessions)
 
 ## Choose a connection type

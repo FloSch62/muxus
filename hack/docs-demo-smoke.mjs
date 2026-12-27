@@ -215,6 +215,11 @@ try {
   assert.equal(await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   const last = await small.getByRole('button', { name: 'Enter focus mode' }).boundingBox();
   assert.ok(last.x + last.width <= 375);
+  const demo = await mobile.locator('.muxus-frame').boundingBox();
+  for (const id of ['tour', 'hand', 'reset', 'expand']) {
+    const button = await small.locator(`#${id}`).boundingBox();
+    assert.ok(button.x >= demo.x && button.x + button.width <= demo.x + demo.width, id);
+  }
   await small.locator('#tour').tap();
   await small.locator('.xterm-rows:visible').filter({ hasText: 'deploy@web-04' }).waitFor();
   await small.locator('#chapters').getByRole('button', { name: 'Files' }).tap();

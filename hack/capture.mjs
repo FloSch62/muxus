@@ -571,6 +571,53 @@ add('settings', async () => {
   await page.close_();
 });
 
+// Show the import review with invented sessions. Stop before writing any hosts.
+function importReview(vendor, name, content) {
+  const screenshot = vendor.toLowerCase() + '-import';
+  add(screenshot, async () => {
+    const page = await open();
+    await page.locator('[aria-label="Settings"]').click();
+    await page.getByRole('tab', { name: 'Backup & import' }).click();
+    await page.locator(`[data-setting="${vendor}"]`).getByRole('button', { name: 'Import hosts' }).click();
+    const dialog = page.getByRole('dialog', { name: `Import from ${vendor}` });
+    await dialog.locator('input[type=file]').setInputFiles({
+      name, mimeType: 'text/plain', buffer: Buffer.from(content),
+    });
+    await dialog.getByRole('button', { name: /Import \d+ sessions/ }).waitFor();
+    await wait(400);
+    await shot(page, screenshot, { clip: await dialog.boundingBox() });
+    await page.close_();
+  });
+}
+
+importReview('MobaXterm', 'Lab.mxtsessions', `[Bookmarks]
+SubRep=Lab
+Build server=#109#0%build.lab.internal%22%ci%3
+Database=#109#0%db.lab.internal%22%ops%%-1%-1%%bastion.lab.internal%22%ops
+Windows desktop=#91#4%win.lab.internal%3389%admin
+Design VM=#128#5%design.lab.internal%5900`);
+
+importReview('SecureCRT', 'Lab.xml', String.raw`<VanDyke version="3.0">
+  <key name="Sessions"><key name="Fabric">
+    <key name="Leaf 1">
+      <dword name="Is Session">1</dword>
+      <string name="Protocol Name">SSH2</string>
+      <string name="Hostname">leaf-01.lab.internal</string>
+      <string name="User Button Bar Name">Fabric checks</string>
+    </key>
+    <key name="Console">
+      <dword name="Is Session">1</dword>
+      <string name="Protocol Name">Serial</string>
+      <string name="Com Port">COM3</string>
+      <dword name="Baud Rate">115200</dword>
+    </key>
+  </key></key>
+  <key name="ButtonBarV5"><array name="Fabric checks">
+    <string>SEND,show version\r,Version,,,0,1,</string>
+    <string>SEND,show interface,Interfaces,,,0,1,</string>
+  </array></key>
+</VanDyke>`);
+
 add('settings-x11', async () => {
   const page = await open();
   await page.locator('[aria-label="Settings"]').click();

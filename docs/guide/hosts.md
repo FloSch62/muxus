@@ -9,8 +9,8 @@ Click a host in **Hosts** to connect. Muxus reads named hosts directly from
 `~/.ssh/config` and files it includes. You can also [save a host in Muxus](adding-hosts.md)
 without changing OpenSSH.
 
-Moving from another client? Import [MobaXterm](#import-from-mobaxterm) or
-[SecureCRT](#import-from-securecrt) sessions. For a team list, use
+Moving from another client? Import [MobaXterm](../migrate/mobaxterm.md) or
+[SecureCRT](../migrate/securecrt.md) sessions. For a team list, use
 [Shared hosts](#shared-sessions).
 
 ## Search and quick connect
@@ -215,65 +215,25 @@ the last button below the sidebar search box. The tab stays in your [workspace](
 
 ## Import from MobaXterm
 
-1. Go to **Settings → Backup & import** and choose **Import hosts** beside MobaXterm.
-   While you have no hosts, **Import hosts…** in the sidebar and the hosts tab leads there too.
-2. Choose `MobaXterm.ini`, `.mxtsessions`, `.mobaconf` or a text export.
-   On Windows, **Find sessions** can read the local installation.
-3. Review the SSH, RDP and VNC bookmarks. Choose which to import, whether to
-   replace matches and whether to save SSH hosts in Muxus or OpenSSH.
+In **Settings → Backup & import**, click **Import hosts** beside **MobaXterm**.
+Choose a session file or use **Find sessions** on Windows. Check startup
+commands and key paths before importing.
 
-Review startup commands before importing. Muxus copies them verbatim, including
-any credentials in the command. Saved passwords stay in MobaXterm. Private keys
-are referenced by path.
-
-??? info "Folders, commands and gateways"
-
-    Muxus keeps display names, addresses, users, ports, key paths and `SubRep` folders.
-    Sessions without a key ask for a password. With **Do not exit after command ends**,
-    the login shell takes over after the startup command.
-
-    Each SSH gateway appears once in **MobaXterm jump hosts**, with its user, port
-    and key. Multi-hop routes keep their order. RDP and VNC use the SSH gateway too.
-
-    `_ProfileDir_`, `_MyDocuments_` and `_CurrentDrive_` in key paths become `~`,
-    `~/Documents` and `C:`.
+[Import SSH, RDP and VNC bookmarks and gateways :lucide-arrow-right:](../migrate/mobaxterm.md)
 
 ## Import from SecureCRT
 
-1. In SecureCRT, choose **Tools → Export Settings**. Include **Sessions** and
-   **Button Bars**. Leave out saved credentials, keys and passwords.
-2. In Muxus, open **Settings → Backup & import**, choose **Import hosts** beside SecureCRT
-   and select the XML.
-3. Choose sessions and button bars, how to handle matches and where to store SSH hosts.
+In **Settings → Backup & import**, click **Import hosts** beside **SecureCRT**
+and choose an XML settings export. Review SSH, Telnet, serial and local shell
+sessions before importing.
 
-| Session | What carries over |
-| --- | --- |
-| SSH | Name, host, port, username and password or key preference |
-| Telnet | Host and port |
-| Serial | Device path, baud rate, data bits, stop bits, parity and flow control |
-| Local shell | [Profile](settings.md#local-shells) name, folder, executable, arguments and starting directory. A blank path uses the default terminal. |
-
-Nested folders are preserved. The review lists incomplete or unsupported sessions
-as skipped. Muxus ignores `Default` session templates, logon actions, key paths,
-passwords, embedded files, scripts, appearance and global settings.
+[Export and import SecureCRT sessions :lucide-arrow-right:](../migrate/securecrt.md)
 
 ### Button bars
 
-Each `ButtonBarV5` bar becomes a [command group](commands.md#groups).
-Hosts keep their [assigned group](commands.md#a-group-per-host).
-Name conflicts add `(SecureCRT)`. An empty **Default** group can take the imported
-default buttons directly.
-
-??? info "Send String conversions and repeat imports"
-
-    | SecureCRT | Muxus |
-    | --- | --- |
-    | `\r`, `\n`, `\r\n` | Enter. A final line break enables **Run immediately**. Otherwise the command stays at the prompt. |
-    | `\t`, `\b`, `\e`, `\\`, `\nnn` | Tab, backspace, escape, backslash or an octal character |
-    | `\p`, `\v`, `\u`, `\c`, `\i`, `\a`, `\m`, `\l` | Removed and flagged in the review |
-
-    Menu actions, scripts and applications appear as skipped. Replacing a previously
-    imported bar replaces only its imported commands. Your own buttons stay in place.
+Include **Button Bars** in the export to bring over **Send String** buttons.
+Check [how commands and shortcuts carry over](../migrate/securecrt.md#button-bars)
+before using them on a device.
 
 ## Shared hosts { #shared-sessions }
 
