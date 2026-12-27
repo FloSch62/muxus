@@ -151,6 +151,10 @@ try {
   const asks = text => frame.locator('#demo-bar[data-state=trying] .caption p', { hasText: text }).waitFor();
   await hand.click();
   await asks('Press +');
+  // Clicking while Hosts slides in can scroll the outer page past the demo dialog.
+  await app.getByRole('tabpanel', { name: 'Hosts' }).evaluate(async panel => {
+    await Promise.all(panel.getAnimations().map(animation => animation.finished));
+  });
   await app.getByRole('button', { name: 'Add', exact: true }).click();
   await frame.getByRole('menuitem', { name: /^Add host/ }).click();
   await asks('Type a name');
