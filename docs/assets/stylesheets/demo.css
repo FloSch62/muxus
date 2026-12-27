@@ -16,13 +16,18 @@
   --dot-blue: #1663ef;
   --dot-purple: #7824fc;
   --dot-violet: #c758fd;
+  --wave-top: clamp(0rem, calc(23rem - 34vw), 7rem);
   position: absolute;
-  top: clamp(0rem, calc(23rem - 34vw), 7rem);
+  top: var(--wave-top);
   left: 0;
   width: 100%;
   height: min(43.75vw, 33rem);
   display: block;
-  mask-image: linear-gradient(black 54%, transparent 98%);
+  /* Keep the middle of the wave clear behind the headline and protocol lists. */
+  mask-image:
+    linear-gradient(transparent, black 15%, black 54%, transparent 98%),
+    radial-gradient(ellipse 22.4rem 7.75rem at 50% calc(8.5rem - var(--wave-top)), transparent 88%, black 116%);
+  mask-composite: intersect;
   z-index: -1;
   pointer-events: none;
 }
@@ -31,11 +36,6 @@
   --dot-blue: #2175ff;
   --dot-purple: #8957ff;
   --dot-violet: #e560fe;
-}
-@media (max-width: 84em) {
-  .md-typeset .muxus-dither {
-    mask-image: linear-gradient(transparent, black 15%, black 54%, transparent 98%);
-  }
 }
 
 /* Bring the docs tabs into the header on wide screens. */
@@ -78,9 +78,9 @@
 [data-md-color-scheme=slate] .muxus-intro h1 { color: #f7f8ff; }
 .md-typeset .muxus-intro h1 img { height: 1.15em; width: auto; }
 .md-typeset .muxus-intro p {
-  margin: .25rem auto 0;
+  margin: .32rem auto 0;
   color: #43506b;
-  font-size: clamp(.8rem, 1.2vw, .95rem);
+  font-size: .8rem;
   line-height: 1.45;
   letter-spacing: -.012em;
   text-wrap: balance;
@@ -94,6 +94,48 @@
   color: light-dark(#1d2b48, #f3f5ff);
 }
 .md-typeset .muxus-intro strong { font-weight: 620; }
+
+.md-typeset .muxus-tech {
+  --dot-gap: .4rem;
+  --dot-size: 3px;
+  margin-top: .6rem;
+  font-size: .69rem;
+  font-weight: 510;
+  line-height: 1.55;
+  color: light-dark(#425675, #bac9e7);
+}
+.md-typeset .muxus-tech,
+.md-typeset .muxus-tech :is(div, ul, li) {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  row-gap: 3px;
+}
+.muxus-tech > div { width: 100%; }
+.md-typeset .muxus-tech ul,
+.md-typeset .muxus-tech ul li { list-style: none; margin: 0; padding: 0; }
+.muxus-tech li + li::before,
+.muxus-tech ul + ul::before {
+  content: "";
+  width: var(--dot-size);
+  height: var(--dot-size);
+  margin-inline: var(--dot-gap);
+  border-radius: 50%;
+  background: currentColor;
+  opacity: .53;
+}
+.muxus-tech .muxus-sessions { font-weight: 590; color: light-dark(#283e62, #e0e9ff); }
+.muxus-tech .muxus-sessions + ul::before,
+.muxus-tech .muxus-sessions::before {
+  width: 1px;
+  height: .64rem;
+  margin-inline: .56rem;
+  border-radius: 0;
+  background: currentColor;
+  opacity: .4;
+}
+
 .md-typeset .muxus-intro p:has(.md-button) {
   display: flex;
   justify-content: center;
@@ -310,18 +352,30 @@ body:has(.muxus-frame.is-expanded) { overflow: hidden; }
   .md-typeset .muxus-topics li a { min-height: 44px; }
 }
 @media (min-width: 46em) and (max-width: 56em) {
-  .md-typeset .muxus-dither { top: 9.5rem; }
   .muxus-platforms { font-size: .64rem; gap: .5rem; }
   .muxus-platforms > span:last-child { padding-left: .5rem; }
 }
 @media (max-width: 46em) {
   .md-typeset .muxus-dither {
-    top: 13rem;
-    height: auto;
+    top: 19rem;
+    height: min(43.75vw, 9.5rem);
     mask-image: linear-gradient(transparent, black 18%, black 57%, transparent);
   }
   .md-typeset .muxus-intro { padding: .75rem 0 1.8rem; }
-  .md-typeset .muxus-intro h1 + p { max-width: 19em; }
+  .md-typeset .muxus-intro p { max-width: 22rem; font-size: .77rem; line-height: 1.42; }
+  .md-typeset .muxus-intro h1 + p { max-width: 17em; }
+  .md-typeset .muxus-tech {
+    --dot-gap: .315rem;
+    --dot-size: 2.5px;
+    margin-top: .55rem;
+    font-size: .65rem;
+    line-height: 1.5;
+  }
+  /* Keep Rex and tmux next to the network protocols on narrow screens. */
+  .md-typeset .muxus-tech > div { display: contents; }
+  .muxus-tech .muxus-access, .muxus-tech .muxus-sessions ~ ul { width: 100%; }
+  .muxus-tech ul + ul::before { display: none; }
+  .muxus-tech .muxus-sessions::before { content: ""; margin-inline: .46rem; }
   .md-typeset .muxus-intro p:has(.md-button) { margin-top: .8rem; }
   .md-typeset .muxus-intro .md-button { white-space: nowrap; padding: .65em .8em; font-size: .72rem; }
   .md-typeset .muxus-topics { margin-top: 2rem; }
@@ -336,14 +390,13 @@ body:has(.muxus-frame.is-expanded) { overflow: hidden; }
   .muxus-import li .twemoji { grid-column: 2; grid-row: 1 / 3; }
   .muxus-links { grid-template-columns: 1fr 1fr; font-size: .7rem; }
 }
-@media (max-width: 32em) {
-  .md-typeset .muxus-dither { top: 14.5rem; }
-}
 @media (max-width: 29em) {
+  .md-typeset .muxus-dither { top: 19.75rem; }
   .muxus-platforms { flex-wrap: wrap; row-gap: .3rem; }
   .muxus-platforms > span:last-child { width: 100%; justify-content: center; padding: 0; border: 0; }
 }
 @media (max-width: 22em) {
+  .md-typeset .muxus-tech { --dot-gap: .22rem; }
   .md-typeset .muxus-topics h2 { font-size: .9rem; }
   .md-typeset .muxus-topics li a { gap: .4rem; padding-inline: .25rem; }
 }

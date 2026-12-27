@@ -13,7 +13,31 @@ hide:
 
 # ![](assets/muxus.svg) Muxus
 
-**SSH, SFTP and remote desktops in one workspace**
+**The modern, open-source remote access platform**
+
+Open-source remote access, persistent terminals and network automation in one workspace.
+
+<div class="muxus-tech">
+  <div>
+    <ul class="muxus-access" aria-label="Remote access">
+      <li>SSH</li><li>SFTP</li><li>RDP</li><li>VNC</li><li>Telnet</li><li>Serial</li><li>X11</li>
+    </ul>
+    <ul aria-label="Network management">
+      <li>NETCONF</li><li>gNMI</li><li>gNOI</li><li>gNSI</li>
+    </ul>
+  </div>
+  <div>
+    <ul class="muxus-sessions" aria-label="Persistent sessions">
+      <li>Rex</li><li>tmux</li>
+    </ul>
+    <ul aria-label="Tools">
+      <li>Docker</li><li>Kubernetes</li><li>Proxmox</li><li>Git</li>
+    </ul>
+    <ul aria-label="Environments">
+      <li>WSL</li><li>Podman</li><li>libvirt</li><li>Containerlab</li>
+    </ul>
+  </div>
+</div>
 
 [:lucide-download: Install Muxus](install/index.md){ .md-button .md-button--primary }
 [Quickstart :lucide-arrow-right:](quickstart.md){ .md-button }
