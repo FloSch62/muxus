@@ -116,24 +116,15 @@
 .md-typeset .muxus-tech ul,
 .md-typeset .muxus-tech ul li { list-style: none; margin: 0; padding: 0; }
 .muxus-tech li + li::before,
-.muxus-tech ul + ul::before {
-  content: "";
+.muxus-tech ul + ul::before { content: ""; }
+.muxus-tech li + li::before,
+.muxus-tech ul::before {
   width: var(--dot-size);
   height: var(--dot-size);
   margin-inline: var(--dot-gap);
   border-radius: 50%;
   background: currentColor;
   opacity: .53;
-}
-.muxus-tech .muxus-sessions { font-weight: 600; color: light-dark(#283e62, #e0e9ff); }
-.muxus-tech .muxus-sessions + ul::before,
-.muxus-tech .muxus-sessions::before {
-  width: 1px;
-  height: .64rem;
-  margin-inline: .56rem;
-  border-radius: 0;
-  background: currentColor;
-  opacity: .4;
 }
 
 .md-typeset .muxus-intro p:has(.md-button) {
@@ -374,8 +365,8 @@ body:has(.muxus-frame.is-expanded) { overflow: hidden; }
   /* Keep Rex and tmux next to the network protocols on narrow screens. */
   .md-typeset .muxus-tech > div { display: contents; }
   .muxus-tech .muxus-access, .muxus-tech .muxus-sessions ~ ul { width: 100%; }
-  .muxus-tech ul + ul::before { display: none; }
-  .muxus-tech .muxus-sessions::before { content: ""; margin-inline: .46rem; }
+  .muxus-tech ul + ul::before { content: none; }
+  .muxus-tech .muxus-sessions::before { content: ""; }
   .md-typeset .muxus-intro p:has(.md-button) { margin-top: .8rem; }
   .md-typeset .muxus-intro .md-button { white-space: nowrap; padding: .65em .8em; font-size: .72rem; }
   .md-typeset .muxus-topics { margin-top: 2rem; }
