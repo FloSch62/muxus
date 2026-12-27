@@ -265,6 +265,8 @@ export interface SystemOpenSshConnection extends SftpConnection {
   runsCommands(): Promise<boolean>;
   /** Feed a script to the host's sh over the shared login and return what it prints. */
   runScript: (script: string, timeoutMs?: number) => Promise<string>;
+  /** Preserve stdout byte for byte when the script reads a file. */
+  runScriptBytes: (script: string, timeoutMs?: number) => Promise<Buffer>;
 }
 
 export interface SystemOpenSshLease {
@@ -317,7 +319,8 @@ export class SystemOpenSshSession implements TerminalTransport {
       muxKey: systemOpenSshMuxKey(profile),
       sftp: () => this.sftp(),
       runsCommands: () => this.runsCommands(),
-      runScript: (script, timeoutMs) => this.runScript(script, timeoutMs),
+      runScript: async (script, timeoutMs) => (await this.runScriptBytes(script, timeoutMs)).toString('utf8'),
+      runScriptBytes: (script, timeoutMs) => this.runScriptBytes(script, timeoutMs),
       onClose: (listener) => {
         if (this.finished) {
           queueMicrotask(() => listener());
@@ -521,7 +524,7 @@ export class SystemOpenSshSession implements TerminalTransport {
     args: readonly string[],
     input: string,
     timeoutMs: number,
-  ): Promise<{ code: number | null; stdout: string; stderr: string }> {
+  ): Promise<{ code: number | null; stdout: Buffer; stderr: string }> {
     return new Promise((resolve, reject) => {
       const child = this.spawnJob(args);
       const chunks: Buffer[] = [];
@@ -542,7 +545,7 @@ export class SystemOpenSshSession implements TerminalTransport {
       });
       child.once('close', (code) => {
         clearTimeout(timer);
-        resolve({ code, stdout: Buffer.concat(chunks).toString('utf8'), stderr: stderr.trim() });
+        resolve({ code, stdout: Buffer.concat(chunks), stderr: stderr.trim() });
       });
       child.stdin.end(input);
     });
@@ -568,7 +571,7 @@ export class SystemOpenSshSession implements TerminalTransport {
     return pending;
   }
 
-  private async runScript(script: string, timeoutMs = SCRIPT_TIMEOUT_MS): Promise<string> {
+  private async runScriptBytes(script: string, timeoutMs = SCRIPT_TIMEOUT_MS): Promise<Buffer> {
     const { controlPath } = this;
     if (!controlPath) throw new Error('Commands are not available for this session.');
     await this.waitForLogin(controlPath);

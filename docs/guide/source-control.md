@@ -45,6 +45,10 @@ with credentials removed. Active Git operations appear below the row.
 Click a file to open a read-only comparison. Choose **Side by side** or **Inline**.
 Double-click to keep the tab. Use the file button to edit a working copy.
 
+Images, audio, video, PDFs and fonts use the [file browser's previews](files.md#files-shown-as-themselves)
+up to 8 MiB per version. Click an image to zoom. **Inline** stacks the two versions.
+An added or deleted file shows the one available preview. SVG files open as text.
+
 <figure markdown="span">
   ![Git changes on web-01 with a side-by-side diff of docker-compose.yml](../assets/screenshots/source-control.png#only-light){ .shadow }
   ![Git changes on web-01 with a side-by-side diff of docker-compose.yml](../assets/screenshots/source-control-dark.png#only-dark){ .shadow }
