@@ -17,7 +17,7 @@ use napi_derive::napi;
 use russh::client::Msg;
 use russh::{Channel, ChannelMsg, ChannelReadHalf, ChannelWriteHalf, Sig};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
-use tokio::sync::{Semaphore, mpsc, oneshot};
+use tokio::sync::{Semaphore, mpsc, oneshot, watch};
 
 use crate::error::{coded, disconnected, from_russh};
 use crate::local::LocalStream;
@@ -73,26 +73,36 @@ impl ChannelEvent {
 }
 
 /// Replies to channel requests arrive in the order the requests were sent.
-#[derive(Default)]
 struct Replies {
-    waiting: Mutex<VecDeque<oneshot::Sender<bool>>>,
+    /// `None` once the channel is gone: a request made after that fails at once.
+    waiting: Mutex<Option<VecDeque<oneshot::Sender<bool>>>>,
+}
+
+impl Default for Replies {
+    fn default() -> Self {
+        Self {
+            waiting: Mutex::new(Some(VecDeque::new())),
+        }
+    }
 }
 
 impl Replies {
     fn expect(&self) -> oneshot::Receiver<bool> {
         let (tx, rx) = oneshot::channel();
-        lock(&self.waiting).push_back(tx);
+        if let Some(waiting) = lock(&self.waiting).as_mut() {
+            waiting.push_back(tx);
+        }
         rx
     }
 
     fn answer(&self, accepted: bool) {
-        if let Some(tx) = lock(&self.waiting).pop_front() {
+        if let Some(tx) = lock(&self.waiting).as_mut().and_then(VecDeque::pop_front) {
             let _ = tx.send(accepted);
         }
     }
 
     fn abandon(&self) {
-        lock(&self.waiting).clear();
+        lock(&self.waiting).take();
     }
 }
 
@@ -110,7 +120,7 @@ pub(crate) struct ChannelCore {
     writer: tokio::sync::Mutex<Box<dyn AsyncWrite + Send + Unpin>>,
     incoming: tokio::sync::Mutex<Option<Incoming>>,
     budget: Arc<Semaphore>,
-    closed: AtomicBool,
+    closed: watch::Sender<bool>,
     x11_forwarded: AtomicBool,
 }
 
@@ -130,7 +140,7 @@ impl ChannelCore {
                 held: None,
             })),
             budget: budget.clone(),
-            closed: AtomicBool::new(false),
+            closed: watch::channel(false).0,
             x11_forwarded: AtomicBool::new(false),
         });
         tokio::spawn(receive(read, tx, budget, core.clone()));
@@ -214,7 +224,7 @@ impl ChannelCore {
     }
 
     pub(crate) async fn close(&self) {
-        if !self.closed.swap(true, Ordering::AcqRel) {
+        if !self.closed.send_replace(true) {
             let _ = self.write.close().await;
         }
         // Nobody reads this channel any more. Whatever the server still sends before it sees
@@ -248,10 +258,15 @@ async fn receive(
     budget: Arc<Semaphore>,
     core: Arc<ChannelCore>,
 ) {
+    let mut closed = core.closed.subscribe();
     // The task must not keep the channel alive once JavaScript has let go of it.
     let core = Arc::downgrade(&core);
     loop {
-        let message = read.wait().await;
+        let message = tokio::select! {
+            message = read.wait() => message,
+            // russh passes nothing on once it has sent our close, not even the server's own.
+            _ = closed.wait_for(|closed| *closed) => None,
+        };
         let Some(core) = core.upgrade() else { break };
         let item = match message {
             Some(ChannelMsg::Data { data }) => Item::Data(data),
@@ -274,18 +289,13 @@ async fn receive(
                 continue;
             }
             Some(ChannelMsg::Close) | None => {
-                core.closed.store(true, Ordering::Release);
+                core.closed.send_replace(true);
                 core.replies.abandon();
                 break;
             }
             Some(_) => continue,
         };
-        let abandoned = core.closed.load(Ordering::Acquire);
         drop(core);
-        if abandoned {
-            // Closed from our side: the rest is only read to reach the server's own close.
-            continue;
-        }
         if let Item::Data(data) | Item::Stderr(data) = &item {
             // Waits here while the reader is behind by a full queue.
             match budget
@@ -355,7 +365,7 @@ impl SshChannel {
 impl Drop for SshChannel {
     fn drop(&mut self) {
         // Collected without a close: tell the server, so it frees the channel.
-        if !self.core.closed.load(Ordering::Acquire) {
+        if !*self.core.closed.borrow() {
             let core = self.core.clone();
             crate::rt::spawn(async move { core.close().await });
         }
@@ -601,4 +611,31 @@ where
     };
     run_both(to_local, to_remote).await;
     let _ = remote_write.close().await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_request_after_the_channel_is_gone_fails_at_once() {
+        let replies = Replies::default();
+        let waiting = replies.expect();
+        replies.abandon();
+        assert!(waiting.await.is_err());
+        let late = replies.expect();
+        replies.answer(true);
+        assert!(late.await.is_err());
+    }
+
+    #[tokio::test]
+    async fn replies_pair_up_in_order() {
+        let replies = Replies::default();
+        let first = replies.expect();
+        let second = replies.expect();
+        replies.answer(false);
+        replies.answer(true);
+        assert_eq!(first.await, Ok(false));
+        assert_eq!(second.await, Ok(true));
+    }
 }

@@ -5,9 +5,11 @@
 //! methods below.
 
 mod handler;
+#[cfg(test)]
+mod tests;
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
@@ -34,6 +36,15 @@ type HostKeyFn = ThreadsafeFunction<Buffer, Promise<bool>, Buffer, Status, false
 type EventFn = ThreadsafeFunction<ClientEvent, (), ClientEvent, Status, false, true>;
 type X11Fn = ThreadsafeFunction<IncomingChannel, (), IncomingChannel, Status, false, true>;
 type SignFn = ThreadsafeFunction<Buffer, Promise<Buffer>, Buffer, Status, false, true>;
+
+/// How long the server gets to open a session channel, and then to start a program or SFTP on it.
+/// Generous: a login may wait 25 s for systemd-logind, a gateway for the machine behind it.
+const SETUP_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// How many session channels a server may leave unanswered on one connection. Each of them
+/// keeps a channel number and a waiter until the server answers or the connection ends, so a
+/// server that got this far is asked for no more.
+const MAX_UNANSWERED_OPENS: usize = 8;
 
 /// How to reach and talk to a host. The algorithm lists are final: absent keeps the engine's
 /// default for that category.
@@ -259,6 +270,8 @@ pub(crate) struct ClientInner {
     pub(crate) shared: Arc<Shared>,
     started: AtomicBool,
     abort: watch::Sender<bool>,
+    /// Session channels the server did not open in time, and has not answered since.
+    unanswered_opens: Arc<AtomicUsize>,
 }
 
 impl ClientInner {
@@ -313,10 +326,37 @@ impl ClientInner {
             .map_err(from_russh)
     }
 
-    async fn open_session_channel(&self) -> Result<Channel<Msg>> {
-        let guard = self.handle.read().await;
-        let handle = guard.as_ref().ok_or_else(disconnected)?;
-        handle.channel_open_session().await.map_err(from_russh)
+    async fn open_session_channel(self: &Arc<Self>) -> Result<Channel<Msg>> {
+        // A request that goes unanswered leaves a waiter behind, below. Retries on a connection
+        // that something else keeps open must not add to those without end.
+        if self.unanswered_opens.load(Ordering::Acquire) >= MAX_UNANSWERED_OPENS {
+            return Err(coded(
+                "ETIMEDOUT",
+                "The server has not answered earlier requests for a channel.",
+            ));
+        }
+        let inner = self.clone();
+        let mut opening = Box::pin(async move {
+            let guard = inner.handle.read().await;
+            let handle = guard.as_ref().ok_or_else(disconnected)?;
+            handle.channel_open_session().await.map_err(from_russh)
+        });
+        if let Ok(opened) = tokio::time::timeout(SETUP_TIMEOUT, &mut opening).await {
+            return opened;
+        }
+        // The server may still open it, and would keep a channel that nobody closes.
+        let unanswered = self.unanswered_opens.clone();
+        unanswered.fetch_add(1, Ordering::AcqRel);
+        tokio::spawn(async move {
+            if let Ok(late) = opening.await {
+                let _ = late.close().await;
+            }
+            unanswered.fetch_sub(1, Ordering::AcqRel);
+        });
+        Err(coded(
+            "ETIMEDOUT",
+            "The server did not open a channel in time.",
+        ))
     }
 }
 
@@ -525,6 +565,7 @@ impl SshClient {
                 shared,
                 started: AtomicBool::new(false),
                 abort: watch::channel(false).0,
+                unanswered_opens: Arc::default(),
             }),
         }
     }
@@ -875,7 +916,15 @@ impl SshClient {
             }
             Ok(())
         };
-        match setup.await {
+        let ready = tokio::time::timeout(SETUP_TIMEOUT, setup)
+            .await
+            .unwrap_or_else(|_| {
+                Err(coded(
+                    "ETIMEDOUT",
+                    "The server did not answer the session setup in time.",
+                ))
+            });
+        match ready {
             Ok(()) => Ok(SshChannel::new(core)),
             Err(err) => {
                 core.close().await;
@@ -923,25 +972,36 @@ impl SshClient {
     #[napi]
     pub async fn open_sftp(&self) -> Result<SftpSession> {
         let mut channel = self.inner.open_session_channel().await?;
-        channel
-            .request_subsystem(true, "sftp")
-            .await
-            .map_err(from_russh)?;
-        loop {
-            match channel.wait().await {
-                Some(ChannelMsg::Success) => break,
-                Some(ChannelMsg::Failure) => {
-                    let _ = channel.close().await;
-                    return Err(coded(
-                        "SUBSYSTEM_REFUSED",
-                        "Unable to start subsystem: sftp",
-                    ));
+        let deadline = tokio::time::Instant::now() + SETUP_TIMEOUT;
+        let timed_out = |_| coded("ETIMEDOUT", "The SFTP session did not start in time.");
+        let subsystem = async {
+            channel
+                .request_subsystem(true, "sftp")
+                .await
+                .map_err(from_russh)?;
+            loop {
+                match channel.wait().await {
+                    Some(ChannelMsg::Success) => return Ok(()),
+                    Some(ChannelMsg::Failure) => {
+                        return Err(coded(
+                            "SUBSYSTEM_REFUSED",
+                            "Unable to start subsystem: sftp",
+                        ));
+                    }
+                    Some(ChannelMsg::Close) | None => return Err(disconnected()),
+                    Some(_) => {}
                 }
-                Some(ChannelMsg::Close) | None => return Err(disconnected()),
-                Some(_) => {}
             }
+        };
+        let accepted = tokio::time::timeout_at(deadline, subsystem).await;
+        if let Err(err) = accepted.map_err(timed_out).flatten() {
+            let _ = channel.close().await;
+            return Err(err);
         }
-        SftpSession::start(channel.into_stream(), None).await
+        // The stream closes its channel when it is dropped, a late start included.
+        tokio::time::timeout_at(deadline, SftpSession::start(channel.into_stream(), None))
+            .await
+            .map_err(timed_out)?
     }
 }
 

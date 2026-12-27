@@ -208,7 +208,7 @@ export class SshChannel extends Duplex {
     this.channel.signal(name).catch(() => undefined);
   }
 
-  /** Close the channel. `close` is emitted once the server has confirmed it. */
+  /** Close the channel. `close` is emitted without waiting for the server to confirm it. */
   close(): void {
     this.channel.close().catch(() => undefined);
   }
