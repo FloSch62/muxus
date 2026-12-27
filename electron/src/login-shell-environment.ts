@@ -72,20 +72,30 @@ export function readShellEnvironment(shell: string, timeoutMs = SHELL_TIMEOUT_MS
     );
     let stdout = '';
     let stderr = '';
-    const giveUp = () => {
-      try {
-        // An interactive shell ignores SIGTERM.
-        if (child.pid) process.kill(-child.pid, 'SIGKILL');
-      } catch {
-        // The shell is gone, and something it left behind holds its output open.
-      }
+    let ended = false;
+    const printedAll = () => stdout.lastIndexOf(MARK) > stdout.indexOf(MARK);
+    const stopReading = () => {
       child.stdout.destroy();
       child.stderr.destroy();
+    };
+    const giveUp = () => {
+      // Only a shell that still runs is stopped, with what it started. One that has ended
+      // may have left something running on purpose, which merely holds its output open.
+      if (!ended && child.pid) {
+        try {
+          // An interactive shell ignores SIGTERM.
+          process.kill(-child.pid, 'SIGKILL');
+        } catch {
+          // Gone this moment.
+        }
+      }
+      stopReading();
     };
     const timer = setTimeout(giveUp, timeoutMs);
     child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
       stdout += chunk;
       if (stdout.length > MAX_OUTPUT_LENGTH) giveUp();
+      else if (ended && printedAll()) stopReading();
     });
     child.stderr.setEncoding('utf8').on('data', (chunk: string) => {
       stderr += chunk;
@@ -94,6 +104,11 @@ export function readShellEnvironment(shell: string, timeoutMs = SHELL_TIMEOUT_MS
     child.on('error', (err) => {
       clearTimeout(timer);
       reject(err);
+    });
+    child.on('exit', () => {
+      ended = true;
+      // Nothing more is to come from the shell, whatever else still writes there.
+      if (printedAll()) stopReading();
     });
     child.on('close', (code, signal) => {
       clearTimeout(timer);
@@ -115,18 +130,31 @@ export function readShellEnvironment(shell: string, timeoutMs = SHELL_TIMEOUT_MS
   });
 }
 
-/** Falls back to a common shell where the default one takes no such command, as Nushell. */
-async function readLoginEnvironment(): Promise<Record<string, string>> {
-  const shell = defaultShell();
+/**
+ * The environment of the first of these shells that can be read. They share one wait, so
+ * a shell that hangs leaves none of it for the next.
+ */
+export async function readFirstShellEnvironment(
+  shells: Iterable<string>,
+  timeoutMs = SHELL_TIMEOUT_MS,
+): Promise<Record<string, string>> {
+  const deadline = Date.now() + timeoutMs;
   let failure: unknown;
-  for (const candidate of new Set([shell, '/bin/zsh', '/bin/bash'])) {
+  for (const shell of new Set(shells)) {
+    const left = deadline - Date.now();
+    if (left <= 0) break;
     try {
-      return await readShellEnvironment(candidate);
+      return await readShellEnvironment(shell, left);
     } catch (err) {
       failure ??= err;
     }
   }
   throw failure;
+}
+
+/** Falls back to a common shell where the default one takes no such command, as Nushell. */
+function readLoginEnvironment(): Promise<Record<string, string>> {
+  return readFirstShellEnvironment([defaultShell(), '/bin/zsh', '/bin/bash']);
 }
 
 /**
