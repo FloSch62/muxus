@@ -30,6 +30,7 @@ const fileSchema = z.object({
     z.object({ kind: z.literal('rev'), rev: z.string().max(80) }),
     z.object({ kind: z.literal('worktree') }),
   ]),
+  preview: z.boolean().optional(),
 });
 
 /** Paths as the status listed them, or every change. */
@@ -111,8 +112,9 @@ export function registerSourceControlRoutes(
     try {
       const parsed = fileSchema.safeParse(req.body);
       if (!parsed.success) throw new HttpProblem(400, 'invalid source control request');
-      const { target, root, path, version } = parsed.data;
-      return await ctx.sourceControl.file(target, root, path, version);
+      const { target, root, path, version, preview } = parsed.data;
+      const file = await ctx.sourceControl.file(target, root, path, version, preview);
+      return Buffer.isBuffer(file) ? reply.type('application/octet-stream').send(file) : file;
     } catch (err) {
       return sendError(reply, err);
     }

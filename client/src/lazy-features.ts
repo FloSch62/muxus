@@ -30,7 +30,7 @@ export const loadRemoteEditorWorkspace = remembering(() => import('./components/
 export const loadTerminalViewImpl = remembering(() => import('./components/TerminalViewImpl.js'));
 export const loadWebglAddon = () => import('@xterm/addon-webgl');
 export const loadMonacoTextEditor = remembering(() => import('./components/MonacoTextEditor.js'));
-export const loadGitDiffView = remembering(() => import('./components/GitDiffView.js'));
+export const loadMonacoDiffEditor = remembering(() => import('./components/MonacoDiffEditor.js'));
 export const loadRemoteDesktopViewImpl = remembering(() => import('./components/RemoteDesktopViewImpl.js'));
 export const loadManagementViewImpl = remembering(() => import('./components/ManagementViewImpl.js'));
 export const loadHostMonitorViewImpl = remembering(() => import('./components/HostMonitorViewImpl.js'));

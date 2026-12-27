@@ -311,11 +311,12 @@ export class SourceControl {
     root: string,
     filePath: string,
     version: GitFileVersion,
-  ): Promise<SourceControlFileResponse> {
+    preview = false,
+  ): Promise<SourceControlFileResponse | Buffer> {
     if (version.kind === 'rev' && !isGitFileRev(version.rev)) throw new HttpProblem(400, 'invalid revision');
     const { place, path: rootPath } = placeOf(target, root);
     const output = await this.run(place, gitFileScript(rootPath, filePath, version), FILE_MAX_BYTES);
-    return parseGitFile(output);
+    return parseGitFile(output, preview);
   }
 
   async commit(target: SourceControlTarget, root: string, hash: string): Promise<SourceControlCommitResponse> {
@@ -399,7 +400,7 @@ export class SourceControl {
         if (!(await system.connection.runsCommands())) {
           throw new Unsupported('The host runs no shell commands for Muxus.');
         }
-        return Buffer.from(await system.connection.runScript(script, timeoutMs), 'utf8');
+        return await system.connection.runScriptBytes(script, timeoutMs);
       } finally {
         system.release();
       }

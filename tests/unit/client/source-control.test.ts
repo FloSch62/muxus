@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
-import type { GitFileChange, GitRepository, SessionProfile } from '@muxus/shared';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { GitFileChange, GitRepository, SessionProfile, SourceControlFileRequest } from '@muxus/shared';
+import { fetchSourceControlFile } from '../../../client/src/api/source-control.js';
 import {
   canDiscard,
   canStage,
@@ -249,6 +250,43 @@ describe('comparisons as editor tabs', () => {
     expect(parseDiffTabPath('/srv/app/src/app.ts')).toBeUndefined();
     expect(parseDiffTabPath('C:\\Users\\me\\app.ts')).toBeUndefined();
     expect(parseDiffTabPath('git-diff:{broken')).toBeUndefined();
+  });
+});
+
+describe('reading a comparison', () => {
+  const target = { kind: 'ssh', connId: 'conn1' } as const;
+  const version = { kind: 'rev', rev: 'HEAD' } as const;
+  afterEach(() => vi.restoreAllMocks());
+
+  async function read(path: string, response: Response) {
+    const send = vi.spyOn(globalThis, 'fetch').mockResolvedValue(response);
+    const file = await fetchSourceControlFile(target, '/repo', path, version);
+    const body = send.mock.calls[0]![1]?.body;
+    if (typeof body !== 'string') throw new Error('expected a JSON request');
+    return { file, request: JSON.parse(body) as SourceControlFileRequest };
+  }
+
+  it('requests a preview of the selected revision and preserves the image bytes', async () => {
+    const bytes = Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0, 0xff);
+    const path = 'docs/assets/screenshot.PNG';
+    const response = new Response(bytes, { headers: { 'content-type': 'application/octet-stream' } });
+    const { file, request } = await read(path, response);
+    expect(request).toEqual({ target, root: '/repo', path, version, preview: true });
+    if (file.status !== 'preview') throw new Error('expected a preview');
+    expect(file.format.kind).toBe('image');
+    expect(file.blob.type).toBe('image/png');
+    expect(new Uint8Array(await file.blob.arrayBuffer())).toEqual(bytes);
+  });
+
+  it.each([
+    ['image.svg', false, { status: 'ok', text: '<svg/>' }],
+    ['archive.zip', false, { status: 'binary' }],
+    ['clip.webm', true, { status: 'too-large', bytes: 12_000_000 }],
+    ['missing.jpg', true, { status: 'missing' }],
+  ] as const)('keeps the JSON result for %s', async (path, preview, result) => {
+    const { file, request } = await read(path, Response.json(result));
+    expect(file).toEqual(result);
+    expect(request.preview).toBe(preview);
   });
 });
 

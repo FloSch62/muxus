@@ -133,8 +133,11 @@ export interface SourceControlFileRequest {
   root: string;
   path: string;
   version: GitFileVersion;
+  /** The client has a viewer for this path and can take binary content as application/octet-stream. */
+  preview?: boolean;
 }
 
+/** JSON response for text, unavailable versions and binary files without a viewer. */
 export type SourceControlFileResponse =
   | { status: 'ok'; text: string }
   /** The file is not in that version: added since, or deleted. */

@@ -1,3 +1,4 @@
+import { isUtf8 } from 'node:buffer';
 import {
   MAX_SOURCE_CONTROL_FILE_BYTES,
   shellQuote,
@@ -738,7 +739,7 @@ function looksBinary(content: Buffer): boolean {
 }
 
 /** What {@link gitFileScript} printed. */
-export function parseGitFile(output: Buffer): SourceControlFileResponse {
+export function parseGitFile(output: Buffer, preview = false): SourceControlFileResponse | Buffer {
   const content = after(output, 'content');
   // Only what comes before the content is the script's own; the file may say anything.
   const head = content ? output.subarray(0, output.length - content.length) : output;
@@ -749,12 +750,17 @@ export function parseGitFile(output: Buffer): SourceControlFileResponse {
   if (parts.some((part) => part.name === 'gone')) throw new Error('The repository is no longer there.');
   if (parts.some((part) => part.name === 'missing')) return { status: 'missing' };
   const size = Number(nonEmpty(parts.find((part) => part.name === 'size')?.lines ?? [])[0]);
-  if (!content) {
-    return Number.isFinite(size) && size > MAX_SOURCE_CONTROL_FILE_BYTES
-      ? { status: 'too-large', bytes: size }
-      : { status: 'missing' };
+  if (size > MAX_SOURCE_CONTROL_FILE_BYTES) return { status: 'too-large', bytes: size };
+  if (!content) return { status: 'missing' };
+  // The working file may have grown between wc and cat.
+  if (content.length > MAX_SOURCE_CONTROL_FILE_BYTES) return { status: 'too-large', bytes: content.length };
+  const binary = looksBinary(content);
+  // Keep text such as Git LFS pointers diffable even under an image name.
+  // A PDF can be entirely ASCII, and some media have no early NUL.
+  if (preview && (binary || !isUtf8(content) || content.subarray(0, 5).toString('latin1') === '%PDF-')) {
+    return content;
   }
-  if (looksBinary(content)) return { status: 'binary' };
+  if (binary) return { status: 'binary' };
   return { status: 'ok', text: content.toString('utf8') };
 }
 

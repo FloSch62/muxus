@@ -28,7 +28,7 @@ import { downloadMtimeMs } from '../api/transfers.js';
 import { GENERAL_TEXT_LANGUAGE_ID, languageForPath } from '../editor/language-detection.js';
 import type { EditorSourceKind } from '../editor-files.js';
 import type { EditorPosition } from '../editor-tabs.js';
-import { fileFallbackText, filePreviewKindName, type FileFallbackReason } from '../file-preview.js';
+import { binaryPreviewFormat, fileFallbackText, filePreviewKindName, type FileFallbackReason } from '../file-preview.js';
 import { canOpenLocalFiles, canOpenLocally, openDownloadedFile, openLocalFile } from '../local-open.js';
 import { downloadSingleFile, saveDownload } from '../sftp-download.js';
 import { diffTabFile, isDiffTabPath, repositoryFilePath } from '../source-control.js';
@@ -36,17 +36,17 @@ import { confirmAction } from '../state/dialogs.js';
 import { useLocalCopiesStore } from '../state/local-copies.js';
 import { useTabsStore } from '../state/tabs.js';
 import { showErrorToast } from '../state/toast.js';
-import { loadGitDiffView, loadMonacoTextEditor } from '../lazy-features.js';
+import { loadMonacoTextEditor } from '../lazy-features.js';
 import { lazyReady } from '../lazy-ready.js';
 import { FileFallback, FilePreview } from './FilePreview.js';
 import { FileTypeIcon } from './FileTypeIcon.js';
+import { GitDiffView } from './GitDiffView.js';
 import { useOpenWith } from './OpenWithDialog.js';
 import { formatSize } from './TransferProgress.js';
 import { baseName, useEditorDocuments } from './useEditorDocuments.js';
 import { EditorTabStrip } from './EditorTabStrip.js';
 
 const MonacoTextEditor = lazyReady(loadMonacoTextEditor, (module) => module.default);
-const GitDiffView = lazyReady(loadGitDiffView, (module) => module.GitDiffView);
 
 /**
  * VS Code-like, multi-file Monaco workspace attached to one terminal session.
@@ -133,6 +133,10 @@ export function RemoteEditorWorkspace({
   // What the text editor holds: files, and no comparison.
   const filePaths = useMemo(() => paths.filter((path) => !isDiffTabPath(path)), [paths]);
   const [inlineDiff, setInlineDiff] = useState(false);
+  const singlePreview =
+    activeDiff &&
+    (!activeDiff.request.original || !activeDiff.request.modified) &&
+    binaryPreviewFormat(diffTabFile(activeDiff));
   // One of the two stands for the active file: its text, or the file itself.
   const document = activePath && !previewing ? documents[activePath] : undefined;
   const preview = activePath && previewing ? previews[activePath] : undefined;
@@ -274,18 +278,20 @@ export function RemoteEditorWorkspace({
           >
             {activeDiff.request.original?.label ?? 'Not there before'} ↔ {activeDiff.request.modified?.label ?? 'Deleted'}
           </Typography>
-          <ToggleButtonGroup
-            size="small"
-            exclusive
-            value={inlineDiff ? 'inline' : 'side-by-side'}
-            onChange={(_event, value: string | null) => {
-              if (value) setInlineDiff(value === 'inline');
-            }}
-            sx={{ flexShrink: 0, mr: 0.5, '& .MuiToggleButton-root': { py: 0, px: 1, fontSize: 12, textTransform: 'none' } }}
-          >
-            <ToggleButton value="side-by-side">Side by side</ToggleButton>
-            <ToggleButton value="inline">Inline</ToggleButton>
-          </ToggleButtonGroup>
+          {singlePreview ? null : (
+            <ToggleButtonGroup
+              size="small"
+              exclusive
+              value={inlineDiff ? 'inline' : 'side-by-side'}
+              onChange={(_event, value: string | null) => {
+                if (value) setInlineDiff(value === 'inline');
+              }}
+              sx={{ flexShrink: 0, mr: 0.5, '& .MuiToggleButton-root': { py: 0, px: 1, fontSize: 12, textTransform: 'none' } }}
+            >
+              <ToggleButton value="side-by-side">Side by side</ToggleButton>
+              <ToggleButton value="inline">Inline</ToggleButton>
+            </ToggleButtonGroup>
+          )}
           {activeDiff.request.modified?.version.kind === 'worktree' ? (
             <Tooltip title="Open file">
               <IconButton
@@ -483,7 +489,6 @@ export function RemoteEditorWorkspace({
         {activeDiff ? (
           <GitDiffView
             key={activePath}
-            fallback={<LinearProgress />}
             diff={activeDiff}
             inline={inlineDiff}
             active={active && !terminalShown}

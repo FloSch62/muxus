@@ -71,6 +71,12 @@ export function filePreviewFormat(name: string): FilePreviewFormat | undefined {
   return Object.hasOwn(FORMATS, extension) ? FORMATS[extension] : undefined;
 }
 
+/** Comparisons keep the text diff for formats such as SVG. */
+export function binaryPreviewFormat(path: string): FilePreviewFormat | undefined {
+  const format = filePreviewFormat(path);
+  return format?.text ? undefined : format;
+}
+
 const KIND_NAMES: Readonly<Record<FilePreviewKind, string>> = {
   image: 'Image',
   audio: 'Audio',

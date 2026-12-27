@@ -256,7 +256,7 @@ const HEAD: GitFileVersion = { kind: 'rev', rev: 'HEAD' };
 const INDEX: GitFileVersion = { kind: 'rev', rev: '' };
 const WORKTREE: GitFileVersion = { kind: 'worktree' };
 
-/** Whether a change has two texts to compare: not a folder of untracked files, not a submodule. */
+/** A file can be compared unless it represents an untracked folder or a submodule. */
 export function canDiff(change: Pick<GitFileChange, 'path' | 'submodule'>): boolean {
   return !change.path.endsWith('/') && !change.submodule;
 }

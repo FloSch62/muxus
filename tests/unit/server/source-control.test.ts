@@ -9,6 +9,7 @@ import {
   isGitFileRev,
   isGitRemoteName,
   isGitStashRef,
+  MAX_SOURCE_CONTROL_FILE_BYTES,
   type GitRepository,
   type SourceControlAction,
   type SourceControlActionResponse,
@@ -17,6 +18,7 @@ import {
   actionCommands,
   gitStatusScript,
   parseGitAction,
+  parseGitFile,
   parseGitStatus,
   parseNumstat,
   parsePorcelainV2,
@@ -94,6 +96,25 @@ describe('git output parsing', () => {
     expect(counts.size).toBe(2);
   });
 
+  it('distinguishes preview bytes from text under a media file name', () => {
+    const read = (content: Buffer) => {
+      const header = Buffer.from(`\n@@muxus-git:begin\n\n@@muxus-git:size\n${content.length}\n\n@@muxus-git:content\n`);
+      return parseGitFile(Buffer.concat([header, content]), true);
+    };
+    const pointer = 'version https://git-lfs.github.com/spec/v1\n';
+    expect(read(Buffer.from(pointer))).toEqual({ status: 'ok', text: pointer });
+    const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0]);
+    expect(read(jpeg)).toEqual(jpeg);
+    const pdf = Buffer.from('%PDF-1.4\n');
+    expect(read(pdf)).toEqual(pdf);
+  });
+
+  it('keeps the comparison size limit for previews', () => {
+    const bytes = MAX_SOURCE_CONTROL_FILE_BYTES + 1;
+    const output = Buffer.from(`\n@@muxus-git:begin\n\n@@muxus-git:size\n${bytes}\n`);
+    expect(parseGitFile(output, true)).toEqual({ status: 'too-large', bytes });
+  });
+
   it('never shows credentials written into a remote URL', () => {
     expect(redactRemoteUrl('https://user:token@github.com/a/b.git')).toBe('https://github.com/a/b.git');
     expect(redactRemoteUrl('git@github.com:a/b.git')).toBe('git@github.com:a/b.git');
@@ -137,6 +158,7 @@ describe.skipIf(!hasGit || process.platform === 'win32')('source control on a re
   let repo: GitRepository;
   const sc = new SourceControl({ acquire: () => undefined, acquireSystem: () => undefined });
   const local = { kind: 'local' } as const;
+  const png = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
   const git = (...args: string[]) =>
     execFileSync('git', args, { cwd: repoDir }).toString();
 
@@ -154,6 +176,7 @@ describe.skipIf(!hasGit || process.platform === 'win32')('source control on a re
     git('config', 'user.name', 'Test');
     git('remote', 'add', 'origin', 'https://someone:secret@example.com/repo.git');
     writeFileSync(path.join(repoDir, 'a.txt'), 'a\nb\n');
+    writeFileSync(path.join(repoDir, 'shot.png'), png);
     writeFileSync(path.join(repoDir, 'sp ace.txt'), 'x\n');
     writeFileSync(path.join(repoDir, 'ümlaut.txt'), 'ü\n');
     writeFileSync(path.join(repoDir, 'sub', 'deep', 'keep'), '');
@@ -255,11 +278,20 @@ describe.skipIf(!hasGit || process.platform === 'win32')('source control on a re
     await expect(sc.file(local, repo.root, 'x', { kind: 'rev', rev: 'HEAD;id' })).rejects.toThrow();
   });
 
+  it('only sends binary content to a viewer, preserving each Git version byte for byte', async () => {
+    const version = { kind: 'worktree' } as const;
+    expect(await sc.file(local, repo.root, 'shot.png', version)).toEqual({ status: 'binary' });
+    expect(await sc.file(local, repo.root, 'shot.png', version, true)).toEqual(png);
+    expect(await sc.file(local, repo.root, 'shot.png', { kind: 'rev', rev: '' }, true)).toEqual(png);
+    expect(await sc.file(local, repo.root, 'shot.png', { kind: 'rev', rev: 'HEAD' }, true)).toEqual(png);
+    expect(await sc.file(local, repo.root, 'missing.png', version, true)).toEqual({ status: 'missing' });
+  });
+
   it('lists what a commit and a stash changed', async () => {
     const commit = await sc.commit(local, repo.root, repo.commits[0]!.hash);
     expect(commit.message).toBe('first commit');
     expect(commit.parent).toBeUndefined();
-    expect(commit.files.map((file) => file.path).sort()).toEqual(['a.txt', 'sp ace.txt', 'sub/deep/keep', 'ümlaut.txt']);
+    expect(commit.files.map((file) => file.path).sort()).toEqual(['a.txt', 'shot.png', 'sp ace.txt', 'sub/deep/keep', 'ümlaut.txt']);
     const stash = await sc.commit(local, repo.root, repo.stashes[0]!.hash);
     expect(stash.parent).toBe(repo.commits[0]!.hash);
     expect(stash.files).toEqual([

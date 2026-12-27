@@ -327,6 +327,7 @@ describe.skipIf(!runsSsh)('a session through the real ssh program', () => {
 
   it('runs scripts over the shared login and reads statistics with them', async () => {
     const scripts: string[] = [];
+    const bytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 0xff]);
     let probes = 0;
     const port = await startServer(undefined, (command, channel) => {
       if (command.includes('muxus$((40+2))')) {
@@ -343,7 +344,7 @@ describe.skipIf(!runsSsh)('a session through the real ssh program', () => {
       });
       channel.on('end', () => {
         scripts.push(script);
-        channel.write('banner\nnot statistics\n');
+        channel.write(script === 'cat shot.png\n' ? bytes : 'banner\nnot statistics\n');
         channel.exit(0);
         channel.end();
       });
@@ -360,7 +361,8 @@ describe.skipIf(!runsSsh)('a session through the real ssh program', () => {
     expect(await lease.connection.runsCommands()).toBe(true);
     expect(probes).toBe(1);
     expect(await lease.connection.runScript('echo hi\n')).toContain('not statistics');
-    expect(scripts).toEqual(['echo hi\n']);
+    expect(await lease.connection.runScriptBytes('cat shot.png\n')).toEqual(bytes);
+    expect(scripts).toEqual(['echo hi\n', 'cat shot.png\n']);
     // A reading the host answers without its markers is reported as unsupported.
     expect(await readHostStatsWith(lease.connection.runScript)).toEqual({ supported: false });
 
