@@ -1,6 +1,6 @@
 ---
 title: Muxus
-description: "A free, open-source alternative to MobaXterm and SecureCRT for Windows, macOS and Linux. Try SSH, split terminals and SFTP in your browser with sample hosts."
+description: "Muxus is a free, open-source SSH client for Windows, macOS and Linux. Open terminals, files and remote desktops side by side. Try it in your browser."
 seo_title: "Muxus | Open-source SSH client and remote desktop manager"
 icon: lucide/house
 demo: true
@@ -14,8 +14,6 @@ hide:
 # ![](assets/muxus.svg) Muxus
 
 **SSH, SFTP and remote desktops in one workspace**
-
-A free, open-source alternative to MobaXterm and SecureCRT.
 
 [:lucide-download: Install Muxus](install/index.md){ .md-button .md-button--primary }
 [Quickstart :lucide-arrow-right:](quickstart.md){ .md-button }
