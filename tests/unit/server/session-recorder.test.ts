@@ -244,6 +244,8 @@ function expectSameHoweverSplit(output: string): void {
   expect(normalized([...bytes].map((byte) => Buffer.from([byte])))).toEqual(whole);
 }
 
+const LONG_LINE = 'x'.repeat(1024 * 1024);
+
 describe('TerminalTextNormalizer', () => {
   it('strips split ANSI/OSC payloads while preserving readable line breaks', () => {
     const normalizer = new TerminalTextNormalizer();
@@ -361,4 +363,53 @@ describe('TerminalTextNormalizer', () => {
       expect(transcript.length).toBeLessThan(10_000);
     },
   );
+
+  it('holds no more than a piece of a line that never ends, and loses none of it', () => {
+    const normalizer = new TerminalTextNormalizer();
+    // Ends in a blank, as every piece handed on then does.
+    const chunk = Buffer.from(`${'x'.repeat(64 * 1024 - 1)} `);
+    let transcript = '';
+    for (let index = 0; index < 40; index += 1) transcript += normalizer.write(chunk);
+    expect(transcript.length).toBe(2 * 1024 * 1024);
+    transcript += normalizer.write(Buffer.from('end\r\n')) + normalizer.finish();
+    expect(transcript === `${chunk.toString().repeat(40)}end\n`).toBe(true);
+  });
+
+  it.each([
+    ['a character of two code units', ['🎉' + LONG_LINE, 'end\r\n']],
+    ['the line end in the next chunk', [`${LONG_LINE}x`, '\r\n']],
+    ['more blanks than a screen is wide', [LONG_LINE, ' '.repeat(10_000), 'end\r\n']],
+    ['a tab after the cut', [`${LONG_LINE}x`, '\tend\r\n']],
+  ])('cuts a long line without a trace: %s', (_, chunks) => {
+    const read = (parts: string[]) => {
+      const normalizer = new TerminalTextNormalizer();
+      const text = parts.map((part) => normalizer.write(Buffer.from(part)));
+      return { pieces: text.filter(Boolean).length, text: text.join('') + normalizer.finish() };
+    };
+    const cut = read(chunks);
+    expect(cut.pieces).toBeGreaterThan(0);
+    const short = read(chunks.map((part) => part.replace(LONG_LINE, '')));
+    expect(cut.text.replace(LONG_LINE, '') === short.text).toBe(true);
+  });
+
+  it('cuts a long line at the same place however the output is split', () => {
+    const start = Array.from({ length: 16 }, () => Buffer.from('x'.repeat(64 * 1024)));
+    const rest = '12345678\r\x1b[2Kdone\r\n';
+    const whole = normalized([Buffer.from(LONG_LINE + rest)]);
+    // The erase reaches back to the cut, and not behind it.
+    expect(whole.transcript === `${LONG_LINE}done\n`).toBe(true);
+    for (let cut = 0; cut <= rest.length; cut += 1) {
+      const split = normalized([...start, Buffer.from(rest.slice(0, cut)), Buffer.from(rest.slice(cut))]);
+      expect(split.transcript === whole.transcript).toBe(true);
+      expect(split.lineOffsets).toEqual(whole.lineOffsets);
+    }
+  });
+
+  it('holds only the start of a control sequence that never ends', () => {
+    const normalizer = new TerminalTextNormalizer();
+    normalizer.write(Buffer.from(`\x1b[${'1'.repeat(10_000)}`));
+    expect((normalizer as unknown as { csi: string }).csi).toHaveLength(256);
+    normalizer.write(Buffer.from('mshown'));
+    expect(normalizer.finish()).toBe('shown');
+  });
 });
