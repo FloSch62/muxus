@@ -135,6 +135,7 @@ async fn connected(behaviour: Server) -> (SshClient, mpsc::UnboundedReceiver<()>
             shared,
             started: AtomicBool::new(true),
             abort: watch::channel(false).0,
+            unanswered_opens: Arc::default(),
         }),
     };
     (client, closes)
@@ -167,6 +168,49 @@ async fn a_channel_opened_after_it_was_given_up_on_is_closed() {
     assert!(closed.try_recv().is_err());
     assert!(closed.recv().await.is_some());
     assert!(asked.elapsed() >= delay);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_server_that_opens_no_channels_is_asked_for_only_so_many() {
+    let delay = Duration::from_secs(24 * 60 * 60);
+    let (client, mut closed) = connected(Server::OpensAfter(delay)).await;
+    for _ in 0..MAX_UNANSWERED_OPENS {
+        assert_timed_out(client.open_session(shell()).await);
+    }
+    // Retries do not reach the server any more, and leave nothing behind that waits for it.
+    let refused = Instant::now();
+    for _ in 0..MAX_UNANSWERED_OPENS {
+        assert_timed_out(client.open_session(shell()).await);
+        assert_timed_out(client.open_sftp().await);
+    }
+    assert_eq!(refused.elapsed(), Duration::ZERO);
+    tokio::time::sleep(Duration::from_secs(60 * 60)).await;
+    assert_eq!(Arc::strong_count(&client.inner), 1 + MAX_UNANSWERED_OPENS);
+    assert!(!client.closed());
+
+    // It opens them after all. Each is closed, and then the server is asked again.
+    for _ in 0..MAX_UNANSWERED_OPENS {
+        assert!(closed.recv().await.is_some());
+    }
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert!(closed.try_recv().is_err());
+    assert_eq!(Arc::strong_count(&client.inner), 1);
+    let asked = Instant::now();
+    assert_timed_out(client.open_session(shell()).await);
+    assert!(asked.elapsed() >= SETUP_TIMEOUT);
+}
+
+#[tokio::test(start_paused = true)]
+async fn what_waits_for_a_silent_server_ends_with_the_connection() {
+    let delay = Duration::from_secs(24 * 60 * 60);
+    let (client, _closed) = connected(Server::OpensAfter(delay)).await;
+    for _ in 0..3 {
+        assert_timed_out(client.open_session(shell()).await);
+    }
+    assert_eq!(Arc::strong_count(&client.inner), 4);
+    client.close().await.unwrap();
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert_eq!(Arc::strong_count(&client.inner), 1);
 }
 
 #[tokio::test(start_paused = true)]

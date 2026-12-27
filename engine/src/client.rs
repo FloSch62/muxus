@@ -9,7 +9,7 @@ mod handler;
 mod tests;
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
@@ -40,6 +40,11 @@ type SignFn = ThreadsafeFunction<Buffer, Promise<Buffer>, Buffer, Status, false,
 /// How long the server gets to open a session channel, and then to start a program or SFTP on it.
 /// Generous: a login may wait 25 s for systemd-logind, a gateway for the machine behind it.
 const SETUP_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// How many session channels a server may leave unanswered on one connection. Each of them
+/// keeps a channel number and a waiter until the server answers or the connection ends, so a
+/// server that got this far is asked for no more.
+const MAX_UNANSWERED_OPENS: usize = 8;
 
 /// How to reach and talk to a host. The algorithm lists are final: absent keeps the engine's
 /// default for that category.
@@ -265,6 +270,8 @@ pub(crate) struct ClientInner {
     pub(crate) shared: Arc<Shared>,
     started: AtomicBool,
     abort: watch::Sender<bool>,
+    /// Session channels the server did not open in time, and has not answered since.
+    unanswered_opens: Arc<AtomicUsize>,
 }
 
 impl ClientInner {
@@ -320,6 +327,14 @@ impl ClientInner {
     }
 
     async fn open_session_channel(self: &Arc<Self>) -> Result<Channel<Msg>> {
+        // A request that goes unanswered leaves a waiter behind, below. Retries on a connection
+        // that something else keeps open must not add to those without end.
+        if self.unanswered_opens.load(Ordering::Acquire) >= MAX_UNANSWERED_OPENS {
+            return Err(coded(
+                "ETIMEDOUT",
+                "The server has not answered earlier requests for a channel.",
+            ));
+        }
         let inner = self.clone();
         let mut opening = Box::pin(async move {
             let guard = inner.handle.read().await;
@@ -330,10 +345,13 @@ impl ClientInner {
             return opened;
         }
         // The server may still open it, and would keep a channel that nobody closes.
+        let unanswered = self.unanswered_opens.clone();
+        unanswered.fetch_add(1, Ordering::AcqRel);
         tokio::spawn(async move {
             if let Ok(late) = opening.await {
                 let _ = late.close().await;
             }
+            unanswered.fetch_sub(1, Ordering::AcqRel);
         });
         Err(coded(
             "ETIMEDOUT",
@@ -547,6 +565,7 @@ impl SshClient {
                 shared,
                 started: AtomicBool::new(false),
                 abort: watch::channel(false).0,
+                unanswered_opens: Arc::default(),
             }),
         }
     }
