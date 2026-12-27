@@ -32,6 +32,25 @@ describe('paths of this computer in the file browser', () => {
     expect(localNativePath('/c:/', true)).toBe('C:\\');
   });
 
+  it.each(['/C:/Downloads', '/wsl.localhost/Ubuntu/home/me'])(
+    'rejects Windows separators and stream names below %s',
+    (folder) => {
+      expect(localNativePath(`${folder}/..\\notes.txt`, true)).toBeUndefined();
+      expect(localNativePath(`${folder}/a\\b/notes.txt`, true)).toBeUndefined();
+      expect(localNativePath(`${folder}/notes.txt:stream`, true)).toBeUndefined();
+    },
+  );
+
+  it('checks the distribution name too', () => {
+    expect(localNativePath('/wsl.localhost/Ubuntu\\home/me', true)).toBeUndefined();
+    expect(localNativePath('/wsl.localhost/Ubuntu:stream/me', true)).toBeUndefined();
+  });
+
+  it('keeps literal backslashes and colons on other systems', () => {
+    const path = '/home/me/a\\b:c';
+    expect(localNativePath(path, false)).toBe(path);
+  });
+
   it('names no Windows path for the list of drives or a path outside them', () => {
     expect(localNativePath('/', true)).toBeUndefined();
     expect(localNativePath('/Users/me', true)).toBeUndefined();

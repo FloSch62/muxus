@@ -184,6 +184,38 @@ describe('copying to the other side', () => {
     expect(result.skipped).toEqual(['site/../../etc/passwd (invalid name)', 'site/.. (invalid name)']);
   });
 
+  it('skips unsafe Windows names in a selection and inside folders, keeping the other files', async () => {
+    const { deps, made, copies } = fakeDeps({
+      '/home/me/site': [dir('a\\b'), file('..\\other.txt'), file('notes:stream'), file('ok.txt')],
+    });
+    const targets = [at('/home/me', file('..\\notes.txt')), at('/home/me', dir('site'))];
+
+    const result = await copyBetween(WEB, targets, { ...HERE, windows: true }, '/C:/Downloads', {
+      signal: new AbortController().signal,
+      onProgress: () => undefined,
+      deps,
+    });
+
+    expect(made).toEqual(['/C:/Downloads/site']);
+    expect(copies.map((copy) => copy.path)).toEqual(['/C:/Downloads/site/ok.txt']);
+    expect(result.skipped).toEqual([
+      '..\\notes.txt (invalid name)',
+      'site/a\\b (invalid name)',
+      'site/..\\other.txt (invalid name)',
+      'site/notes:stream (invalid name)',
+    ]);
+  });
+
+  it('keeps literal backslashes and colons when copying to a Unix folder', async () => {
+    const { deps, copies } = fakeDeps();
+    const target = at('/home/me', file('a\\b:c'));
+
+    await run([target], deps, { from: WEB, to: HERE });
+    await run([target], deps, { from: WEB, to: { connId: 'other', label: 'other' } });
+
+    expect(copies.map((copy) => copy.path)).toEqual(['/srv/site/a\\b:c', '/srv/site/a\\b:c']);
+  });
+
   it('asks before replacing a file, and replaces it on a yes', async () => {
     const copy = vi
       .fn<CopyDeps['copy']>()

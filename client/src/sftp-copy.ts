@@ -1,4 +1,4 @@
-import { LOCAL_FILES_CONNECTION, type SftpEntry, type SftpListResponse } from '@muxus/shared';
+import { hasWindowsPathSyntax, LOCAL_FILES_CONNECTION, type SftpEntry, type SftpListResponse } from '@muxus/shared';
 import { ApiError, apiFetch } from './api/http.js';
 import { copyWithProgress } from './api/transfers.js';
 import { isFileEntry, isFolderEntry } from './sftp-panel-state.js';
@@ -17,6 +17,8 @@ export interface CopySide {
   connId: string;
   /** How its files are told apart from the other side's: a host's name, or "this computer". */
   label: string;
+  /** This side stores files through the Windows file system. */
+  windows?: boolean;
 }
 
 /** Listing stops here: a selection this large is more likely a mistake than a wish. */
@@ -93,7 +95,8 @@ function parentOf(path: string): string {
 }
 
 /** A single path element; any other name in a listing could reach outside the folder it is copied to. */
-function isEntryName(name: string): boolean {
+function isEntryName(name: string, to: CopySide): boolean {
+  if (to.windows && hasWindowsPathSyntax(name)) return false;
   return name !== '' && name !== '.' && name !== '..' && !name.includes('/') && !name.includes('\0');
 }
 
@@ -177,7 +180,7 @@ export async function copyBetween(
 
   try {
     for (const { entry, path } of targets) {
-      if (!isEntryName(entry.name)) result.skipped.push(`${entry.name} (invalid name)`);
+      if (!isEntryName(entry.name, to)) result.skipped.push(`${entry.name} (invalid name)`);
       else if (isFolderEntry(entry)) folders.push({ path, relativePath: entry.name });
       else if (isFileEntry(entry)) addFile({ path, relativePath: entry.name }, entry.type === 'file' ? entry.size : undefined);
       else result.skipped.push(`${entry.name} (${entry.type === 'link' ? 'link' : 'special file'})`);
@@ -209,7 +212,7 @@ export async function copyBetween(
           path: joinRemotePath(listing.path, entry.name),
           relativePath: `${folder.relativePath}/${entry.name}`,
         };
-        if (!isEntryName(entry.name)) result.skipped.push(`${child.relativePath} (invalid name)`);
+        if (!isEntryName(entry.name, to)) result.skipped.push(`${child.relativePath} (invalid name)`);
         else if (entry.type === 'dir') folders.push(child);
         else if (entry.type === 'file') addFile(child, entry.size);
         else result.skipped.push(`${child.relativePath} (${entry.type === 'link' ? 'link' : 'special file'})`);
