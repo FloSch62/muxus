@@ -43,6 +43,11 @@ describe('SSH session summary', () => {
     ]);
   });
 
+  it('shows what the server calls itself without control input', () => {
+    const text = formatSshSessionSummary({ ...summary, serverSoftware: 'Open\u001b]52;c;eA==\u0007SSH\u009b2J' });
+    expect(text).toContain(': OpenSSH\r\n');
+  });
+
   it('marks active features and colors the marks', () => {
     const active: SshSessionSummary = {
       ...summary,

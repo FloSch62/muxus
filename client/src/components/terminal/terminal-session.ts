@@ -48,6 +48,7 @@ import {
   shouldDelayConnectionLost,
   shouldWaitForTerminalOutput,
   terminalNotice,
+  terminalText,
   type TerminalExitMessage,
 } from '../../connection-recovery.js';
 import { fetchTerminalSnapshot, TERMINAL_HISTORY_DIVIDER } from '../../terminal/scrollback-snapshots.js';
@@ -465,7 +466,7 @@ export function runTerminalSession({
             term.write(`\r\x1b[90m${message}\x1b[0m`);
             transientStatusVisible = true;
           } else {
-            term.write(`\x1b[90m${ctl.message}\x1b[0m\r\n`);
+            term.write(`\x1b[90m${terminalText(ctl.message)}\x1b[0m\r\n`);
           }
           break;
         }

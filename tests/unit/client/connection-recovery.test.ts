@@ -17,6 +17,7 @@ import {
   shouldDelayConnectionLost,
   shouldWaitForTerminalOutput,
   terminalNotice,
+  terminalText,
   type AutoReconnectInput,
   type CloseOnExitInput,
 } from '../../../client/src/connection-recovery.js';
@@ -49,6 +50,26 @@ describe('connection failure presentation', () => {
 
   it('strips terminal control input from server error text', () => {
     expect(terminalNotice('bad\u001b[31m\r\nnews')).toBe('bad news');
+    expect(terminalNotice('\r\nbye\u009bc \n\u009d52;c;eA==\u009cnow\u0085')).toBe('bye now');
+    expect(terminalNotice('naïve ü ✓')).toBe('naïve ü ✓');
+  });
+
+  it('keeps the lines of a banner and nothing that controls the terminal', () => {
+    expect(terminalText('Authorized use only\nline 2\r\n\n\r\tGrüße ✓')).toBe(
+      'Authorized use only\r\nline 2\r\n\r\n\tGrüße ✓',
+    );
+    expect(terminalText('a\u001b]52;c;cHduZWQ=\u0007b\u001b]52;c;eA==\u001b\\c\u009d52;c;eA==\u009cd')).toBe('abcd');
+    expect(terminalText('\u001b]8;;https://example.test\u001b\\label\u001b]8;;\u001b\\')).toBe('label');
+    expect(terminalText('\u001b[1;31mred\u001b(B\u001b[m\u007f\u0000\u0008 \u001bP$qm\u001b\\\u009b6nend')).toBe('red end');
+    // Neither cut-off sequences nor ones that removing another would complete.
+    expect(terminalText('a\u001b]52;c;eA==\nb\u001b')).toBe('a52;c;eA==\r\nb');
+    expect(terminalText('\u001b\u001b[m[6n')).toBe('[6n');
+  });
+
+  it('cleans a long hostile banner in no time', () => {
+    const started = performance.now();
+    for (const start of ['\u001b]', '\u009d', '\u001b[', '\u001b[1 ', '\u009b']) terminalText(start.repeat(100_000));
+    expect(performance.now() - started).toBeLessThan(2_000);
   });
 
   it('uses a passive grace period only after a live session is interrupted', () => {
