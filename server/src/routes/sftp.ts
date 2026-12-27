@@ -547,6 +547,8 @@ export function registerSftpRoutes(
       }
 
       const stream = source.sftp.createReadStream(await source.sftp.open(from.path, 'r'));
+      // Until the upload has opened its file and reads the stream, nothing else hears it fail.
+      stream.once('error', () => undefined);
       const events = new PassThrough();
       const say = (event: SftpCopyEvent) => events.write(`${JSON.stringify(event)}\n`);
       let loaded = 0;
@@ -563,9 +565,12 @@ export function registerSftpRoutes(
         }
       }
       let finished = false;
-      reply.raw.once('close', () => {
+      const cancel = () => {
         if (!finished) stream.destroy(new Error('the copy was cancelled'));
-      });
+      };
+      // The request may have been closed while both sides were asked about the file.
+      if (reply.raw.destroyed) cancel();
+      else reply.raw.once('close', cancel);
       // An existing file keeps its permissions. A new one asks for the
       // source's, which the receiving side's umask may narrow, as `sftp put` does.
       const sourceBits = found.mode === undefined ? undefined : found.mode & 0o777;

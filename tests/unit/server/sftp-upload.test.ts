@@ -1,4 +1,5 @@
 import {
+  type FakeSftp,
   captureUploadHandler,
   captureEditorHandlers,
   noSuchFile,
@@ -10,6 +11,7 @@ import {
 import { generateKeyPairSync } from 'node:crypto';
 import net from 'node:net';
 import { Readable, Writable } from 'node:stream';
+import { setTimeout as delay } from 'node:timers/promises';
 import { Server, type SFTPWrapper } from 'ssh2';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SshError, SshTransport } from '../../../server/src/ssh/engine.js';
@@ -497,5 +499,44 @@ describe('SFTP upload on a connection that drops', () => {
     ]);
 
     expect(response).toMatchObject({ status: 500, body: { message: 'The SFTP session has ended.' } });
+  });
+});
+
+describe('copying between two connections', () => {
+  it('copies nothing for a request closed while the file was being looked at', async () => {
+    const written: Buffer[] = [];
+    const rename = vi.fn(async () => undefined);
+    const unlink = vi.fn(async () => undefined);
+    const copy = captureUploadHandler(
+      {
+        lstat: () => Promise.reject(noSuchFile()),
+        stat: async () => ({ ...regularFile, isFile: () => true, size: 7 }),
+        // Slower than the cancel, as over a network.
+        open: async (...args: Parameters<typeof openNewFile>) => {
+          await delay(5);
+          return openNewFile(...args);
+        },
+        createReadStream: () => Readable.from([Buffer.from('payload')]),
+        createWriteStream: () =>
+          new Writable({
+            write(chunk: Buffer, _encoding, callback) {
+              written.push(chunk);
+              callback();
+            },
+          }),
+        rename,
+        unlink,
+      } as FakeSftp,
+      '/api/sftp/:connId/copy',
+    );
+    const reply = { raw: { destroyed: true, once: vi.fn() }, type: () => reply, header: () => reply, send: (body: unknown) => body };
+    const body = { from: { connId: 'connection-1', path: '/srv/a' }, path: '/srv/b' };
+
+    const events = (await copy({ params: { connId: 'connection-2' }, query: {}, body }, reply)) as Readable;
+
+    expect(await events.setEncoding('utf8').toArray()).toEqual(['{"error":{"message":"the copy was cancelled"}}\n']);
+    expect(written).toEqual([]);
+    expect(rename).not.toHaveBeenCalled();
+    expect(unlink).toHaveBeenCalledOnce();
   });
 });
