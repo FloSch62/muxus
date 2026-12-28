@@ -355,6 +355,7 @@ describe('a running server', () => {
     const unnamed = await runRexAction(control, { kind: 'rex', action: 'new-session' });
     expect(unnamed.made?.name).toBe(rex.sessions[1]!.label);
 
+    first.process = { name: 'vim', cwd: '/srv/my app' };
     const split = await runRexAction(control, {
       kind: 'rex',
       action: 'split',
@@ -362,11 +363,12 @@ describe('a running server', () => {
       block: first.id,
       direction: 'down',
     });
+    // The new half starts in the folder of the terminal it was split from.
     expect(rex.callsOf('session.new_split')[0]).toMatchObject({
       anchor_id: first.id,
       direction: 'vertical',
       side: 'after',
-      layout: { block: { flavor: 'com.superlogical.terminal.shell' } },
+      layout: { block: { flavor: 'com.superlogical.terminal.shell', options: { cwd: '/srv/my app' } } },
     });
     expect(split.made).toEqual({ session: session.id, block: session.windows[0]!.blocks[1]!.id });
     expect(rex.callsOf('session.new_split')[0]).toMatchObject({ side: 'after' });
@@ -381,9 +383,23 @@ describe('a running server', () => {
       expect(rex.callsOf('session.new_split').at(-1), direction).toMatchObject(expected);
     }
 
+    // A terminal that does not tell where its program is: the new half starts as any shell does.
+    first.process = { name: 'bash', cwd: '' };
+    await runRexAction(control, { kind: 'rex', action: 'split', session: session.id, block: first.id, direction: 'right' });
+    expect(rex.callsOf('session.new_split').at(-1)!.layout).toEqual({ block: { flavor: 'com.superlogical.terminal.shell' } });
+    first.process = { name: 'bash', cwd: '/srv/my app' };
+
     const window = await runRexAction(control, { kind: 'rex', action: 'new-window', session: session.id });
     expect(session.windows).toHaveLength(2);
     expect(window.made).toEqual({ session: session.id, block: session.windows[1]!.blocks[0]!.id });
+    // A window of its own starts in the home folder, unless it is asked to start where a terminal is.
+    expect(rex.callsOf('session.new_window').at(-1)!.layout).toEqual({ block: { flavor: 'com.superlogical.terminal.shell' } });
+    await runRexAction(control, { kind: 'rex', action: 'new-window', session: session.id, folderOf: first.id });
+    expect(rex.callsOf('session.new_window').at(-1)!.layout).toEqual({
+      block: { flavor: 'com.superlogical.terminal.shell', options: { cwd: '/srv/my app' } },
+    });
+    await runRexAction(control, { kind: 'rex', action: 'close-window', session: session.id, window: session.windows[2]!.id });
+    expect(session.windows).toHaveLength(2);
 
     await runRexAction(control, { kind: 'rex', action: 'rename-session', session: session.id, name: 'releases' });
     expect(session.label).toBe('releases');

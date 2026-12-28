@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { localBrowserPath, localNativePath } from '../../../shared/src/local-files.js';
-import { wslDistributionOf, wslLaunch, wslShareParts, wslWindowsPath } from '../../../shared/src/wsl.js';
+import { wslDistributionOf, wslLaunch, wslOptionsIn, wslShareParts, wslWindowsPath } from '../../../shared/src/wsl.js';
 
 describe('WSL shell launches', () => {
   it('reads the distribution and where the shell starts', () => {
@@ -15,6 +15,14 @@ describe('WSL shell launches', () => {
       command: false,
     });
     expect(wslLaunch({ shell: 'wsl' })).toEqual({ options: [], command: false });
+  });
+
+  it('starts a launch in another folder, in place of the one it names', () => {
+    const inFolder = (args: string[]) => wslOptionsIn(wslLaunch({ shell: 'wsl.exe', args })!, '/srv/my app');
+    expect(inFolder(['-d', 'Ubuntu', '--cd', '~'])).toEqual(['-d', 'Ubuntu', '--cd', '/srv/my app']);
+    expect(inFolder(['~', '-u', 'root'])).toEqual(['-u', 'root', '--cd', '/srv/my app']);
+    expect(inFolder(['--cd', 'C:\\Users', '--system'])).toEqual(['--system', '--cd', '/srv/my app']);
+    expect(inFolder([])).toEqual(['--cd', '/srv/my app']);
   });
 
   it('separates a command from the options before it', () => {

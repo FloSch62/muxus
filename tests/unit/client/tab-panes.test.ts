@@ -138,6 +138,18 @@ describe('directional splits', () => {
       status: 'connecting',
     });
     expect(state.activeId).toBe(state.tabs[1]!.id);
+    expect(state.tabs[1]!.startFolder).toBeUndefined();
+  });
+
+  it('starts the new pane’s shell in the folder the current one is in', () => {
+    const id = useTabsStore.getState().open({ kind: 'ssh', target: 'router' }, 'Router');
+    useTabsStore.getState().update(id, { status: 'connected', terminalCwd: '/var/log/my app' });
+
+    expect(splitActivePane('down')).toBe(true);
+
+    const state = useTabsStore.getState();
+    expect(state.tabs[1]).toMatchObject({ profile: { kind: 'ssh', target: 'router' }, startFolder: '/var/log/my app' });
+    expect(state.tabs[0]!.startFolder).toBeUndefined();
   });
 
   it('leaves the session chooser for serial consoles and when opted out', () => {

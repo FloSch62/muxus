@@ -101,9 +101,9 @@ alone. You can search, log, mirror input and save the tabs in a [workspace](work
 
 ### Split or duplicate
 
-**Split** creates a terminal beside the current one on the Rex server. Other
-clients can see that split. **Duplicate** creates a terminal in a separate
-Rex window in the same session.
+**Split** creates a terminal beside the current one on the Rex server, in the
+folder the current one is in. Other clients can see that split. **Duplicate**
+creates a terminal in a separate Rex window in the same session.
 
 Turn off **New splits continue the current session** in
 [Settings → Tabs & panes](settings.md#tabs-panes) to open an empty pane.

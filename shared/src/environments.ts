@@ -621,8 +621,12 @@ export type RexAction =
   /** Start the user's server; it keeps running after Muxus disconnects. */
   | { kind: 'rex'; action: 'start-server' }
   | { kind: 'rex'; action: 'new-session'; name?: string }
-  | { kind: 'rex'; action: 'new-window'; session: string }
-  /** A new terminal on that side of an existing one, in a split of the existing one's space. */
+  /** A new terminal in a window of its own. With `folderOf` it starts in the folder that terminal is in. */
+  | { kind: 'rex'; action: 'new-window'; session: string; folderOf?: string }
+  /**
+   * A new terminal on that side of an existing one, in a split of the
+   * existing one's space and in the folder the existing one is in.
+   */
   | { kind: 'rex'; action: 'split'; session: string; block: string; direction: 'left' | 'right' | 'up' | 'down' }
   | { kind: 'rex'; action: 'rename-session'; session: string; name: string }
   /** An empty name gives the window, or the terminal, Rex's own name back. */
@@ -641,12 +645,12 @@ export type RexAction =
 export type TmuxAction =
   /** Starts the server too when none runs. */
   | { kind: 'tmux'; action: 'new-session'; name?: string }
-  /** A new terminal in a window of its own. */
-  | { kind: 'tmux'; action: 'new-window'; session: string }
+  /** A new terminal in a window of its own. With `folderOf` it starts in the folder that pane is in. */
+  | { kind: 'tmux'; action: 'new-window'; session: string; folderOf?: string }
   /**
    * A new pane on that side of an existing one, in half of the existing
-   * one's space: tmux keeps the split, so the window is split again wherever
-   * it is opened next.
+   * one's space and in the folder the existing one is in: tmux keeps the
+   * split, so the window is split again wherever it is opened next.
    */
   | { kind: 'tmux'; action: 'split'; session: string; block: string; direction: 'left' | 'right' | 'up' | 'down' }
   | { kind: 'tmux'; action: 'rename-session'; session: string; name: string }

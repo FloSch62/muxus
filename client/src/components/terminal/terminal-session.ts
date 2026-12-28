@@ -113,11 +113,12 @@ export function runTerminalSession({
   const carriedLogging = loggingRef.current;
   loggingRef.current = undefined;
   let logging = carriedLogging;
-  // A tmux/screen reattach brings back its own directory instead.
-  const reconnectCwd =
-    tab.profile.kind === 'ssh' && tab.reconnectRequest > 0 && !tab.reconnectMode
-      ? tab.terminalCwd
-      : undefined;
+  // Where the shell starts. After a drop that is where it was, which a
+  // tmux/screen reattach brings back by itself; otherwise where the terminal
+  // is that this one was split from.
+  const startCwd = tab.reconnectMode
+    ? undefined
+    : ((tab.profile.kind === 'ssh' && tab.reconnectRequest > 0 ? tab.terminalCwd : undefined) ?? tab.startFolder);
   const encoder = new TextEncoder();
   let ready = false;
   let ws: WebSocket | undefined;
@@ -392,8 +393,8 @@ export function runTerminalSession({
               profile,
               freshTransport: tab.freshTransport,
               title: titleRef.current,
-              // Restored by the remote shell's startup files, not typed in.
-              cwd: reconnectCwd,
+              // Set by the shell's startup, not typed in.
+              cwd: startCwd,
               // Back by itself, with its workspace or after a drop: a Rex
               // terminal is then attached to as it is, and nothing is started.
               ...(unattended ? { unattended: true } : {}),

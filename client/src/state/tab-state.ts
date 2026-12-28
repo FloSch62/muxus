@@ -29,6 +29,12 @@ export interface TabBase {
   systemOpenSsh?: boolean;
   /** Most recent working directory reported by a live local or remote shell. In WSL, as Windows names it. */
   terminalCwd?: string;
+  /**
+   * The folder the tab's shell starts in, as that shell names it: where the
+   * terminal was that this one was split from. A shell that cannot be told
+   * where to start, or a folder that is gone, leaves it where it starts anyway.
+   */
+  startFolder?: string;
   /** The WSL distribution a local shell runs in, and the home folder there. */
   wsl?: { distribution: string; home: string };
   /** Explicit opt-out from following the terminal in the attached SFTP panel. */
@@ -147,6 +153,9 @@ export interface SessionSetEntry {
   color?: string;
 }
 
+/** A session to open in a pane, and the folder its shell starts in when it was split from another. */
+export type PaneEntry = SessionSetEntry & Pick<TabBase, 'startFolder'>;
+
 export type SessionSetLayout = 'tabs' | 'columns' | 'rows' | 'grid';
 
 /** The open tabs all in one pane, or one pane each, stacked or side by side. */
@@ -214,7 +223,7 @@ export interface TabsState {
   /** Open a multi-terminal window in its own split. */
   showTogether: (root: PaneNode) => void;
   swapPanes: (first: string, second: string) => boolean;
-  openPane: (entry: SessionSetEntry, tool?: PaneTool, split?: { source: string; direction: PaneDirection }, replaceId?: string) => string;
+  openPane: (entry: PaneEntry, tool?: PaneTool, split?: { source: string; direction: PaneDirection }, replaceId?: string) => string;
   /** Add a pane beside `source` that asks what it should show. One shared strip only. */
   openNewPane: (entry: SessionSetEntry, source: string, direction: PaneDirection) => string | undefined;
   /**
@@ -233,7 +242,8 @@ export interface TabsState {
   zoomedPaneId: string | null;
   /** Tabs kept tiled as they open and close; null while new tabs join the focused pane. */
   tiling: Exclude<TabArrangement, 'tabs'> | null;
-  open: (profile: SessionProfile, title: string) => string;
+  /** Open a session in a tab of its own. Its shell starts in `startFolder` when it was split from a terminal there. */
+  open: (profile: SessionProfile, title: string, startFolder?: string) => string;
   /** Open a "New tab": in the tab view in focus, or in a new tab view at `where` if the window has room for one. */
   openEmpty: (where?: NewViewPlace) => string;
   /** Show the host monitor: the window's one monitor tab, opened if there is none. */

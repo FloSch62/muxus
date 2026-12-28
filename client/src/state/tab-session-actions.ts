@@ -112,6 +112,7 @@ function sessionDefaults() {
     sftpAvailable: undefined,
     systemOpenSsh: undefined,
     terminalCwd: undefined,
+    startFolder: undefined,
     activeEditorPath: undefined,
     editorPosition: undefined,
     previewEditorPath: undefined,
@@ -181,7 +182,9 @@ export function createSessionActions(
 
   /** A view can occupy an untouched chooser. A new session always gets its own tab. */
   function openTab(
-    entry: { title: string; profile: SessionProfile } | { title: string; profile: null; view?: ViewKind },
+    entry:
+      | { title: string; profile: SessionProfile; startFolder?: string }
+      | { title: string; profile: null; view?: ViewKind },
     where?: NewViewPlace,
   ): string {
     const id = newId('tab');
@@ -274,7 +277,7 @@ export function createSessionActions(
       set(viewsAfterTabs(state, [...state.tabs, tab], id, { home: home.id, split: { source, direction }, keepZoom: false }));
       return id;
     },
-    open: (profile, title) => openTab({ title, profile }),
+    open: (profile, title, startFolder) => openTab({ title, profile, ...(startFolder ? { startFolder } : {}) }),
     openEmpty: (where) => openTab({ title: 'New tab', profile: null }, where),
     openMonitor: () => openViewTab('monitor'),
     openHosts: () => openViewTab('hosts'),

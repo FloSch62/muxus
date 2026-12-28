@@ -4,6 +4,7 @@ import { canHidePane, canPlaceTabBeside, isOnScreen } from '../../../client/src/
 import { dropZoneAt, flattenPaneLayout } from '../../../client/src/state/workspace-layout.js';
 import { aimCanvasDrop, dropOnCanvas, railTabAction } from '../../../client/src/canvas-drop.js';
 import { splitBeside, splitCopiesSession, splitTabPane } from '../../../client/src/session-actions.js';
+import { splitFolder, splitSessionToTabView } from '../../../client/src/pane-actions.js';
 import { usePrefsStore } from '../../../client/src/state/prefs.js';
 
 describe('splitting a tab with the mouse', () => {
@@ -31,6 +32,45 @@ describe('splitting a tab with the mouse', () => {
     expect(visible()).toEqual([shell, right, below]);
     expect(branch(state().root, 1)).toMatchObject({ type: 'split', direction: 'vertical' });
     expect(state().tabs.every((item) => !item.tool)).toBe(true);
+  });
+
+  it('starts the new shell in the folder of the one it was split from', async () => {
+    const shell = state().openPane(host('a'));
+    state().update(shell, { status: 'connected', terminalCwd: '/srv/my app' });
+    splitBeside(tab(shell), 'right');
+    await settle();
+    const right = state().activeId!;
+    expect(tab(right)).toMatchObject({ profile: ssh('a'), startFolder: '/srv/my app' });
+    // Where its own shell is, that shell says once it runs.
+    expect(tab(right).terminalCwd).toBeUndefined();
+
+    // A shell that never said where it is passes nothing on.
+    splitBeside(tab(right), 'down');
+    await settle();
+    expect(tab(state().activeId!).startFolder).toBeUndefined();
+
+    // A split of the row of tabs opens the session again as well.
+    await splitSessionToTabView(tab(shell));
+    expect(tab(state().activeId!)).toMatchObject({ profile: ssh('a'), startFolder: '/srv/my app' });
+  });
+
+  it('names the folder as the shell does, and only for a shell of the host itself', () => {
+    const at = (patch: object) => splitFolder({ ...tab(state().openPane(host('a'))), ...patch } as never);
+    expect(at({ terminalCwd: '/srv/app' })).toBe('/srv/app');
+    expect(at({})).toBeUndefined();
+    // A shell in WSL is in /srv/app, whatever Windows calls that folder.
+    const wsl = { distribution: 'Ubuntu', home: '/home/me' };
+    const local = { kind: 'local' as const, shell: 'wsl.exe', args: ['-d', 'Ubuntu', '--cd', '~'] };
+    expect(at({ profile: local, wsl, terminalCwd: '\\\\wsl.localhost\\Ubuntu\\srv\\app' })).toBe('/srv/app');
+    expect(at({ profile: local, wsl, terminalCwd: 'C:\\Users\\me' })).toBe('/mnt/c/Users/me');
+    expect(at({ profile: { kind: 'local' }, terminalCwd: 'C:\\Users\\me' })).toBe('C:\\Users\\me');
+    // A container's folders are not its host's, and a file browser is no shell.
+    const container = { kind: 'container' as const, runtime: 'docker' as const, container: 'web', shell: 'auto' as const };
+    expect(at({ profile: { ...ssh('a'), environment: container }, terminalCwd: '/srv/app' })).toBeUndefined();
+    expect(at({ tool: 'files', terminalCwd: '/srv/app' })).toBeUndefined();
+    // A terminal that Rex or tmux keeps is split by its server, which knows the folder itself.
+    const kept = { kind: 'tmux' as const, session: '1796800000$0', block: '1796800000%0' };
+    expect(at({ profile: { ...ssh('a'), environment: kept }, terminalCwd: '/srv/app' })).toBeUndefined();
   });
 
   it('splits the tab whose menu asked, not the one that has the keyboard', async () => {

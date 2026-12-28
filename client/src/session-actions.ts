@@ -1,7 +1,7 @@
 import { closeKeptTab } from './rex-actions.js';
 import {
-  canReopen, chooseInTabView, choosePane, connectionProtocol, disconnectsOnClose, memberName, splitSession,
-  splitSessionToTabView,
+  canReopen, chooseInTabView, choosePane, connectionProtocol, disconnectsOnClose, memberName, splitFolder,
+  splitSession, splitSessionToTabView,
 } from './pane-actions.js';
 import type {
   LocalProfile,
@@ -546,10 +546,10 @@ function isAbsolutePath(value: string): boolean {
   return /^(\/|\\\\|[a-zA-Z]:[\\/])/.test(value);
 }
 
-/** Open a tab that is called and colored like another one. */
-function openLike(tab: TerminalTab, profile: SessionProfile): void {
+/** Open a tab that is called and colored like another one. A split of it starts its shell in `startFolder`. */
+function openLike(tab: TerminalTab, profile: SessionProfile, startFolder?: string): void {
   const { open, update } = useTabsStore.getState();
-  const id = open(profile, tab.title);
+  const id = open(profile, tab.title, startFolder);
   if (tab.color || tab.autoTitle !== undefined) update(id, { color: tab.color, autoTitle: tab.autoTitle });
 }
 
@@ -643,7 +643,7 @@ export function splitActivePane(direction: PaneDirection): boolean {
       });
       return true;
     }
-    openLike(source, source.profile);
+    openLike(source, source.profile, splitFolder(source));
   }
   return true;
 }

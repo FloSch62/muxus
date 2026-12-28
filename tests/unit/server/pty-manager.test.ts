@@ -3,6 +3,7 @@ import {
   localPtyArgs,
   localShellPromptReady,
   localStartupInput,
+  profileStartingIn,
   ptyEnvironment,
   ptyStartFailure,
   withRexAppCli,
@@ -89,6 +90,81 @@ describe('local shell profiles', () => {
     expect(localShellPromptReady('\x1b]633;A;Prompt\x1b\\')).toBe(true);
     expect(localShellPromptReady('\x1b[32muser@host\x1b[0m $ ')).toBe(true);
     expect(localShellPromptReady('PS C:\\work> ')).toBe(true);
+  });
+});
+
+describe('a shell split from a terminal in a folder', () => {
+  const there = async () => true;
+  const gone = async () => false;
+
+  it('starts in that folder on this computer', async () => {
+    const profile = { kind: 'local' as const, shell: '/bin/zsh', cwd: '/home/me/start' };
+    expect(await profileStartingIn(profile, '/srv/my app', undefined, 'linux', there)).toEqual({
+      ...profile,
+      cwd: '/srv/my app',
+    });
+    const windows = { kind: 'local' as const, shell: 'powershell.exe' };
+    expect(await profileStartingIn(windows, 'D:\\work\\site', undefined, 'win32', there)).toEqual({
+      ...windows,
+      cwd: 'D:\\work\\site',
+    });
+  });
+
+  it('starts where its profile says without a folder, and when the folder is gone or is no full path', async () => {
+    const profile = { kind: 'local' as const, shell: '/bin/zsh', cwd: '/home/me/start' };
+    expect(await profileStartingIn(profile, undefined, undefined, 'linux', there)).toBe(profile);
+    expect(await profileStartingIn(profile, '/srv/gone', undefined, 'linux', gone)).toBe(profile);
+    expect(await profileStartingIn(profile, 'srv/app', undefined, 'linux', there)).toBe(profile);
+    // A folder of another kind of computer than this one.
+    expect(await profileStartingIn(profile, 'D:\\work', undefined, 'linux', there)).toBe(profile);
+  });
+
+  it('really looks for the folder', async () => {
+    const profile = { kind: 'local' as const };
+    expect(await profileStartingIn(profile, process.cwd())).toEqual({ kind: 'local', cwd: process.cwd() });
+    expect(await profileStartingIn(profile, `${process.cwd()}/no-such-folder-here`)).toBe(profile);
+    // A file is no folder to start in.
+    expect(await profileStartingIn(profile, process.execPath)).toBe(profile);
+  });
+
+  it('has WSL take the shell to a folder of the distribution, in place of the profile’s own', async () => {
+    const profile = { kind: 'local' as const, shell: 'wsl.exe', args: ['-d', 'Ubuntu', '--cd', '~'] };
+    const asked: string[] = [];
+    const exists = async (file: string) => {
+      asked.push(file);
+      return true;
+    };
+    expect(await profileStartingIn(profile, '/srv/my app', 'Ubuntu', 'win32', exists)).toEqual({
+      ...profile,
+      args: ['-d', 'Ubuntu', '--cd', '/srv/my app'],
+    });
+    // Looked for where Windows sees the distribution's files, and its own drives.
+    expect(await profileStartingIn(profile, '/mnt/c/Users/me', 'Ubuntu', 'win32', exists)).toMatchObject({
+      args: ['-d', 'Ubuntu', '--cd', '/mnt/c/Users/me'],
+    });
+    expect(asked).toEqual(['\\\\wsl.localhost\\Ubuntu\\srv\\my app', 'C:\\Users\\me']);
+  });
+
+  it('leaves a WSL launch alone that it cannot place', async () => {
+    const profile = { kind: 'local' as const, shell: 'wsl.exe', args: ['-d', 'Ubuntu', '--cd', '~'] };
+    expect(await profileStartingIn(profile, '/srv/gone', 'Ubuntu', 'win32', gone)).toBe(profile);
+    // The distribution did not say its name, so the folder cannot be looked for.
+    expect(await profileStartingIn(profile, '/srv/app', undefined, 'win32', there)).toBe(profile);
+    // A folder of Windows is not one the distribution's shell reported.
+    expect(await profileStartingIn(profile, 'C:\\Users\\me', 'Ubuntu', 'win32', there)).toBe(profile);
+    // A command run in the distribution is no shell.
+    const command = { ...profile, args: ['-d', 'Ubuntu', '--exec', 'htop'] };
+    expect(await profileStartingIn(command, '/srv/app', 'Ubuntu', 'win32', there)).toBe(command);
+    // Elsewhere `wsl` is a program like any other.
+    expect(await profileStartingIn(profile, '/srv/app', 'Ubuntu', 'linux', there)).toEqual({ ...profile, cwd: '/srv/app' });
+  });
+
+  it('leaves a container, pod or console alone', async () => {
+    const profile = {
+      kind: 'local' as const,
+      environment: { kind: 'container' as const, runtime: 'docker' as const, container: 'web', shell: 'auto' as const },
+    };
+    expect(await profileStartingIn(profile, '/srv/app', undefined, 'linux', there)).toBe(profile);
   });
 });
 
