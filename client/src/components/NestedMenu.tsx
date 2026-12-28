@@ -18,7 +18,7 @@ export function NestedMenu(props: MenuProps) {
   return (
     <Menu
       slots={{ transition: Fade }}
-      transitionDuration={120}
+      transitionDuration={window.muxusDesktop ? 0 : 120}
       sx={zoom === 1 ? undefined : {
         zoom: 1 / zoom,
         '--menu-zoom': zoom,
