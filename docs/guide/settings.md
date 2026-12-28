@@ -89,6 +89,12 @@ On macOS, **Option key** normally types characters such as `#` and `{`.
 Set either or both sides to **Meta** for shell shortcuts. If both keys are held,
 the side that types characters takes priority.
 
+**Command shortcuts in RDP sessions**, also on macOS only, sends ++cmd+c++, ++cmd+x++,
+++cmd+v++, ++cmd+a++, ++cmd+z++ and ++cmd+f++ to a
+[remote desktop](remote-desktop.md#in-the-tab) as ++ctrl++ with the same key. It is on by
+default. Turn it off if you need ++cmd++ as the Windows key with those keys, for
+++windows+v++ or ++windows+x++.
+
 <figure markdown="span">
   ![Finding a shortcut and checking for conflicts](../assets/screenshots/shortcuts.png#only-light){ .shadow }
   ![Finding a shortcut and checking for conflicts](../assets/screenshots/shortcuts-dark.png#only-dark){ .shadow }

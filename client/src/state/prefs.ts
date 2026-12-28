@@ -372,6 +372,8 @@ export interface PrefsState extends ThemePreferences {
   tabNumberVisibility: TabNumberVisibility;
   /** Option keys that send Meta in the terminal; only read on macOS. */
   macOptionAsMeta: MacOptionAsMeta;
+  /** Command with C, X, V, A, Z or F reaches an RDP desktop as Ctrl with that key; only read on macOS. */
+  rdpMacCommandShortcuts: boolean;
   /** Draw a theme-accented border around focused and multi-exec panes in a split layout. */
   activePaneBorder: boolean;
   /** Reduce the presentation opacity of panes that do not receive keyboard input. */
@@ -581,6 +583,7 @@ export function migratePrefsState(persisted: unknown, version: number): unknown 
   }
   if (!isTabNumberVisibility(state.tabNumberVisibility)) delete state.tabNumberVisibility;
   if (!isMacOptionAsMeta(state.macOptionAsMeta)) delete state.macOptionAsMeta;
+  if (typeof state.rdpMacCommandShortcuts !== 'boolean') delete state.rdpMacCommandShortcuts;
   if (!isSidebarPosition(state.sidebarPosition)) delete state.sidebarPosition;
   if (!isCommandBarPosition(state.commandBarPosition)) delete state.commandBarPosition;
   // The file browser once had a place beside its terminal and a width for it.
@@ -935,6 +938,7 @@ export const usePrefsStore = create<PrefsState>()(
       groupTabs: true,
       tabNumberVisibility: 'shortcut',
       macOptionAsMeta: 'off',
+      rdpMacCommandShortcuts: true,
       activePaneBorder: false,
       dimInactivePanes: false,
       inactivePaneDimStrength: DEFAULT_INACTIVE_PANE_DIM_STRENGTH,

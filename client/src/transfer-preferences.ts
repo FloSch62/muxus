@@ -137,6 +137,7 @@ const PREFERENCE_RULES = {
   groupTabs: isBoolean,
   tabNumberVisibility: isTabNumberVisibility,
   macOptionAsMeta: isMacOptionAsMeta,
+  rdpMacCommandShortcuts: isBoolean,
   keybindings: validKeybindings,
   commandButtons: 'custom',
   commandButtonGroups: 'custom',

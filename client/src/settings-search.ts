@@ -59,6 +59,7 @@ export const SETTINGS_SEARCH_INDEX: readonly SettingsSearchEntry[] = [
 
   // Keyboard
   { section: 'keyboard', group: 'Terminal input', label: 'Option key', keywords: ['meta', 'alt', 'option as meta', 'escape', 'readline', 'word', 'special characters', 'keyboard layout'], only: 'mac' },
+  { section: 'keyboard', group: 'Remote desktop', label: 'Command shortcuts in RDP sessions', keywords: ['cmd', 'ctrl', 'control', 'copy', 'cut', 'paste', 'select all', 'undo', 'find', 'windows key', 'key mapping'], only: 'mac' },
 
   // Display
   { section: 'terminal', group: 'Terminal colors', label: 'Light terminal theme', keywords: ['color scheme', 'palette', 'colours'] },
