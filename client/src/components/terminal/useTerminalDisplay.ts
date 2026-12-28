@@ -41,6 +41,7 @@ import { hostTerminalInputModes, type TerminalInputModes } from '../../terminal/
 import { shouldFitTerminal } from '../../terminal/terminal-fit.js';
 import { pinnedSizeNoted } from '../../terminal/pinned-size.js';
 import { heldOptionIsMeta, watchOptionKeys } from '../../terminal/mac-option-key.js';
+import { wheelZoomCounter } from '../../terminal/wheel-zoom.js';
 
 const MIN_FONT_SIZE = 6;
 const MAX_FONT_SIZE = 40;
@@ -329,12 +330,15 @@ export function useTerminalDisplay(tab: SessionTab) {
       })
       .catch(() => undefined);
 
-    // Ctrl+wheel zoom, the convention every terminal user tries first.
+    // Ctrl+wheel zoom, the convention every terminal user tries first. A step
+    // per notch, not per event: smooth wheels, touchpads and pinches send many.
+    const zoomStep = wheelZoomCounter();
     const onWheel = (event: WheelEvent) => {
       if (!event.ctrlKey || event.deltaY === 0) return;
       event.preventDefault();
       event.stopImmediatePropagation();
-      applyZoom(event.deltaY < 0 ? 'in' : 'out');
+      const step = zoomStep(event);
+      if (step !== 0) applyZoom(step > 0 ? 'in' : 'out');
     };
     el.addEventListener('wheel', onWheel, { passive: false, capture: true });
 
