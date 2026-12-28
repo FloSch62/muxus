@@ -445,12 +445,15 @@ export async function keptTerminalCwd(tab: Pick<TerminalTab, 'profile' | 'connId
  * terminal would only mirror the first. With a `direction` the terminal is
  * split on the server the way its pane is split here, so the server keeps
  * the arrangement and the window opens split again the next time; without
- * one the new terminal gets a window of its own in the session. Nothing
+ * one the new terminal gets a window of its own in the session. A split
+ * starts in the folder its terminal is in, and so does the window of its own
+ * with `sameFolder`, which a split into another tab view asks for. Nothing
  * when the server refused, which is shown.
  */
 export async function rexSiblingProfile(
   tab: Pick<TerminalTab, 'profile' | 'connId' | 'wsl'>,
   direction?: 'left' | 'right' | 'up' | 'down',
+  sameFolder = false,
 ): Promise<SessionProfile | undefined> {
   const profile = tab.profile;
   if (!profile || (profile.kind !== 'ssh' && profile.kind !== 'local')) return undefined;
@@ -463,7 +466,12 @@ export async function rexSiblingProfile(
       source,
       direction
         ? { kind: target.kind, action: 'split', session: target.session, block: target.block, direction }
-        : { kind: target.kind, action: 'new-window', session: target.session },
+        : {
+            kind: target.kind,
+            action: 'new-window',
+            session: target.session,
+            ...(sameFolder ? { folderOf: target.block } : {}),
+          },
     );
     if (!made.ok || !made.made) {
       showToast('error', made.output || `${serverName(target.kind)} refused.`);

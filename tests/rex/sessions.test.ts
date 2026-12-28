@@ -198,6 +198,45 @@ describe('a user’s Rex server', () => {
     });
   });
 
+  it('starts what is split from a terminal in the folder the terminal is in', async () => {
+    const { rex, host } = await login('alice');
+    const made = await rex.act(host, { kind: 'rex', action: 'new-session', name: 'places' });
+    const { session, block } = made.made as { session: string; block: string };
+    /** Where the server says a terminal's program is. */
+    const folderOf = async (terminal: string) =>
+      (await sessionNamed(rex, host, 'places')).windows
+        .flatMap((window) => window.terminals)
+        .find((entry) => entry.id === terminal)?.cwd;
+    const startsIn = (terminal: string, folder: string) =>
+      vi.waitFor(async () => expect(await folderOf(terminal)).toBe(folder), { timeout: 15_000, interval: 250 });
+    try {
+      const terminal = await RexTerminal.attach({
+        dial: await rex.dial(host),
+        client: rex.client,
+        sessionId: session,
+        blockId: block,
+        cols: 80,
+        rows: 24,
+      });
+      const output = watch(terminal);
+      type(terminal, 'mkdir -p "/tmp/c#Sharp dir" && cd "/tmp/c#Sharp dir" && echo there-$?');
+      await output.seen(/there-0/);
+      await startsIn(block, '/tmp/c#Sharp dir');
+
+      const split = await rex.act(host, { kind: 'rex', action: 'split', session, block, direction: 'right' });
+      expect(split).toMatchObject({ ok: true });
+      await startsIn(split.made!.block!, '/tmp/c#Sharp dir');
+
+      // A window of its own starts in the home folder, unless it is asked to start where a terminal is.
+      const window = await rex.act(host, { kind: 'rex', action: 'new-window', session });
+      await startsIn(window.made!.block!, '/home/alice');
+      const placed = await rex.act(host, { kind: 'rex', action: 'new-window', session, folderOf: block });
+      await startsIn(placed.made!.block!, '/tmp/c#Sharp dir');
+    } finally {
+      expect(await rex.act(host, { kind: 'rex', action: 'end-session', session })).toMatchObject({ ok: true });
+    }
+  });
+
   it('tells how a program ended, and gives the tab a new shell in the same session', async () => {
     const { rex, host } = await login('alice');
     const session = await sessionNamed(rex, host, 'work');

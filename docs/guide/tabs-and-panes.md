@@ -180,6 +180,19 @@ On Windows and Linux, ++alt+shift+equal++ splits right and ++alt+shift+minus++ s
 | Serial | A prompt to choose a different session. A port has one reader. |
 | Rex or tmux | Another terminal in the session |
 
+The new shell starts in the folder of the pane you split, wherever Muxus knows
+that folder and can start a shell in it:
+
+| Session | Starts in the same folder |
+| --- | --- |
+| SSH | With bash or zsh on a host that has SFTP |
+| Local terminal or WSL | With a shell that [reports its folder](terminal.md#local-shell-profiles) |
+| Rex or tmux | Always. The server knows where each terminal is. |
+
+Any other session starts where a new one does, and so does a split of a folder
+that has been deleted. **Split tab view** follows the same rule. **Duplicate**
+opens a session that starts as usual.
+
 To choose every time, turn off **New splits continue the current session** in
 [Settings → Tabs & panes](settings.md#tabs-panes). The buttons then read
 **Add pane to the right** and **Add pane below**, as they do for a pane with no

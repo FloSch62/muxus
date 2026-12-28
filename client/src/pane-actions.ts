@@ -10,7 +10,7 @@ import { HOST_KIND_LABELS } from './hosts-table.js';
 import type { EnvironmentStatus } from './state/environments.js';
 import type { KeptTabCloseAction, NewTerminalKind } from './state/prefs.js';
 import type { RexHostRecord } from './state/rex-hosts.js';
-import { automaticTitle, tabTitle } from './tab-titles.js';
+import { automaticTitle, tabFolder, tabTitle } from './tab-titles.js';
 
 export { toolNames } from './tab-titles.js';
 
@@ -211,20 +211,43 @@ export function canReopen(profile: SessionProfile): boolean {
 }
 
 /**
+ * The folder a shell split from a tab's terminal starts in: the one that
+ * terminal is in, as its shell names it. Nothing for a shell that never said
+ * where it is, and for a container, pod or console. A terminal that Rex or
+ * tmux keeps is split by its server, which knows the folder itself.
+ */
+export function splitFolder(tab: TerminalTab): string | undefined {
+  const profile = tab.profile;
+  if (tab.tool || !profile || (profile.kind !== 'ssh' && profile.kind !== 'local') || profile.environment) {
+    return undefined;
+  }
+  return tabFolder(tab);
+}
+
+/** What a split of a tab's terminal opens: its session again, with a shell in the same folder. */
+function splitEntry(tab: TerminalTab, profile: SessionProfile) {
+  const startFolder = splitFolder(tab);
+  return {
+    profile,
+    color: tab.color,
+    title: tab.tool ? targetName(tab) : automaticTitle(tab),
+    ...(startFolder ? { startFolder } : {}),
+  };
+}
+
+/**
  * Split the row of tabs beside a tab: another terminal of its session, in a
  * new tab view on the right of its own.
  */
 export async function splitSessionToTabView(tab: TerminalTab) {
   if (!tab.profile || !canReopen(tab.profile)) return;
-  const profile = keptSession(tab.profile) ? await rexSiblingProfile(tab) : tab.profile;
+  const profile = keptSession(tab.profile) ? await rexSiblingProfile(tab, undefined, true) : tab.profile;
   const store = useTabsStore.getState;
   const view = tabViewOf(store(), tab.id);
   if (!profile || !view || !canAddTabView(store())) return;
   // The new tab view opens with a tab that asks what to show, which the terminal takes the place of.
   const asking = store().openEmpty({ side: 'right', beside: view.id });
-  store().openPane(
-    { profile, color: tab.color, title: tab.tool ? targetName(tab) : automaticTitle(tab) }, undefined, undefined, asking,
-  );
+  store().openPane(splitEntry(tab, profile), undefined, undefined, asking);
 }
 
 /** Another terminal of the tab's session beside it, or in the pane `replaceId` that was asking. */
@@ -234,12 +257,7 @@ export async function splitSession(tab: TerminalTab, direction: PaneDirection, r
   const profile = kept ? await rexSiblingProfile(tab, direction) : tab.profile;
   const state = useTabsStore.getState();
   if (!profile || !state.tabs.some((item) => item.id === tab.id)) return;
-  state.openPane(
-    { profile, color: tab.color, title: tab.tool ? targetName(tab) : automaticTitle(tab) },
-    undefined,
-    { source: tab.id, direction },
-    replaceId,
-  );
+  state.openPane(splitEntry(tab, profile), undefined, { source: tab.id, direction }, replaceId);
 }
 
 export function openTool(

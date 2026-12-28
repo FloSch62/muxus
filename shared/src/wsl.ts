@@ -65,6 +65,24 @@ export function wslLaunch(launch: {
   return { distribution, options, command: false };
 }
 
+/**
+ * The options of a launch with the folder it starts in replaced by `folder`,
+ * an absolute path in the distribution. Whatever the launch said about its
+ * folder itself, `~` or a `--cd`, is left out.
+ */
+export function wslOptionsIn(launch: Pick<WslLaunch, 'options'>, folder: string): string[] {
+  const options: string[] = [];
+  for (let index = 0; index < launch.options.length; index++) {
+    const option = launch.options[index]!;
+    if (option === '~') continue;
+    if (VALUE_OPTIONS.has(option)) {
+      const value = launch.options[++index];
+      if (option !== '--cd' && value !== undefined) options.push(option, value);
+    } else options.push(option);
+  }
+  return [...options, '--cd', folder];
+}
+
 /** Options that make a session another one than the distribution's own: another user's, or the system distribution's. */
 const OTHER_SESSION_OPTIONS = new Set(['-u', '--user', '--system']);
 

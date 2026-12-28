@@ -105,9 +105,12 @@ export const terminalClientMessageSchema = z.discriminatedUnion('op', [
     /** User-facing tab title retained in session history. */
     title: z.string().trim().min(1).max(500).optional(),
     /**
-     * Directory the tab's previous shell was in. A replacement SSH shell
-     * started through the remote shell integration changes into it during
-     * startup; every other shell ignores it.
+     * The folder the shell starts in, as that shell names it: where the tab's
+     * previous shell was, or where the terminal is that this one was split
+     * from. An SSH shell started through the remote shell integration changes
+     * into it during startup, and a shell on this computer or in WSL is
+     * started there. Every other session ignores it, and so does a shell whose
+     * folder is gone.
      */
     cwd: z.string().min(1).max(4096).optional(),
     /**

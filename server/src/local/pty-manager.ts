@@ -1,8 +1,9 @@
 import { existsSync } from 'node:fs';
+import { stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import pty from 'node-pty';
-import { environmentArgv, wslLaunch, type LocalProfile } from '@muxus/shared';
+import { environmentArgv, wslLaunch, wslOptionsIn, wslWindowsPath, type LocalProfile } from '@muxus/shared';
 import { REX_APP_CLI_DIR } from '../environments/probe-runner.js';
 import { TERMINAL_DEFAULTS } from '../terminal-environment.js';
 import { integrationRoot, shellIntegration, type ShellIntegration } from './shell-integration.js';
@@ -85,6 +86,43 @@ export function ptyStartFailure(
   if (terminal.exitCode === ERROR_DIRECTORY && cwd) return `The folder “${cwd}” does not exist.`;
   const code = terminal.exitCode > 0 ? ` (Windows error ${terminal.exitCode})` : '';
   return `“${terminal.shell}” could not be started${code}.`;
+}
+
+async function isFolder(file: string): Promise<boolean> {
+  try {
+    return (await stat(file)).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The profile of a shell that starts in `folder`: the folder of the terminal
+ * it was split from, as the shell there names it. A shell of this computer is
+ * started in it. One in WSL has `wsl.exe` take it there, in place of what the
+ * profile says about its folder, because the folder is one of the
+ * distribution, which Windows knows by another name. `distribution` is the
+ * one the profile enters, as `WslDistributions.prepare` named it.
+ *
+ * The profile stays as it is without a folder, for a folder that is gone,
+ * and for a container, pod, console or command, which is no shell to place.
+ */
+export async function profileStartingIn(
+  profile: LocalProfile,
+  folder: string | undefined,
+  distribution?: string,
+  platform: NodeJS.Platform = process.platform,
+  exists: (file: string) => Promise<boolean> = isFolder,
+): Promise<LocalProfile> {
+  if (!folder || profile.environment) return profile;
+  const launch = platform === 'win32' ? wslLaunch(profile) : undefined;
+  if (launch) {
+    if (launch.command || !distribution || !folder.startsWith('/')) return profile;
+    if (!(await exists(wslWindowsPath(folder, distribution)))) return profile;
+    return { ...profile, args: wslOptionsIn(launch, folder) };
+  }
+  const absolute = platform === 'win32' ? path.win32.isAbsolute(folder) : path.posix.isAbsolute(folder);
+  return absolute && (await exists(folder)) ? { ...profile, cwd: folder } : profile;
 }
 
 /**

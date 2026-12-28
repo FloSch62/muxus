@@ -394,6 +394,19 @@ export class RexObservers {
 
 const SHELL = { block: { flavor: REX_SHELL_FLAVOR } };
 
+/**
+ * A shell that starts in the folder the program of a terminal is in. The
+ * server starts it in the home folder when that folder is gone, and so does
+ * this when the terminal does not tell where its program is.
+ */
+async function shellWhere(control: RexControl, sessionId: string, blockId: string) {
+  const process = await control
+    .terminal<{ foreground?: RexProcess | null; child?: RexProcess | null }>(sessionId, blockId, 'process')
+    .catch(() => undefined);
+  const cwd = text(process?.foreground?.cwd) ?? text(process?.child?.cwd);
+  return cwd ? { block: { flavor: REX_SHELL_FLAVOR, options: { cwd } } } : SHELL;
+}
+
 const done = (made?: EnvironmentActionResponse['made']): EnvironmentActionResponse => ({
   ok: true,
   output: '',
@@ -429,7 +442,7 @@ export async function runRexAction(control: RexControl, action: Exclude<RexActio
       case 'new-window': {
         const created = await control.request<{ block_ids?: string[] | null }>('session.new_window', {
           session_id: action.session,
-          layout: SHELL,
+          layout: action.folderOf ? await shellWhere(control, action.session, action.folderOf) : SHELL,
         });
         return done({ session: action.session, block: created.block_ids?.[0] });
       }
@@ -440,7 +453,7 @@ export async function runRexAction(control: RexControl, action: Exclude<RexActio
           // Rex calls a split horizontal when its terminals sit side by side.
           direction: action.direction === 'left' || action.direction === 'right' ? 'horizontal' : 'vertical',
           side: action.direction === 'left' || action.direction === 'up' ? 'before' : 'after',
-          layout: SHELL,
+          layout: await shellWhere(control, action.session, action.block),
         });
         return done({ session: action.session, block: created.block_ids?.[0] });
       }

@@ -87,7 +87,8 @@ them. Unfold the session to open one terminal alone.
 ## Splitting and duplicating
 
 Splitting the pane of a tmux tab, with **Split right** or **Split down**, splits the
-pane in tmux and opens the new half in the new pane of Muxus. The split is tmux's own:
+pane in tmux and opens the new half in the new pane of Muxus. Its shell starts in the
+folder the pane you split is in. The split is tmux's own:
 
 - Close the tabs, or quit Muxus, and open the session again: it comes back split the
   same way.

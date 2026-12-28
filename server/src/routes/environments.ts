@@ -96,7 +96,7 @@ const rexName = z.string().regex(REX_LABEL_PATTERN);
 const rexActionSchema = z.discriminatedUnion('action', [
   z.object({ kind: z.literal('rex'), action: z.literal('start-server') }),
   z.object({ kind: z.literal('rex'), action: z.literal('new-session'), name: rexName.optional() }),
-  z.object({ kind: z.literal('rex'), action: z.literal('new-window'), session: rexId }),
+  z.object({ kind: z.literal('rex'), action: z.literal('new-window'), session: rexId, folderOf: rexId.optional() }),
   z.object({
     kind: z.literal('rex'),
     action: z.literal('split'),
@@ -129,7 +129,7 @@ const tmuxId = z.string().regex(TMUX_ID_PATTERN);
 const tmuxName = z.string().regex(TMUX_NAME_PATTERN);
 const tmuxActionSchema = z.discriminatedUnion('action', [
   z.object({ kind: z.literal('tmux'), action: z.literal('new-session'), name: tmuxName.optional() }),
-  z.object({ kind: z.literal('tmux'), action: z.literal('new-window'), session: tmuxId }),
+  z.object({ kind: z.literal('tmux'), action: z.literal('new-window'), session: tmuxId, folderOf: tmuxId.optional() }),
   z.object({
     kind: z.literal('tmux'),
     action: z.literal('split'),

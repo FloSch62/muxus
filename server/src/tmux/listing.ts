@@ -348,6 +348,21 @@ function paneDefaults(version: TmuxVersion | undefined, target?: string): string
   }).join('');
 }
 
+/**
+ * Has the terminal a command is about to make start in the folder a pane is
+ * in. tmux reads `-c` as a format, and of the session's active pane, not of
+ * the pane the command names: so the pane is asked for its folder first, and
+ * the folder is passed on with every `#` doubled, which tmux reads as the
+ * character itself. A pane that has no folder to tell changes nothing, and a
+ * folder that is gone leaves the shell in the home folder.
+ */
+function startsWhere(pane: string): string {
+  return (
+    `__muxus_dir=$(tmux display-message -p -t ${shellQuote(pane)} '#{pane_current_path}' 2>/dev/null | sed 's/#/##/g'); ` +
+    `[ -z "$__muxus_dir" ] || set -- "$@" -c "$__muxus_dir"; `
+  );
+}
+
 /** Start a session with one shell. tmux starts its server with it when none runs. */
 export async function startTmuxSession(
   run: ProbeRunner,
@@ -377,17 +392,20 @@ export async function startTmuxSession(
   return made;
 }
 
-/** A new window with one shell in a session. */
+/** A new window with one shell in a session. With `folderOf`, a pane of the same server, the shell starts where that pane is. */
 export async function newTmuxWindow(
   run: ProbeRunner,
   session: string,
   version?: TmuxVersion,
+  folderOf?: string,
 ): Promise<{ session: string; block: string; name: string }> {
   const id = splitTmuxId(session);
   if (!id) throw new Error('Not a tmux session.');
+  const from = folderOf ? splitTmuxId(folderOf) : undefined;
+  const folder = from?.stamp === id.stamp && from.own.startsWith('%') ? startsWhere(from.own) : '';
   const probe = tmuxProbe(
     'tmux-new-window',
-    { stamp: id.stamp, setup: paneDefaults(version, id.own) },
+    { stamp: id.stamp, setup: paneDefaults(version, id.own) + folder },
     'new-window',
     // `-d`: the window other clients of the session look at stays the one they chose.
     '-d',
@@ -406,8 +424,8 @@ export async function newTmuxWindow(
 }
 
 /**
- * A new pane beside or below an existing one, in half of its space. tmux
- * refuses when the pane is too small to be halved.
+ * A new pane beside or below an existing one, in half of its space and in
+ * the folder it is in. tmux refuses when the pane is too small to be halved.
  */
 export async function splitTmuxPane(
   run: ProbeRunner,
@@ -419,7 +437,7 @@ export async function splitTmuxPane(
   if (!id || !id.own.startsWith('%')) throw new Error('Not a tmux pane.');
   const probe = tmuxProbe(
     'tmux-split',
-    { stamp: id.stamp, setup: paneDefaults(version, id.own) },
+    { stamp: id.stamp, setup: paneDefaults(version, id.own) + startsWhere(id.own) },
     'split-window',
     // `-d`: the pane other clients of the session type into stays the one they chose.
     '-d',
@@ -461,7 +479,7 @@ export async function runTmuxAction(
       return done({ session: made.session, block: made.block, ...(made.name ? { name: made.name } : {}) });
     }
     if (action.action === 'new-window') {
-      const made = await newTmuxWindow(run, action.session, version);
+      const made = await newTmuxWindow(run, action.session, version, action.folderOf);
       return done({ session: made.session, block: made.block });
     }
     if (action.action === 'split') {

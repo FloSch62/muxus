@@ -344,6 +344,55 @@ describe('a user’s tmux', () => {
     expect(await tmux.act(host, { kind: 'tmux', action: 'end-session', session })).toMatchObject({ ok: true });
   });
 
+  it('starts what is split from a pane in the folder the pane is in', async () => {
+    const { tmux, host } = await login('alice');
+    const made = await tmux.act(host, { kind: 'tmux', action: 'new-session', name: 'places' });
+    const { session, block } = made.made as { session: string; block: string };
+    const ended = () => tmux.act(host, { kind: 'tmux', action: 'end-session', session });
+    /** Where tmux says a pane's program is. */
+    const folderOf = async (pane: string) =>
+      (await sessionNamed(tmux, host, 'places')).windows
+        .flatMap((window) => window.terminals)
+        .find((terminal) => terminal.id === pane)?.cwd;
+    const startsIn = (pane: string, folder: string) =>
+      vi.waitFor(async () => expect(await folderOf(pane)).toBe(folder), { timeout: 15_000, interval: 100 });
+    try {
+      const first = await attachTo(tmux, host, { sessionId: session, blockId: block });
+      const firstOutput = watch(first);
+      // A name tmux would read its own words in: `#S` is the session's name to it.
+      type(first, 'mkdir -p "/tmp/c#Sharp dir" && cd "/tmp/c#Sharp dir" && echo there-$?');
+      await firstOutput.seen(/there-0/);
+      const right = await tmux.act(host, { kind: 'tmux', action: 'split', session, block, direction: 'right' });
+      expect(right).toMatchObject({ ok: true });
+      const beside = right.made!.block!;
+      await startsIn(beside, '/tmp/c#Sharp dir');
+
+      // The pane beside is not the one tmux has in focus: its own folder counts, not that one's.
+      const second = await attachTo(tmux, host, { sessionId: session, blockId: beside });
+      const secondOutput = watch(second);
+      type(second, 'cd /usr/share && echo moved-$?');
+      await secondOutput.seen(/moved-0/);
+      const below = await tmux.act(host, { kind: 'tmux', action: 'split', session, block: beside, direction: 'down' });
+      expect(below).toMatchObject({ ok: true });
+      await startsIn(below.made!.block!, '/usr/share');
+
+      // A window of its own starts in the home folder, unless it is asked to start where a pane is.
+      const window = await tmux.act(host, { kind: 'tmux', action: 'new-window', session });
+      await startsIn(window.made!.block!, '/home/alice');
+      const placed = await tmux.act(host, { kind: 'tmux', action: 'new-window', session, folderOf: beside });
+      await startsIn(placed.made!.block!, '/usr/share');
+
+      // A folder that is gone: the new half starts as any shell does.
+      type(second, 'mkdir /tmp/short-lived && cd /tmp/short-lived && rmdir /tmp/short-lived && echo gone-$?');
+      await secondOutput.seen(/gone-0/);
+      const after = await tmux.act(host, { kind: 'tmux', action: 'split', session, block: beside, direction: 'down' });
+      expect(after).toMatchObject({ ok: true });
+      await startsIn(after.made!.block!, '/home/alice');
+    } finally {
+      await ended();
+    }
+  });
+
   it('draws a pane at the size tmux gives it while a terminal elsewhere decides', async () => {
     const { tmux, host } = await login('alice');
     const session = await sessionNamed(tmux, host, 'work');

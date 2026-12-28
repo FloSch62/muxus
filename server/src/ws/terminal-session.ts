@@ -266,7 +266,7 @@ export async function handleSession(
   if ((profile.kind === 'local' || profile.kind === 'ssh') && isKeptTarget(profile.environment)) {
     return attachKeptTerminal(session, ctx, app, io, profile, profile.environment, connectMsg);
   }
-  if (profile.kind === 'local') return attachLocalTerminal(session, ctx, io, profile, cols, rows);
+  if (profile.kind === 'local') return attachLocalTerminal(session, ctx, io, profile, cols, rows, connectMsg.cwd);
 
   if (profile.kind === 'serial' || profile.kind === 'telnet') {
     const message = profile.kind === 'serial'

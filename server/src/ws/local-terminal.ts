@@ -4,6 +4,7 @@ import type { ConnectIo } from '../ssh/connection-manager.js';
 import {
   localShellPromptReady,
   localStartupInput,
+  profileStartingIn,
   ptyStartFailure,
   spawnLocalPty,
 } from '../local/pty-manager.js';
@@ -16,17 +17,19 @@ import {
   sendControl,
 } from './terminal-channel.js';
 
+/** `folder` is where the shell starts when it was split from another terminal: the folder of that one. */
 export async function attachLocalTerminal(
   session: TerminalSession,
   ctx: AppContext,
   io: ConnectIo,
-  profile: LocalProfile,
+  asked: LocalProfile,
   cols: number,
   rows: number,
+  folder?: string,
 ): Promise<void> {
   const { socket, control, recorder } = session;
   // A shell in a distribution, or a container, pod or console entered from inside one.
-  const launch = process.platform === 'win32' ? wslLaunch(profile) : undefined;
+  const launch = process.platform === 'win32' ? wslLaunch(asked) : undefined;
   let wsl: WslSession | undefined;
   if (launch) {
     // A running distribution answers at once; a stopped one boots first. So does one whose
@@ -36,7 +39,7 @@ export async function attachLocalTerminal(
       WSL_BOOT_NOTICE_MS,
     );
     try {
-      wsl = await ctx.wsl.prepare(profile.environment ? { ...launch, command: true } : launch);
+      wsl = await ctx.wsl.prepare(asked.environment ? { ...launch, command: true } : launch);
     } finally {
       clearTimeout(booting);
     }
@@ -44,6 +47,10 @@ export async function attachLocalTerminal(
     // While the tab is open the distribution runs anyway, and what it keeps is read live.
     if (wsl) socket.once('close', ctx.wsl.use(wsl.distribution));
   }
+  const profile = await profileStartingIn(asked, folder, wsl?.distribution);
+  if (socket.readyState !== socket.OPEN) return;
+  // In WSL the folder is one of the distribution, and the shell is told to start there.
+  const startsIn = wsl && profile !== asked && folder ? folder : wsl?.cwd;
   const { pty, shell } = spawnLocalPty(profile, cols, rows, wsl, ctx.config.systemLocale);
   let startupInput = localStartupInput(profile.startupCommand);
   let startupOutput = '';
@@ -119,8 +126,8 @@ export async function attachLocalTerminal(
     op: 'ready',
     connId: `local-${process.pid}`,
     // A container's paths are its own, not those of the distribution it is entered from.
-    ...(wsl && !profile.environment
-      ? { wsl: { distribution: wsl.distribution, home: wsl.home, cwd: wsl.cwd } }
+    ...(wsl && startsIn && !profile.environment
+      ? { wsl: { distribution: wsl.distribution, home: wsl.home, cwd: startsIn } }
       : {}),
   });
 }

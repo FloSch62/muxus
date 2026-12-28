@@ -596,6 +596,17 @@ describe('one more terminal from a tab', () => {
     });
   });
 
+  it('asks for the window to start where the terminal is when the row of tabs is split', async () => {
+    apiFetchMock.mockResolvedValueOnce({ ok: true, output: '', made: { session: 'session:s', block: 'block:c' } });
+    await rexSiblingProfile(attached(LOCAL), undefined, true);
+    expect(JSON.parse((apiFetchMock.mock.calls[0]![1] as RequestInit).body as string)).toEqual({
+      kind: 'rex',
+      action: 'new-window',
+      session: 'session:s',
+      folderOf: 'block:a',
+    });
+  });
+
   it('shows why there is none', async () => {
     apiFetchMock.mockResolvedValueOnce({ ok: false, output: 'too many terminals' });
     expect(await rexSiblingProfile(attached(LOCAL), 'down')).toBeUndefined();

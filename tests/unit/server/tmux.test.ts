@@ -513,6 +513,35 @@ describe('acting on a host’s tmux', () => {
     });
   });
 
+  it('asks a pane where it is, so that what is split from it starts there', async () => {
+    // tmux reads `-c` as a format of the session's active pane, and a `#` in a
+    // folder's name as its own: the pane is asked, and each `#` is doubled.
+    const tmux = new FakeTmux();
+    const session = tmux.addSession('work');
+    const scripts: string[] = [];
+    const run: typeof tmux.run = (probes) => {
+      scripts.push(...probes.map((probe) => probe.argv[2] ?? ''));
+      return tmux.run(probes);
+    };
+    const where = (pane: string) => `tmux display-message -p -t ${pane} '#{pane_current_path}' 2>/dev/null | sed 's/#/##/g'`;
+    await runTmuxAction(run, { kind: 'tmux', action: 'split', session: id(session.id), block: id('%0'), direction: 'right' });
+    expect(scripts.at(-1)).toContain(where('%0'));
+    expect(scripts.at(-1)).toMatch(/\[ -z "\$__muxus_dir" \] \|\| set -- "\$@" -c "\$__muxus_dir"; exec tmux "\$@"$/);
+
+    // A window of its own starts in the home folder, unless it is asked to start where a pane is.
+    await runTmuxAction(run, { kind: 'tmux', action: 'new-window', session: id(session.id) });
+    expect(scripts.at(-1)).not.toContain('pane_current_path');
+    await runTmuxAction(run, { kind: 'tmux', action: 'new-window', session: id(session.id), folderOf: id('%1') });
+    expect(scripts.at(-1)).toContain(where('%1'));
+    // A pane of another server names no folder here, and neither does what is no pane.
+    for (const folderOf of ['1796700000%1', id('@0')]) {
+      expect(await runTmuxAction(run, { kind: 'tmux', action: 'new-window', session: id(session.id), folderOf })).toMatchObject({
+        ok: true,
+      });
+      expect(scripts.at(-1)).not.toContain('pane_current_path');
+    }
+  });
+
   it('says so when a pane is too small to split, or is not the session’s', async () => {
     const tmux = new FakeTmux();
     const session = tmux.addSession('work', [[{ cols: 2 }]]);
