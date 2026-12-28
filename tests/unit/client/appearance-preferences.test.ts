@@ -404,6 +404,19 @@ describe('Option as Meta preference', () => {
   });
 });
 
+describe('Command shortcuts in RDP sessions preference', () => {
+  it('defaults to Command copying and pasting as on the Mac', () => {
+    expect(usePrefsStore.getInitialState().rdpMacCommandShortcuts).toBe(true);
+  });
+
+  it('keeps valid persisted values and drops invalid ones', () => {
+    for (const value of [true, false]) {
+      expect(migratePrefsState({ rdpMacCommandShortcuts: value }, 23)).toEqual({ rdpMacCommandShortcuts: value });
+    }
+    expect(migratePrefsState({ rdpMacCommandShortcuts: 'off' }, 23)).toEqual({});
+  });
+});
+
 describe('terminal color scheme preferences', () => {
   it('defaults new installations to matching light and dark schemes', () => {
     const initial = usePrefsStore.getInitialState();

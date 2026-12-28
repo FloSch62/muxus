@@ -116,6 +116,12 @@ which most servers leave unencrypted, then crosses the network inside SSH.
 - **Keyboard.** Keys go to the remote computer as physical key positions, so the remote
   keyboard layout decides which character a key types. Set it to match your keyboard.
   Muxus shortcuts keep working; keys Muxus does not use reach the desktop.
+- **Command on a Mac.** In an RDP session ++cmd+c++, ++cmd+x++, ++cmd+v++, ++cmd+a++,
+  ++cmd+z++ and ++cmd+f++ reach the remote computer as ++ctrl++ with the same key, so
+  copy, cut, paste, select all, undo and find work as they do on the Mac. With every other
+  key ++cmd++ is the Windows key, and pressed by itself it opens the Start menu. To have it
+  be the Windows key with those six too, turn off **Command shortcuts in RDP sessions**
+  under [Settings → Keyboard](settings.md#keyboard).
 - **Toolbar.** Touch the top edge of the pane anywhere with the pointer for
   **Ctrl+Alt+Del**, the **Windows key** (RDP), **Reconnect** and **Disconnect**.
   **Send Ctrl+Alt+Del** is in the tab's right-click menu as well.

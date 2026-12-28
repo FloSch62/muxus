@@ -32,6 +32,7 @@ import {
   AUTO_RECONNECT_STABLE_MS,
   autoReconnectDelayMs,
 } from '../connection-recovery.js';
+import { IS_MAC } from '../platform.js';
 import { registerDesktop } from '../remote-desktop/desktop-handles.js';
 import { RdpConnection, RdpFailure, describeRdpError } from '../remote-desktop/rdp-client.js';
 import { VncConnection } from '../remote-desktop/vnc-client.js';
@@ -255,6 +256,7 @@ export function RemoteDesktopViewImpl({
           width: box && box.width >= 200 ? box.width : 1280,
           height: box && box.height >= 200 ? box.height : 800,
           shareClipboard: target.shareClipboard !== false,
+          commandShortcuts: () => IS_MAC && usePrefsStore.getState().rdpMacCommandShortcuts,
           onCursor: setCursor,
           onRemoteClipboard: (text) => {
             void copyToClipboard(text);

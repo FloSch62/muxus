@@ -21,6 +21,13 @@ const MODIFIERS = [
   { flag: 'metaKey', codes: [0xe05b, 0xe05c] },
 ] as const;
 const MODIFIER_CODES = new Set<number>(MODIFIERS.flatMap((modifier) => [...modifier.codes]));
+/** The Command keys of a Mac keyboard, which are the Windows keys of a PC one. */
+const COMMAND_CODES = new Set<number>([0xe05b, 0xe05c]);
+/**
+ * What a Mac does with Command and Windows with Ctrl: copy, cut, paste,
+ * select all, undo and find.
+ */
+const COMMAND_SHORTCUT_LETTERS = new Set(['c', 'x', 'v', 'a', 'z', 'f']);
 const LOCK_CODES = new Set(['ScrollLock', 'NumLock', 'CapsLock']);
 const OUTBOUND_MESSAGE_LIMIT = 1024 * 1024;
 
@@ -34,6 +41,19 @@ export class RdpFailure extends Error {
   ) {
     super(message);
   }
+}
+
+/**
+ * Whether the key is one of the Command shortcuts that go to the server with
+ * Ctrl. The letter is the one this keyboard's layout types, as it is for the
+ * Mac itself: Z is where Y is on a German keyboard, A where Q is on a French
+ * one. A layout without Latin letters goes by the key's position.
+ */
+export function isCommandShortcut(event: KeyboardEvent): boolean {
+  if (!event.metaKey || event.ctrlKey || event.altKey || event.getModifierState('AltGraph')) return false;
+  const typed = event.key.toLowerCase();
+  const letter = /^[a-z]$/.test(typed) ? typed : /^Key([A-Z])$/.exec(event.code)?.[1]?.toLowerCase();
+  return letter !== undefined && COMMAND_SHORTCUT_LETTERS.has(letter);
 }
 
 /** RDP's display-control limits ([MS-RDPEDISP] 2.2.2.2.1): 200–8192, width even. */
@@ -127,6 +147,11 @@ export interface RdpConnectOptions {
   width: number;
   height: number;
   shareClipboard: boolean;
+  /**
+   * Whether Command with C, X, V, A, Z or F reaches the server as Ctrl with
+   * that key. Asked at every key, so the setting applies to open sessions.
+   */
+  commandShortcuts?: () => boolean;
   onCursor: (cursor: string) => void;
   onRemoteClipboard: (text: string) => void;
 }
@@ -141,6 +166,17 @@ export class RdpConnection {
   private readonly heldModifiers = new Set<number>();
   /** Lock-key state as last reported to the server, `ScrollLock,NumLock,CapsLock`. */
   private lockState: string | undefined;
+  /**
+   * Command keys that are down and that the server has not heard of. With
+   * Command shortcuts on, a Command key waits for what follows it: the key
+   * may make it Ctrl, and a Windows key pressed and released with nothing in
+   * between opens the Start menu.
+   */
+  private readonly waitingCommand = new Set<number>();
+  /** Nothing followed the waiting Command key so far, so letting go of it is a press of the Windows key. */
+  private commandAlone = false;
+  /** Keys sent with their release, whose own release is not passed on when it comes. */
+  private readonly releasedEarly = new Set<number>();
   private lastClipboardText: string | undefined;
   private closed = false;
 
@@ -148,6 +184,7 @@ export class RdpConnection {
     private readonly session: Session,
     private readonly canvas: HTMLCanvasElement,
     readonly shareClipboard: boolean,
+    private readonly commandShortcuts: () => boolean = () => false,
   ) {}
 
   static async connect(options: RdpConnectOptions): Promise<RdpConnection> {
@@ -203,7 +240,7 @@ export class RdpConnection {
     } catch (err) {
       throw describeRdpError(err);
     }
-    connection = new RdpConnection(session, options.canvas, options.shareClipboard);
+    connection = new RdpConnection(session, options.canvas, options.shareClipboard, options.commandShortcuts);
     return connection;
   }
 
@@ -247,15 +284,38 @@ export class RdpConnection {
       // IronRDP sends a repeat of a held key as release + press, which would
       // toggle a held Caps Lock over and over; modifiers have nothing to repeat.
       if (event.repeat && (modifier || LOCK_CODES.has(event.code))) return true;
+      const commandShortcuts = this.commandShortcuts();
+      if (commandShortcuts && COMMAND_CODES.has(scancode)) {
+        if (!this.heldModifiers.has(scancode)) {
+          this.waitingCommand.add(scancode);
+          this.commandAlone = true;
+        }
+        return true;
+      }
+      this.commandAlone = false;
+      this.releasedEarly.delete(scancode);
       // A lock key toggles the server's lock itself; syncing first could undo that.
       if (!LOCK_CODES.has(event.code) && this.syncLockKeys(event)) {
         // A synchronize event also lets go of every key on the server
         // ([MS-RDPBCGR] 2.2.8.1.1.3.1.1.5), so held modifiers must go down again.
         this.heldModifiers.clear();
       }
+      if (commandShortcuts && !modifier && isCommandShortcut(event)) {
+        this.apply(this.controlChord(event, scancode));
+        return true;
+      }
       if (modifier) this.heldModifiers.add(scancode);
-      this.apply([...(modifier ? [] : this.reconcileModifiers(event)), DeviceEvent.keyPressed(scancode)]);
+      // Another modifier leaves a waiting Command key waiting: ⌘⇧V is a shortcut too.
+      const before = modifier ? [] : [...this.pressWaitingCommand(event), ...this.reconcileModifiers(event)];
+      this.apply([...before, DeviceEvent.keyPressed(scancode)]);
     } else {
+      if (this.releasedEarly.delete(scancode)) return true;
+      if (this.waitingCommand.delete(scancode)) {
+        // Command by itself is the Windows key by itself, which opens the Start menu.
+        if (this.commandAlone) this.apply([DeviceEvent.keyPressed(scancode), DeviceEvent.keyReleased(scancode)]);
+        this.commandAlone = false;
+        return true;
+      }
       if (modifier) this.heldModifiers.delete(scancode);
       this.apply([DeviceEvent.keyReleased(scancode)]);
     }
@@ -263,18 +323,58 @@ export class RdpConnection {
   }
 
   /**
+   * The key or button after a waiting Command key is not one of the
+   * shortcuts, so Command is the Windows key after all and goes down first.
+   * One let go of where no key event told of it is forgotten instead.
+   */
+  private pressWaitingCommand(event: KeyboardEvent | MouseEvent): DeviceEvent[] {
+    const codes = event.metaKey ? [...this.waitingCommand] : [];
+    this.waitingCommand.clear();
+    this.commandAlone = false;
+    for (const code of codes) this.heldModifiers.add(code);
+    return codes.map((code) => DeviceEvent.keyPressed(code));
+  }
+
+  /**
+   * A Command shortcut as the server gets it: Ctrl with the key, pressed and
+   * released at once. macOS reports no release of a key let go while Command
+   * is down, and the key would stay down on the server.
+   */
+  private controlChord(event: KeyboardEvent, scancode: number): DeviceEvent[] {
+    const events = [...this.reconcileModifiers(event, false), DeviceEvent.keyPressed(SCANCODE.controlLeft)];
+    // The server has Command down as the Windows key, from a key before this
+    // one (⌘E, then C with Command still down). It lets go of it there and
+    // waits again here, for the key after this one. Ctrl is down by then, so
+    // the server never takes the release for a press of the Windows key alone.
+    for (const code of COMMAND_CODES) {
+      if (!this.heldModifiers.delete(code)) continue;
+      this.waitingCommand.add(code);
+      events.push(DeviceEvent.keyReleased(code));
+    }
+    events.push(
+      DeviceEvent.keyPressed(scancode),
+      DeviceEvent.keyReleased(scancode),
+      DeviceEvent.keyReleased(SCANCODE.controlLeft),
+    );
+    this.releasedEarly.add(scancode);
+    return events;
+  }
+
+  /**
    * Bring the server's modifiers in line with the event's flags. A modifier
    * pressed before the canvas had focus (Shift held while clicking into the
    * desktop) never produced a keydown here, and one released elsewhere never
    * produced its keyup; either would otherwise change what the key types.
+   * A Command shortcut leaves Command out: it goes without the Windows key.
    */
-  private reconcileModifiers(event: KeyboardEvent): DeviceEvent[] {
+  private reconcileModifiers(event: KeyboardEvent, command = true): DeviceEvent[] {
     const events: DeviceEvent[] = [];
     // Chrome on Linux reports AltGr as AltRight with the AltGraph state but
     // altKey false; letting go of it would turn AltGr+Q (@ on a German
     // layout) into a plain q.
     const altGraph = event.getModifierState('AltGraph');
     for (const { flag, codes } of MODIFIERS) {
+      if (flag === 'metaKey' && !command) continue;
       const held = codes.filter((code) => this.heldModifiers.has(code));
       const down = event[flag] || (flag === 'altKey' && altGraph);
       if (down && held.length === 0) {
@@ -331,6 +431,8 @@ export class RdpConnection {
   pointerButton(event: MouseEvent, pressed: boolean): void {
     const { x, y } = this.desktopPoint(event);
     this.apply([
+      // The server sees Command held for a click as it would without the wait.
+      ...(pressed ? this.pressWaitingCommand(event) : []),
       DeviceEvent.mouseMove(x, y),
       pressed ? DeviceEvent.mouseButtonPressed(event.button) : DeviceEvent.mouseButtonReleased(event.button),
     ]);
@@ -343,7 +445,7 @@ export class RdpConnection {
         : event.deltaMode === WheelEvent.DOM_DELTA_PAGE
           ? RotationUnit.Page
           : RotationUnit.Pixel;
-    const events: DeviceEvent[] = [];
+    const events: DeviceEvent[] = this.pressWaitingCommand(event);
     // RDP counts vertical rotation positive away from the user, while DOM
     // deltaY grows toward them. Horizontally both count to the right.
     const vertical = Math.round(-event.deltaY);
@@ -356,6 +458,9 @@ export class RdpConnection {
   /** Let go of everything held down, e.g. when focus leaves mid-chord. */
   releaseAll(): void {
     this.heldModifiers.clear();
+    this.waitingCommand.clear();
+    this.commandAlone = false;
+    this.releasedEarly.clear();
     if (this.closed) return;
     try {
       this.session.releaseAllInputs();
