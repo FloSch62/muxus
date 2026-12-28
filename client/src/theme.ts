@@ -141,7 +141,12 @@ function surfaceColors(c: AppTheme) {
   };
 }
 
-export function buildTheme(c: AppTheme, options: { backdropTransition?: ElementType } = {}): Theme {
+export function buildTheme(
+  c: AppTheme,
+  options: { backdropTransition?: ElementType; instantOverlays?: boolean } = {},
+): Theme {
+  // Desktop menus and dialogs open in place. Keep motion for progress indicators.
+  const overlayDefaults = options.instantOverlays ? { transitionDuration: 0 } : {};
   const dark = c.mode === 'dark';
   const { active, disabled, divider, hover, selected, selectedHover, scrollThumb, scrollThumbHover, tooltipBg } =
     surfaceColors(c);
@@ -257,7 +262,9 @@ export function buildTheme(c: AppTheme, options: { backdropTransition?: ElementT
           root: { borderRadius: 10, borderColor: divider },
         },
       },
+      MuiPopover: { defaultProps: overlayDefaults },
       MuiMenu: {
+        defaultProps: overlayDefaults,
         styleOverrides: {
           paper: {
             borderRadius: 10,
@@ -305,6 +312,7 @@ export function buildTheme(c: AppTheme, options: { backdropTransition?: ElementT
         },
       },
       MuiDialog: {
+        defaultProps: overlayDefaults,
         styleOverrides: {
           paper: {
             borderRadius: 12,

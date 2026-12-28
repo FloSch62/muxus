@@ -35,6 +35,7 @@ import {
   loadCommandButtonsDialog,
   loadSettingsDialog,
   loadShortcutsDialog,
+  loadSidebarMenus,
   loadSessionHistoryDialog,
   loadLogViewerDialog,
   loadCompareDialog,
@@ -90,9 +91,12 @@ const SettingsWindow = lazyReady(
   (module) => module.SettingsWindow,
 );
 
-const themeOptions = dimsTitleBar ? { backdropTransition: BackdropFade } : {};
-/** How long after the start the quick launcher is loaded where the browser does not say when it is idle. */
-const LAUNCHER_PRELOAD_DELAY_MS = 1000;
+const themeOptions = {
+  instantOverlays: !!window.muxusDesktop,
+  backdropTransition: dimsTitleBar ? BackdropFade : undefined,
+};
+/** How long after startup to preload common actions where the browser does not say when it is idle. */
+const ACTION_PRELOAD_DELAY_MS = 1000;
 
 export default function App({ launch }: { launch?: AppWindowLaunch }) {
   const interfaceZoom = usePrefsStore((s) => s.interfaceZoom);
@@ -134,7 +138,14 @@ export default function App({ launch }: { launch?: AppWindowLaunch }) {
     if (!startupReady || !hasLauncher) return undefined;
     // A shortcut opens the launcher, and whoever pressed it types on at once.
     // Loading it only then would let the first keys through to the terminal.
-    return whenIdle(() => void loadQuickLauncherDialog().catch(() => undefined), LAUNCHER_PRELOAD_DELAY_MS);
+    return whenIdle(() => {
+      void loadQuickLauncherDialog().catch(() => undefined);
+      // A keyboard shortcut or a right-click can arrive without a prior hover.
+      if (window.muxusDesktop) {
+        void loadSidebarMenus().catch(() => undefined);
+        void loadShortcutsDialog().catch(() => undefined);
+      }
+    }, ACTION_PRELOAD_DELAY_MS);
   }, [startupReady, hasLauncher]);
   const appTheme = usePrefsStore((prefs) =>
     themeForMode(prefs, prefs.themeMode === 'os' ? osTheme : prefs.themeMode),

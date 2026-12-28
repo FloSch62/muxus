@@ -114,6 +114,11 @@ const ForwardingPanel = lazyReady(loadForwardingPanel, (module) => module.Forwar
 const RAIL_Z_INDEX = 12;
 const FULL_PANEL_Z_INDEX = 10;
 
+// On desktop the panel and its rail selection should appear together on the first frame.
+function sidebarMotion(value: string) {
+  return window.muxusDesktop ? 'none' : value;
+}
+
 /** The rail's views, top to bottom. The connector finds its item by this order. */
 const ALL_VIEWS: readonly SidebarView[] = ['hosts', 'files', 'source-control', 'environments', 'forwarding'];
 const VIEWS_WITHOUT_SOURCE_CONTROL = ALL_VIEWS.filter((view) => view !== 'source-control');
@@ -239,7 +244,7 @@ export const Sidebar = memo(function Sidebar() {
                 [away]: 0,
                 zIndex: FULL_PANEL_Z_INDEX,
                 // It grows out of the sidebar it was, rather than appearing.
-                animation: `muxus-panel-fill-${side} 200ms cubic-bezier(0.2, 0, 0, 1)`,
+                animation: sidebarMotion(`muxus-panel-fill-${side} 200ms cubic-bezier(0.2, 0, 0, 1)`),
                 '--panel-width': `${width}px`,
                 '@keyframes muxus-panel-fill-left': {
                   from: { clipPath: 'inset(0 calc(100% - var(--panel-width)) 0 0)' },
@@ -268,7 +273,7 @@ export const Sidebar = memo(function Sidebar() {
               ...(joinedAtTop
                 ? { [onRight ? 'borderTopRightRadius' : 'borderTopLeftRadius']: 0 }
                 : {}),
-              transition: 'border-radius 200ms cubic-bezier(0.4, 0, 0.2, 1)',
+              transition: sidebarMotion('border-radius 200ms cubic-bezier(0.4, 0, 0.2, 1)'),
               '@media (prefers-reduced-motion: reduce)': { transition: 'none' },
               bgcolor: 'sidebar',
               // Fields in a panel are as dense as the rows under them.
@@ -383,7 +388,7 @@ function SidebarPanel({
         display: shown ? 'flex' : 'none',
         flexDirection: 'column',
         // Coming to the front, a view settles in from the rail's side.
-        animation: 'muxus-sidebar-view 180ms cubic-bezier(0.2, 0, 0, 1)',
+        animation: sidebarMotion('muxus-sidebar-view 180ms cubic-bezier(0.2, 0, 0, 1)'),
         '@keyframes muxus-sidebar-view': {
           from: { opacity: 0, transform: 'translateX(-6px)' },
           to: { opacity: 1, transform: 'none' },
@@ -623,7 +628,8 @@ function SidebarRail({
         side={side}
         // The last one without the pin below it.
         below={leftOut.has('pin') ? 'open' : 'shoulder'}
-        onIntent={() => void loadSettingsDialog()}
+        // Desktop settings load in their own renderer.
+        onIntent={window.muxusDesktop ? undefined : () => void loadSettingsDialog()}
         onClick={() => setSettingsOpen(true)}
       />
       {leftOut.has('pin') ? null : (
@@ -760,7 +766,7 @@ function FlowConnector({
           color: 'sidebarEdge',
           opacity: visible ? 1 : 0,
           transform: `translateY(${top}px)${side === 'right' ? ' scaleX(-1)' : ''}`,
-          transition: 'transform 260ms cubic-bezier(0.4, 0, 0.2, 1), opacity 160ms ease',
+          transition: sidebarMotion('transform 260ms cubic-bezier(0.4, 0, 0.2, 1), opacity 160ms ease'),
           '@media (prefers-reduced-motion: reduce)': { transition: 'none' },
           '& [data-fill]': { fill: (theme) => theme.palette.sidebarSheet },
         }}
