@@ -212,7 +212,7 @@ export function SessionTabGroup({
         flexShrink: 0,
         alignItems: 'stretch',
         border: 0,
-        m: '2px 6px 2px 0',
+        m: '0 6px 2px 0',
         p: '2px',
         gap: '2px',
         borderRadius: '9px',
