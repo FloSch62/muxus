@@ -382,7 +382,7 @@ export function TabStrip({
               cursor: 'grab',
               userSelect: 'none',
               ...(groups ? {
-                ...((!tab.profile || flat) && { my: '4px', mr: 0.5 }),
+                ...((!tab.profile || flat) && { mb: '4px', mr: 0.5 }),
                 [`@container (width < ${STICKY_GROUP_WIDTH}px)`]: {
                   maxWidth: 'clamp(76px, var(--tab-room, 100cqw), 160px)',
                 },
