@@ -33,7 +33,7 @@
     "record-docs": "node hack/record.mjs && THEME=dark node hack/record.mjs && node hack/social-card.mjs"
   },
   "devDependencies": {
-    "oxlint": "^1.98.0",
+    "oxlint": "^1.99.0",
     "oxlint-tsgolint": "^7.1.2000",
     "playwright-core": "^1.66.1",
     "typescript": "^7.1.2"
